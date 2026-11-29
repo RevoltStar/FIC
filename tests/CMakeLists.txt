@@ -707,6 +707,35 @@ target_link_libraries(static_inventory_parse_tests PRIVATE
 )
 add_test(NAME static_inventory_parse_tests COMMAND static_inventory_parse_tests)
 
+add_executable(static_inventory_run_tests
+    fic-dick/device/StaticInventoryRunTests.cpp
+    ${CMAKE_SOURCE_DIR}/fic-dick/src/device/StaticInventoryRun.cpp
+    ${CMAKE_SOURCE_DIR}/fic-dick/src/device/StaticInventoryProof.cpp
+    ${CMAKE_SOURCE_DIR}/fic-dick/src/device/DevicePaths.cpp
+    ${CMAKE_SOURCE_DIR}/fic-dick/src/collectors/InfoCollector.cpp
+)
+target_include_directories(static_inventory_run_tests PRIVATE
+    ${CMAKE_SOURCE_DIR}/fic-dick/src
+)
+target_link_libraries(static_inventory_run_tests PRIVATE
+    fic-core
+    fic-device-db
+    OpenSSL::Crypto
+)
+add_test(NAME static_inventory_run_tests COMMAND static_inventory_run_tests)
+
+add_executable(device_event_schema_tests
+    fic-dick/device/DeviceEventSchemaTests.cpp
+)
+target_include_directories(device_event_schema_tests PRIVATE
+    ${CMAKE_SOURCE_DIR}/fic-dick/src
+)
+target_link_libraries(device_event_schema_tests PRIVATE
+    fic-core
+    fic-device-db
+)
+add_test(NAME device_event_schema_tests COMMAND device_event_schema_tests)
+
 add_executable(device_lifecycle_tests
     fic-dick/device/DeviceLifecycleTests.cpp
     ${CMAKE_SOURCE_DIR}/fic-dick/src/device/DeviceLifecycle.cpp

@@ -65,7 +65,7 @@ constexpr const char* SCHEMA_SQL =
     "CREATE TABLE IF NOT EXISTS device_events ("
     "    id INTEGER PRIMARY KEY AUTOINCREMENT,"
     "    device_id INTEGER NOT NULL,"
-    "    event_type TEXT NOT NULL CHECK(event_type IN ('connect', 'disconnect', 'block', 'allow', 'lock', 'unlock')),"
+    "    event_type TEXT NOT NULL CHECK(event_type IN ('connect', 'disconnect', 'block', 'allow', 'lock', 'unlock', 'incident')),"
     "    event_result TEXT CHECK(event_result IN ('success', 'blocked_by_parent', 'blocked_by_policy', 'error', 'temporary_allowed')),"
     "    event_details TEXT,"
     "    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,"
@@ -1699,6 +1699,46 @@ bool DB::updateBootId(int device_id, const std::string& boot_id) {
 
     this->log("Обновление boot_id было проведено успешно", logLevel::DEBUG);
     return success;
+}
+
+bool DB::clearSubsystemPresence(const std::string& subsystem) {
+    if (subsystem.empty()) {
+        this->log("Некорректная подсистема для сброса признака присутствия",
+                  logLevel::FATAL);
+        return false;
+    }
+    if (inventoryFaultHook_ && inventoryFaultHook_("presence_reset")) {
+        this->log("Сброс признака присутствия не выполнен: injected fault",
+                  logLevel::FATAL);
+        return false;
+    }
+
+    // Only the presence marker is cleared: the row, its id, its attributes and
+    // the administrative rules stay untouched, so a device found again by the
+    // next run keeps its identity and configuration.
+    const char* sql =
+        "UPDATE devices SET boot_id = '' WHERE subsystem = ? AND boot_id <> ''";
+
+    sqlite3_stmt* stmt = nullptr;
+    const int prepareRc = sqlite3_prepare_v2(db, sql, -1, &stmt, nullptr);
+    if (prepareRc != SQLITE_OK) {
+        this->log("Failed to prepare presence reset: " +
+                      std::string(sqlite3_errmsg(db)),
+                  logLevel::FATAL);
+        return false;
+    }
+    sqlite3_bind_text(stmt, 1, subsystem.c_str(), -1, SQLITE_TRANSIENT);
+    const int stepRc = sqlite3_step(stmt);
+    sqlite3_finalize(stmt);
+    if (stepRc != SQLITE_DONE) {
+        this->log("Failed to reset the presence of subsystem " + subsystem +
+                      ": " + std::string(sqlite3_errmsg(db)),
+                  logLevel::FATAL);
+        return false;
+    }
+    this->log("Признак присутствия подсистемы " + subsystem + " сброшен",
+              logLevel::DEBUG);
+    return true;
 }
 
 

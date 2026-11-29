@@ -1,6 +1,8 @@
 #ifndef FIC_DICK_DAEMON_STATIC_PROOF_WATCH_H
 #define FIC_DICK_DAEMON_STATIC_PROOF_WATCH_H
 
+#include <nlohmann/json.hpp>
+
 #include <string>
 
 namespace fic::device_control {
@@ -28,6 +30,25 @@ public:
 private:
     std::string processedKey_;
 };
+
+// Decides whether ONE static-check pass actually ran, so its publication may be
+// marked processed.
+//
+// The pass result is EXPLICIT ("scan_completed"), never inferred from the
+// presence of a violation list: a successful pass that finds nothing carries no
+// violation list at all.
+//
+//   completed, no violation      -> processed;
+//   completed, violations found  -> processed (a delivery failure keeps its own
+//                                   incident retry obligation);
+//   not completed (database error or unproven inventory data) -> not processed,
+//                                   the caller retries with a bounded interval.
+inline bool device_static_check_pass_completed(
+    const nlohmann::json& permanentCheck,
+    const nlohmann::json& staticCheck) {
+    return permanentCheck.value("scan_completed", false) &&
+           staticCheck.value("scan_completed", false);
+}
 
 } // namespace fic::device_control
 

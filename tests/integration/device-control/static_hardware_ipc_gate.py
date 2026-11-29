@@ -161,7 +161,53 @@ try:
     result = ipc({'command':'device_check_permanent'})
     assert any(item['device_id'] == static_ids['cpu'] for item in result.get('missing', [])), result
     assert 'incident_requested_severity' in result, result
-    print('PASS: static IPC updates, unchanged udev rules, later USB activation, missing permanent CPU scan')
+
+    # The pass result is explicit: a completed pass is never inferred from the
+    # presence of a violation list, so a successful pass without violations is
+    # processed exactly once. (A cadence assertion is not used here: without a
+    # main daemon every detector delivery fails, and the existing incident retry
+    # re-runs the check by design.)
+    assert result.get('scan_completed') is True, result
+    no_violation = ipc({'command':'device_check_permanent'})
+    assert no_violation.get('scan_completed') is True, no_violation
+    with sqlite3.connect(db_path) as db:
+        # The forbidden, present static device and the missing permanent CPU are
+        # journalled as real `incident` events (the journal schema accepts them).
+        incidents = db.execute(
+            "SELECT device_id, event_type FROM device_events WHERE event_type='incident'").fetchall()
+        assert any(row[0] == static_ids['board'] for row in incidents), incidents
+        assert any(row[0] == static_ids['cpu'] for row in incidents), incidents
+        # No journal row may reference a synthetic device id.
+        assert db.execute(
+            "SELECT COUNT(*) FROM device_events WHERE event_type='incident' AND device_id<=0").fetchone()[0] == 0, (
+            'no incident journal row may reference a synthetic device id')
+
+    # A repeated static inventory run must reset the presence of the PREVIOUS
+    # run before it collects: the blocked board inserted above carries the
+    # current boot_id, and must not be read as present hardware of the new run.
+    with sqlite3.connect(db_path) as db:
+        assert db.execute('SELECT boot_id FROM devices WHERE id=?', (static_ids['board'],)).fetchone()[0] == boot_id
+    inventory = subprocess.run([str(root / 'bin/fic-dick'), 'cpu_board_memory'],
+                               capture_output=True, text=True, timeout=120)
+    # The collectors run with placeholder records here (the command hash store is
+    # absent in this fixture), so the published proof must be unproven; a
+    # placeholder is never proof of presence or absence.
+    published = json.loads(proof_path.read_text())
+    assert published['boot_id'] == boot_id, published
+    assert published['board'] is False and published['memory'] is False, published
+    assert inventory.stdout or inventory.stderr, inventory
+    after_inventory = ipc({'command':'device_check_permanent'})
+    assert after_inventory.get('scan_completed') is True, after_inventory
+    assert after_inventory['static_inventory_proven'] is False, after_inventory
+    assert after_inventory['static_blocked'] == [], after_inventory
+    with sqlite3.connect(db_path) as db:
+        boot_after, control_after = db.execute(
+            'SELECT boot_id, control_level FROM devices WHERE id=?', (static_ids['board'],)).fetchone()
+    assert boot_after == '', (boot_after, 'a previous inventory record must not stay present')
+    assert control_after == 'blocked', control_after
+
+    print('PASS: static IPC updates, unchanged udev rules, later USB activation, missing permanent CPU scan, '
+          'explicit pass result, incident journal, presence reset on re-inventory')
 finally:
     proc.terminate()
     proc.wait(timeout=15)

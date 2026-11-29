@@ -387,6 +387,15 @@ void add_event(DB& db,
                const std::string& type,
                const std::string& result,
                const std::string& details) {
+    if (deviceId <= 0) {
+        // A device event references a device row. A fact established for a live
+        // device that has no database record yet is delivered by its DEVPATH,
+        // and a synthetic device id is never invented just to journal it.
+        log_device("device event not journalled: the fact is not tied to a "
+                   "device record",
+                   logLevel::DEBUG);
+        return;
+    }
     db.addDeviceEvent(DeviceEvent{0, deviceId, type, result, details, ""});
 }
 
@@ -734,11 +743,19 @@ json check_static_device_violations(DB& db) {
     const StaticViolationScan scan =
         collect_blocked_static_devices_checked(db, bootId);
     if (!scan.ok) {
-        return fic::ipc::make_error_response(
+        // The pass did NOT run: the caller must be able to see that without
+        // inferring it from the absence of a violation list.
+        json response = fic::ipc::make_error_response(
             "static device inventory is unproven: " + scan.error);
+        response["scan_completed"] = false;
+        return response;
     }
     json response = deliver_static_present_violations(
         db, scan.violations, /*fullCheck=*/scan.inventoryProven);
+    // The pass completed whether or not it found a violation, and whether or not
+    // the detected violation could be delivered: a delivery failure keeps its own
+    // incident retry obligation.
+    response["scan_completed"] = true;
     response["static_inventory_proven"] = scan.inventoryProven;
     return response;
 }
@@ -883,9 +900,12 @@ json check_permanent_devices(DB& db, const std::optional<std::vector<int>>& cand
     if (!scan.ok) {
         // The inventory is unproven: an existing retry obligation MUST
         // survive, and the diagnostic must not claim that all devices are
-        // connected.
-        return fic::ipc::make_error_response(
+        // connected. The pass did NOT run, which the caller must be able to see
+        // without guessing from the absence of a violation list.
+        json response = fic::ipc::make_error_response(
             "permanent device inventory is unproven: " + scan.error);
+        response["scan_completed"] = false;
+        return response;
     }
     // A pass that had to skip a static subsystem is a PARTIAL pass: it cannot
     // prove that no static obligation is violated, so it must never clear the
@@ -908,12 +928,17 @@ json check_permanent_devices(DB& db, const std::optional<std::vector<int>>& cand
                     ? "all permanent devices are connected"
                     : "all provable permanent devices are connected; static "
                       "inventory is unproven"},
+                {"scan_completed", true},
                 {"static_inventory_proven", scan.staticInventoryProven}
             };
         }
         // Partial empty: the global retry obligation, if any, stays untouched.
-        return fic::ipc::make_ok_response(
+        // The pass itself completed, so a caller waiting for the pass to finish
+        // must not retry it.
+        json response = fic::ipc::make_ok_response(
             "affected permanent devices are connected");
+        response["scan_completed"] = true;
+        return response;
     }
 
     // ONE aggregated detector event per pass: the main daemon resolves the
@@ -950,6 +975,7 @@ json check_permanent_devices(DB& db, const std::optional<std::vector<int>>& cand
         {"message", success
             ? "missing permanent device; incident reported"
             : "missing permanent device; incident delivery failed"},
+        {"scan_completed", true},
         {"missing", missing_permanent_to_json(violations)},
         {"incident_mode", delivery.mode},
         {"incident_requested_severity", delivery.requestedSeverity},
@@ -1504,6 +1530,11 @@ json handle_db_request(const json& request) {
             staticCheck.value("static_incident_delivered", false);
         response["static_retry_required"] = deviceIncidentRetryRequired(
             DeviceIncidentRetryKind::StaticPresent);
+        // The merged command ran only if BOTH underlying passes ran; a caller
+        // must never infer that from the absence of a violation list.
+        response["scan_completed"] =
+            response.value("scan_completed", false) &&
+            staticCheck.value("scan_completed", false);
         if (!staticCheck.value("ok", false)) {
             response["ok"] = false;
             response["static_message"] =
@@ -2409,11 +2440,13 @@ int run_daemon(const std::string& socketPathArg) {
                     } else {
                         const json permanentCheck = check_permanent_devices(db);
                         const json staticCheck = check_static_device_violations(db);
-                        // A response without the derived violation list means
-                        // the inventory itself was unproven (database read
-                        // failure), not that there was nothing to report.
-                        checksRan = permanentCheck.contains("missing") &&
-                                    staticCheck.contains("static_blocked");
+                        // The pass result is EXPLICIT: a completed pass that
+                        // found nothing carries no violation list at all, so it
+                        // must not be mistaken for a failed pass. A delivery
+                        // failure is not a processing failure either - it keeps
+                        // the incident retry obligation.
+                        checksRan = device_static_check_pass_completed(
+                            permanentCheck, staticCheck);
                         if (!permanentCheck.value("ok", false)) {
                             log_device(
                                 "static inventory permanent check incomplete: " +

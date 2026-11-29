@@ -17,6 +17,7 @@
 #include "enforcement/DeviceEnforcer.h"
 #include "device/DevicePaths.h"
 #include "device/StaticInventoryProof.h"
+#include "device/StaticInventoryRun.h"
 #include "collectors/UDEVInfoCollector.h"
 #include "collectors/USBInfoCollector.h"
 #include "collectors/PCIInfoCollector.h"
@@ -245,11 +246,28 @@ int main(int argc, char* argv[], char* envp[]) {
             BoardInfoCollector bic;
             MemoryInfoCollector mic;
 
-            // The three collectors are independent: a failure of one subsystem
-            // must not hide the results of the other two.
-            const bool cpuCollected = cic.process_device_concrete();
-            const bool boardCollected = bic.process_device_concrete();
-            const bool memoryCollected = mic.process_device_concrete();
+            // Each subsystem run first clears the presence markers of the
+            // PREVIOUS run and then collects: a record of an earlier
+            // inventory (including the placeholder of a failed run) must never
+            // be read as a result of this one. The three collectors stay
+            // independent, so a failure of one subsystem does not hide the
+            // results of the other two.
+            const fic::device_control::StaticSubsystemInventory cpuRun =
+                fic::device_control::run_static_subsystem_inventory(
+                    db, cic, "cpu");
+            const fic::device_control::StaticSubsystemInventory boardRun =
+                fic::device_control::run_static_subsystem_inventory(
+                    db, bic, "board");
+            const fic::device_control::StaticSubsystemInventory memoryRun =
+                fic::device_control::run_static_subsystem_inventory(
+                    db, mic, "memory");
+            if (!cpuRun.presenceCleared || !boardRun.presenceCleared ||
+                !memoryRun.presenceCleared) {
+                log("Не удалось сбросить признак присутствия статического "
+                    "оборудования предыдущей инвентаризации; соответствующая "
+                    "подсистема остаётся недостоверной",
+                    logLevel::ERROR);
+            }
 
             // Publish the per-boot proof of which static subsystems are
             // trustworthy. The device daemon accepts only this proof before it
@@ -258,9 +276,9 @@ int main(int argc, char* argv[], char* envp[]) {
             // a false incident. A successful process exit alone is not proof.
             fic::device_control::StaticInventoryProof proof;
             proof.bootId = SystemBootInfo::get_boot_id();
-            proof.cpu = cpuCollected && cic.inventory_proven();
-            proof.board = boardCollected && bic.inventory_proven();
-            proof.memory = memoryCollected && mic.inventory_proven();
+            proof.cpu = cpuRun.proven;
+            proof.board = boardRun.proven;
+            proof.memory = memoryRun.proven;
             if (!fic::device_control::write_static_inventory_proof(
                     proof, proofError)) {
                 log("Не удалось записать результат инвентаризации статического "
@@ -272,7 +290,8 @@ int main(int argc, char* argv[], char* envp[]) {
                 return 1;
             }
 
-            if (!cpuCollected || !boardCollected || !memoryCollected) {
+            if (!cpuRun.collected || !boardRun.collected ||
+                !memoryRun.collected) {
                 log("Ошибка сбора информации о ЦПУ, ОЗУ и материнской плате", logLevel::FATAL);
                 return 1;
             }

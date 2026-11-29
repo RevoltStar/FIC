@@ -390,6 +390,46 @@ def main():
             "g_nextStaticProofRetry" in daemon_source,
             "a failed static check must be retried with a bounded interval")
 
+    # A repeated static inventory run must reset the presence markers of the
+    # PREVIOUS run before it collects, so an old record (including the
+    # placeholder of a failed run) can never be read as a result of the new one.
+    run_source = read_text(root / "fic-dick" / "src" / "device" /
+                           "StaticInventoryRun.cpp")
+    run_header = read_text(root / "fic-dick" / "src" / "device" /
+                           "StaticInventoryRun.h")
+    require("clearSubsystemPresence" in run_source,
+            "the static inventory run must reset the previous presence")
+    require("presenceCleared" in run_header and "proven" in run_header,
+            "the static inventory run result must report reset and proof")
+    require("collected" in run_source and "proven" in run_source,
+            "the proof must be derived from the collection result")
+    db_header = read_text(root / "fic-common" / "fic-device-db" / "include" /
+                          "fic" / "device-db" / "DB.h")
+    require("clearSubsystemPresence" in db_header and
+            "clearSubsystemPresence" in db_source,
+            "the device database must expose the subsystem presence reset")
+    collector_main = read_text(root / "fic-dick" / "src" / "main.cpp")
+    require("run_static_subsystem_inventory" in collector_main,
+            "the collector must run each subsystem through the shared flow")
+    require(collector_main.find("run_static_subsystem_inventory(db, cic") <
+                collector_main.find("write_static_inventory_proof"),
+            "the presence reset must happen before the proof is published")
+
+    # The static proof watch must use the EXPLICIT pass result: a successful
+    # check that finds nothing carries no violation list at all.
+    require("device_static_check_pass_completed" in daemon_source,
+            "the proof watch must use the explicit pass result")
+    require('contains("missing")' not in daemon_source,
+            "the proof watch must not infer the pass result from a violation "
+            "list")
+
+    # The device journal accepts the incident event type the daemon writes, and
+    # never journals a fact that has no device record.
+    require("'unlock', 'incident'" in db_source,
+            "the device event journal schema must allow incident events")
+    require("device event not journalled" in daemon_source,
+            "a fact without a device record must not be journalled")
+
     # Configuration migration: only completely absent NEW policies are added.
     schema_source = read_text(
         root / "fic-common" / "fic-core" / "src" / "config" /

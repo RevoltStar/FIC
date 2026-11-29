@@ -159,17 +159,30 @@ public:
     };
     DeviceListResult getAllDevicesChecked();
 
-    // Minimal fault-injection seam for the checked inventory read, used ONLY
-    // by regression tests to prove the prepare/step failure paths without
-    // corrupting a real database. Production code must never set it. When the
-    // hook returns true for a stage ("prepare" or "step"), that stage is
-    // reported as failed.
+    // Minimal fault-injection seam for the checked inventory read and for the
+    // subsystem presence reset, used ONLY by regression tests to prove the
+    // failure paths without corrupting a real database. Production code must
+    // never set it. When the hook returns true for a stage ("prepare", "step"
+    // or "presence_reset"), that stage is reported as failed.
     void setInventoryFaultHookForTests(
         std::function<bool(const char* stage)> hook);
     std::vector<DeviceInfo> getDevicesByType(const std::string& device_type);
     std::vector<DeviceInfo> getChildDevices(int parent_id);
     std::vector<DeviceInfo> getDescendantDevices(int parent_id);
 
+    // Clears the CURRENT-BOOT presence marker of every device of one subsystem.
+    //
+    // The static collectors publish a per-boot proof and presence is expressed by
+    // `boot_id == current boot`. A repeated inventory run must therefore start
+    // from "nothing of this subsystem is present": a record written by a previous
+    // run (including a placeholder of a failed run) must never be read as a
+    // result of the new one. Only the presence marker is cleared - the historical
+    // row, its id, its attributes and the administrative rules are preserved, so
+    // a device found again keeps its identity and configuration.
+    bool clearSubsystemPresence(const std::string& subsystem);
+
+    // Clears the CURRENT-BOOT presence marker of one device (the same convention
+    // a disconnect uses).
     bool updateBootId(int device_id, const std::string& boot_id);
     DeviceInfo getDeviceByHashAndSubsystemAndParent(const std::string& device_hash,
                                                     const std::string& subsystem,
