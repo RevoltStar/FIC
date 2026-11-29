@@ -99,7 +99,7 @@ int main() {
             });
         return std::pair<int, std::vector<std::string>>(result, trace);
     };
-    for (const std::string& alias : {"GLOBAL", "global", "Global"}) {
+    for (const std::string alias : {"GLOBAL", "global", "Global"}) {
         require(packet(alias, "set_policy_value", "incident_response_mode",
                        "ACTIVE", true, "PASSIVE", true) ==
                     std::make_pair(1, std::vector<std::string>{"block", "write", "recompute"}),

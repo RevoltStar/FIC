@@ -30,7 +30,8 @@ using J=nlohmann::json;
 J value(const d::LaunchContract& c,const std::string& key) {return J::parse(c.at("launch."+key)).at("value");}
 std::chrono::milliseconds remaining(std::chrono::steady_clock::time_point deadline) {
     const auto ms=std::chrono::duration_cast<std::chrono::milliseconds>(deadline-std::chrono::steady_clock::now());
-    if(ms.count()<=0)fail("Ubuntu socket proof deadline exceeded",ActivationStatus::TimedOut);return ms;
+    if(ms.count()<=0)fail("Ubuntu socket proof deadline exceeded",ActivationStatus::TimedOut);
+    return ms;
 }
 std::string generator() {
     std::string error;const auto profile=fic::platform::makeBuildPlatformProfile();

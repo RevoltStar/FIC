@@ -711,7 +711,7 @@ void testSelectedProfile() {
                            profile.dac.modeAndOwnerObjects.end(),
                            [&](const auto& object) { return object.id == id; });
     };
-    for (const std::string& command : {"df", "chattr", "arp", "ip"}) {
+    for (const std::string command : {"df", "chattr", "arp", "ip"}) {
         require(hasLogicalObject(command),
                 "protected executable must be an independent logical object: " +
                     command);
@@ -727,7 +727,7 @@ void testSelectedProfile() {
                 "required DAC logical object is absent: " + id);
         return found->allowMissingVariant;
     };
-    for (const std::string& id : {"fstab", "group", "passwd", "shadow",
+    for (const std::string id : {"fstab", "group", "passwd", "shadow",
                                   "df", "chattr", "ip"}) {
         require(!allowMissingVariant(id),
                 "mandatory DAC object allows missing variant: " + id);
@@ -736,7 +736,7 @@ void testSelectedProfile() {
         profile.id == "debian-12" || profile.id == "debian-13";
     require(allowMissingVariant("sudoers") == debianSudoersOptional,
             "sudoers allow-missing capability does not match platform contract");
-    for (const std::string& id : {"hosts_allow", "hosts_deny", "securetty",
+    for (const std::string id : {"hosts_allow", "hosts_deny", "securetty",
                                   "arp"}) {
         require(allowMissingVariant(id),
                 "optional DAC object lacks allow-missing variant: " + id);
@@ -1660,6 +1660,42 @@ void testInvalidProfileIsRejected() {
             {{"shadow", 0640, 0640, true}, {"shadow", 0600, 0600, false}}}));
     require(!fic::platform::validatePlatformProfile(profile, error),
             "duplicate TCB credential file metadata must be rejected");
+
+    profile = fic::platform::makeBuildPlatformProfile();
+    profile.dac.modeAndOwnerObjects.push_back(
+        fic::platform::makeModeAndOwnerTcbObject(
+        "invalid_tcb", fic::platform::TcbCredentialStorageConfig{
+            "/etc/tcb", "root", "shadow", 0710, 0710, "auth", 02710, 02710,
+            {}}));
+    require(!fic::platform::validatePlatformProfile(profile, error),
+            "TCB credential tree without files must be rejected");
+
+    profile = fic::platform::makeBuildPlatformProfile();
+    profile.dac.modeAndOwnerObjects.push_back(
+        fic::platform::makeModeAndOwnerTcbObject(
+        "invalid_tcb", fic::platform::TcbCredentialStorageConfig{
+            "/etc/tcb", "root", "shadow", 0710, 0710, "auth", 02710, 02710,
+            {{"shadow", 0640, 0640, false}}}));
+    require(!fic::platform::validatePlatformProfile(profile, error),
+            "TCB credential tree without a required file must be rejected");
+
+    profile = fic::platform::makeBuildPlatformProfile();
+    profile.dac.modeAndOwnerObjects.push_back(
+        fic::platform::makeModeAndOwnerTcbObject(
+        "invalid_tcb", fic::platform::TcbCredentialStorageConfig{
+            "/etc/tcb", "root", "shadow", 0710, 0, "auth", 02710, 02710,
+            {{"shadow", 0640, 0640, true}}}));
+    require(!fic::platform::validatePlatformProfile(profile, error),
+            "TCB credential tree without system permissions must be rejected");
+
+    profile = fic::platform::makeBuildPlatformProfile();
+    profile.dac.modeAndOwnerObjects.push_back(
+        fic::platform::makeModeAndOwnerTcbObject(
+        "invalid_tcb", fic::platform::TcbCredentialStorageConfig{
+            "/etc/tcb", "root", "shadow", 0710, 0710, "auth", 02710, 02710,
+            {{"shadow", 0640, 0, true}}}));
+    require(!fic::platform::validatePlatformProfile(profile, error),
+            "TCB credential file without system permissions must be rejected");
 
     profile = fic::platform::makeBuildPlatformProfile();
     firstPathContract(profile).allowedFinalSymlinkTargets = {

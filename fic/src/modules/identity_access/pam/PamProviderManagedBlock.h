@@ -204,7 +204,7 @@ inline bool isCanonicalPamProviderEntryBody(const std::string& body) {
 // IN PLACE into a FIC-owned comment (the provider sees a comment; the exact
 // original bytes survive inside the file):
 //
-//   # FIC_PAM_SUPPRESS version=1 provider=<p> policy=<p> key=<k> \
+//   # FIC_PAM_SUPPRESS version=1 provider=<p> policy=<p> key=<k> \ (continued)
 //     mutation=<id> suppression=<sid> raw=<EXACT ORIGINAL PHYSICAL LINE>
 //
 // `raw=` is the LAST field delimiter; everything after it is the opaque

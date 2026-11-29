@@ -196,7 +196,7 @@ public:
     }
 
     bool verifyUserRuntimeGone(const LoginUser& user,
-                               std::string& diagnostic) override {
+                               std::string&) override {
         actions.push_back("verify-user-runtime:" + std::to_string(user.uid));
         return true;
     }

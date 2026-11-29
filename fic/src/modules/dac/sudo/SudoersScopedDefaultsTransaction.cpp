@@ -16,7 +16,7 @@ namespace fic::sudoers {
 namespace {
 
 // Offset of the 1-based physical line number inside a lines vector.
-std::size_t lineOffset(const std::vector<SudoPhysicalLine>& lines,
+std::size_t lineOffset(const std::vector<SudoPhysicalLine>&,
                        size_t lineNumber) {
     return lineNumber >= 1 ? lineNumber - 1 : 0;
 }

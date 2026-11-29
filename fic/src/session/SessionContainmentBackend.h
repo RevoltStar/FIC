@@ -57,8 +57,8 @@ struct LoginUser {
     bool userManagerRunning = false;
     // Backend-derived identity decision, not a claim from ListUsers alone.
     bool ordinary = false;
-    std::string objectPath;
-    std::string logindOwner;
+    std::string objectPath{};
+    std::string logindOwner{};
 };
 
 struct SessionInventoryResult {

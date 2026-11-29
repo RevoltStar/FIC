@@ -384,7 +384,7 @@ UndoRemovePamProviderManagedFlag flagUndo(const Harness& harness,
     return undo;
 }
 
-MutationRecord makeFlagRecord(const Harness& harness, std::uint64_t id,
+MutationRecord makeFlagRecord(const Harness&, std::uint64_t id,
                               const UndoRemovePamProviderManagedFlag& undo,
                               MutationStatus status) {
     MutationRecord record;

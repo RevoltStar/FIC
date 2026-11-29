@@ -61,13 +61,13 @@ struct IncidentSource {
     // Short detector name, e.g. "policy", "device", "administrator".
     std::string name;
     // Optional policy reference for policy-driven raises.
-    std::string policyModule;
-    std::string policySubmodule;
-    std::string policyName;
+    std::string policyModule{};
+    std::string policySubmodule{};
+    std::string policyName{};
     // Optional device identity for device-driven raises.
-    std::string deviceId;
+    std::string deviceId{};
     // Optional failure origin for policy-driven raises.
-    std::string failureOrigin;
+    std::string failureOrigin{};
 };
 
 struct IncidentResult {

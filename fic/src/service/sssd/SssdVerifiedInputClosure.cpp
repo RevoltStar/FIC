@@ -44,7 +44,8 @@ Source optionalEnvironment(const std::string& path,std::uint64_t& budget) {
     if(::fstatat(parent.get(),leaf.c_str(),&st,AT_SYMLINK_NOFOLLOW)==0)return readSource(path,ControlledPathKind::File,budget);
     if(errno!=ENOENT)unsupported("cannot prove optional absence");
     Source s;s.identity=d::identity(parent.get());if(s.identity.uid||(s.identity.mode&0022))unsupported("untrusted absence parent");
-    if(::fstat(parent.get(),&st))unsupported("absence parent stat");s.tree.attributes[""]=st;return s;
+    if(::fstat(parent.get(),&st))unsupported("absence parent stat");
+    s.tree.attributes[""]=st;return s;
 }
 std::map<std::string,Source> observe(const SssdLaunchReference& launch,const std::string& root,Deadline deadline) {
     remaining(deadline);std::uint64_t budget=8*1024*1024;std::map<std::string,Source> out;
@@ -147,7 +148,8 @@ std::string environmentReference(const std::string& path) {
     nlohmann::json out={{"present",s.present},{"mount",s.identity.mount}};
     const auto& st=s.tree.attributes.at("");out["metadata"]=nlohmann::json::array({st.st_dev,st.st_ino,st.st_uid,st.st_gid,st.st_mode,st.st_nlink,st.st_size,
         st.st_mtim.tv_sec,st.st_mtim.tv_nsec,st.st_ctim.tv_sec,st.st_ctim.tv_nsec});
-    if(s.present)out["digest"]=fic::core::ContentDigest::sha256Hex(s.tree.files.at(""));return out.dump();
+    if(s.present)out["digest"]=fic::core::ContentDigest::sha256Hex(s.tree.files.at(""));
+    return out.dump();
 }
 bool loadedSnippet(const std::string& name) {return !name.empty()&&name[0]!='.'&&name.size()>5&&name.substr(name.size()-5)==".conf"&&name.find('/')==name.npos;}
 IniProjection project(const std::vector<std::string>& order,const std::map<std::string,std::string>& bytes) {

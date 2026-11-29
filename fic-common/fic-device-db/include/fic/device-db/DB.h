@@ -35,8 +35,8 @@ struct DeviceCategoryPolicyState {
     std::string block_usb_storage = "disabled";
     std::string block_printers_scanners = "disabled";
     std::string block_optical_drives = "disabled";
-    std::map<std::string, std::int64_t> epochs;
-    std::map<std::string, std::vector<KnownDeviceIdentity>> known;
+    std::map<std::string, std::int64_t> epochs{};
+    std::map<std::string, std::vector<KnownDeviceIdentity>> known{};
 };
 
 class ExclusivePidLock;
@@ -45,18 +45,18 @@ enum class logLevel;
 // Структуры для данных устройств
 struct DeviceInfo {
     int id = -1;
-    std::string device_hash;
-    std::string devpath;
-    std::string subsystem;
-    std::string device_type;
+    std::string device_hash{};
+    std::string devpath{};
+    std::string subsystem{};
+    std::string device_type{};
     int parent_id = -1;
-    std::string control_level;
+    std::string control_level{};
     bool control_explicit = true;
     bool ignore_hierarchy = false;
-    std::string boot_id;
-    std::string created_at;
-    std::string last_event_at;
-    std::string notes;
+    std::string boot_id{};
+    std::string created_at{};
+    std::string last_event_at{};
+    std::string notes{};
     std::string children_control = "inherit";
 };
 

@@ -201,13 +201,6 @@ private:
     }
 };
 
-rollback::UndoAction grubUndo(const std::string& key,
-                              const std::string& appliedValue) {
-    return rollback::UndoAction{
-        rollback::MutationBackend::Grub,
-        rollback::UndoRemoveGrubManagedSetting{key, appliedValue}};
-}
-
 rollback::MutationRecord preparedGrubRecord(
     const PolicyRef& policy,
     const std::string& key,

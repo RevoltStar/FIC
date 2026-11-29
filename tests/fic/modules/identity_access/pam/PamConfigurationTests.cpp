@@ -912,7 +912,7 @@ void testMalformedOptionFileFlagFailsWithoutWrite() {
 
 void createPwqualityGraph(
     const TempDirectory& temp,
-    const TestPamPlatformConfig& platform,
+    const TestPamPlatformConfig&,
     const std::string& service,
     const std::string& arguments = "") {
     writeFile(
@@ -1774,7 +1774,7 @@ void testPamSucceedIfTrustedBypassMustMatchExactRule() {
                     temp.path() / "pam.d/gdm-password",
             "exact passwordless acceptance evidence is incomplete");
 
-    for (const std::string& control : {"required", "optional"}) {
+    for (const std::string control : {"required", "optional"}) {
         (void)verify(
             "gdm-password",
             stack("auth " + control +
@@ -1790,7 +1790,7 @@ void testPamSucceedIfTrustedBypassMustMatchExactRule() {
                 "non-sufficient passwordless rule was trusted: " + control);
     }
 
-    for (const std::string& untrusted : {
+    for (const std::string untrusted : {
              "auth sufficient pam_succeed_if.so user ingroup wheel",
              "auth sufficient pam_succeed_if.so user ingroup other-group",
              "auth sufficient pam_succeed_if.so quiet user ingroup nopasswdlogin",

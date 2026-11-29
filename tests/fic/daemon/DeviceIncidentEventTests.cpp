@@ -64,7 +64,7 @@ private:
     fs::path root_;
 };
 
-DeviceMissingReaction resolveWith(const TempConfigDir& dir) {
+DeviceMissingReaction resolveWith(const TempConfigDir&) {
     // The production policy class, reading the SAME configuration layout the
     // daemon uses: the runtime config dir was pointed at the temp directory
     // once, and each scenario rewrites DC.conf in place before resolving.

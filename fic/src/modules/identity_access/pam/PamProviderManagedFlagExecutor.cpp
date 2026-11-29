@@ -41,13 +41,6 @@ const UndoRemovePamProviderManagedFlag* flagPayload(
         &record.undo.payload);
 }
 
-PamProviderBlockPlacementRequest contractToPlacement(
-    PamProviderBlockPlacementContract contract) {
-    return contract == PamProviderBlockPlacementContract::Beginning
-        ? PamProviderBlockPlacementRequest::Beginning
-        : PamProviderBlockPlacementRequest::End;
-}
-
 PamProviderBlockPlacementContract placementToContract(
     PamProviderBlockPlacementRequest request) {
     return request == PamProviderBlockPlacementRequest::Beginning

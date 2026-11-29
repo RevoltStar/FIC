@@ -59,7 +59,7 @@ void testParser(const fs::path& r) {
         "optimal allow-missing rejected");
     require(!t.validate("first=system_or_not_exists"),"forbidden allow-missing accepted");
     require(!t.validate("first=minimum_or_not_exists"),"missing base profile accepted");
-    for (const std::string& invalid : {"system_or_not_exist","_system_or_not_exists",
+    for (const std::string invalid : {"system_or_not_exist","_system_or_not_exists",
                                       "system_or_not_exists_extra"})
         require(!t.validate("second="+invalid),"malformed presence suffix accepted");
     const std::string stored=t.postProcessingValue("second=system\nfirst=strict");

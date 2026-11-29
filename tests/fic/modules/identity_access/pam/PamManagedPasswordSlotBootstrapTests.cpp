@@ -274,7 +274,7 @@ const char* kPasswordStateClean = "# no FIC or distro profiles selected\n";
 fic::platform::PlatformExecutableResolver resolver() {
     return fic::platform::PlatformExecutableResolver(
         fic::platform::PlatformExecutables{},
-        {.enforceTrustedOwnership = false});
+        {false});
 }
 
 UndoDisablePamCapability qualityUndo() {

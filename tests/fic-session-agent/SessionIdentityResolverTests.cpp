@@ -268,7 +268,7 @@ void testTtyGraphicalInferenceIsFailClosed() {
     logind.sessions["tty2"] = {1000, "user", false, "tty"};
     std::string sessionId;
     std::string error;
-    for (const AgentSessionContext context : {
+    for (const AgentSessionContext& context : {
              AgentSessionContext{"tty", "", "", ""},
              AgentSessionContext{"tty", "", ":1", ""}}) {
         require(!resolve("", 1000, logind, sessionId, error, context),

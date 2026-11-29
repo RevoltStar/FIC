@@ -104,7 +104,7 @@ int main() {
     json invalid=status; invalid["unexpected_field"]="spoof";
     assert(should_audit_ipc_request(invalid,false));
     assert(should_audit_ipc_request(invalid,true));
-    for(const auto broken : {json(),json::array(),json{{"command",42}},json{{"command","incident_status"}},json{{"command","incident_status"},{"api_version","invalid"}}})
+    for(const auto& broken : {json(),json::array(),json{{"command",42}},json{{"command","incident_status"}},json{{"command","incident_status"},{"api_version","invalid"}}})
         assert(should_audit_ipc_request(broken,false));
     for(const auto command : {"boot_id","log_records","access_gate_status","prelogin_status"}) {
         assert(!should_audit_ipc_request({{"command",command}},false)); // Legacy exclusions unchanged.

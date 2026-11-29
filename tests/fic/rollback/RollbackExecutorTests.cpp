@@ -374,7 +374,7 @@ void replaceSudoFixture(const std::filesystem::path& path, const std::string& co
 // ---------------------------------------------------------------- tests -----
 
 void testEnrollmentMatrix() {
-    for (const std::string& name : {
+    for (const std::string name : {
              "user_home_base_directory", "user_create_home",
              "user_skeleton_directory", "user_default_shell",
              "user_create_private_group", "user_default_primary_group",
@@ -396,7 +396,7 @@ void testEnrollmentMatrix() {
                  "user_default_supplementary_groups"}, unsupportedGroups) ==
                 RollbackEnrollment::NotEnrolled,
             "unsupported supplementary route must be contextually not enrolled");
-    for (const std::string& name : {"enable_authentication_lockout",
+    for (const std::string name : {"enable_authentication_lockout",
                                     "enable_password_history",
                                     "enable_password_quality"}) {
         require(rollbackEnrollment({"IDENTITY_ACCESS", "PAM", name}) ==
@@ -524,7 +524,7 @@ void testEnrollmentMatrix() {
     // non-reverting NotEnrolled lifecycle (disable stops future chage
     // enforcement and preserves account aging state); an unknown future
     // PASSWORD_AGING policy must never silently inherit NotEnrolled.
-    for (const std::string& name : {"password_min_age_days",
+    for (const std::string name : {"password_min_age_days",
                                     "password_max_age_days",
                                     "password_expiration_warning_days",
                                     "regular_user_uid_min",
@@ -534,7 +534,7 @@ void testEnrollmentMatrix() {
                 "scalar PASSWORD_AGING policy must stay rollback-supported: " +
                     name);
     }
-    for (const std::string& name :
+    for (const std::string name :
          {"password_aging_apply_to_existing_accounts",
           "password_aging_enforce_for_root"}) {
         const PolicyRef policy{"IDENTITY_ACCESS", "PASSWORD_AGING", name};
@@ -943,7 +943,7 @@ void testPasswdqcContextualEnrollment() {
     quality.topology = fic::platform::PamTopologyStrategyKind::StaticVerifyOnly;
     quality.configPath = "/etc/passwdqc.conf";
     deps.pamPlatform.capabilities.push_back(quality);
-    for (const std::string& name : {"passwdqc_strength_thresholds",
+    for (const std::string name : {"passwdqc_strength_thresholds",
             "passwdqc_passphrase_words", "passwdqc_match_length",
             "passwdqc_similar_password", "passwdqc_retry_count",
             "password_quality_enforce_for_root"}) {
@@ -958,7 +958,7 @@ void testPasswdqcContextualEnrollment() {
 }
 
 void testFstabNonRevertingLifecycle() {
-    for (const std::string& name : {
+    for (const std::string name : {
              "fstab_tmp_profile",
              "fstab_var_tmp_profile",
              "fstab_dev_shm_profile",

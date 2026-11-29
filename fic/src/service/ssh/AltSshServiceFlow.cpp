@@ -45,13 +45,16 @@ bool banner(const std::string& text,std::chrono::steady_clock::time_point deadli
         pollfd p{fd.get(),events,0};return ::poll(&p,1,int(std::min<std::int64_t>(ms,500)))>0;
     };
     if(::connect(fd.get(),reinterpret_cast<sockaddr*>(&storage),length)&&errno!=EINPROGRESS)return false;
-    if(!wait(POLLOUT))return false;int error=0;socklen_t size=sizeof error;
+    if(!wait(POLLOUT))return false;
+    int error=0;socklen_t size=sizeof error;
     if(::getsockopt(fd.get(),SOL_SOCKET,SO_ERROR,&error,&size)||error)return false;
     std::string bytes;char buffer[128];
     while(bytes.size()<255) {
         if(!wait(POLLIN))return false;
         const auto n=::recv(fd.get(),buffer,sizeof buffer,0);
-        if(n<0&&(errno==EINTR||errno==EAGAIN))continue;if(n<=0)return false;bytes.append(buffer,n);
+        if(n<0&&(errno==EINTR||errno==EAGAIN))continue;
+        if(n<=0)return false;
+        bytes.append(buffer,n);
         if(bytes.find('\n')!=std::string::npos)return bytes.rfind("SSH-2.0-OpenSSH_",0)==0;
     }
     return false;

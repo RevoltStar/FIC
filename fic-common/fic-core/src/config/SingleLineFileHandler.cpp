@@ -33,11 +33,11 @@ bool SingleLineFileHandler::loadConfig() {
     return false;
 }
 
-std::string SingleLineFileHandler::getValue(const std::string& parameter) const {
+std::string SingleLineFileHandler::getValue(const std::string&) const {
     return current_line_;
 }
 
-bool SingleLineFileHandler::setValue(const std::string& parameter, const std::string& value) {
+bool SingleLineFileHandler::setValue(const std::string&, const std::string& value) {
     if (data_line_index_ == -1) {
         // Если не было строки с данными, добавляем новую в конец
         original_lines_.push_back(value);

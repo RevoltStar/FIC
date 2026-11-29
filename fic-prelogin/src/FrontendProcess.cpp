@@ -53,7 +53,11 @@ bool FrontendProcess::start(std::string& error) {
     struct stat info{};
     if(executable<0 || ::fstat(executable,&info)!=0 || !S_ISREG(info.st_mode) || info.st_uid!=0 ||
         (info.st_mode&06022) || !(info.st_mode&0001)) {
-        if(executable>=0)::close(executable);error="untrusted graphics executable";return false;
+        if(executable>=0) {
+            ::close(executable);
+        }
+        error="untrusted graphics executable";
+        return false;
     }
     int sockets[2];
     if(::socketpair(AF_UNIX,SOCK_SEQPACKET|SOCK_CLOEXEC|SOCK_NONBLOCK,0,sockets)!=0) {

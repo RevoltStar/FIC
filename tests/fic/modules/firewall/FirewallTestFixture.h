@@ -74,7 +74,8 @@ struct FakeNft {
                 require(!table.empty(), "fake: table deletion must target an existing table");
                 Json retained = Json::array();
                 for (const auto& current : next) {
-                    const auto& value = current.begin().value();
+                    const auto currentEntry = current.begin();
+                    const auto& value = currentEntry.value();
                     if (value.value(current.contains("table") ? "name" : "table", "") != table)
                         retained.push_back(current);
                 }
@@ -82,7 +83,8 @@ struct FakeNft {
             } else if ((op == "flush" || op == "delete") && kind == "chain") {
                 Json retained = Json::array();
                 for (const auto& current : next) {
-                    const auto& value = current.begin().value();
+                    const auto currentEntry = current.begin();
+                    const auto& value = currentEntry.value();
                     const bool inChain = value.value("family", "") == object.at("family") &&
                         value.value("table", "") == object.at("table") &&
                         ((current.contains("rule") && value.at("chain") == object.at("name")) ||

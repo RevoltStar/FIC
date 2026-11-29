@@ -49,7 +49,7 @@ struct FakeBackend {
         return writeOk;
     }
     bool callDbusMethod(const std::string&, const std::string&,
-                        const std::string&, const std::string& method,
+                        const std::string&, const std::string&,
                         std::string&) const {
         ++configureCalls;
         operations.push_back("configure");

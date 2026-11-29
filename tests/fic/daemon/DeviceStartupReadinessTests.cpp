@@ -26,7 +26,8 @@ struct Server {
             if(untrusted && (::setgid(65534)||::setuid(65534))) ::_exit(2);
             if(delay) std::this_thread::sleep_for(std::chrono::milliseconds(delay));
             int fd=::socket(AF_UNIX,SOCK_SEQPACKET|SOCK_CLOEXEC,0);sockaddr_un a{};a.sun_family=AF_UNIX;std::strncpy(a.sun_path,path.c_str(),sizeof(a.sun_path)-1);
-            if(::bind(fd,reinterpret_cast<sockaddr*>(&a),sizeof(a))||::listen(fd,16))::_exit(3);::chmod(path.c_str(),0666);
+            if(::bind(fd,reinterpret_cast<sockaddr*>(&a),sizeof(a))||::listen(fd,16))::_exit(3);
+            ::chmod(path.c_str(),0666);
             for(;;) {int c=::accept(fd,nullptr,nullptr);if(c<0)::_exit(4);char data[65536];if(::recv(c,data,sizeof data,0)>0) {
                 if(silent)std::this_thread::sleep_for(10s);
                 else {auto frame=fic::ipc::wire::responseFrame(reply,0,reply.size());::send(c,frame.data(),frame.size(),MSG_NOSIGNAL);}

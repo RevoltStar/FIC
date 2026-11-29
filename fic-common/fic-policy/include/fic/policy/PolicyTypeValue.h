@@ -12,10 +12,10 @@ using json = nlohmann::json;
 
 struct PolicyEditorSpec {
     std::string editor;
-    std::optional<int> min;
-    std::optional<int> max;
-    std::vector<std::string> possibleValues;
-    std::optional<std::string> textDelimiter;
+    std::optional<int> min{};
+    std::optional<int> max{};
+    std::vector<std::string> possibleValues{};
+    std::optional<std::string> textDelimiter{};
     std::string validator = "none";
 };
 

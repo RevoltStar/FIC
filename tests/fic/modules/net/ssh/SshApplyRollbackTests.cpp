@@ -218,7 +218,7 @@ public:
           runtime_(std::make_shared<FakeSshRuntime>()) {
         writeFile(tree.root / "bin" / "sshd", "#!/bin/sh\nexit 0\n");
         writeFile(tree.root / "bin" / "systemctl", "#!/bin/sh\nexit 0\n");
-        for (const std::string& name : {"sshd", "systemctl"}) {
+        for (const std::string name : {"sshd", "systemctl"}) {
             ::chmod((tree.root / "bin" / name).c_str(), 0755);
         }
         fic::platform::PlatformExecutables registry;
@@ -344,11 +344,6 @@ std::vector<std::string> splitLines(const std::string& content) {
         lines.push_back(line);
     }
     return lines;
-}
-
-bool markerOnlyFile(const std::filesystem::path& path) {
-    const std::string content = readFile(path);
-    return content.find("#@FIC_") == std::string::npos;
 }
 
 MutationId recordPreparedSsh(const PolicyRef& policy,
@@ -1418,7 +1413,8 @@ void testTypedTransactionFaultMatrix() {
             saved.installed=false;saved.durabilityConfirmed=false;saved.installedTargetState.reset();
         });
         if (fault=="writer-exception") AtomicFileWriter::setDirectoryFsyncHookForTests([&](const std::string& path){
-            if (path==tree.configPath().string()) throw std::runtime_error("writer result lost after rename");return true;
+            if (path==tree.configPath().string()) throw std::runtime_error("writer result lost after rename");
+            return true;
         });
         if (fault=="runtime-invalid") tree.runtime()->failTAfterCall=2;
         if (fault=="reload-unknown" || fault=="reload-fails-once") {

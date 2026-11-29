@@ -78,7 +78,8 @@ DomainScopeReference scopeProjection(const SssdInputReference& input,const IniPr
         do{auto end=text.find(',',pos);auto name=trim(text.substr(pos,end==text.npos?text.npos:end-pos));
             if(!validName(name)||!selectedFolded.insert(lower(name)).second)issue(SemanticStatus::InvalidInput,"sssd","domains","invalid/duplicate/ambiguous selected domain: "+name);
             else {out.selected.push_back(name);auto it=out.domains.find(name);if(it==out.domains.end())issue(SemanticStatus::InvalidInput,"domain/"+name,"domains","selected domain section missing or case differs");else it->second.selected=true;}
-            if(end==text.npos)break;pos=end+1;
+            if(end==text.npos)break;
+            pos=end+1;
         }while(pos<=text.size());
     }
     if(out.selected.empty())issue(SemanticStatus::UnsupportedConfiguration,"sssd","domains","no explicit selected static roots");
@@ -126,7 +127,8 @@ std::string inputFingerprint(const SssdInputReference& in){
          {"env",in.launch.environmentFingerprint},{"lookup",in.launch.unitLookupFingerprint},{"executables",in.launch.executables},
          {"consumers",in.consumers},{"order",in.order},{"negative",in.negativeDependencies},{"later",in.laterForeignSnippets}};
     for(const auto& [path,s]:in.sources){J x={{"present",s.present},{"identity",J::array({s.identity.mount,s.identity.device,s.identity.inode,s.identity.mode,s.identity.uid,s.identity.gid})},{"files",s.tree.files}};
-        for(const auto& [n,st]:s.tree.attributes)x["metadata"][n]=J::array({st.st_dev,st.st_ino,st.st_mode,st.st_uid,st.st_gid,st.st_size,st.st_nlink,st.st_mtim.tv_sec,st.st_mtim.tv_nsec,st.st_ctim.tv_sec,st.st_ctim.tv_nsec});j["sources"][path]=std::move(x);}
+        for(const auto& [n,st]:s.tree.attributes)x["metadata"][n]=J::array({st.st_dev,st.st_ino,st.st_mode,st.st_uid,st.st_gid,st.st_size,st.st_nlink,st.st_mtim.tv_sec,st.st_mtim.tv_nsec,st.st_ctim.tv_sec,st.st_ctim.tv_nsec});
+        j["sources"][path]=std::move(x);}
     j["profile"]={in.launch.profile.fragment,in.launch.profile.environment,in.launch.profile.user,in.launch.profile.group,in.launch.profile.pidFile,in.launch.profile.preCommands,in.launch.profile.unitSha256};
     j["activationLimit"]=in.launch.activationLimit;j["genericSupported"]=in.launch.genericActivationSupported;j["negativeGap"]=in.engineNeedsNegativeDependencySupport;
     for(const auto& [sec,keys]:in.ini)for(const auto& [key,v]:keys)j["ini"][sec][key]=J::array({v.value,v.source});

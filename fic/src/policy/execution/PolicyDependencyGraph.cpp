@@ -85,16 +85,16 @@ std::vector<PolicyRef> enabledRequiredDependents(
         if (policy == nullptr || !policy->isEnabled()) {
             continue;
         }
-        bool requires = false;
+        bool requiresDependency = false;
         for (const PolicyDependency& declared : policy->dependencies()) {
             if (declared.policy == dependency &&
                 declared.strength == PolicyDependencyStrength::Required &&
                 dependencyConditionMatches(*policy, declared.condition)) {
-                requires = true;
+                requiresDependency = true;
                 break;
             }
         }
-        if (requires) {
+        if (requiresDependency) {
             dependents.push_back(candidate);
         }
     }

@@ -12,7 +12,7 @@ namespace fic::daemon {
 struct PolicyMutationResult {
     bool ok = false;
     std::string detail;
-    std::optional<bool> saved, applied;
+    std::optional<bool> saved{}, applied{};
 
     static PolicyMutationResult success() { return {true, {}}; }
     static PolicyMutationResult failure(std::string detail) {

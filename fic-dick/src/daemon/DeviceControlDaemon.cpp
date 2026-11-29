@@ -600,16 +600,6 @@ PermanentViolationScan collect_missing_permanent_devices_checked(
     return scan;
 }
 
-std::vector<PermanentViolation> collect_missing_permanent_devices(DB& db,
-                                                                  const std::optional<std::vector<int>>& candidateIds = std::nullopt) {
-    const PermanentViolationScan scan =
-        collect_missing_permanent_devices_checked(db, candidateIds);
-    // The unchecked wrapper keeps the pre-existing contract for callers that
-    // have no retry state to protect; the security-critical path uses the
-    // checked variant.
-    return scan.violations;
-}
-
 // ---- Forbidden static hardware -------------------------------------------
 //
 // Static hardware (cpu/board/memory) is never deactivated by the device
@@ -1751,17 +1741,6 @@ std::string handle_client_packet(int clientFd, const std::string& requestText) {
 
 std::string get_device_socket_path_from_env() {
     return fic::ipc::endpoint_socket_path(fic::ipc::Endpoint::DeviceDaemon);
-}
-
-bool is_missing_device_socket_error(const json& response, const std::string& socketPath) {
-    const std::string message = response.value("message", "");
-    const std::string prefix = "connect(" + socketPath + ") failed: ";
-    if (message.rfind(prefix, 0) != 0) {
-        return false;
-    }
-
-    return message.find("No such file or directory", prefix.size()) != std::string::npos ||
-           message.find("Нет такого файла", prefix.size()) != std::string::npos;
 }
 
 std::string device_event_socket_path() {

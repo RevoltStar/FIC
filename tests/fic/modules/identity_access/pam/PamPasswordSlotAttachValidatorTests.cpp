@@ -260,7 +260,7 @@ const char* kPasswordStateClean = "# no FIC or distro profiles selected\n";
 fic::platform::PlatformExecutableResolver resolver() {
     return fic::platform::PlatformExecutableResolver(
         fic::platform::PlatformExecutables{},
-        {.enforceTrustedOwnership = false});
+        {false});
 }
 
 PamSlotAttachVerdict validate(const TestTree& tree,
@@ -427,8 +427,7 @@ void testReadOnlyOnPass(const TestTree& tree) {
 // seeded with clean Unbound provenance so the stale-journal gate does not
 // shadow the Rule G verdict.
 void testHistoryOnlyFails(const TestTree& tree) {
-    const std::uint64_t historyId =
-        seedHistoryJournal(tree.journalPath(), MutationStatus::Applied);
+    seedHistoryJournal(tree.journalPath(), MutationStatus::Applied);
     // Re-seed the history record into the FRESH Unbound journal so the
     // quality domain stays Unbound (stale-journal gate) while the history
     // pair remains journal-bound (ownership proof + Rule G verdict).

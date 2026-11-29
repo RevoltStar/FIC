@@ -52,10 +52,12 @@ std::map<std::string,std::vector<std::uint64_t>> kernelListeners() {
             if(++count>65536||line.size()>8192)fail("kernel listener observation bound");
             std::istringstream fields(line);std::vector<std::string> v;std::string token;
             while(fields>>token)v.push_back(token);
-            if(v.size()<10)fail("invalid kernel TCP record");if(v[3]!="0A")continue;
+            if(v.size()<10)fail("invalid kernel TCP record");
+            if(v[3]!="0A")continue;
             const auto colon=v[1].find(':');if(colon==std::string::npos)fail("invalid kernel endpoint");
             const auto hex=v[1].substr(0,colon);const unsigned words=family==AF_INET?1:4;
-            if(hex.size()!=words*8)fail("invalid kernel IP length");std::uint32_t raw[4]{};
+            if(hex.size()!=words*8)fail("invalid kernel IP length");
+            std::uint32_t raw[4]{};
             for(unsigned i=0;i<words;++i)raw[i]=std::stoul(hex.substr(i*8,8),nullptr,16);
             const auto ip=address(family,raw);const unsigned port=std::stoul(v[1].substr(colon+1),nullptr,16);
             result[encode({family,ip,port})].push_back(std::stoull(v[9]));
@@ -66,9 +68,11 @@ std::map<std::string,std::vector<std::uint64_t>> kernelListeners() {
 std::set<std::uint64_t> descriptors(unsigned pid) {
     std::set<std::uint64_t> result;unsigned count=0;
     for(const auto& entry:std::filesystem::directory_iterator("/proc/"+std::to_string(pid)+"/fd")) {
-        if(++count>8192)fail("descriptor observation bound");char text[128];
+        if(++count>8192)fail("descriptor observation bound");
+        char text[128];
         const auto size=::readlink(entry.path().c_str(),text,sizeof text);
-        if(size<0&&errno==ENOENT)continue;if(size<0||size==sizeof text)fail("descriptor identity unavailable");
+        if(size<0&&errno==ENOENT)continue;
+        if(size<0||size==sizeof text)fail("descriptor identity unavailable");
         const std::string link(text,size);
         if(link.rfind("socket:[",0)==0&&link.back()==']')result.insert(std::stoull(link.substr(8,link.size()-9)));
     }

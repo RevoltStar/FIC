@@ -127,9 +127,9 @@ struct Fixture {
             global.policies[{"OSS","DesktopEnvironment",name}][target.desktop]={true,verified,{"gnome"},verified?"":"global native proof failed"};
     }
 };
-const PolicyApplyResult& find(const PolicyApplySummary& summary,const std::string& name) {
+const PolicyApplyResult& find(const PolicyApplySummary& summary,const char* name) {
     for(const auto& result:summary.getResults())if(result.policyName==name)return result;
-    throw std::runtime_error("missing policy result: "+name);
+    throw std::runtime_error(std::string("missing policy result: ")+name);
 }
 // Delegate all physical work to production backends; inject drift only after
 // coordinator preflight to exercise the real release refusal path.
@@ -145,7 +145,8 @@ struct PhysicalBackend final : DesktopSystemBackend {
     }
     bool preflightJournaled(const DesktopGlobalConfigRequirements& r,fic::rollback::MutationJournal& j,std::string& e) override {return native->preflightJournaled(r,j,e);}
     bool reconcileJournaled(const DesktopGlobalConfigRequirements& r,fic::rollback::MutationJournal& j,std::string& e) override {
-        if(r.empty()&&beforeRelease)beforeRelease();return native->reconcileJournaled(r,j,e);
+        if(r.empty()&&beforeRelease)beforeRelease();
+        return native->reconcileJournaled(r,j,e);
     }
 };
 void releaseScenarios() {

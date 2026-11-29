@@ -206,7 +206,7 @@ MutationRollbackOutcome outcomeFromOperation(
 MutationRollbackOutcome undoSysctlSetting(
     const RollbackExecutorDeps& deps,
     const MutationRecord& record,
-    const UndoRemoveManagedSetting& undo) {
+    const UndoRemoveManagedSetting&) {
     SysctlConfigurationOptions options=deps.sysctlOptions?deps.sysctlOptions():SysctlConfigurationOptions{};
     std::string error;auto* journal=DaemonMutationJournal::instance().tryGet(error);
     if(!journal)return {record.id,record.resource,RollbackStatus::Failed,error};
@@ -630,8 +630,8 @@ MutationRollbackOutcome undoMutation(
             return undoSshManagedPolicy(deps, record, *sshPolicy);
         }
     }
-    if (const auto* userCreation = std::get_if<
-            UndoRemoveUserCreationManagedPolicy>(&record.undo.payload)) {
+    if (std::get_if<UndoRemoveUserCreationManagedPolicy>(
+            &record.undo.payload)) {
         if (record.undo.backend == MutationBackend::UserCreation) {
             MutationRollbackOutcome outcome;
             outcome.id = record.id;
@@ -662,8 +662,7 @@ MutationRollbackOutcome undoMutation(
             return outcome;
         }
     }
-    if (const auto* loginDefs = std::get_if<
-            UndoRemoveIdentityLoginDefsManagedPolicy>(
+    if (std::get_if<UndoRemoveIdentityLoginDefsManagedPolicy>(
             &record.undo.payload)) {
         if (record.undo.backend == MutationBackend::IdentityLoginDefs) {
             MutationRollbackOutcome outcome;
@@ -704,8 +703,7 @@ MutationRollbackOutcome undoMutation(
             return undoGrubSetting(deps, record, *grubSetting);
         }
     }
-    if (const auto* sssdSetting =
-            std::get_if<UndoRemoveSssdManagedSetting>(&record.undo.payload)) {
+    if (std::get_if<UndoRemoveSssdManagedSetting>(&record.undo.payload)) {
         if (record.undo.backend == MutationBackend::Sssd) {
             MutationRollbackOutcome outcome;
             outcome.id=record.id;outcome.resource=record.resource;outcome.status=RollbackStatus::Failed;

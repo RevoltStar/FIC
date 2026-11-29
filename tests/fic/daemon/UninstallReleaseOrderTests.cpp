@@ -14,7 +14,8 @@ int main(){try{
     // independent resource is still attempted, transitive prerequisites wait.
     std::map<std::string,bool> result;std::set<std::string> attempted;
     for(const auto& name:order){bool blocked=false;for(const auto& dependent:graph.at(name))blocked|=!result.at(dependent);
-        if(!blocked)attempted.insert(name);result[name]=!blocked&&name!="A";}
+        if(!blocked)attempted.insert(name);
+        result[name]=!blocked&&name!="A";}
     require(attempted==std::set<std::string>{"A","independent"},"failed dependent did not block prerequisites only");
     graph={{"shared",{"consumer1","consumer2"}},{"consumer1",{}},{"consumer2",{}}};
     require(fic::daemon::uninstallReleaseOrder(graph,order,error),"shared graph rejected");
@@ -25,7 +26,8 @@ int main(){try{
     require(pos("NET:SshEdit:ssh_port")>pos("NET:SshEdit:ssh_root_login")&&pos("NET:SshEdit:ssh_port")>pos("NET:SshEdit:ssh_use_pam"),"Port released before scalar owners");
     result.clear();attempted.clear();
     for(const auto& name:order){bool blocked=false;for(const auto& dependent:ssh.at(name))blocked|=!result.at(dependent);
-        if(!blocked)attempted.insert(name);result[name]=!blocked&&name!="NET:SshEdit:ssh_root_login";}
+        if(!blocked)attempted.insert(name);
+        result[name]=!blocked&&name!="NET:SshEdit:ssh_root_login";}
     require(!attempted.count("NET:SshEdit:ssh_port")&&attempted.count("unrelated"),"failed SSH scalar did not preserve Port/independent resources");
     const char* mfa="NET:SshEdit:ssh_mfa_required";
     const char* sssd="IDENTITY_ACCESS:SSSD:sssd_offline_credentials_expiration";
@@ -43,7 +45,8 @@ int main(){try{
             pos(mfa)<pos("PAM")&&pos(mfa)<pos(sssd),"MFA or Port release runs out of order");
     result.clear();attempted.clear();
     for(const auto& name:order){bool blocked=false;for(const auto& dependent:ssh.at(name))blocked|=!result.at(dependent);
-        if(!blocked)attempted.insert(name);result[name]=!blocked&&name!=mfa;}
+        if(!blocked)attempted.insert(name);
+        result[name]=!blocked&&name!=mfa;}
     require(attempted==std::set<std::string>{krb,mfa,"unrelated"},
             "failed MFA changed its required inputs or blocked unrelated resources");
     ssh.at("NET:SshEdit:ssh_root_login").insert("NET:SshEdit:ssh_port");

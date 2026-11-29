@@ -71,7 +71,8 @@ int main(int argc,char** argv) {
     UdevAccessReadiness check([&](const auto&,const auto& args,const ProcessOptions& options){
         ++calls;require(args==std::vector<std::string>({"control","--ping","--timeout=1"}));
         require(options.timeout==std::chrono::milliseconds(1250)&&options.clearEnvironment&&options.maxOutputBytes==4096);
-        if(throws)throw std::runtime_error("fixture");return result;
+        if(throws)throw std::runtime_error("fixture");
+        return result;
     },[&]{return now;});
     const auto initial=check.apply(allowed(),resolver);
     require(initial.loginAllowed&&calls==1,

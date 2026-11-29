@@ -80,7 +80,7 @@ std::filesystem::path InfoCollector::data_directory() const {
 /*Обрабатываем устройство*/
 bool InfoCollector::process_device(
         const std::string &device_type,
-        const std::filesystem::__cxx11::path &list_dir){
+        const std::filesystem::__cxx11::path &){
 
     this->log("Обрабатываем устройство типа " + device_type, logLevel::DEBUG);
     //Вычисляем хэш для текущего устройства

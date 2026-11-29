@@ -318,7 +318,7 @@ PamSlotAttachVerdict validate(const TestTree& tree,
     executableConfig.entries = {
         {fic::platform::ExecutableId::PamAuthUpdate, {pamAuthUpdate}}};
     const fic::platform::PlatformExecutableResolver resolver(
-        executableConfig, {.enforceTrustedOwnership = false});
+        executableConfig, {false});
     PamAuthUpdateTopologyManagerOptions options;
     options.stateDirectory = tree.stateDir();
     options.configDirectory = tree.root / "pam.d";

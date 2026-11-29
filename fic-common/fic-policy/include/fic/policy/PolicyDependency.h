@@ -44,7 +44,7 @@ struct PolicyDependencyCondition {
 struct PolicyDependency {
     PolicyRef policy;
     PolicyDependencyStrength strength = PolicyDependencyStrength::Required;
-    PolicyDependencyCondition condition;
+    PolicyDependencyCondition condition{};
 };
 
 PolicyDependencyCondition whenOwnerValueEquals(std::string value);

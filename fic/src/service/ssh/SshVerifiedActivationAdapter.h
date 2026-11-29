@@ -26,11 +26,11 @@ struct SshVerifiedActivationRequest {
     std::map<std::string, std::string> policies;
     // Operation-local expectations from the production caller. No journal or
     // ownership authority is inferred from these read-only observations.
-    std::map<std::string,std::string> expectedService;
+    std::map<std::string,std::string> expectedService{};
     // Optional authoritative enabled policy values. Only independently proven
     // compliant selections enter the receipt; they never gate this apply.
-    std::map<std::string,std::string> additionalPolicies;
-    std::map<std::string,std::string> observedMetadata;
+    std::map<std::string,std::string> additionalPolicies{};
+    std::map<std::string,std::string> observedMetadata{};
     SshActivationIntent intent=SshActivationIntent::SelectedPolicies;
     // Only multi-file Port release may restore a bounded, duplicate-free set.
     // SelectedPolicies and other policy callers keep the single-port contract.
@@ -45,7 +45,7 @@ struct SshVerifiedActivationRequest {
     };
     // Explicit caller authority. PAM paths and expected digests belong to the
     // same reference snapshot as SSH files and are never inferred from markers.
-    std::optional<MfaRequirement> mfa;
+    std::optional<MfaRequirement> mfa{};
 };
 struct SshMfaReference {
     SshVerifiedActivationRequest::MfaRequirement requirement;

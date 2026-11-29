@@ -26,7 +26,9 @@ bool nativeRuntimeAlias(const std::filesystem::path& path,std::string& error) {
         error="unsafe GDM runtime parent";return false;
     }
     if(::lstat("/var/run",&alias)!=0) {
-        if(errno==ENOENT)return true;error="cannot inspect GDM runtime alias";return false;
+        if(errno==ENOENT)return true;
+        error="cannot inspect GDM runtime alias";
+        return false;
     }
     if(S_ISDIR(alias.st_mode)&&alias.st_uid==0&&!(alias.st_mode&0022))return true;
     std::error_code ec;auto link=std::filesystem::read_symlink("/var/run",ec);
@@ -46,8 +48,9 @@ bool secureAncestors(const std::filesystem::path& path, std::string& error,bool 
             current=current.parent_path();continue;
         }
         if (::lstat(current.c_str(), &st) != 0 || !S_ISDIR(st.st_mode) || st.st_uid != 0 ||
-            (st.st_mode & 0022) && !(st.st_mode & S_ISVTX)) { error="unsafe/missing DM parent: " + current.string(); return false; }
-        if (current == current.root_path()) break; current=current.parent_path();
+            ((st.st_mode & 0022) && !(st.st_mode & S_ISVTX))) { error="unsafe/missing DM parent: " + current.string(); return false; }
+        if (current == current.root_path()) break;
+        current=current.parent_path();
     }
     return true;
 }
@@ -104,7 +107,9 @@ bool gdmFlags(const std::string& text, std::map<std::string,bool>& flags, std::s
     GKeyFile* key=g_key_file_new(); GError* failure=nullptr;
     if(!g_key_file_load_from_data(key,text.data(),text.size(),G_KEY_FILE_NONE,&failure)) {
         error="GDM native GKeyFile parse failed: " + std::string(failure?failure->message:"");
-        if(failure) g_error_free(failure); g_key_file_free(key); return false;
+        if(failure) g_error_free(failure);
+        g_key_file_free(key);
+        return false;
     }
     for(const auto* name:{"AutomaticLoginEnable","TimedLoginEnable"}) {
         if(!g_key_file_has_key(key,"daemon",name,nullptr)) continue;
@@ -338,7 +343,8 @@ bool DisplayManagerConfigTransaction::proveInputs(const Plan& p,std::string& err
             if(!S_ISDIR(st.st_mode)||st.st_uid!=0||(st.st_mode&0022)){error="unsafe changed DM source directory";return false;}
             std::vector<std::filesystem::path> current;std::error_code ec;
             for(std::filesystem::directory_iterator it(dir,ec),end;!ec&&it!=end;it.increment(ec)) {
-                if(p.manager=="LIGHTDM"&&it->path().extension()!=".conf")continue;current.push_back(it->path());
+                if(p.manager=="LIGHTDM"&&it->path().extension()!=".conf")continue;
+                current.push_back(it->path());
             }
             std::sort(current.begin(),current.end());if(ec||current!=names){error="DM source membership changed";return false;}
         }return true;

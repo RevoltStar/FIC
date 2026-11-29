@@ -55,7 +55,7 @@ struct PolicyApplyResult {
     std::string policyName;
     PolicyApplyStatus status;
     std::string message;
-    std::vector<PolicyDiagnostic> diagnostics;
+    std::vector<PolicyDiagnostic> diagnostics{};
     bool diagnosticsTruncated = false;
 
     // Present only when status == Failed.

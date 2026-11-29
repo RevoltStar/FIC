@@ -7,7 +7,7 @@
 #include "rollback/PamRollback.h"
 
 json altControlI5(const PlatformProfile& profile,
-    const PlatformExecutableResolver& executables, const fs::path& root) {
+    const PlatformExecutableResolver& executables, const fs::path&) {
     need(profile.id == "alt-p11" && fs::exists("/.dockerenv") && geteuid() == 0,
          "native disposable ALT root required");
     const auto& paths = fic::core::FicRuntimePaths::get();

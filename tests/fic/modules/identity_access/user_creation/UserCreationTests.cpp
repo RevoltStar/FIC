@@ -169,7 +169,7 @@ void testHandler(const fs::path& root) {
                 (status.st_mode & 0777) == 0600,
             "existing mode was not preserved");
 
-    for (const std::string& malformed : {
+    for (const std::string malformed : {
              "HOME\n", "HOME=\n", "HOME=/home extra\n",
              " HOME=/home\n", "HOME =/home\n", "HOME= /home\n"}) {
         writeFile(path, malformed);
@@ -266,7 +266,7 @@ void testAdduserHandler(const fs::path& root) {
                 (status.st_mode & 0777) == 0600,
             "adduser config mode was not preserved");
 
-    for (const std::string& malformed : {
+    for (const std::string malformed : {
              "ADD_EXTRA_GROUPS 1\nEXTRA_GROUPS=\"audio\"\n",
              "ADD_EXTRA_GROUPS=1\nEXTRA_GROUPS=\"audio\n"}) {
         writeFile(path, malformed);

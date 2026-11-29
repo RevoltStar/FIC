@@ -24,7 +24,8 @@ std::string sha(const std::string& bytes){return fic::core::ContentDigest::sha25
 [[noreturn]] void refuse(const std::string& why){throw std::runtime_error("SSSD transaction: "+why);}
 std::chrono::milliseconds remaining(Deadline end) {
     const auto ms=std::chrono::duration_cast<std::chrono::milliseconds>(end-std::chrono::steady_clock::now());
-    if(ms.count()<=0||ms>std::chrono::minutes(5))refuse("deadline expired/outside bounded contract");return ms;
+    if(ms.count()<=0||ms>std::chrono::minutes(5))refuse("deadline expired/outside bounded contract");
+    return ms;
 }
 r::SssdImageWitness witness(const AtomicTargetState& s) {
     return {true,static_cast<std::uint64_t>(s.identity.device),s.identity.inode,static_cast<std::uint32_t>(s.mode&07777),s.owner,s.group,sha(s.content)};
@@ -39,7 +40,8 @@ std::optional<AtomicTargetState> physical() {
     if(directory.uid!=0||(directory.mode&0022))refuse("untrusted managed directory");
     struct stat st{};
     if(::fstatat(parent.get(),"zzzz-fic.conf",&st,AT_SYMLINK_NOFOLLOW)!=0) {
-        if(errno==ENOENT)return {};refuse("cannot prove managed file presence");
+        if(errno==ENOENT)return {};
+        refuse("cannot prove managed file presence");
     }
     AtomicTargetState s;std::string error;
     if(!AtomicFileWriter::captureTargetState(file,s,&error))refuse(error);
@@ -83,7 +85,8 @@ Ownership ownership(r::MutationJournal& journal,const SssdInputReference& input,
         if(!release&&p->current.scope!=detail_i4::scopeIdentity(domainScope(input)))refuse("domain/provider scope changed; no automatic scope migration");
         if(j::sequence(*p)>out.sequence){out.sequence=j::sequence(*p);out.image=j::publication(*p);}
         for(const auto& a:p->current.assignments) {
-            if(!unique.insert({a.section,a.key}).second)refuse("duplicate owned section/key");out.all.push_back(a);
+            if(!unique.insert({a.section,a.key}).second)refuse("duplicate owned section/key");
+            out.all.push_back(a);
         }
     }
     std::sort(out.all.begin(),out.all.end(),[](const auto& a,const auto& b){return std::tie(a.section,a.key)<std::tie(b.section,b.key);});
@@ -148,7 +151,8 @@ AdministrativeProof administrativeProof(PolicyRegistry& registry,const PolicyRef
         SemanticValue semantic;
         if(parameter==SssdManagedParameter::CacheCredentials) {if(*value!="true")refuse("invalid fixed cache value");semantic=true;}
         else {unsigned days=0;const auto parsed=std::from_chars(value->data(),value->data()+value->size(),days);
-            if(value->empty()||parsed.ec!=std::errc{}||parsed.ptr!=value->data()+value->size()||days>3650)refuse("invalid remaining SSSD Days");semantic=Days{days};}
+            if(value->empty()||parsed.ec!=std::errc{}||parsed.ptr!=value->data()+value->size()||days>3650)refuse("invalid remaining SSSD Days");
+            semantic=Days{days};}
         const auto assignments=detail_i4::targetAssignments(domainScope(input),parameter,semantic);
         out.required.insert(out.required.end(),assignments.begin(),assignments.end());
         out.requiredByPolicy.emplace(ref.policyName,assignments);
@@ -561,7 +565,8 @@ SssdReleaseResult performRelease(r::MutationJournal& journal,const SssdReleaseRe
         t.phase=r::SssdTransitionPhase::Published;if(!advance())return out;checkpoint("published");
         if(!out.durable)return out;
         t.phase=r::SssdTransitionPhase::DurablePublished;t.publicationDurable=true;
-        if(!advance())return out;checkpoint("durable-published");
+        if(!advance())return out;
+        checkpoint("durable-published");
         serviceProof();
         const auto target=detail_i1::snapshotGraph(launch,request.deadline);graphAfter(input,target,installed,true);
         auto expected=expectations(out.surviving);const auto cfg=effectiveConfiguration(target);
@@ -584,13 +589,15 @@ SssdReleaseResult performRelease(r::MutationJournal& journal,const SssdReleaseRe
             release.serviceAfter=serviceProof();release.offlineVerified=true;out.offlineVerified=true;
             t.p=true;t.clean=residualMounts().empty();t.phase=r::SssdTransitionPhase::OfflineVerified;
             release.releasedGraphFingerprint=inputFingerprint(target);
-            if(!advance())return out;checkpoint("released-offline");
+            if(!advance())return out;
+            checkpoint("released-offline");
         } else {
             SssdVerifiedActivationRequest activation{target,domainScope(target),expected,remaining(request.deadline),SssdActivationIntent::ConfigurationRelease};
             nativeProof=detail_i3::nativePreflight(activation,cfg,request.deadline);
             const auto& native=*nativeProof;
             t.phase=r::SssdTransitionPhase::ActivationArmed;t.activationPossible=true;
-            if(!advance())return out;checkpoint("before-activation");
+            if(!advance())return out;
+            checkpoint("before-activation");
 #ifdef FIC_ACTIVATOR_TESTING
             if(tests&&tests->adapter)out.activation=detail_i3::activateForTests(activation,*tests->adapter);
             else
@@ -621,7 +628,8 @@ SssdReleaseResult performRelease(r::MutationJournal& journal,const SssdReleaseRe
             detail_i3::validateExpectations(effectiveConfiguration(final),expected);
             release.serviceAfter=sha(j::J(final.launch.contract).dump());release.releasedGraphFingerprint=inputFingerprint(final);
             t.phase=r::SssdTransitionPhase::RuntimeVerified;
-            if(!advance())return out;checkpoint("runtime-verified");
+            if(!advance())return out;
+            checkpoint("runtime-verified");
         }
         // Final P is separately bound to the exact persistent publication.
         std::string error;
@@ -711,7 +719,8 @@ SssdReleaseResult SssdTransactionCoordinator::release(const SssdReleaseRequest& 
 bool SssdTransactionCoordinator::provePolicyUnowned(const PolicyRef& policy,Deadline deadline,std::string& error,PolicyRegistry* disabledRegistry) {
     try {
         remaining(deadline);std::unique_lock<std::timed_mutex> lock(resourceMutex,std::defer_lock);
-        if(!lock.try_lock_until(deadline))refuse("shared resource busy");journalProof(journal_);
+        if(!lock.try_lock_until(deadline))refuse("shared resource busy");
+        journalProof(journal_);
         bool known=false;
         for(const auto parameter:{SssdManagedParameter::OfflineCredentialsExpiration,SssdManagedParameter::CacheCredentials,SssdManagedParameter::AccountCacheExpiration})
             known|=policy==detail_i4::policyIdentity(parameter);
@@ -751,7 +760,8 @@ bool SssdTransactionCoordinator::provePolicyUnowned(const PolicyRef& policy,Dead
 bool SssdTransactionCoordinator::acknowledgeDisable(const PolicyRef& policy,PolicyRegistry& registry,Deadline deadline,std::string& error) {
     try {
         remaining(deadline);std::unique_lock<std::timed_mutex> lock(resourceMutex,std::defer_lock);
-        if(!lock.try_lock_until(deadline))refuse("shared resource busy");journalProof(journal_);
+        if(!lock.try_lock_until(deadline))refuse("shared resource busy");
+        journalProof(journal_);
         std::optional<r::MutationRecord> releasing;
         for(const auto& record:journal_.records())if(record.isActive()&&record.undo.backend==r::MutationBackend::Sssd) {
             const auto* owned=std::get_if<r::SssdJournalOwnership>(&record.undo.payload);

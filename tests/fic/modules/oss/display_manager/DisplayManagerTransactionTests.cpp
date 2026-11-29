@@ -44,7 +44,7 @@ struct Fixture{
         config.lightDmConfigDirectories={root/"usr/share/lightdm/lightdm.conf.d",root/"etc/lightdm/lightdm.conf.d"};
         fs::create_directories(config.sddmConfigPath.parent_path());fs::create_directories(config.lightDmConfigPath.parent_path());fs::create_directories(config.gdmConfigCandidates[0].parent_path());
         std::string error;require(journal.initializeOrLoad(error),error);
-        backend=std::make_shared<DisplayManagerConfigTransaction>([this](ExecutableId id,const std::vector<std::string>& args){
+        backend=std::make_shared<DisplayManagerConfigTransaction>([this](ExecutableId id,const std::vector<std::string>&){
             ProcessResult r;r.started=true;r.exitCode=failNative?1:0;
             r.standardOutput=id==ExecutableId::PackageQuery?"installed 0.20.0\n":id==ExecutableId::Gdm?"GDM 43.0\n":"[Seat:*]\nA autologin-user=\nA autologin-guest=false\n";
             if(inspectHook){auto hook=std::move(inspectHook);inspectHook={};hook();}return r;

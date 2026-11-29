@@ -174,7 +174,7 @@ void FileHandler::trim(std::string& str, bool needMid) const{
         }
 }
 
-std::string FileHandler::getValue(const std::string& parameter) const {
+std::string FileHandler::getValue(const std::string&) const {
     return "";
 }
 

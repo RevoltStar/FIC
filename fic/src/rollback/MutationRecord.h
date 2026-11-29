@@ -79,7 +79,7 @@ struct SysctlSettingState {
 struct UndoRemoveManagedSetting {
     std::string key;          // managed key (canonical sysctl key, sudoers Defaults key)
     std::string appliedValue; // value/line FIC last applied; drift fingerprint
-    std::optional<SysctlSettingState> sysctl;
+    std::optional<SysctlSettingState> sysctl{};
 };
 
 // One global sudoers setting in a shared, exclusively created FIC container.
@@ -123,8 +123,8 @@ struct SshOwnedProjection {
     std::string value;
     std::vector<std::string> disabledIds;
     std::uint32_t ownershipVersion = 0; // 0: legacy ID-only, 1: creation-bound bodies
-    std::map<std::string,std::string> wrapperFingerprints;
-    SshIncludedWrappers includedWrappers; // versioned, creation-time per-path authority
+    std::map<std::string,std::string> wrapperFingerprints{};
+    SshIncludedWrappers includedWrappers{}; // versioned, creation-time per-path authority
 };
 struct SshPublicationProof {
     std::uint64_t device=0, inode=0;
@@ -189,10 +189,10 @@ struct UndoRemoveSshManagedPolicy {
     // reconstructed.
     std::vector<std::string> disabledMutationIds;
     std::uint32_t ownershipVersion=0;
-    std::map<std::string,std::string> wrapperFingerprints;
+    std::map<std::string,std::string> wrapperFingerprints{};
     std::uint64_t operationSequence=0;
-    std::optional<SshOwnershipTransition> transition;
-    SshIncludedWrappers includedWrappers;
+    std::optional<SshOwnershipTransition> transition{};
+    SshIncludedWrappers includedWrappers{};
 };
 inline SshOwnedProjection sshOwnedProjection(const UndoRemoveSshManagedPolicy& p) {
     return {p.appliedValue,p.disabledMutationIds,p.ownershipVersion,p.wrapperFingerprints,p.includedWrappers};
@@ -375,7 +375,7 @@ struct SssdOwnershipTransition {
 struct SssdJournalOwnership {
     SssdOwnedState current;
     std::optional<SssdOwnershipTransition> transition;
-    std::optional<SssdContainerWitness> container;
+    std::optional<SssdContainerWitness> container{};
 };
 
 // Kerberos reversible structured edit payload for a scalar relation of the
@@ -417,9 +417,9 @@ struct UndoDisablePamCapability {
     bool hadAppliedProvenance = false;
     // Persisted transaction identity for a strategy change. Recovery must
     // resolve this BEFORE consulting the possibly changed policy value.
-    std::optional<std::string> previousStrategy;
-    std::optional<std::string> targetStrategy;
-    std::string previousError;
+    std::optional<std::string> previousStrategy{};
+    std::optional<std::string> targetStrategy{};
+    std::string previousError{};
 };
 
 // Requested placement contract of the FIC managed block inside a shared

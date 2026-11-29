@@ -27,7 +27,7 @@ struct PamTopologyStatus {
     // Physical ownership witness carried by the managed artifact itself.
     // Empty for legacy/foreign topologies.  A journal Prepared record alone
     // never populates this field and therefore never proves ownership.
-    std::optional<std::uint64_t> ownershipMutationId;
+    std::optional<std::uint64_t> ownershipMutationId{};
 };
 
 class PamTopologyManager {

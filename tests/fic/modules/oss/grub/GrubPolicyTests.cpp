@@ -400,7 +400,7 @@ void testGrubConfigurationEditor(const fs::path& root) {
     size_t rebuildCalls = 0;
     const GrubCommandRunner runner =
         [&rebuildCalls](const std::string& executable,
-                        const std::vector<std::string>& arguments,
+                        const std::vector<std::string>&,
                         const ProcessOptions& options) {
             ++rebuildCalls;
             require(executable == "/test/grub-rebuild",

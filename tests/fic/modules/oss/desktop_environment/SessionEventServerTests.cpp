@@ -54,7 +54,7 @@ nlohmann::json readResponse(int client) {
     return nlohmann::json::parse(response, response + count);
 }
 
-nlohmann::json exchange(int serverFd, const std::string& path,
+nlohmann::json exchange(int, const std::string& path,
                         SessionEventServer& server, const nlohmann::json& request) {
     const int client = connectClient(path);
     const std::string text = request.dump();

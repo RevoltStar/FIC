@@ -53,8 +53,8 @@ struct PlatformExecutableSpec {
     ExecutableId id;
     std::vector<std::filesystem::path> candidates;
     bool required = true;
-    std::filesystem::path activeProviderSelector;
-    std::vector<ProviderExecutable> providerExecutables;
+    std::filesystem::path activeProviderSelector{};
+    std::vector<ProviderExecutable> providerExecutables{};
 };
 
 struct PlatformExecutables {
@@ -130,9 +130,9 @@ struct PamTrustedAuthenticationBypassRule {
     std::string module;
     PamTrustedAuthenticationBypassReason reason =
         PamTrustedAuthenticationBypassReason::AlreadyPrivilegedCaller;
-    std::string control;
-    std::vector<std::string> arguments;
-    std::optional<std::filesystem::path> source;
+    std::string control{};
+    std::vector<std::string> arguments{};
+    std::optional<std::filesystem::path> source{};
 };
 
 enum class PamTrustedAuthenticationExclusionReason {
@@ -152,11 +152,11 @@ struct PamTrustedAuthenticationExclusionRule {
     std::vector<std::string> arguments;
     std::optional<std::filesystem::path> source;
     // Optional placement contract used by a policy that manages this rule.
-    std::string insertBeforeIncludeTarget;
+    std::string insertBeforeIncludeTarget{};
     // Optional stronger control enforced by the hardening policy. Both the
     // distribution-native control above and this control are understood by
     // the CFG analyzer as the same typed subject exclusion.
-    std::string enforcedControl;
+    std::string enforcedControl{};
 };
 
 struct PamTrustedServiceAlias {
@@ -316,23 +316,23 @@ struct PamCapabilityConfig {
     std::filesystem::path configPath;
     PamTopologyStrategyKind topology =
         PamTopologyStrategyKind::StaticVerifyOnly;
-    std::filesystem::path topologyTarget;
-    std::optional<PamProviderConfigTopology> configTopology;
+    std::filesystem::path topologyTarget{};
+    std::optional<PamProviderConfigTopology> configTopology{};
     PamIdentitySubjectScope subjectScope =
         PamIdentitySubjectScope::AllPamSubjects;
     PamCapabilityConfigurationMode configurationMode =
         PamCapabilityConfigurationMode::ProviderConfigFile;
-    std::vector<PamManagedTopologyTarget> managedTopologyTargets;
-    std::vector<std::string> activationIdentifiers;
+    std::vector<PamManagedTopologyTarget> managedTopologyTargets{};
+    std::vector<std::string> activationIdentifiers{};
     // pam_faillock strategies this platform supports. Empty means the
     // capability has no strategy-aware integration (fixed topology).
-    std::vector<PamFaillockStrategy> supportedFaillockStrategies;
+    std::vector<PamFaillockStrategy> supportedFaillockStrategies{};
     PamFaillockStrategy defaultFaillockStrategy =
         PamFaillockStrategy::PreauthRequired;
     // Per-strategy activation recipes for topology managers that activate
     // a set of platform recipes (pam-auth-update profiles). Strategies
     // without a recipe cannot be activated on such platforms.
-    std::vector<PamFaillockStrategyActivation> strategyActivations;
+    std::vector<PamFaillockStrategyActivation> strategyActivations{};
     // Evidence-based FIC-managed module-argument support of this
     // capability on this platform (Step 6; meaningful for the pwhistory
     // module-arguments capability). Defaults to unsupported: the joint
@@ -517,8 +517,8 @@ struct ModeAndOwnerPathProfiles {
     // Fail closed when a future catalog entry omits this capability field.
     bool allowMissingVariant = false;
 
-    std::vector<std::filesystem::path> allowedFinalSymlinkTargets;
-    std::vector<ModeAndOwnerProviderProfileTarget> providerManagedFinalSymlinkTargets;
+    std::vector<std::filesystem::path> allowedFinalSymlinkTargets{};
+    std::vector<ModeAndOwnerProviderProfileTarget> providerManagedFinalSymlinkTargets{};
 };
 
 struct TcbCredentialFileRule {

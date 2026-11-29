@@ -37,13 +37,6 @@ void require(bool condition, const std::string& message) {
     }
 }
 
-void writeFile(const fs::path& path, const std::string& content) {
-    fs::create_directories(path.parent_path());
-    std::ofstream output(path, std::ios::binary | std::ios::trunc);
-    require(output.is_open(), "could not write " + path.string());
-    output << content;
-}
-
 std::string readFile(const fs::path& path) {
     std::ifstream input(path, std::ios::binary);
     require(input.is_open(), "could not read " + path.string());
@@ -188,7 +181,7 @@ std::vector<std::string> strategyIds(PamFaillockStrategy strategy) {
 // selection, rewrites the effective stack and the state database.
 ProcessResult runFakePamAuthUpdate(FakePamAuthUpdate& fake,
                                    const TestTree& tree,
-                                   const std::string& executable,
+                                   const std::string&,
                                    const std::vector<std::string>& arguments,
                                    const ProcessOptions&) {
     ++fake.calls;
@@ -226,7 +219,7 @@ ProcessResult runFakePamAuthUpdate(FakePamAuthUpdate& fake,
         }
     }
     if (enableIds.empty() && !disableIds.empty()) {
-        for (const std::string& type : {"auth", "account"}) {
+        for (const std::string type : {"auth", "account"}) {
             const fs::path path = tree.stateDir() / type;
             std::string prior = fs::exists(path) ? readFile(path) : "";
             std::istringstream lines(prior);
@@ -305,7 +298,7 @@ fic::platform::PlatformExecutableResolver fakeResolver(const TestTree& tree) {
     executableConfig.entries = {
         {fic::platform::ExecutableId::PamAuthUpdate, {pamAuthUpdate}}};
     return fic::platform::PlatformExecutableResolver(
-        executableConfig, {.enforceTrustedOwnership = false});
+        executableConfig, {false});
 }
 
 PamAuthUpdateTopologyManagerOptions makeOptions(
@@ -847,7 +840,7 @@ void testDisableOwnedSelectionsPreservesAdmin(const TestTree& tree) {
     std::string error;
     require(manager.enableStrategy(PamFaillockStrategy::PreauthRequired, error),
             error);
-    for (const std::string& type : {"auth", "account"}) {
+    for (const std::string type : {"auth", "account"}) {
         const fs::path path = tree.stateDir() / type;
         TestTree::writeFile(path, readFile(path) + "Module: admin-profile\n");
     }

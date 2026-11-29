@@ -250,8 +250,8 @@ void testSshMfaDisabledSkipsDependencyWithoutWarning() {
             "explicitly disabled MFA must not be executed by the planner");
     require(!hasResult(summary, mfa),
             "skipped conditional dependency must produce no MFA result");
-    const PolicyApplyResult& port =
-        result(summary, PolicyRef{"NET", "SshEdit", "ssh_port"});
+    const PolicyRef portRef{"NET", "SshEdit", "ssh_port"};
+    const PolicyApplyResult& port = result(summary, portRef);
     require(port.status == PolicyApplyStatus::Applied,
             "ssh_port must apply when MFA is explicitly disabled");
     for (const PolicyDiagnostic& diagnostic : port.diagnostics) {

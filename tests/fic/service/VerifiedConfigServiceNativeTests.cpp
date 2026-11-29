@@ -75,7 +75,8 @@ Json readConfiguration(const std::string& mode, bool alternate) {
                 (st.stx_mask & STATX_MNT_ID), "fixture statx actual FD");
         std::string content; char buffer[4096];
         while (true) { const auto n = ::read(held.back().get(), buffer, sizeof buffer); if (n < 0 && errno == EINTR) continue; require(n >= 0, "fixture read FD"); if (!n) break; content.append(buffer, n); }
-        if (i) combined += '|'; combined += content;
+        if (i) combined += '|';
+        combined += content;
         report["files"][configNames[i]] = {{"mount", st.stx_mnt_id}, {"inode", st.stx_ino}, {"sha256", digest(content)}};
     }
     report["digest"] = digest(combined);
@@ -397,7 +398,8 @@ void basicCases() {
     ro.checkpoint = [&](d::TestPhase phase, const std::string& path) {
         if (phase == d::TestPhase::SnapshotReadOnly) {
             const int fd = ::open((path + "/0").c_str(), O_WRONLY); const int error = errno;
-            if (fd >= 0) ::close(fd); require(fd < 0 && error == EROFS, "snapshot not superblock RO");
+            if (fd >= 0) ::close(fd);
+            require(fd < 0 && error == EROFS, "snapshot not superblock RO");
         }
     };
     require(activate(request(), ro).success(), "RO test activation"); clean(before); pass("actual write to snapshot fails EROFS");
@@ -465,7 +467,8 @@ void crossNamespaceCases() {
                 try {
                     auto unsupported = [&](const std::string& operation) {
                         const auto text = "SKIP " + operation + ": " + std::strerror(errno);
-                        if (writable) restoreRo(); sendPacket(childEnd.get(), text); ::_exit(77);
+                        if (writable) restoreRo();
+                        sendPacket(childEnd.get(), text); ::_exit(77);
                     };
                     if (::unshare(CLONE_NEWNS) || ::mount(nullptr, "/", nullptr, MS_REC|MS_PRIVATE, nullptr)) unsupported("alternate mount namespace");
                     if (method == "other_namespace_remount") {

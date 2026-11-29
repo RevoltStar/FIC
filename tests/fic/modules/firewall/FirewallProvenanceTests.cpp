@@ -221,7 +221,8 @@ void run(int scenario) {
         const auto ftp = f.tables().at("fic_block_ftp");
         Json retained = Json::array();
         for (const auto& item : f.nft.objects) {
-            const auto& value = item.begin().value();
+            const auto itemEntry = item.begin();
+            const auto& value = itemEntry.value();
             if (value.value(item.contains("table") ? "name" : "table", "") != "fic_block_ftp") retained.push_back(item);
         }
         f.nft.objects = retained;

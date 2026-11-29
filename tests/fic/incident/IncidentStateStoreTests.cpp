@@ -132,7 +132,7 @@ void testCorruptStateRetainsObjectProof(const TempDir& temp) {
     }
 
     // The only accepted spellings.
-    for (const std::string& content :
+    for (const std::string content :
          {"UNLOCKED\n", "SOFT\n", "STANDARD\n", "HARD\n", "ISOLATE\n"}) {
         writeState(path, content);
         require(store.read().provenance == IncidentStateStore::Provenance::Proven,

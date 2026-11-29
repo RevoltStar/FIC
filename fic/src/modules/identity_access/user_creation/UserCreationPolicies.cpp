@@ -9,7 +9,6 @@
 
 #include <cerrno>
 #include <set>
-#include <sstream>
 #include <sys/stat.h>
 #include <unistd.h>
 #include <utility>
@@ -126,26 +125,6 @@ bool parseLogicalGroupList(
     }
     groups.assign(unique.begin(), unique.end());
     return true;
-}
-
-bool parseNativeGroupList(
-    const std::string& value,
-    char delimiter,
-    std::vector<std::string>& groups) {
-    if (value.empty()) return false;
-    std::string logical;
-    if (delimiter == ' ') {
-        std::istringstream input(value);
-        std::string group;
-        while (input >> group) {
-            if (!logical.empty()) logical += ',';
-            logical += group;
-        }
-    } else {
-        logical = value;
-    }
-    if (logical.find_first_of(" \t\r\n") != std::string::npos) return false;
-    return parseLogicalGroupList(logical, groups) && !groups.empty();
 }
 
 std::string joinGroups(

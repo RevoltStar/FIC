@@ -157,7 +157,9 @@ inline bool validAssignments(const std::vector<SssdAssignment>& as,const std::st
     std::pair<std::string,std::string> last;bool haveLast=false;
     for(const auto& a:as) {
         auto key=std::make_pair(a.section,a.key);
-        if(haveLast&&key<=last)return false;last=key;haveLast=true;
+        if(haveLast&&key<=last)return false;
+        last=key;
+        haveLast=true;
         if(a.key=="offline_credentials_expiration") {
             if(policy!="sssd_offline_credentials_expiration"||a.section!="pam"||as.size()!=1)return false;
         } else {
@@ -227,12 +229,14 @@ inline bool validReleaseRecord(const MutationRecord& r,const SssdJournalOwnershi
     if((complete&&r.status!=MutationStatus::RolledBack)||(!complete&&r.status!=MutationStatus::Prepared))return fail();
     switch(t.phase) {
     case SssdTransitionPhase::Prepared:case SssdTransitionPhase::MutationArmed:
-        if(t.publication.present||t.publicationDurable||t.activationPossible||d.offlineVerified||t.a||t.b||t.c||t.p||t.clean||!t.runtimeFacts.empty())return fail();break;
+        if(t.publication.present||t.publicationDurable||t.activationPossible||d.offlineVerified||t.a||t.b||t.c||t.p||t.clean||!t.runtimeFacts.empty())return fail();
+        break;
     case SssdTransitionPhase::Published:case SssdTransitionPhase::DurablePublished:case SssdTransitionPhase::ActivationArmed:
     case SssdTransitionPhase::RuntimeVerified:case SssdTransitionPhase::OfflineVerified:
     case SssdTransitionPhase::ReleasedAwaitingDisable:case SssdTransitionPhase::Completed:
         if(t.publication.present==d.targetAbsent||(!d.targetAbsent&&t.publication.sha256!=t.targetSha256))return fail();
-        if(t.phase!=SssdTransitionPhase::Published&&!t.publicationDurable)return fail();break;
+        if(t.phase!=SssdTransitionPhase::Published&&!t.publicationDurable)return fail();
+        break;
     default:return fail();
     }
     const bool verified=t.phase==SssdTransitionPhase::RuntimeVerified||t.phase==SssdTransitionPhase::OfflineVerified||awaiting||complete;

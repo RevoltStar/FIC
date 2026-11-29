@@ -70,15 +70,6 @@ std::string neutral() {
     return PamManagedPasswordSlots::neutralBody();
 }
 
-bool activeNormal(
-    std::uint64_t id,
-    const ManagedPwhistorySlotOptions& options,
-    std::string& content,
-    std::string& error) {
-    return PamManagedPasswordSlots::renderActiveHistoryNormal(
-        id, options, content, error);
-}
-
 std::string activeNormal(
     std::uint64_t id,
     const ManagedPwhistorySlotOptions& options = {}) {
@@ -90,15 +81,6 @@ std::string activeNormal(
             "renderActiveHistoryNormal failed: " + error);
     }
     return content;
-}
-
-bool activeInitial(
-    std::uint64_t id,
-    const ManagedPwhistorySlotOptions& options,
-    std::string& content,
-    std::string& error) {
-    return PamManagedPasswordSlots::renderActiveHistoryInitial(
-        id, options, content, error);
 }
 
 std::string activeInitial(

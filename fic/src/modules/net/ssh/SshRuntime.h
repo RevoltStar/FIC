@@ -19,9 +19,9 @@ struct SshRuntimeOptions {
     // Exact configuration-affecting arguments from a proven sshd launch.
     // When set, test mode follows that launch instead of inventing -f.
     bool useLaunchArguments = false;
-    std::vector<std::string> launchArguments;
+    std::vector<std::string> launchArguments{};
     bool requireTrustedInputs = false;
-    std::optional<std::string> plannedMain;
+    std::optional<std::string> plannedMain{};
 };
 
 struct SshActivationResult {

@@ -573,7 +573,7 @@ bool mayPublishManagedActive(
 
 bool run_daemon_apply_all_pass(
     PolicyRegistry& policyRegistry,
-    DesktopGlobalConfigReconciler& desktopGlobalConfig,
+    DesktopGlobalConfigReconciler&,
     const fic::platform::PlatformProfile& platform,
     const fic::platform::PlatformExecutableResolver& executables,
     const std::string& reason,
@@ -852,7 +852,7 @@ bool validate_device_incident_event(
 json handle_request(json request,
                     const PeerCredentials& peer,
                     PolicyRegistry& policyRegistry,
-                    DesktopGlobalConfigReconciler& desktopGlobalConfig,
+                    DesktopGlobalConfigReconciler&,
                     const fic::platform::PlatformProfile& platform,
                     const fic::platform::PlatformExecutableResolver& executables,
                     fic::daemon::LogRecordsReader& logRecordsReader) {

@@ -744,7 +744,7 @@ bool gnomeSourceInventory(const GnomeSystemBackendOptions& options,
     const auto source = options.databaseRoot / (options.databaseName + ".d");
     if (!pathTraversableByOrdinaryUsers(source, options, error) ||
         !pathTraversableByOrdinaryUsers(source / "locks", options, error)) return false;
-    for (const std::string directory : {std::string(), std::string("locks")}) {
+    for (const std::string& directory : {std::string(), std::string("locks")}) {
         std::error_code ec;
         std::filesystem::directory_iterator iterator(source / directory, ec);
         if (ec) { error = "cannot enumerate GNOME source directory: " + ec.message(); return false; }
@@ -1057,7 +1057,7 @@ bool renderGnomeLayout(MutationJournal& journal, const GnomeSystemBackendOptions
         if (!captureGnomeFile(path, options, state, error)) return false;
         layout.before[path] = state; return true;
     };
-    for (const std::string relative : {std::string(), std::string("locks")}) {
+    for (const std::string& relative : {std::string(), std::string("locks")}) {
         const auto directory = source / relative;
         const std::string kind = relative.empty() ? "source-directory" : "locks-directory";
         bool missing = false;
@@ -1354,10 +1354,11 @@ bool releaseGnomeLayout(MutationJournal& journal, const GnomeSystemBackendOption
     bool sourceMissing = false; UniqueFd fd;
     if (!openDirectory(source, false, options, fd, error, DirectoryAccess::OrdinaryTraversal, &sourceMissing) && !sourceMissing) return false;
     if (!sourceMissing) {
-        for (const std::string relative : {std::string(), std::string("locks")}) {
+        for (const std::string& relative : {std::string(), std::string("locks")}) {
             bool missing = false;
             if (!openDirectory(source / relative, false, options, fd, error, DirectoryAccess::OrdinaryTraversal, &missing)) {
-                if (missing) continue; return false;
+                if (missing) continue;
+                return false;
             }
             std::error_code ec;
             for (std::filesystem::directory_iterator it(source / relative, ec), end; !ec && it != end; it.increment(ec)) {
@@ -1499,7 +1500,8 @@ bool releaseGnomeLayout(MutationJournal& journal, const GnomeSystemBackendOption
                 const auto& artifact = std::get<UndoOwnDesktopArtifact>(record.undo.payload);
                 bool parentMissing = false; UniqueFd parent;
                 if (!openDirectory(path.parent_path(), false, options, parent, error, DirectoryAccess::SecureOnly, &parentMissing)) {
-                    if (parentMissing) continue; return false;
+                    if (parentMissing) continue;
+                    return false;
                 }
                 const auto prefix = ".fic-de-stage." + std::to_string(record.id) + ".";
                 std::error_code ec;
@@ -1827,7 +1829,7 @@ bool GnomeSystemBackend::reconcileJournaled(const DesktopGlobalConfigRequirement
     };
     if (!proveFiles(inputs.files)) return false;
     auto published = inputs.files;
-    for (const std::string relative : {options_.keyfileName, "locks/" + options_.lockfileName}) {
+    for (const std::string& relative : {options_.keyfileName, "locks/" + options_.lockfileName}) {
         if (!proveFiles(published) || !casGnome(inputs.sourceDirectory / relative, published.at(relative),
                 targetFiles.at(relative).content, error)) return false;
         if (!captureGnomeFile(inputs.sourceDirectory / relative, options_, published.at(relative), error) ||

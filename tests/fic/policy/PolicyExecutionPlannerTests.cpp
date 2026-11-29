@@ -848,7 +848,7 @@ void testGraphValidation(const std::filesystem::path& root) {
         std::move(invalidAlwaysPayload),
         "Always dependency condition must not contain a value");
 
-    for (const auto strengths : {
+    for (const auto& strengths : {
              std::pair{PolicyDependencyStrength::Required,
                        PolicyDependencyStrength::Required},
              std::pair{PolicyDependencyStrength::Recommended,
@@ -1245,7 +1245,6 @@ void testFullRequiredDependencyMatrix() {
 // A disabled policy must never raise an incident, even when its result set
 // says otherwise, because only ENABLED policies react.
 void testDisabledPolicyDoesNotRaise() {
-    using VS = ::fic::core::ViolationSeverity;
     using IS = ::fic::core::IncidentSeverity;
 
     SeverityFixture fixture;

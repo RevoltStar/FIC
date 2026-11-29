@@ -937,23 +937,37 @@ bool validateModeAndOwnerCatalog(const DacPlatformConfig& config,
                         tcb.rootOwner.empty() || tcb.rootGroup.empty() ||
                         tcb.entryGroup.empty() || tcb.rootPermissions == 0 ||
                         (tcb.rootPermissions & ~07777U) != 0 ||
+                        tcb.rootSystemPermissions == 0 ||
+                        (tcb.rootSystemPermissions & ~07777U) != 0 ||
                         tcb.entryDirectoryPermissions == 0 ||
-                        (tcb.entryDirectoryPermissions & ~07777U) != 0) {
+                        (tcb.entryDirectoryPermissions & ~07777U) != 0 ||
+                        tcb.entryDirectorySystemPermissions == 0 ||
+                        (tcb.entryDirectorySystemPermissions & ~07777U) != 0 ||
+                        tcb.files.empty()) {
                         error = "DAC TCB profile contract is invalid: " +
                                 object.id;
                         return false;
                     }
                     std::set<std::string> names;
+                    bool hasRequiredFile = false;
                     for (const auto& file : tcb.files) {
                         if (file.name.empty() || file.name == "." ||
                             file.name == ".." || file.name.find('/') !=
                                 std::string::npos || file.permissions == 0 ||
                             (file.permissions & ~07777U) != 0 ||
+                            file.systemPermissions == 0 ||
+                            (file.systemPermissions & ~07777U) != 0 ||
                             !names.insert(file.name).second) {
                             error = "DAC TCB file contract is invalid: " +
                                     object.id;
                             return false;
                         }
+                        hasRequiredFile = hasRequiredFile || file.required;
+                    }
+                    if (!hasRequiredFile) {
+                        error = "DAC TCB profile has no required credential file: " +
+                                object.id;
+                        return false;
                     }
                 }
                 return !target.profiles.empty();
@@ -1001,49 +1015,6 @@ bool validateSecurePathDefault(const std::string& value, std::string& error) {
     return true;
 }
 
-bool validateTcbCredentialStorage(
-    const std::optional<TcbCredentialStorageConfig>& optionalConfig,
-    std::string& error) {
-    if (!optionalConfig) {
-        return true;
-    }
-    const TcbCredentialStorageConfig& config = *optionalConfig;
-    if (!validatePath(config.rootPath, "TCB credential root", error)) {
-        return false;
-    }
-    if (config.rootOwner.empty() || config.rootGroup.empty() ||
-        config.entryGroup.empty() || config.rootPermissions == 0 ||
-        (config.rootPermissions & ~07777U) != 0 ||
-        config.rootSystemPermissions == 0 ||
-        (config.rootSystemPermissions & ~07777U) != 0 ||
-        config.entryDirectoryPermissions == 0 ||
-        (config.entryDirectoryPermissions & ~07777U) != 0 ||
-        config.entryDirectorySystemPermissions == 0 ||
-        (config.entryDirectorySystemPermissions & ~07777U) != 0 ||
-        config.files.empty()) {
-        error = "invalid TCB credential storage metadata";
-        return false;
-    }
-    std::set<std::string> names;
-    bool hasRequiredFile = false;
-    for (const TcbCredentialFileRule& file : config.files) {
-        if (file.name.empty() || file.name == "." || file.name == ".." ||
-            file.name.find('/') != std::string::npos ||
-            file.permissions == 0 || (file.permissions & ~07777U) != 0 ||
-            file.systemPermissions == 0 ||
-            (file.systemPermissions & ~07777U) != 0 ||
-            !names.insert(file.name).second) {
-            error = "invalid TCB credential file metadata";
-            return false;
-        }
-        hasRequiredFile = hasRequiredFile || file.required;
-    }
-    if (!hasRequiredFile) {
-        error = "TCB credential storage has no required credential file";
-        return false;
-    }
-    return true;
-}
 
 } // namespace
 

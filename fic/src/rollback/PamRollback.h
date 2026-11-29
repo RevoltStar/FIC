@@ -37,10 +37,10 @@ struct PamRollbackOptions {
     };
     std::function<JointTransitionOutcome(
         bool qualityRequested, bool historyRequested, std::string& error)>
-        jointTransition;
+        jointTransition{};
     std::function<bool(
         bool& qualityRequested, bool& historyRequested, std::string& error)>
-        jointRequestedState;
+        jointRequestedState{};
 };
 
 enum class PamRollbackState { Released, AlreadyReleased, Conflict, Failed };

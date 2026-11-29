@@ -21,7 +21,7 @@ using process_executor_detail::ProcessPipeIo;
 
 void write_child_error(const std::string& message) {
     const std::string line = message + ": " + std::strerror(errno) + "\n";
-    auto res = ::write(STDERR_FILENO, line.data(), line.size());
+    (void)::write(STDERR_FILENO, line.data(), line.size());
 }
 
 int exec_verified_fd(int executableFd, char* const argv[], char* const envp[]) {

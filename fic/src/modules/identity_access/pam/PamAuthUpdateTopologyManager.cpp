@@ -649,7 +649,7 @@ bool PamAuthUpdateTopologyManager::enabledStateIdentifiers(
     std::set<std::string>& identifiers,
     std::string& error) const {
     identifiers.clear();
-    for (const std::string& type :
+    for (const std::string type :
          {"auth", "account", "password", "session",
           "session-noninteractive"}) {
         const std::filesystem::path path = stateDirectory() / type;

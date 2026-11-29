@@ -42,12 +42,6 @@ public:
 
     bool apply() override { return true; }
 };
-PolicyRef makeRef(const std::string& policy,
-                  const std::string& module = "TEST",
-                  const std::string& submodule = "test") {
-    return {module, submodule, policy};
-}
-
 PolicyList makePolicies() {
     PolicyList policies;
     policies.push_back(std::make_unique<TestPolicy>("DAC", "test", "sudo_timeout"));
@@ -140,7 +134,7 @@ int main() {
     }
 
     // Test 1: successful save of each of the five values.
-    for (const std::string& severity :
+    for (const std::string severity :
          {"NONE", "SOFT", "STANDARD", "HARD", "ISOLATE"}) {
         PolicyRegistry registry = buildRegistry();
         std::string err;

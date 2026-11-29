@@ -181,7 +181,7 @@ public:
         return true;
     }
     bool canEnableStrategy(
-        fic::platform::PamFaillockStrategy strategy,
+        fic::platform::PamFaillockStrategy,
         std::string& error) const override {
         ++state_->canEnableStrategyCalls;
         if (!state_->canEnableStrategyResult) {
@@ -590,7 +590,7 @@ void testPamJournalLifecycle(const std::filesystem::path& root,
 }
 
 void testJournalBoundPreparedPartialRecovery(
-    const std::filesystem::path& root,
+    const std::filesystem::path&,
     const fic::platform::PamPlatformConfig& platform) {
     auto state = std::make_shared<ManagerState>();
     state->journalBoundPhysicalOwnership = true;
@@ -1073,7 +1073,7 @@ void testExternalPwquality(const std::filesystem::path& root) {
     executableConfig.entries = {{fic::platform::ExecutableId::PamAuthUpdate,
                                  {executable}}};
     fic::platform::PlatformExecutableResolver resolver(
-        executableConfig, {.enforceTrustedOwnership = false});
+        executableConfig, {false});
     int writerCalls = 0;
     fic::identity::pam::PamAuthUpdateTopologyManagerOptions managerOptions;
     managerOptions.stateDirectory = qualityRoot / "var/lib/pam";
@@ -1576,7 +1576,7 @@ int main() {
             staticRoot / "passwdqc.conf",
             fic::platform::PamTopologyStrategyKind::StaticVerifyOnly}};
         fic::platform::PlatformExecutableResolver staticResolver(
-            {}, {.enforceTrustedOwnership = false});
+            {}, {false});
         PamCapabilityActivationPolicyOptions staticOptions;
         staticOptions.managerFactory =
             [&staticPlatform, &staticResolver](const auto& capability,
@@ -1622,7 +1622,7 @@ int main() {
             fic::platform::ExecutableId::PamAuthUpdate,
             {pamAuthUpdate}}};
         fic::platform::PlatformExecutableResolver resolver(
-            executableConfig, {.enforceTrustedOwnership = false});
+            executableConfig, {false});
         std::string observedExecutable;
         std::vector<std::string> observedArguments;
         bool observedClearEnvironment = false;

@@ -17,11 +17,11 @@ using FileManifest = std::map<std::string, std::string>;
 struct ControlledPath {
     std::filesystem::path path;
     ControlledPathKind kind = ControlledPathKind::File;
-    std::string sha256;       // File only
-    FileManifest manifest;   // Directory only
+    std::string sha256{};       // File only
+    FileManifest manifest{};   // Directory only
     // Exact non-root directory set for the closed SSSD full-parent snapshot.
     // Empty retains the existing inferred-directory contract for other profiles.
-    std::set<std::string> directories;
+    std::set<std::string> directories{};
 };
 struct ActivationRequest {
     std::vector<ControlledPath> paths;

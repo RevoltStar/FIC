@@ -642,7 +642,8 @@ bool sysctlSameBytesMetadata(const AtomicTargetState& a,const AtomicTargetState&
     return a.content==b.content&&a.mode==b.mode&&a.owner==b.owner&&a.group==b.group;
 }
 json sysctlSnapshot(const std::optional<AtomicTargetState>& state) {
-    if(!state)return nullptr;const auto& s=*state;
+    if(!state)return nullptr;
+    const auto& s=*state;
     return {{"device",s.identity.device},{"inode",s.identity.inode},{"mode",s.mode},{"owner",s.owner},{"group",s.group},{"content",s.content}};
 }
 bool readSysctlSnapshot(const json& j,std::optional<AtomicTargetState>& state,std::string& error) {

@@ -9,7 +9,7 @@ using Deadline = std::chrono::steady_clock::time_point;
 struct LaunchProfile {
     std::string platform, fragment, environment, user, group, pidFile;
     std::vector<std::vector<std::string>> preCommands;
-    std::string unitSha256;
+    std::string unitSha256{};
 };
 LaunchProfile launchProfile(const std::string& platform);
 void validateLaunchProfile(const detail::LaunchContract&, const LaunchProfile&);

@@ -172,7 +172,7 @@ PolicyEditorSpec PossibleListPolicyTypeValue::getEditorSpec() const {
 
 std::string PossibleListPolicyTypeValue::getPolicyRestrictionInfo() {
     std::string strConcat = "";
-    for(int i = 0; i < this->possibleList.size();i++){
+    for(std::size_t i = 0; i < this->possibleList.size();i++){
         strConcat += this->possibleList[i] + "\n";
     }
     return
@@ -273,7 +273,7 @@ PolicyEditorSpec MultiLineTextPolicyTypeValue::getEditorSpec() const {
     return spec;
 }
 
-bool MultiLineTextPolicyTypeValue::validate(const std::string& value) {
+bool MultiLineTextPolicyTypeValue::validate(const std::string&) {
     return true;
 }
 

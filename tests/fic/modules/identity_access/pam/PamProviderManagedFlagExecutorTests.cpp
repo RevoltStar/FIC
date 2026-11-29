@@ -70,17 +70,6 @@ bool contains(const std::string& haystack, const std::string& needle) {
     return haystack.find(needle) != std::string::npos;
 }
 
-std::size_t countOccurrences(const std::string& haystack,
-    const std::string& needle) {
-    std::size_t count = 0;
-    std::size_t from = 0;
-    while ((from = haystack.find(needle, from)) != std::string::npos) {
-        ++count;
-        ++from;
-    }
-    return count;
-}
-
 std::string replaceAll(std::string text, const std::string& from,
     const std::string& to) {
     std::size_t position = 0;

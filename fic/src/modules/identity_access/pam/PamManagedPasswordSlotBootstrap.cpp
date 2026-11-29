@@ -134,7 +134,7 @@ bool verifyCreatedSlot(const std::filesystem::path& path,
 
 } // namespace
 bool PamManagedPasswordSlotBootstrap::createAbsentSlot(
-    const ManagedPasswordSlotSpec& spec, const std::filesystem::path& path,
+    const ManagedPasswordSlotSpec&, const std::filesystem::path& path,
     PamManagedPasswordSlotBootstrapOutcome& outcome, std::string& error) {
     AtomicWriteOptions options;
     options.createIfMissing = true;

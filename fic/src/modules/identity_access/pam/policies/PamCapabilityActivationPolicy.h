@@ -19,6 +19,8 @@ inline const char* pamCapabilityActivationPolicyName(
         return "enable_password_history";
     case fic::platform::PamCapability::PasswordQuality:
         return "enable_password_quality";
+    case fic::platform::PamCapability::IncidentAccessGate:
+        break;
     }
     throw std::logic_error("unsupported PAM capability activation policy");
 }
