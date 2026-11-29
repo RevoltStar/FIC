@@ -60,7 +60,12 @@ public:
         text += "\nПерейти к системному DM: Enter или handoff\nПерезагрузить: reboot; выключить: poweroff\n";
         if (text != last_) {
             last_ = text;
-            (void)::write(output_, text.data(), text.size());
+            // The console write result is deliberately unused: the TTY is the
+            // best-effort diagnostic channel and a failure must not disturb the
+            // prelogin state machine. The explicit discard keeps the call free
+            // of -Wunused-result in fortified builds.
+            const auto written = ::write(output_, text.data(), text.size());
+            (void)written;
             // Full diagnostics go to the TTY above; D-Bus errors are journaled
             // once by the broker, independent of console/graphics rendering.
             if (observation.systemd.error.empty()) std::cout << text << std::flush;

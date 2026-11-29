@@ -87,8 +87,18 @@ void IncidentAuditModel::update(const QVector<IncidentAuditEvent>& events, quint
     } else { beginResetModel(); events_ = events; generation_ = generation; endResetModel(); }
 }
 void IncidentAuditFilter::setFilters(QString event, QString severity, QString source, QString search) {
+    // Qt 6.10 added endFilterChange() (and with it the begin/end pair that
+    // replaces the late-deprecated invalidateFilter()). Older Qt - including
+    // every distro this project packages for - only has invalidateFilter().
+#if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
+    beginFilterChange();
+#endif
     event_ = std::move(event); severity_ = std::move(severity); source_ = std::move(source); search_ = std::move(search);
+#if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
+    endFilterChange(); // Default Direction::Both matches invalidateFilter().
+#else
     invalidateFilter();
+#endif
 }
 bool IncidentAuditFilter::filterAcceptsRow(int row, const QModelIndex&) const {
     const auto* model = static_cast<const IncidentAuditModel*>(sourceModel());

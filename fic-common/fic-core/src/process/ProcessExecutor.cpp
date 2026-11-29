@@ -21,7 +21,12 @@ using process_executor_detail::ProcessPipeIo;
 
 void write_child_error(const std::string& message) {
     const std::string line = message + ": " + std::strerror(errno) + "\n";
-    (void)::write(STDERR_FILENO, line.data(), line.size());
+    // The result is deliberately unused: the child is about to _exit() and the
+    // parent's pipe read is the error channel. Assigning it and discarding the
+    // variable keeps the call itself warning-free under -Wunused-result (which
+    // fortified builds also apply to a plain `(void)write(...)` call).
+    const auto written = ::write(STDERR_FILENO, line.data(), line.size());
+    (void)written;
 }
 
 int exec_verified_fd(int executableFd, char* const argv[], char* const envp[]) {
