@@ -7,12 +7,24 @@
 #include <QEnterEvent>
 #include <QKeyEvent>
 #include <QPointer>
+#include <QPaintEvent>
+#include <QLayout>
+#include <QRegion>
 #include <stdexcept>
 #include <filesystem>
 #include <iostream>
 using namespace fic::prelogin;
 
 void require(bool ok, const char* detail) { if (!ok) throw std::runtime_error(detail); }
+class PaintRegionRecorder final : public QObject {
+public:
+ QRegion region;
+ bool eventFilter(QObject*, QEvent* event) override {
+  if(event->type()==QEvent::Paint)
+   region+=static_cast<QPaintEvent*>(event)->region();
+  return false;
+ }
+};
 int main(int argc,char** argv){
  QApplication app(argc,argv);
  // Каталог для визуальных снимков реальных виджетов (проверка дизайна).
@@ -145,6 +157,33 @@ int main(int argc,char** argv){
   if(resolution==QSize(1280,720)) shot(view,"resolution_1280x720");
   if(resolution==QSize(1536,1024)) shot(view,"resolution_1536x1024");
   if(resolution==QSize(1920,1080)) shot(view,"resolution_1920x1080");
+ }
+ // The card moves inside a stationary parent. Its shadow extends beyond both
+ // card rectangles, so both outer margins must enter the parent's dirty region.
+ {
+  QtPreLoginView view([](char){});
+  view.resize(1536,1024);view.show();app.processEvents();
+  auto* card=view.findChild<QWidget*>("card");
+  require(card,"shadow regression card missing");
+  PaintRegionRecorder paints;
+  view.installEventFilter(&paints);
+  const auto changeWidth=[&](int maximumWidth){
+   const QRect oldCard=card->geometry();
+   paints.region=QRegion();
+   card->setMaximumWidth(maximumWidth);
+   view.layout()->invalidate();
+   view.layout()->activate();
+   app.processEvents();
+   const QRect newCard=card->geometry();
+   require(newCard!=oldCard,"shadow regression card geometry did not change");
+   require(paints.region.contains(QPoint(oldCard.center().x(),oldCard.top()-5)),
+       "old shadow margin omitted from parent repaint");
+   require(paints.region.contains(QPoint(newCard.center().x(),newCard.top()-5)),
+       "new shadow margin omitted from parent repaint");
+  };
+  changeWidth(450);
+  changeWidth(1400);
+  view.removeEventFilter(&paints);
  }
  // Disabled-иконка повторяет состояние кнопки: в выключенной кнопке самый
  // тёмный пиксель зоны иконки значительно светлее, чем во включённой

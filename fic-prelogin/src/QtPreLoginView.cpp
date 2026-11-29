@@ -10,6 +10,7 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QResizeEvent>
+#include <QMoveEvent>
 #include <QKeyEvent>
 #include <map>
 #include <iostream>
@@ -17,6 +18,10 @@
 #include <string>
 namespace fic::prelogin {
 namespace {
+
+constexpr int kCardShadowLayers = 12;
+constexpr qreal kCardShadowPad = 1.7;
+constexpr qreal kCardShadowDrop = 2.2;
 
 // Синий щит FIC, отрисованный векторно (без внешних файлов и сети).
 class ShieldWidget final : public QWidget {
@@ -69,6 +74,30 @@ public:
         setAutoFillBackground(false);
     }
 protected:
+    static QRect shadowBounds(const QRect& card) {
+        // The outermost layer extends beyond the card in parent coordinates.
+        const qreal pad = kCardShadowLayers * kCardShadowPad;
+        return QRectF(card).adjusted(-pad, -pad * 0.55,
+                                     pad, kCardShadowLayers * kCardShadowDrop).toAlignedRect()
+            .adjusted(-2, -2, 2, 2); // Antialiasing fringe.
+    }
+    void invalidateShadow(const QRect& oldCard) {
+        if (auto* parent = parentWidget()) {
+            parent->update(QRegion(shadowBounds(oldCard)) |
+                           QRegion(shadowBounds(geometry())));
+        }
+    }
+    void moveEvent(QMoveEvent* event) override {
+        QWidget::moveEvent(event);
+        invalidateShadow(QRect(event->oldPos(), size()));
+    }
+    void resizeEvent(QResizeEvent* event) override {
+        QWidget::resizeEvent(event);
+        if (event->oldSize().isValid())
+            invalidateShadow(QRect(pos(), event->oldSize()));
+        else if (auto* parent = parentWidget())
+            parent->update(shadowBounds(geometry()));
+    }
     void paintEvent(QPaintEvent*) override {
         QPainter painter(this);
         painter.setRenderHint(QPainter::Antialiasing, true);
@@ -523,9 +552,9 @@ void QtPreLoginView::paintEvent(QPaintEvent* /*event*/) {
         QPainter painter(this);
         painter.setRenderHint(QPainter::Antialiasing, true);
         const QRectF base(card->geometry());
-        for (int layer = 12; layer >= 1; --layer) {
-            const qreal pad = layer * 1.7;
-            const qreal drop = layer * 2.2;
+        for (int layer = kCardShadowLayers; layer >= 1; --layer) {
+            const qreal pad = layer * kCardShadowPad;
+            const qreal drop = layer * kCardShadowDrop;
             painter.setPen(Qt::NoPen);
             painter.setBrush(QColor(96, 130, 165, 15 - layer));
             painter.drawRoundedRect(
