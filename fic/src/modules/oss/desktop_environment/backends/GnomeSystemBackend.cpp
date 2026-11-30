@@ -682,7 +682,12 @@ bool gnomeProjection(const std::string& text, const SettingDescription& setting,
         } else if (!lock && !line.empty() && line.front() == '[') {
             group = false;
         } else if (group) {
-            result.insertion = offset + size;
+            const auto next = offset + size;
+            // The creation marker belongs to the following section header.
+            if (lock || line.rfind("# FIC-DE-ARTIFACT ", 0) != 0 ||
+                next == text.size() || text[next] != '[') {
+                result.insertion = next;
+            }
             const bool matches = lock ? line == setting.path :
                 line.compare(0, std::strlen(setting.key) + 1,
                              std::string(setting.key) + "=") == 0;

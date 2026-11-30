@@ -134,9 +134,9 @@ void testEmptyRequirementsDoNothing() {
             "empty ordinary ensure acquired implicit release authority");
 }
 
-DesktopGlobalConfigRequirements journalRequirements(bool shared = false) {
+DesktopGlobalConfigRequirements journalRequirements(bool shared = false, unsigned seconds = 300) {
     DesktopGlobalConfigRequirements result;
-    for (const auto& [key, value] : requirements()) {
+    for (const auto& [key, value] : requirements(seconds)) {
         std::set<PolicyRef> owners{{"OSS", "DesktopEnvironment", "screenlock_timeout"}};
         if (shared) owners.insert({"OSS", "DesktopEnvironment", "disable_kde_lock_screen_media_controls"});
         result.emplace(key, GlobalDesktopConfigValue{value, owners});
@@ -391,10 +391,44 @@ void testJournaledVirginCreationAndContainerCleanup() {
     fic::rollback::MutationJournal journal(fixture.root / "mutations.json");
     std::string error; require(journal.initializeOrLoad(error), error);
     auto backend = fixture.backend();
-    require(backend.preflightJournaled(journalRequirements(), journal, error), error);
+    auto wanted = journalRequirements(false, 600);
+    const auto verify = [&](fic::rollback::MutationJournal& current, unsigned seconds) {
+        using namespace fic::rollback;
+        const bool verified = backend.preflightJournaled(wanted, current, error) &&
+                              backend.verifyManagedSettings(requirements(seconds), error);
+        require(verified, "GNOME post-apply verification: " + error);
+        const auto source = read(fixture.keyfile());
+        const auto locks = read(fixture.lockfile());
+        std::map<std::string, MutationId> ids;
+        for (const auto& record : current.records()) {
+            if (!record.isActive()) continue;
+            require(record.status == MutationStatus::Applied && ids.emplace(record.resource, record.id).second,
+                    "unexpected active GNOME record: " + record.resource);
+            if (const auto* scalar = std::get_if<UndoRestoreDesktopScalar>(&record.undo.payload)) {
+                const auto marker = "# FIC-DE " + std::to_string(record.id) + " " + record.resource;
+                require(source.find(marker + "/value\n" + scalar->appliedLine) != std::string::npos &&
+                        locks.find(marker + "/lock\n" + scalar->setting + "\n") != std::string::npos,
+                        "GNOME scalar/lock projection mismatch: " + record.resource);
+            }
+        }
+        for (const std::string group : {"lockdown", "screensaver", "session"}) {
+            const auto id = ids.at("GNOME/artifact/" + group + "-group");
+            require(source.find("# FIC-DE-ARTIFACT " + std::to_string(id) + " " + group +
+                    "-group\n[org/gnome/desktop/" + group + "]\n") != std::string::npos,
+                    "GNOME group marker is not adjacent: " + group);
+        }
+        require(ids.size() == 17 &&
+                read(fixture.commands.compiledPath) == FakeCommands::nativeBytes(fixture.keyfile().parent_path()),
+                "GNOME active record count or compiled model mismatch");
+        return ids;
+    };
+    require(backend.preflightJournaled(wanted, journal, error), error);
     require(!fs::exists(fixture.keyfile()) && !fs::exists(fixture.options.profilePath) && journal.records().empty(),
             "virgin GNOME preflight created protected resources");
-    require(backend.reconcileJournaled(journalRequirements(), journal, error), error);
+    require(backend.reconcileJournaled(wanted, journal, error), error);
+    const auto ids = verify(journal, 600);
+    require(backend.reconcileJournaled(wanted, journal, error), error);
+    require(verify(journal, 600) == ids, "GNOME repeated apply changed mutation IDs");
     require(fileMode(fixture.keyfile()) == 0644 && fileMode(fixture.keyfile().parent_path()) == 0755 &&
             fileMode(fixture.options.profilePath.parent_path()) == 0755,
             "GNOME creation inherited restrictive daemon umask");
@@ -403,11 +437,17 @@ void testJournaledVirginCreationAndContainerCleanup() {
             "GNOME creation provenance not materialized");
     fic::rollback::MutationJournal restarted(fixture.root / "mutations.json");
     require(restarted.initializeOrLoad(error), error);
+    require(backend.reconcileJournaled(wanted, restarted, error), error);
+    require(verify(restarted, 600) == ids, "GNOME apply after journal reload changed mutation IDs");
+    wanted = journalRequirements();
+    require(backend.reconcileJournaled(wanted, restarted, error), error);
+    require(verify(restarted, 300) == ids, "GNOME timeout change changed mutation IDs");
     require(backend.reconcileJournaled({}, restarted, error), error);
     require(!fs::exists(fixture.keyfile().parent_path()) && !fs::exists(fixture.commands.compiledPath) &&
             !fs::exists(fixture.options.profilePath), "last-owner release retained an empty created GNOME container");
     for (const auto& record : restarted.records()) require(!record.isActive(), "creation provenance still active after release");
-    require(backend.reconcileJournaled(journalRequirements(), restarted, error), error);
+    require(backend.reconcileJournaled(wanted, restarted, error), error);
+    require(verify(restarted, 300) != ids, "GNOME reapply reused resolved mutation IDs");
     const std::string foreignGroup = "[org/gnome/desktop/interface]\nclock-show-seconds=true\n";
     write(fixture.keyfile(), read(fixture.keyfile()) + foreignGroup);
     write(fixture.keyfile().parent_path() / "20-admin", "[org/gnome/desktop/interface]\nclock-show-date=true\n");
@@ -420,6 +460,28 @@ void testJournaledVirginCreationAndContainerCleanup() {
     require(!fs::exists(fixture.keyfile().parent_path() / "00-fic-ownership") &&
             read(fixture.options.profilePath).find("# FIC-DE-ARTIFACT") == std::string::npos,
             "foreign container retained FIC creation ownership instead of detaching");
+}
+
+void testJournaledMixedGroupsPreserveForeignText() {
+    Fixture fixture;
+    fixture.commands.nativeModel = true;
+    const std::string foreign = "# administrator\r\n[org/gnome/desktop/lockdown]\r\n"
+                                "# keep this comment\r\nforeign-key='keep'\r\n"
+                                "[org/gnome/desktop/interface]\nclock-show-date=true\n";
+    write(fixture.keyfile(), foreign);
+    fic::rollback::MutationJournal journal(fixture.root / "mutations.json");
+    std::string error; require(journal.initializeOrLoad(error), error);
+    auto backend = fixture.backend();
+    const auto wanted = journalRequirements();
+    require(backend.preflightJournaled(wanted, journal, error), error);
+    require(backend.reconcileJournaled(wanted, journal, error), error);
+    const bool verified = backend.preflightJournaled(wanted, journal, error) &&
+                          backend.verifyManagedSettings(requirements(), error);
+    require(verified, "GNOME mixed layout verification: " + error);
+    for (const auto& record : journal.records())
+        require(record.resource != "GNOME/artifact/lockdown-group", "GNOME claimed a foreign group");
+    require(backend.reconcileJournaled({}, journal, error), error);
+    require(read(fixture.keyfile()) == foreign, "GNOME mixed layout rollback changed foreign text");
 }
 
 void testJournaledSecurityPreflight() {
@@ -494,6 +556,7 @@ int main() {
         testJournaledAbsentKeyRefreshAndReleaseReenrollment();
         testJournaledPreflightRejectsTargetBeforeEnrollment();
         testJournaledVirginCreationAndContainerCleanup();
+        testJournaledMixedGroupsPreserveForeignText();
         testJournaledSecurityPreflight();
         testJournaledUnpublishedDirectoryCrashRecovery();
     } catch (const std::exception& error) {

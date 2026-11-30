@@ -128,14 +128,56 @@ int main() {
         fs::remove("/etc/dconf");
         fic::rollback::MutationJournal virgin("/tmp/fic-native-gnome-creation.json");
         require(virgin.initializeOrLoad(error), error);
+        wanted.at({"/org/gnome/desktop/session/idle-delay"}).value = "uint32 600";
+        for (auto& [key, value] : wanted) {
+            (void)key;
+            value.owners = {{"OSS", "DesktopEnvironment", "screenlock_timeout"}};
+        }
+        const auto verify = [&](fic::rollback::MutationJournal& journalToVerify) {
+            DesktopManagedSettings values;
+            for (const auto& [key, value] : wanted) values.emplace(key, value.value);
+            const bool verified = backend.preflightJournaled(wanted, journalToVerify, error) &&
+                                  backend.verifyManagedSettings(values, error);
+            require(verified, "native GNOME post-apply verification: " + error);
+            const auto rebuilt = ProcessExecutor::execute("/usr/bin/dconf",
+                {"compile", "/tmp/fic-native-gnome-recompiled", "/etc/dconf/db/fic.d"}, process);
+            require(rebuilt.success() && read("/tmp/fic-native-gnome-recompiled") == read("/etc/dconf/db/fic"),
+                    "native GNOME cache does not match source compilation");
+            for (const auto& [key, value] : values) {
+                const auto separator = key.setting.rfind('/');
+                auto schema = key.setting.substr(1, separator - 1);
+                for (auto& character : schema) if (character == '/') character = '.';
+                const auto name = key.setting.substr(separator + 1);
+                for (const auto* operation : {"get", "writable"}) {
+                    const auto actual = ProcessExecutor::execute("/usr/sbin/runuser",
+                        {"-u", "nobody", "--", "/usr/bin/gsettings", operation, schema, name}, process);
+                    const auto expected = std::string(operation) == "get" ? value : "false";
+                    require(actual.success() && actual.standardOutput == expected + "\n",
+                            "native unprivileged gsettings " + std::string(operation) + " " + key.setting +
+                            " expected " + expected + ", got " + actual.standardOutput + actual.standardError);
+                    std::cout << "nobody gsettings " << operation << " " << schema << " " << name
+                              << " = " << actual.standardOutput;
+                }
+            }
+        };
         require(backend.preflightJournaled(wanted, virgin, error), error);
         require(!fs::exists(source) && !fs::exists("/etc/dconf/profile/user") && virgin.records().empty(),
                 "native creation preflight mutated protected state");
         require(backend.reconcileJournaled(wanted, virgin, error), error);
+        verify(virgin);
         fic::rollback::MutationJournal creationRestart("/tmp/fic-native-gnome-creation.json");
         require(creationRestart.initializeOrLoad(error), error);
+        require(backend.reconcileJournaled(wanted, creationRestart, error), error);
+        verify(creationRestart);
+        wanted.at({"/org/gnome/desktop/session/idle-delay"}).value = "uint32 300";
+        require(backend.reconcileJournaled(wanted, creationRestart, error), error);
+        verify(creationRestart);
         require(backend.reconcileJournaled({}, creationRestart, error), error);
         require(!fs::exists("/etc/dconf"), "native created containers/parents not released");
+        require(backend.reconcileJournaled(wanted, creationRestart, error), error);
+        verify(creationRestart);
+        require(backend.reconcileJournaled({}, creationRestart, error), error);
+        require(!fs::exists("/etc/dconf"), "native reapplied containers/parents not released");
         std::cout << "PASS: native GNOME existing/created containers, shared owners, restart and release\n";
         return 0;
     } catch (const std::exception& error) {

@@ -243,6 +243,38 @@ FLY runtime and live KDE/XFCE sessions are NOT VERIFIED. The current checked
 image/package matrix and exact test results belong in HANDOFF; native package
 inspection is not live-session or package-manager erase proof.
 
+### Восстановление GNOME после смещения маркеров секций
+
+Если повторное применение `screenlock_timeout` останавливается с
+`GNOME group creation marker disappeared: screensaver-group`, проверьте
+`/etc/dconf/db/fic.d/99-fic.conf`. При дефекте версии с `521599b0` маркеры
+`screensaver-group` и `session-group` отделены от своих заголовков только
+строками FIC для параметров предыдущих секций. Повторный apply проверяет
+соседство перед записью. В штатном rollback backend сначала удаляет
+принадлежащие FIC пары «маркер параметра — значение» и их блокировки. После
+этого маркеры секций снова примыкают к заголовкам, и backend может удалить
+созданные им пустые секции и артефакты. Сторонние данные подлежат сохранению
+по обычному контракту release.
+
+Установите исправленную версию и сохраните согласованную резервную копию
+конфигурации dconf, MutationJournal и его файла `.initialized` при
+остановленных writers. Штатный путь восстановления для приведённого
+состояния при работающем daemon:
+
+1. Выполните `sudo fic-cli policy disable OSS screenlock_timeout`. Пока
+   политика отключена, FIC освобождает свои GNOME-настройки. Дождитесь
+   успешного освобождения. При ошибке сохраните диагностику и остановитесь.
+2. Выполните `sudo fic-cli policy enable OSS screenlock_timeout`, затем
+   `sudo fic-cli policy apply OSS screenlock_timeout`. Проверьте соседство
+   маркеров с заголовками и эффективные значения и блокировки четырёх ключей
+   через `gsettings get` и `gsettings writable` от обычного пользователя
+   с `DCONF_PROFILE=user`. Новый цикл владения получает новые mutation ID.
+
+Последовательность release → apply → verify проверена на уровне production
+backend на состоянии, созданном исходной версией с реальными записями
+журнала. При отсутствующих, дублирующихся или конфликтующих маркерах
+сохраните journal/witness и содержимое dconf для разбора диагностики.
+
 ## Display manager scope
 
 `controlled_display_managers` accepts SDDM, GDM and LIGHTDM. Configured intent
