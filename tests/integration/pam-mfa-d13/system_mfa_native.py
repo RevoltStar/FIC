@@ -315,12 +315,26 @@ def run_sssd(secret):
                 return "\n".join(lines) + "\n"
         raise RuntimeError("stock pam_sss.so line not found")
 
+    def optional_deny(text):
+        lines = text.splitlines()
+        replaced = 0
+        for index, line in enumerate(lines):
+            if "pam_deny.so" in line and "requisite" in line:
+                lines[index] = line.replace("requisite", "optional")
+                replaced += 1
+        if replaced != 1:
+            raise RuntimeError("primary requisite pam_deny.so line not found")
+        return "\n".join(lines) + "\n"
+
     mutations = [
         ("success=ignore", replaced_stock("[success=ignore default=ignore]",
                                           "use_first_pass")),
         ("missing use_first_pass", replaced_stock("[success=end default=ignore]", "")),
         ("duplicated pam_sss.so", common_released +
          "auth\t[success=end default=ignore]\tpam_sss.so use_first_pass\n"),
+        # The failure path must still hit a real fail-closed barrier before the
+        # priming permit; optional pam_deny.so would let a wrong password in.
+        ("optional pam_deny.so", optional_deny(common_released)),
     ]
     for name, mutated in mutations:
         Path("/etc/pam.d/common-auth").write_text(mutated)

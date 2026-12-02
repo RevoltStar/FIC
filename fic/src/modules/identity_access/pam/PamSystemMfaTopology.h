@@ -3,6 +3,7 @@
 
 #include "modules/identity_access/pam/PamControlFlowAnalyzer.h"
 
+#include <map>
 #include <optional>
 #include <string>
 #include <vector>
@@ -144,6 +145,25 @@ struct PamSystemMfaInspection {
 PamSystemMfaInspection inspectSystemMfa(const fic::platform::PlatformProfile& platform,
                                         const std::string& profileDirectory,
                                         const std::string& stateDirectory);
+
+// Read-only stock/derivative/effective-rule contract over already parsed
+// common-auth entries. The production verifiers, inspection, release proof and
+// the regression tests all use this single implementation.
+enum class PamSystemMfaSssdRouteKind {
+    None,
+    Stock,
+    Derivative,
+    Conflict
+};
+
+struct PamSystemMfaSssdRouteInspection {
+    PamSystemMfaSssdRouteKind route = PamSystemMfaSssdRouteKind::Conflict;
+    std::string detail;
+};
+
+PamSystemMfaSssdRouteInspection inspectSssdRouteContract(
+    const std::map<std::string, unsigned>& selection,
+    const std::vector<PamStackEntry>& entries);
 
 // Post-disable proof: no MFA profile is selected, common-auth has no MFA
 // rules (including the inline guard), and no FIC SSSD derivative remains.

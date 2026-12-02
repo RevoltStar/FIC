@@ -557,14 +557,24 @@ bool parseStockSuccessJump(const std::string& control, bool& endJump,
             if (success) return false;
             success = true;
             if (argument == "end") {
+                // Profile-level representation only. An effective
+                // /etc/pam.d/common-auth must carry the resolved numeric jump;
+                // isStockSssdRule() rejects this form there.
                 endJump = true;
                 continue;
             }
-            if (argument.empty() ||
-                !std::all_of(argument.begin(), argument.end(),
-                             [](unsigned char c) { return std::isdigit(c) != 0; }))
-                return false;
-            jump = static_cast<unsigned>(std::stoul(argument));
+            if (argument.empty()) return false;
+            unsigned long long value = 0;
+            for (const char c : argument) {
+                if (std::isdigit(static_cast<unsigned char>(c)) == 0) return false;
+                value = value * 10 + static_cast<unsigned>(c - '0');
+                // A jump beyond the stack is invalid anyway; cap the
+                // accumulation so malformed input cannot overflow.
+                if (value > 1000000ULL) return false;
+            }
+            // Linux-PAM resolves success=0 to ignore, never to a jump.
+            if (value == 0) return false;
+            jump = static_cast<unsigned>(value);
         } else if (key == "default") {
             if (defaultIgnore || argument != "ignore") return false;
             defaultIgnore = true;
@@ -583,11 +593,19 @@ bool isStockSssdRule(const PamRule& rule, std::size_t index,
     bool endJump = false;
     unsigned jump = 0;
     if (!parseStockSuccessJump(rule.control, endJump, jump)) return false;
-    if (endJump) return true;
+    // Effective common-auth must carry the numeric jump emitted by
+    // pam-auth-update; `end` is only the profile-level representation.
+    if (endJump) return false;
     const std::size_t target = index + 1 + jump;
     if (target >= entries.size() || entries[target].isSubstack() ||
-        entries[target].rule.module != "pam_permit.so")
+        entries[target].rule.module != "pam_permit.so" ||
+        compact(entries[target].rule.control) != "required")
         return false;
+    // Failure path: pam_sss.so default=ignore continues the stack, so a real
+    // fail-closed barrier must run before the permitting pam_permit. The
+    // Debian 13 stock barrier is exactly `requisite pam_deny.so`; optional/
+    // required deny and any unknown module are not admitted.
+    unsigned barriers = 0;
     for (std::size_t skipped = index + 1; skipped < target; ++skipped) {
         if (entries[skipped].isSubstack()) return false;
         if (entries[skipped].rule.includeKind != PamIncludeKind::None) {
@@ -602,12 +620,18 @@ bool isStockSssdRule(const PamRule& rule, std::size_t index,
                 return false;
             continue;
         }
-        const auto& module = entries[skipped].rule.module;
-        if (module != "pam_faillock.so" && module != "pam_deny.so" &&
-            module != "pam_sss.so")
-            return false;
+        const auto& skippedRule = entries[skipped].rule;
+        if (skippedRule.module == "pam_faillock.so" ||
+            skippedRule.module == "pam_sss.so")
+            continue;
+        if (skippedRule.module == "pam_deny.so" &&
+            compact(skippedRule.control) == "requisite") {
+            ++barriers;
+            continue;
+        }
+        return false;
     }
-    return true;
+    return barriers == 1;
 }
 
 SssdRouteInspection inspectSssdRoute(const std::map<std::string, unsigned>& selection,
@@ -678,6 +702,23 @@ SssdRouteInspection inspectSssdRoute(const std::map<std::string, unsigned>& sele
 }
 
 } // namespace
+
+PamSystemMfaSssdRouteInspection inspectSssdRouteContract(
+    const std::map<std::string, unsigned>& selection,
+    const std::vector<PamStackEntry>& entries) {
+    const SssdRouteInspection internal = inspectSssdRoute(selection, entries);
+    PamSystemMfaSssdRouteInspection result;
+    switch (internal.route) {
+    case SssdRoute::None: result.route = PamSystemMfaSssdRouteKind::None; break;
+    case SssdRoute::Stock: result.route = PamSystemMfaSssdRouteKind::Stock; break;
+    case SssdRoute::Derivative:
+        result.route = PamSystemMfaSssdRouteKind::Derivative; break;
+    case SssdRoute::Conflict:
+        result.route = PamSystemMfaSssdRouteKind::Conflict; break;
+    }
+    result.detail = internal.detail;
+    return result;
+}
 
 bool verifySystemMfaPackageProfiles(const std::string& profileDirectory,
                                     std::string& error) {

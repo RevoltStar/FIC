@@ -161,13 +161,16 @@ release:
 При release route Derivative запрещён; для derivative-домена требуется Stock.
 
 Stock control проверяется по **всей семантике control**, а не по подстрокам:
-принимается только `[success=end default=ignore]` (или его разрешённая
-pam-auth-update числовая форма, чей jump попадает на priming `pam_permit`) с
-единственным аргументом `use_first_pass`. `[success=ignore default=ignore]`,
+эффективный `/etc/pam.d/common-auth` обязан нести положительный числовой jump
+(форма `success=end` допустима только в profile-level
+`/usr/share/pam-configs/sss`), jump должен попадать на priming
+`required pam_permit.so`, а `success=0` отклоняется (Linux-PAM трактует его как
+`ignore`). `default=ignore` обязан привести к реальному fail-closed барьеру до
+permit: между sss и permit допускаются только известные FIC accounting hooks и
+ровно один `requisite pam_deny.so`. `optional`/`required pam_deny.so`,
 отсутствие `use_first_pass`, дублированный effective `pam_sss.so` и неизвестные
 действия control дают Conflict; такая topology не классифицируется как Stock и
-не признаётся release. Между stock-правилом и permit допускаются только
-известные FIC accounting hooks.
+не признаётся release. Штатный профиль Debian 13 не изменяется.
 
 ## Faillock proof
 
@@ -184,7 +187,10 @@ pam-auth-update числовая форма, чей jump попадает на p
   (включая дубликат из одного include-файла) отклоняются. Дополнительно на
   каждом пути считается число фактических исполнений authfail
   (`authfailExecutions`) и должно быть ровно одно; булевого `authfailReached`
-  недостаточно;
+  недостаточно. Отдельный regression-тест доказывает, что control
+  `[success=2 auth_err=1 default=ignore]` у Primary, перепрыгивающий единственный
+  authfail на пути неверного пароля, отклоняется именно по
+  `wrong primary password is not accounted exactly once by pam_faillock authfail`;
 * недостижимый `authfail`, дублированные `authfail`/`authsucc`/`preauth` —
   отказ;
 * `Authsucc`: каждый успешный путь обязан выполнить `authsucc`
@@ -212,28 +218,28 @@ pam-auth-update числовая форма, чей jump попадает на p
 
 ## Native Debian 13
 
-Доказательства: `docs/native-mfa-d13/final-followup2/` (без credentials/TOTP
+Доказательства: `docs/native-mfa-d13/final-followup3/` (без credentials/TOTP
 secrets).
 
 * реальный `pam-auth-update` (не ручной `common-auth`);
 * реальные `pam_unix`, `pam_faillock`, `pam_google_authenticator`, libpam;
 * production backend через `fic_system_mfa_core_driver`;
 * 3 faillock стратегии × **57 PASS, 0 FAIL, 1 SKIP**;
-* отдельный SSSD topology сценарий: **37 PASS, 0 FAIL, 0 SKIP** (stock `sss` →
+* отдельный SSSD topology сценарий: **40 PASS, 0 FAIL, 0 SKIP** (stock `sss` →
   derivative → stock, partial release, mutation-then-error, сторонний profile,
-  stock-control negatives, stock profile bytes);
+  stock-control negatives включая `optional pam_deny.so`, stock profile bytes);
 * подтверждены: apply/reapply/release/re-apply, tally (1 после неверного
   пароля; 0 после неверного OTP/отсутствия регистрации/provider error),
   lockout, empty-password guard (дифференциально), compensation, внешнее
   изменение `common-auth`, детерминированный сбой Applied-записи, SSSD release
   после частичной мутации, drift detection.
 
-SSSD stock profile: исходные байты `/usr/share/pam-configs/sss` сохраняются до
-первого FIC apply и сравниваются после обычного release, partial release и
-release с ошибкой после реальной мутации. Effective stock control проверяется
-отдельными negatives (`success=ignore`, отсутствие `use_first_pass`,
-дублированный `pam_sss.so`): verifier не классифицирует их как Stock, release
-absence не доказывается.
+SSSD failure path: подмена штатного `requisite pam_deny.so` на
+`optional pam_deny.so` в released `common-auth` приводит к тому, что inspection
+не признаёт topology отсутствующей, `release-absent` не доказывает отсутствие
+MFA, а active verifier завершается ошибкой; после восстановления байтов штатная
+topology снова принимается. Исходные байты stock profile сохраняются после
+обычного, partial и mutation-then-error release.
 
 Empty-password differential: пользователь сначала успешно входит с
 password+OTP (доказывает валидную TOTP-регистрацию), затем пароль удаляется.

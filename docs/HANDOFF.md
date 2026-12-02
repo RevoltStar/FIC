@@ -3,15 +3,14 @@
 ### Current base
 
 * branch `main`;
-* previous commit `2bf03bf7` (`fix(pam): complete Debian 13 system MFA PAM core`);
+* previous commit `aa1cfcf6` (`fix(pam): prove unique authfail and strict stock SSSD control`);
 * current follow-up is committed locally on top of it (not pushed).
 
 ### Current task
 
-Follow-up hardening of the Debian 13 system MFA PAM core: SSSD release proof,
-Authsucc/Preauth faillock proof, `--force`-free compensation, empty-password
-native differential, unified SSSD route contract, deterministic journal fault
-injection, dedicated SSSD native scenario.
+Follow-up: prove the stock SSSD failure path (real fail-closed barrier before the
+priming permit), reject `success=0`/effective `success=end`, and add a per-path
+`authfailExecutions` regression test.
 
 `IDENTITY_ACCESS/PAM/mfa_required` is **intentionally NOT registered** in the
 production policy registry until SSH integration, privileged unlock bridge,
@@ -45,30 +44,30 @@ grace window and alternative-route control are implemented.
 
 ### Completed
 
-* Three audit findings fixed: unique effective `authfail` (recursive count incl.
-  nested substacks + per-path `authfailExecutions`), strict whole-control stock
-  `pam_sss.so` contract (`success=end`/numeric landing + `default=ignore` +
-  `use_first_pass`, rejects `success=ignore`), native stock-profile bytes compare
-  against the original captured state.
-* Native Debian 13 (final-followup2): 3 strategies × 57 PASS / 0 FAIL / 1 SKIP;
-  SSSD scenario 37 PASS / 0 FAIL / 0 SKIP (incl. stock-control negatives and
-  stock bytes after ordinary/partial/error release).
-* Host: build OK; `pam_system_mfa_topology_tests`,
-  `pam_control_flow_analyzer_tests`, `rollback_executor_tests`,
-  `pam_packaging_static_checks` — 4/4 PASS.
+* Stock SSSD failure path proven: the effective control must carry a positive
+  numeric jump to the priming `required pam_permit.so`, `success=0` is rejected
+  (Linux-PAM treats it as ignore), effective `success=end` is rejected, and the
+  `default=ignore` failure path must hit exactly one `requisite pam_deny.so`
+  before the permit (`optional`/`required deny` are not admitted). Profile-level
+  `success=end` in `/usr/share/pam-configs/sss` remains valid and unchanged.
+* Per-path authfail regression: a Primary control
+  `[success=2 auth_err=1 default=ignore]` that skips the only authfail on a wrong
+  password is rejected by `authfailExecutions` with the existing diagnostic.
+* Native Debian 13 (final-followup3): 3 strategies × 57 PASS / 0 FAIL / 1 SKIP;
+  SSSD scenario 40 PASS / 0 FAIL / 0 SKIP (incl. `optional pam_deny.so` negative
+  and stock profile bytes after ordinary/partial/error release).
 
 ### Changed areas
 
-* `fic/src/modules/identity_access/pam/PamControlFlowAnalyzer.{h,cpp}`
-  (duplicate authfail detection, per-path execution count)
-* `fic/src/modules/identity_access/pam/PamSystemMfaTopology.cpp`
-  (recursive faillock counts, whole-control stock SSSD check)
+* `fic/src/modules/identity_access/pam/PamSystemMfaTopology.{h,cpp}`
+  (failure-path barrier, success=0/end rules, `inspectSssdRouteContract` shared
+  by production verifiers and tests)
 * `tests/fic/modules/identity_access/pam/PamSystemMfaTopologyTests.cpp`
-  (duplicate/nested authfail, valid-jump regression)
-* `tests/integration/pam-mfa-d13/system_mfa_native.py` (stock bytes, stock
-  control negatives)
+  (stock failure-path/strict-control and per-path authfail regressions)
+* `tests/integration/pam-mfa-d13/system_mfa_native.py` (`optional pam_deny.so`
+  negative)
 * `docs/system-mfa-d13.md`, `docs/HANDOFF.md`; evidence in
-  `docs/native-mfa-d13/final-followup2/`
+  `docs/native-mfa-d13/final-followup3/`
 
 ### Validation (actually executed)
 
@@ -79,8 +78,8 @@ grace window and alternative-route control are implemented.
   — 4/4 PASS.
 * Native container (real `pam-auth-update`, libpam, `pam_faillock`,
   `pam_google_authenticator`, `libpam-sss`): 3 strategies × 57 PASS / 0 FAIL /
-  1 SKIP; SSSD 37 PASS / 0 FAIL / 0 SKIP.
-* Evidence: `docs/native-mfa-d13/final-followup2/` (no credentials/TOTP secrets).
+  1 SKIP; SSSD 40 PASS / 0 FAIL / 0 SKIP.
+* Evidence: `docs/native-mfa-d13/final-followup3/` (no credentials/TOTP secrets).
 * `git diff --check` — clean.
 
 ### Remaining

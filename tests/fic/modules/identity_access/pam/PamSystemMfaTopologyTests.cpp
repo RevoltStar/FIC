@@ -415,6 +415,70 @@ bool accountRejects(const std::vector<std::string>& lines) {
         parseAccountStack(lines), testPlatform(), error);
 }
 
+pam::PamEffectiveStack stockRouteStack(const std::string& sssControl,
+                                       const std::string& denyControl) {
+    return parseStack({
+        "[success=3 default=ignore] pam_unix.so nullok try_first_pass",
+        sssControl + " pam_sss.so use_first_pass",
+        "[default=die] pam_faillock.so authfail",
+        denyControl + " pam_deny.so",
+        "required pam_permit.so",
+    });
+}
+
+pam::PamSystemMfaSssdRouteKind stockRouteKind(
+    const pam::PamEffectiveStack& stack,
+    const std::map<std::string, unsigned>& selection) {
+    return pam::inspectSssdRouteContract(selection, stack.entries).route;
+}
+
+void testSssdStockFailurePath() {
+    using Route = pam::PamSystemMfaSssdRouteKind;
+    const std::map<std::string, unsigned> stockSelection{{"sss", 1}};
+    const std::map<std::string, unsigned> derivativeSelection{{"fic-sss-failfast", 1}};
+
+    // Canonical Debian 13 stock route: sss default=ignore continues to the
+    // requisite deny (fail-closed) before the priming permit.
+    require(stockRouteKind(stockRouteStack("[success=2 default=ignore]", "requisite"),
+                           stockSelection) == Route::Stock,
+            "canonical stock SSSD route must be admitted");
+
+    // Linux-PAM resolves success=0 to ignore, never to a jump.
+    require(stockRouteKind(stockRouteStack("[success=0 default=ignore]", "requisite"),
+                           stockSelection) == Route::Conflict,
+            "success=0 must not be admitted as the stock SSSD route");
+    // `end` is only the profile-level form; effective common-auth must carry
+    // the resolved numeric jump.
+    require(stockRouteKind(stockRouteStack("[success=end default=ignore]", "requisite"),
+                           stockSelection) == Route::Conflict,
+            "success=end must not be admitted in the effective common-auth");
+    // An optional deny does not stop the failure path; the permit would then
+    // authenticate the wrong password.
+    require(stockRouteKind(stockRouteStack("[success=2 default=ignore]", "optional"),
+                           stockSelection) == Route::Conflict,
+            "optional pam_deny.so must not be admitted as the failure barrier");
+    // A required deny is a remembered failure, but it is not the admitted
+    // Debian 13 contract and is intentionally not extended here.
+    require(stockRouteKind(stockRouteStack("[success=2 default=ignore]", "required"),
+                           stockSelection) == Route::Conflict,
+            "required pam_deny.so is outside the admitted stock contract");
+
+    // The standard derivative control remains a valid active route.
+    require(stockRouteKind(
+                stockRouteStack(
+                    "[success=2 auth_err=ignore user_unknown=ignore default=die]",
+                    "requisite"),
+                derivativeSelection) == Route::Derivative,
+            "canonical FIC derivative route must be admitted");
+
+    // The profile-level stock body keeps the `end` form; the effective rule
+    // above must be the resolved numeric form.
+    require(std::string(pam::systemMfaStockSssdProfileContent())
+                    .find("[success=end default=ignore]\tpam_sss.so use_first_pass") !=
+                std::string::npos,
+            "stock profile must keep the profile-level success=end form");
+}
+
 void testAccountLockout() {
     require(accountProves({"required pam_faillock.so",
                            "[success=1 default=ignore] pam_unix.so",
@@ -526,6 +590,18 @@ void testFaillock() {
                         PamFaillockStrategy::Authsucc),
             "duplicated authsucc rules must fail closed");
 
+    // The only authfail can be skipped on the wrong-password path while the
+    // success jump remains valid: the proof must reject the missing per-path
+    // accounting (authfailExecutions), not a structural duplicate.
+    auto skippedAuthfail = preauthStack();
+    require(proves(skippedAuthfail, "login"), "base preauth topology must prove");
+    skippedAuthfail[4] =
+        "[success=2 auth_err=1 default=ignore] pam_unix.so nullok try_first_pass";
+    require(rejectsWith(skippedAuthfail, "login",
+                        "wrong primary password is not accounted exactly once",
+                        false, false, false, PamFaillockStrategy::PreauthRequired),
+            "a control that skips the only authfail on a wrong primary must be rejected");
+
     // The pam_faillock(8) alternative: sufficient authsucc followed by a
     // mandatory deny is semantically safe because a denial falls through to
     // the deny rule.
@@ -547,6 +623,7 @@ int main() {
         testSssdDerivative();
         testFaillock();
         testAccountLockout();
+        testSssdStockFailurePath();
     } catch (const std::exception& failure) {
         std::cerr << "FAIL: " << failure.what() << "\n";
         return 1;
