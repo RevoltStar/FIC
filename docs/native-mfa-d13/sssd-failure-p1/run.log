@@ -1,0 +1,290 @@
+$ userdel -r mfauser
+stderr: userdel: user 'mfauser' does not exist
+$ useradd -m -s /bin/bash mfauser
+$ userdel -r mfaempty
+stderr: userdel: user 'mfaempty' does not exist
+$ useradd -m -s /bin/bash mfaempty
+$ echo 'mfauser:Native-Mfa-Pass-2026' | chpasswd
+stderr: /var/cache/cracklib/cracklib_dict.pwd: No such file or directory
+BAD PASSWORD: The password fails the dictionary check - error loading dictionary
+$ echo 'mfaempty:Native-Mfa-Pass-2026' | chpasswd
+stderr: /var/cache/cracklib/cracklib_dict.pwd: No such file or directory
+BAD PASSWORD: The password fails the dictionary check - error loading dictionary
+$ pam-auth-update --disable fic-sss-failfast
+$ pam-auth-update --enable sss
+$ pam-auth-update --enable zzz-native-marker
+$ /build/tests/fic_system_mfa_core_driver install /src/packaging/deb preauth_required mfauser WU5VK4TW5NHFEVOZBRZLAXZB7ZVBFFZD
+pam-auth-update exit=0 error= stderr=
+pam-auth-update exit=0 error= stderr=
+INSTALLED strategy=preauth_required
+[PASS] install permanent FIC hooks and MFA profiles INSTALLED strategy=preauth_required
+$ /build/tests/fic_system_mfa_core_driver apply
+apply=1 error=
+stderr: [LOCK_DEBUG][12:07:50] PID 894: ExclusivePidLock created for: /run/fic/pam-provider-managed.lock
+[LOCK_DEBUG][12:07:50] PID 894: Attempting to acquire lock (nonBlocking=0)
+[LOCK_DEBUG][12:07:50] PID 894: Lock file opened, FD: 3
+[LOCK_DEBUG][12:07:50] PID 894: Calling flock with operation: 2
+[LOCK_DEBUG][12:07:50] PID 894: flock acquired successfully
+[LOCK_DEBUG][12:07:50] PID 894: Stored PID: 0, current PID: 894
+[LOCK_DEBUG][12:07:50] PID 894: No PID stored in lock file
+[LOCK_DEBUG][12:07:50] PID 894: Current PID written successfully
+[LOCK_DEBUG][12:07:50] PID 894: Lock acquired successfully
+[LOCK_DEBUG][12:07:50] PID 894: Releasing lock, PID: 894
+[LOCK_DEBUG][12:07:50] PID 894: Lock released successfully
+[LOCK_DEBUG][12:07:50] PID 894: ExclusivePidLock destroyed, PID: 894
+[PASS] SSSD apply publishes the derivative topology [LOCK_DEBUG][12:07:50] PID 894: ExclusivePidLock destroyed, PID: 894
+$ /build/tests/fic_system_mfa_core_driver inspect
+inspect=PRESENT derivative=1 detail=complete admitted system MFA topology
+$ /build/tests/fic_system_mfa_core_driver inspect
+inspect=PRESENT derivative=1 detail=complete admitted system MFA topology
+[PASS] SSSD active state is present PRESENT
+$ /build/tests/fic_system_mfa_core_driver verify
+verify=PRESENT error=
+$ /build/tests/fic_system_mfa_core_driver verify
+verify=PRESENT error=
+[PASS] SSSD full active verifier passes 
+[PASS] derivative selected and stock sss deselected Module: fic-faillock-hook-preauth
+include                     fic-faillock-preauth
+Module: fic-mfa-before
+[success=ignore auth_err=2 default=die] pam_succeed_if.so service in sddm:xrdp-sesman:tigervnc:vnc quiet
+[success=ignore default=die] pam_succeed_if.so user !~ */* quiet
+[success=ignore default=die] pam_google_authenticator.so user=root secret=/etc/security/fic-mfa/totp-${USER} noskewadj forward_pass
+Module: unix
+[success=end default=ignore]	pam_unix.so nullok try_first_pass
+Module: fic-sss-failfast
+[success=end auth_err=ignore user_unknown=ignore default=die]	pam_sss.so use_first_pass
+Module: fic-faillock-hook-authfail
+include                     fic-faillock-authfail
+Module: fic-mfa-empty-password-guard
+[success=ignore perm_denied=1 default=die] pam_localuser.so
+[success=ok default=die] pam_unix.so use_first_pass
+optional pam_deny.so
+Module: fic-mfa-after
+[success=2 auth_err=ignore default=die] pam_succeed_if.so service in sddm:xrdp-sesman:tigervnc:vnc quiet
+[success=ignore default=die] pam_succeed_if.so user !~ */* quiet
+[success=ok default=die] pam_google_authenticator.so user=root secret=/etc/security/fic-mfa/totp-${USER} noskewadj
+Module: fic-faillock-hook-authsucc
+include                     fic-faillock-authsucc
+Module: fic-empty-password-hook
+substack fic-empty-password
+[PASS] effective common-auth carries the fail-fast derivative 
+[PASS] third-party profile stays selected ['password', 'account', 'session', 'auth', 'session-noninteractive', 'seen']
+[PASS] third-party profile content is unchanged 
+$ /build/tests/fic_system_mfa_core_driver apply
+apply=1 error=
+stderr: [LOCK_DEBUG][12:07:50] PID 908: ExclusivePidLock created for: /run/fic/pam-provider-managed.lock
+[LOCK_DEBUG][12:07:50] PID 908: Attempting to acquire lock (nonBlocking=0)
+[LOCK_DEBUG][12:07:50] PID 908: Lock file opened, FD: 3
+[LOCK_DEBUG][12:07:50] PID 908: Calling flock with operation: 2
+[LOCK_DEBUG][12:07:50] PID 908: flock acquired successfully
+[LOCK_DEBUG][12:07:50] PID 908: Stored PID: 0, current PID: 908
+[LOCK_DEBUG][12:07:50] PID 908: No PID stored in lock file
+[LOCK_DEBUG][12:07:50] PID 908: Current PID written successfully
+[LOCK_DEBUG][12:07:50] PID 908: Lock acquired successfully
+[LOCK_DEBUG][12:07:50] PID 908: Releasing lock, PID: 908
+[LOCK_DEBUG][12:07:50] PID 908: Lock released successfully
+[LOCK_DEBUG][12:07:50] PID 908: ExclusivePidLock destroyed, PID: 908
+[PASS] SSSD repeated apply is idempotent [LOCK_DEBUG][12:07:50] PID 908: ExclusivePidLock destroyed, PID: 908
+$ /build/tests/fic_mfa_auth_probe fic-native-sssd-failure mfauser
+pam=0 password_prompts=0 otp_prompts=0
+[PASS] native authsucc sufficient failure-path semantics 
+$ /build/tests/fic_mfa_auth_probe fic-native-sssd-failure mfauser
+pam=7 password_prompts=0 otp_prompts=0
+[PASS] native authsucc required failure-path semantics 
+$ /build/tests/fic_mfa_auth_probe fic-native-sssd-failure mfauser
+pam=7 password_prompts=0 otp_prompts=0
+[PASS] native admitted failure path rejects password (authfail hook=False) 
+$ /build/tests/fic_mfa_auth_probe fic-native-sssd-failure mfauser
+pam=6 password_prompts=0 otp_prompts=0
+[PASS] native admitted failure path rejects password (authfail hook=True) 
+[PASS] active mutation changes common-auth: sufficient authsucc 
+$ /build/tests/fic_system_mfa_core_driver verify
+verify=FAIL error=SSSD topology conflict: FIC derivative selection does not carry the fail-fast control
+[PASS] active verifier detects SSSD topology conflict: sufficient authsucc verify=FAIL error=SSSD topology conflict: FIC derivative selection does not carry the fail-fast control
+$ /build/tests/fic_system_mfa_core_driver release-absent
+absent=0 error=system MFA resources remain: SSSD topology conflict: FIC derivative selection does not carry the fail-fast control
+[PASS] corrupted active topology is not safe for absence: sufficient authsucc absent=0 error=system MFA resources remain: SSSD topology conflict: FIC derivative selection does not carry the fail-fast control
+[PASS] negative keeps active MFA selection: sufficient authsucc 
+[PASS] exact active common-auth bytes restored: sufficient authsucc 
+$ /build/tests/fic_system_mfa_core_driver verify
+verify=PRESENT error=
+[PASS] restored active topology accepted: sufficient authsucc 
+[PASS] active mutation changes common-auth: optional deny 
+$ /build/tests/fic_system_mfa_core_driver verify
+verify=FAIL error=SSSD topology conflict: FIC derivative selection does not carry the fail-fast control
+[PASS] active verifier detects SSSD topology conflict: optional deny verify=FAIL error=SSSD topology conflict: FIC derivative selection does not carry the fail-fast control
+$ /build/tests/fic_system_mfa_core_driver release-absent
+absent=0 error=system MFA resources remain: SSSD topology conflict: FIC derivative selection does not carry the fail-fast control
+[PASS] corrupted active topology is not safe for absence: optional deny absent=0 error=system MFA resources remain: SSSD topology conflict: FIC derivative selection does not carry the fail-fast control
+[PASS] negative keeps active MFA selection: optional deny 
+[PASS] exact active common-auth bytes restored: optional deny 
+$ /build/tests/fic_system_mfa_core_driver verify
+verify=PRESENT error=
+[PASS] restored active topology accepted: optional deny 
+$ /build/tests/fic_system_mfa_core_driver release
+release=1 changed=1 error=
+stderr: [LOCK_DEBUG][12:07:54] PID 919: ExclusivePidLock created for: /run/fic/pam-provider-managed.lock
+[LOCK_DEBUG][12:07:54] PID 919: Attempting to acquire lock (nonBlocking=0)
+[LOCK_DEBUG][12:07:54] PID 919: Lock file opened, FD: 3
+[LOCK_DEBUG][12:07:54] PID 919: Calling flock with operation: 2
+[LOCK_DEBUG][12:07:54] PID 919: flock acquired successfully
+[LOCK_DEBUG][12:07:54] PID 919: Stored PID: 0, current PID: 919
+[LOCK_DEBUG][12:07:54] PID 919: No PID stored in lock file
+[LOCK_DEBUG][12:07:54] PID 919: Current PID written successfully
+[LOCK_DEBUG][12:07:54] PID 919: Lock acquired successfully
+[LOCK_DEBUG][12:07:55] PID 919: Releasing lock, PID: 919
+[LOCK_DEBUG][12:07:55] PID 919: Lock released successfully
+[LOCK_DEBUG][12:07:55] PID 919: ExclusivePidLock destroyed, PID: 919
+[PASS] SSSD release succeeds [LOCK_DEBUG][12:07:55] PID 919: ExclusivePidLock destroyed, PID: 919
+$ /build/tests/fic_system_mfa_core_driver inspect
+inspect=ABSENT derivative=0 detail=no system MFA resource is selected or present in common-auth
+$ /build/tests/fic_system_mfa_core_driver inspect
+inspect=ABSENT derivative=0 detail=no system MFA resource is selected or present in common-auth
+[PASS] SSSD release leaves no MFA resource ABSENT
+[PASS] stock sss is selected exactly once after release Module: fic-faillock-hook-preauth
+include                     fic-faillock-preauth
+Module: unix
+[success=end default=ignore]	pam_unix.so nullok try_first_pass
+Module: sss
+[success=end default=ignore]	pam_sss.so use_first_pass
+Module: fic-faillock-hook-authfail
+include                     fic-faillock-authfail
+Module: fic-faillock-hook-authsucc
+include                     fic-faillock-authsucc
+Module: fic-empty-password-hook
+substack fic-empty-password
+[PASS] stock pam_sss.so control is the Debian 13 stock semantics ['auth [success=2 default=ignore] pam_sss.so use_first_pass']
+[PASS] stock sss profile bytes are unchanged after release 
+[PASS] third-party profile survives release 
+$ /build/tests/fic_system_mfa_core_driver inspect
+inspect=PARTIAL derivative=0 detail=SSSD topology conflict: stock SSSD selection does not carry the stock pam_sss.so control
+$ /build/tests/fic_system_mfa_core_driver inspect
+inspect=PARTIAL derivative=0 detail=SSSD topology conflict: stock SSSD selection does not carry the stock pam_sss.so control
+[PASS] verifier rejects stock SSSD control: success=ignore PARTIAL
+$ /build/tests/fic_system_mfa_core_driver release-absent
+absent=0 error=system MFA resources remain: SSSD topology conflict: stock SSSD selection does not carry the stock pam_sss.so control
+[PASS] release absence is not proven with stock control: success=ignore absent=0 error=system MFA resources remain: SSSD topology conflict: stock SSSD selection does not carry the stock pam_sss.so control
+[PASS] exact released common-auth bytes restored: success=ignore 
+$ /build/tests/fic_system_mfa_core_driver inspect
+inspect=PARTIAL derivative=0 detail=SSSD topology conflict: stock SSSD selection does not carry the stock pam_sss.so control
+$ /build/tests/fic_system_mfa_core_driver inspect
+inspect=PARTIAL derivative=0 detail=SSSD topology conflict: stock SSSD selection does not carry the stock pam_sss.so control
+[PASS] verifier rejects stock SSSD control: missing use_first_pass PARTIAL
+$ /build/tests/fic_system_mfa_core_driver release-absent
+absent=0 error=system MFA resources remain: SSSD topology conflict: stock SSSD selection does not carry the stock pam_sss.so control
+[PASS] release absence is not proven with stock control: missing use_first_pass absent=0 error=system MFA resources remain: SSSD topology conflict: stock SSSD selection does not carry the stock pam_sss.so control
+[PASS] exact released common-auth bytes restored: missing use_first_pass 
+$ /build/tests/fic_system_mfa_core_driver inspect
+inspect=PARTIAL derivative=0 detail=SSSD topology conflict: the effective SSSD provider is not exactly one pam_sss.so rule
+$ /build/tests/fic_system_mfa_core_driver inspect
+inspect=PARTIAL derivative=0 detail=SSSD topology conflict: the effective SSSD provider is not exactly one pam_sss.so rule
+[PASS] verifier rejects stock SSSD control: duplicated pam_sss.so PARTIAL
+$ /build/tests/fic_system_mfa_core_driver release-absent
+absent=0 error=system MFA resources remain: SSSD topology conflict: the effective SSSD provider is not exactly one pam_sss.so rule
+[PASS] release absence is not proven with stock control: duplicated pam_sss.so absent=0 error=system MFA resources remain: SSSD topology conflict: the effective SSSD provider is not exactly one pam_sss.so rule
+[PASS] exact released common-auth bytes restored: duplicated pam_sss.so 
+$ /build/tests/fic_system_mfa_core_driver inspect
+inspect=PARTIAL derivative=0 detail=SSSD topology conflict: stock SSSD selection does not carry the stock pam_sss.so control
+$ /build/tests/fic_system_mfa_core_driver inspect
+inspect=PARTIAL derivative=0 detail=SSSD topology conflict: stock SSSD selection does not carry the stock pam_sss.so control
+[PASS] verifier rejects stock SSSD control: optional pam_deny.so PARTIAL
+$ /build/tests/fic_system_mfa_core_driver release-absent
+absent=0 error=system MFA resources remain: SSSD topology conflict: stock SSSD selection does not carry the stock pam_sss.so control
+[PASS] release absence is not proven with stock control: optional pam_deny.so absent=0 error=system MFA resources remain: SSSD topology conflict: stock SSSD selection does not carry the stock pam_sss.so control
+[PASS] exact released common-auth bytes restored: optional pam_deny.so 
+$ /build/tests/fic_system_mfa_core_driver inspect
+inspect=ABSENT derivative=0 detail=no system MFA resource is selected or present in common-auth
+$ /build/tests/fic_system_mfa_core_driver inspect
+inspect=ABSENT derivative=0 detail=no system MFA resource is selected or present in common-auth
+[PASS] exact stock control is accepted again ABSENT
+$ /build/tests/fic_system_mfa_core_driver release-absent
+absent=1 error=
+[PASS] post-release absence is proven with the exact stock control 
+$ /build/tests/fic_system_mfa_core_driver apply
+apply=1 error=
+stderr: [LOCK_DEBUG][12:07:55] PID 946: ExclusivePidLock created for: /run/fic/pam-provider-managed.lock
+[LOCK_DEBUG][12:07:55] PID 946: Attempting to acquire lock (nonBlocking=0)
+[LOCK_DEBUG][12:07:55] PID 946: Lock file opened, FD: 3
+[LOCK_DEBUG][12:07:55] PID 946: Calling flock with operation: 2
+[LOCK_DEBUG][12:07:55] PID 946: flock acquired successfully
+[LOCK_DEBUG][12:07:55] PID 946: Stored PID: 0, current PID: 946
+[LOCK_DEBUG][12:07:55] PID 946: No PID stored in lock file
+[LOCK_DEBUG][12:07:55] PID 946: Current PID written successfully
+[LOCK_DEBUG][12:07:55] PID 946: Lock acquired successfully
+[LOCK_DEBUG][12:07:55] PID 946: Releasing lock, PID: 946
+[LOCK_DEBUG][12:07:55] PID 946: Lock released successfully
+[LOCK_DEBUG][12:07:55] PID 946: ExclusivePidLock destroyed, PID: 946
+[PASS] SSSD re-apply before the partial release [LOCK_DEBUG][12:07:55] PID 946: ExclusivePidLock destroyed, PID: 946
+$ pam-auth-update --disable fic-mfa-before fic-mfa-empty-password-guard fic-mfa-after fic-sss-failfast
+[PASS] partial release leaves no stock sss selected Module: fic-faillock-hook-preauth
+include                     fic-faillock-preauth
+Module: unix
+[success=end default=ignore]	pam_unix.so nullok try_first_pass
+Module: fic-faillock-hook-authfail
+include                     fic-faillock-authfail
+Module: fic-faillock-hook-authsucc
+include                     fic-faillock-authsucc
+Module: fic-empty-password-hook
+substack fic-empty-password
+$ /build/tests/fic_system_mfa_core_driver release
+release=1 changed=1 error=
+stderr: [LOCK_DEBUG][12:07:55] PID 963: ExclusivePidLock created for: /run/fic/pam-provider-managed.lock
+[LOCK_DEBUG][12:07:55] PID 963: Attempting to acquire lock (nonBlocking=0)
+[LOCK_DEBUG][12:07:55] PID 963: Lock file opened, FD: 3
+[LOCK_DEBUG][12:07:55] PID 963: Calling flock with operation: 2
+[LOCK_DEBUG][12:07:55] PID 963: flock acquired successfully
+[LOCK_DEBUG][12:07:55] PID 963: Stored PID: 0, current PID: 963
+[LOCK_DEBUG][12:07:55] PID 963: No PID stored in lock file
+[LOCK_DEBUG][12:07:55] PID 963: Current PID written successfully
+[LOCK_DEBUG][12:07:55] PID 963: Lock acquired successfully
+[LOCK_DEBUG][12:07:55] PID 963: Releasing lock, PID: 963
+[LOCK_DEBUG][12:07:55] PID 963: Lock released successfully
+[LOCK_DEBUG][12:07:55] PID 963: ExclusivePidLock destroyed, PID: 963
+[PASS] repeated release restores stock sss after a partial release [LOCK_DEBUG][12:07:55] PID 963: ExclusivePidLock destroyed, PID: 963
+[PASS] stock sss is selected after the partial release 
+$ /build/tests/fic_system_mfa_core_driver inspect
+inspect=ABSENT derivative=0 detail=no system MFA resource is selected or present in common-auth
+$ /build/tests/fic_system_mfa_core_driver inspect
+inspect=ABSENT derivative=0 detail=no system MFA resource is selected or present in common-auth
+[PASS] no MFA resource remains after the partial release ABSENT
+[PASS] stock sss profile bytes are unchanged after the partial release 
+$ /build/tests/fic_system_mfa_core_driver apply
+apply=1 error=
+stderr: [LOCK_DEBUG][12:07:55] PID 975: ExclusivePidLock created for: /run/fic/pam-provider-managed.lock
+[LOCK_DEBUG][12:07:55] PID 975: Attempting to acquire lock (nonBlocking=0)
+[LOCK_DEBUG][12:07:55] PID 975: Lock file opened, FD: 3
+[LOCK_DEBUG][12:07:55] PID 975: Calling flock with operation: 2
+[LOCK_DEBUG][12:07:55] PID 975: flock acquired successfully
+[LOCK_DEBUG][12:07:55] PID 975: Stored PID: 0, current PID: 975
+[LOCK_DEBUG][12:07:55] PID 975: No PID stored in lock file
+[LOCK_DEBUG][12:07:55] PID 975: Current PID written successfully
+[LOCK_DEBUG][12:07:55] PID 975: Lock acquired successfully
+[LOCK_DEBUG][12:07:55] PID 975: Releasing lock, PID: 975
+[LOCK_DEBUG][12:07:55] PID 975: Lock released successfully
+[LOCK_DEBUG][12:07:55] PID 975: ExclusivePidLock destroyed, PID: 975
+[PASS] SSSD re-apply before the error-after-mutation release [LOCK_DEBUG][12:07:55] PID 975: ExclusivePidLock destroyed, PID: 975
+$ /build/tests/fic_system_mfa_core_driver release-error-after-mutation
+release=1 changed=1 error=
+stderr: [LOCK_DEBUG][12:07:55] PID 985: ExclusivePidLock created for: /run/fic/pam-provider-managed.lock
+[LOCK_DEBUG][12:07:55] PID 985: Attempting to acquire lock (nonBlocking=0)
+[LOCK_DEBUG][12:07:55] PID 985: Lock file opened, FD: 3
+[LOCK_DEBUG][12:07:55] PID 985: Calling flock with operation: 2
+[LOCK_DEBUG][12:07:55] PID 985: flock acquired successfully
+[LOCK_DEBUG][12:07:55] PID 985: Stored PID: 0, current PID: 985
+[LOCK_DEBUG][12:07:55] PID 985: No PID stored in lock file
+[LOCK_DEBUG][12:07:55] PID 985: Current PID written successfully
+[LOCK_DEBUG][12:07:55] PID 985: Lock acquired successfully
+[LOCK_DEBUG][12:07:56] PID 985: Releasing lock, PID: 985
+[LOCK_DEBUG][12:07:56] PID 985: Lock released successfully
+[LOCK_DEBUG][12:07:56] PID 985: ExclusivePidLock destroyed, PID: 985
+[PASS] release after a mutation-then-error is proven from disk [LOCK_DEBUG][12:07:56] PID 985: ExclusivePidLock destroyed, PID: 985
+[PASS] stock sss is restored after the mutation-then-error release 
+$ /build/tests/fic_system_mfa_core_driver journal
+records=0
+$ /build/tests/fic_system_mfa_core_driver journal
+records=0
+[PASS] no journal record remains after the mutation-then-error release 0
+[PASS] stock sss profile bytes are unchanged after the mutation-then-error release 
+$ /build/tests/fic_system_mfa_core_driver reset
+RESET
+RESULT scenario=sssd pass=56 fail=0 skips=0

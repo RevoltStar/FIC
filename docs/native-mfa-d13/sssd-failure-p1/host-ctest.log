@@ -1,0 +1,18 @@
+Internal ctest changing into directory: /home/MFC.LOCAL/poroshinmi/Projects/FIC/build-mfa-check
+Test project /home/MFC.LOCAL/poroshinmi/Projects/FIC/build-mfa-check
+    Start  12: pam_packaging_static_checks
+1/4 Test  #12: pam_packaging_static_checks .......   Passed    0.03 sec
+    Start 121: rollback_executor_tests
+2/4 Test #121: rollback_executor_tests ...........   Passed    0.11 sec
+    Start 146: pam_control_flow_analyzer_tests
+3/4 Test #146: pam_control_flow_analyzer_tests ...   Passed    0.14 sec
+    Start 147: pam_system_mfa_topology_tests
+4/4 Test #147: pam_system_mfa_topology_tests .....   Passed    0.03 sec
+
+100% tests passed, 0 tests failed out of 4
+
+Label Time Summary:
+static    =   0.03 sec*proc (1 test)
+unit      =   0.28 sec*proc (3 tests)
+
+Total Test time (real) =   0.30 sec

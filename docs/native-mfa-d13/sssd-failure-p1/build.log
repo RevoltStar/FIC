@@ -1,0 +1,77 @@
+[  0%] Building CXX object fic/CMakeFiles/fic-platform.dir/src/platform/ModeAndOwnerPlatform.cpp.o
+[  0%] Building CXX object fic-common/fic-core/CMakeFiles/fic-core.dir/src/config/ConfigAuthority.cpp.o
+[  0%] Building CXX object fic-common/fic-core/CMakeFiles/fic-core.dir/src/config/ConfigFileHandler.cpp.o
+[  0%] Building CXX object fic/CMakeFiles/fic-platform.dir/src/platform/PlatformCompatibility.cpp.o
+[  0%] Building CXX object fic-common/fic-core/CMakeFiles/fic-core.dir/src/config/ConfigSchemaManager.cpp.o
+[  0%] Building CXX object fic-common/fic-core/CMakeFiles/fic-core.dir/src/config/ModuleConfigFileHandler.cpp.o
+[  0%] Building CXX object fic/CMakeFiles/fic-platform.dir/src/platform/PlatformExecutableResolver.cpp.o
+[  0%] Building CXX object fic-common/fic-core/CMakeFiles/fic-core.dir/src/config/MultilineConfigFileHandler.cpp.o
+[  0%] Building CXX object fic/CMakeFiles/fic-platform.dir/src/platform/PamFaillockStrategy.cpp.o
+[  0%] Building CXX object fic-common/fic-core/CMakeFiles/fic-core.dir/src/config/PolicyConfig.cpp.o
+[  0%] Building CXX object fic/CMakeFiles/fic-platform.dir/src/platform/PamProviderMetadata.cpp.o
+[  0%] Building CXX object fic-common/fic-core/CMakeFiles/fic-core.dir/src/config/SectionConfigFileHandler.cpp.o
+[  0%] Building CXX object fic-common/fic-core/CMakeFiles/fic-core.dir/src/config/SingleLineFileHandler.cpp.o
+[  0%] Building CXX object fic/CMakeFiles/fic-platform.dir/src/platform/profiles/Debian13Profile.cpp.o
+[  0%] Building CXX object fic-common/fic-core/CMakeFiles/fic-core.dir/src/fs/AtomicFileWriter.cpp.o
+[  0%] Building CXX object fic-common/fic-core/CMakeFiles/fic-core.dir/src/fs/RootControlledDirectory.cpp.o
+[  0%] Building CXX object fic-common/fic-core/CMakeFiles/fic-core.dir/src/fs/FileHandler.cpp.o
+[  0%] Linking CXX static library libfic-platform.a
+[  0%] Built target fic-platform
+[  0%] Building CXX object fic-common/fic-core/CMakeFiles/fic-core.dir/src/fs/FileStats.cpp.o
+[  0%] Building CXX object fic-common/fic-core/CMakeFiles/fic-core.dir/src/fs/SecureStateFile.cpp.o
+[  0%] Building CXX object fic-common/fic-core/CMakeFiles/fic-core.dir/src/incident/IncidentSeverity.cpp.o
+[  0%] Building CXX object fic-common/fic-core/CMakeFiles/fic-core.dir/src/fs/TrustedFileReader.cpp.o
+[  0%] Building CXX object fic-common/fic-core/CMakeFiles/fic-core.dir/src/i18n/LocalizationManager.cpp.o
+[  0%] Building CXX object fic-common/fic-core/CMakeFiles/fic-core.dir/src/integrity/CommandHashStore.cpp.o
+[  0%] Building CXX object fic-common/fic-core/CMakeFiles/fic-core.dir/src/integrity/ContentDigest.cpp.o
+[  0%] Building CXX object fic-common/fic-core/CMakeFiles/fic-core.dir/src/logging/Logger.cpp.o
+[  0%] Building CXX object fic-common/fic-core/CMakeFiles/fic-core.dir/src/logging/SecurityAudit.cpp.o
+[  0%] Building CXX object fic-common/fic-core/CMakeFiles/fic-core.dir/src/notification/NotifyUser.cpp.o
+[  0%] Building CXX object fic-common/fic-core/CMakeFiles/fic-core.dir/src/process/ExclusivePidLock.cpp.o
+[  0%] Building CXX object fic-common/fic-core/CMakeFiles/fic-core.dir/src/process/ProcessPipeIo.cpp.o
+[  0%] Building CXX object fic-common/fic-core/CMakeFiles/fic-core.dir/src/process/ProcessExecutor.cpp.o
+[  0%] Building CXX object fic-common/fic-core/CMakeFiles/fic-core.dir/src/process/VerifiedProcessExecutor.cpp.o
+[  0%] Building CXX object fic-common/fic-core/CMakeFiles/fic-core.dir/src/runtime/FicRuntimePaths.cpp.o
+[  0%] Building CXX object fic-common/fic-core/CMakeFiles/fic-core.dir/src/runtime/PackageState.cpp.o
+[  0%] Linking CXX static library libfic-core.a
+[  0%] Built target fic-core
+[  0%] Building CXX object fic-common/fic-policy/CMakeFiles/fic-policy.dir/src/PolicyApplyResult.cpp.o
+[  0%] Building CXX object fic-common/fic-policy/CMakeFiles/fic-policy.dir/src/Policy.cpp.o
+[  0%] Building CXX object fic-common/fic-policy/CMakeFiles/fic-policy.dir/src/PolicyDependency.cpp.o
+[  0%] Building CXX object fic-common/fic-policy/CMakeFiles/fic-policy.dir/src/PolicyDependencyConditionEvaluator.cpp.o
+[  0%] Building CXX object fic-common/fic-policy/CMakeFiles/fic-policy.dir/src/PolicyTypeValue.cpp.o
+[ 50%] Linking CXX static library libfic-policy.a
+[ 50%] Built target fic-policy
+[ 50%] Building CXX object tests/CMakeFiles/fic_system_mfa_core_driver.dir/__/fic/src/modules/identity_access/pam/PamSystemMfaTransaction.cpp.o
+[ 50%] Building CXX object tests/CMakeFiles/fic_system_mfa_core_driver.dir/integration/pam-mfa-d13/SystemMfaCoreMain.cpp.o
+[ 50%] Building CXX object tests/CMakeFiles/fic_system_mfa_core_driver.dir/__/fic/src/modules/identity_access/pam/PamSystemMfaTopology.cpp.o
+[ 50%] Building CXX object tests/CMakeFiles/fic_system_mfa_core_driver.dir/__/fic/src/modules/identity_access/pam/PamMfaTopology.cpp.o
+[ 50%] Building CXX object tests/CMakeFiles/fic_system_mfa_core_driver.dir/__/fic/src/incident/PamIncidentAccessGateVerifier.cpp.o
+[ 50%] Building CXX object tests/CMakeFiles/fic_system_mfa_core_driver.dir/__/fic/src/modules/identity_access/sssd/SssdConfiguration.cpp.o
+[ 50%] Building CXX object tests/CMakeFiles/fic_system_mfa_core_driver.dir/__/fic/src/modules/identity_access/shared/configuration/PreparedFileChange.cpp.o
+[ 50%] Building CXX object tests/CMakeFiles/fic_system_mfa_core_driver.dir/__/fic/src/modules/identity_access/composite/ConfigurationTransaction.cpp.o
+[ 50%] Building CXX object tests/CMakeFiles/fic_system_mfa_core_driver.dir/__/fic/src/modules/identity_access/pam/PamProviderManagedLock.cpp.o
+[ 50%] Building CXX object tests/CMakeFiles/fic_system_mfa_core_driver.dir/__/fic/src/modules/identity_access/pam/PamConfiguration.cpp.o
+[ 50%] Building CXX object tests/CMakeFiles/fic_system_mfa_core_driver.dir/__/fic/src/modules/identity_access/pam/PamControlFlowAnalyzer.cpp.o
+[ 50%] Building CXX object tests/CMakeFiles/fic_system_mfa_core_driver.dir/__/fic/src/modules/identity_access/pam/PamCapabilityVerifier.cpp.o
+[ 50%] Building CXX object tests/CMakeFiles/fic_system_mfa_core_driver.dir/__/fic/src/modules/identity_access/pam/PamManagedPasswordSlots.cpp.o
+[ 50%] Building CXX object tests/CMakeFiles/fic_system_mfa_core_driver.dir/__/fic/src/modules/identity_access/pam/PamConfigFileTransaction.cpp.o
+[ 50%] Building CXX object tests/CMakeFiles/fic_system_mfa_core_driver.dir/__/fic/src/modules/identity_access/pam/PamOptionFile.cpp.o
+[ 50%] Building CXX object tests/CMakeFiles/fic_system_mfa_core_driver.dir/__/fic/src/modules/identity_access/pam/PamOptionValueCodec.cpp.o
+[ 50%] Building CXX object tests/CMakeFiles/fic_system_mfa_core_driver.dir/__/fic/src/modules/identity_access/pam/PamPlatformComposition.cpp.o
+[ 50%] Building CXX object tests/CMakeFiles/fic_system_mfa_core_driver.dir/__/fic/src/modules/identity_access/pam/PamProviderCatalog.cpp.o
+[ 50%] Building CXX object tests/CMakeFiles/fic_system_mfa_core_driver.dir/__/fic/src/modules/identity_access/pam/PamProviderInspector.cpp.o
+[ 50%] Building CXX object tests/CMakeFiles/fic_system_mfa_core_driver.dir/__/fic/src/modules/identity_access/pam/PamProviderSemanticVerifier.cpp.o
+[ 50%] Building CXX object tests/CMakeFiles/fic_system_mfa_core_driver.dir/__/fic/src/modules/identity_access/pam/PamProviderModuleArguments.cpp.o
+[ 50%] Building CXX object tests/CMakeFiles/fic_system_mfa_core_driver.dir/__/fic/src/modules/identity_access/pam/PamPwhistoryArguments.cpp.o
+[ 50%] Building CXX object tests/CMakeFiles/fic_system_mfa_core_driver.dir/__/fic/src/modules/identity_access/pam/PwhistoryConfigFile.cpp.o
+[ 50%] Building CXX object tests/CMakeFiles/fic_system_mfa_core_driver.dir/__/fic/src/modules/identity_access/pam/PasswdqcConfigFile.cpp.o
+[ 50%] Building CXX object tests/CMakeFiles/fic_system_mfa_core_driver.dir/__/fic/src/modules/identity_access/pam/PwqualityConfigFile.cpp.o
+[100%] Building CXX object tests/CMakeFiles/fic_system_mfa_core_driver.dir/__/fic/src/modules/dac/sudo/SudoersDisabledWrapper.cpp.o
+[100%] Building CXX object tests/CMakeFiles/fic_system_mfa_core_driver.dir/__/fic/src/rollback/MutationJournal.cpp.o
+[100%] Building CXX object tests/CMakeFiles/fic_system_mfa_core_driver.dir/__/fic/src/rollback/ScopeTransition.cpp.o
+[100%] Linking CXX executable fic_system_mfa_core_driver
+[100%] Built target fic_system_mfa_core_driver
+Building C object tests/CMakeFiles/fic_mfa_auth_probe.dir/integration/pam-mfa-d13/auth.c.o
+Linking C executable fic_mfa_auth_probe
+Built target fic_mfa_auth_probe

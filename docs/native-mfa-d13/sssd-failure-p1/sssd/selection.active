@@ -1,0 +1,24 @@
+Module: fic-faillock-hook-preauth
+include                     fic-faillock-preauth
+Module: fic-mfa-before
+[success=ignore auth_err=2 default=die] pam_succeed_if.so service in sddm:xrdp-sesman:tigervnc:vnc quiet
+[success=ignore default=die] pam_succeed_if.so user !~ */* quiet
+[success=ignore default=die] pam_google_authenticator.so user=root secret=/etc/security/fic-mfa/totp-${USER} noskewadj forward_pass
+Module: unix
+[success=end default=ignore]	pam_unix.so nullok try_first_pass
+Module: fic-sss-failfast
+[success=end auth_err=ignore user_unknown=ignore default=die]	pam_sss.so use_first_pass
+Module: fic-faillock-hook-authfail
+include                     fic-faillock-authfail
+Module: fic-mfa-empty-password-guard
+[success=ignore perm_denied=1 default=die] pam_localuser.so
+[success=ok default=die] pam_unix.so use_first_pass
+optional pam_deny.so
+Module: fic-mfa-after
+[success=2 auth_err=ignore default=die] pam_succeed_if.so service in sddm:xrdp-sesman:tigervnc:vnc quiet
+[success=ignore default=die] pam_succeed_if.so user !~ */* quiet
+[success=ok default=die] pam_google_authenticator.so user=root secret=/etc/security/fic-mfa/totp-${USER} noskewadj
+Module: fic-faillock-hook-authsucc
+include                     fic-faillock-authsucc
+Module: fic-empty-password-hook
+substack fic-empty-password

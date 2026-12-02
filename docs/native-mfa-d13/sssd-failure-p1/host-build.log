@@ -1,0 +1,38 @@
+[  0%] Built target pam_fic_ssh_stage
+[  0%] Built target fic-ipc
+[  0%] Built target fic-platform
+[  0%] Built target fic-core
+[ 10%] Built target fic-policy
+[ 10%] Building CXX object fic/CMakeFiles/fic.dir/src/modules/identity_access/pam/PamSystemMfaTopology.cpp.o
+[ 10%] Linking CXX executable fic
+[100%] Built target fic
+[  0%] Built target fic-platform
+[  0%] Built target fic-core
+[ 50%] Built target fic-policy
+[ 50%] Building CXX object tests/CMakeFiles/fic_system_mfa_core_driver.dir/__/fic/src/modules/identity_access/pam/PamSystemMfaTopology.cpp.o
+[ 50%] Linking CXX executable fic_system_mfa_core_driver
+[100%] Built target fic_system_mfa_core_driver
+[  0%] Built target fic-platform
+[  0%] Built target fic-core
+[ 50%] Built target fic-policy
+[ 50%] Building CXX object tests/CMakeFiles/pam_system_mfa_topology_tests.dir/__/fic/src/modules/identity_access/pam/PamSystemMfaTopology.cpp.o
+[ 50%] Linking CXX executable pam_system_mfa_topology_tests
+[100%] Built target pam_system_mfa_topology_tests
+[  0%] Built target fic-platform
+[  0%] Built target fic-core
+[  0%] Built target sddm_test_profile_AltP11
+[  0%] Built target sddm_test_profile_Debian12
+[  0%] Built target sddm_test_profile_Debian13
+[  0%] Built target sddm_test_profile_Ubuntu2404
+[  0%] Built target sddm_test_profile_Ubuntu2604
+[ 50%] Built target fic-policy
+[100%] Built target pam_control_flow_analyzer_tests
+[  0%] Built target fic-platform
+[  0%] Built target fic-core
+[  0%] Built target fic-ipc
+[ 16%] Built target fic-policy
+[ 50%] Built target fic-pam-nopasswdlogin-test-support
+[ 50%] Built target fic-sssd-integration-test-support
+[ 50%] Building CXX object tests/CMakeFiles/rollback_executor_tests.dir/__/fic/src/modules/identity_access/pam/PamSystemMfaTopology.cpp.o
+[ 50%] Linking CXX executable rollback_executor_tests
+[100%] Built target rollback_executor_tests

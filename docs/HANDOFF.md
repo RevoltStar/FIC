@@ -1,94 +1,73 @@
-# Debian 13 system-wide MFA — PAM core completion
+# Debian 13 system MFA — SSSD failure-path P1
 
 ### Current base
 
 * branch `main`;
-* previous commit `aa1cfcf6` (`fix(pam): prove unique authfail and strict stock SSSD control`);
-* current follow-up is committed locally on top of it (not pushed).
+* task base `a8c4e4d5`;
+* this fix is one local commit on top of that base; no push.
 
 ### Current task
 
-Follow-up: prove the stock SSSD failure path (real fail-closed barrier before the
-priming permit), reject `success=0`/effective `success=end`, and add a per-path
-`authfailExecutions` regression test.
-
-`IDENTITY_ACCESS/PAM/mfa_required` is **intentionally NOT registered** in the
-production policy registry until SSH integration, privileged unlock bridge,
-grace window and alternative-route control are implemented.
+Close the SSSD failure-path allowlist bypass via direct
+`sufficient pam_faillock.so authsucc`. Implementation and requested checks complete.
 
 ### Accepted architecture / invariants
 
-* Profiles: `fic-mfa-before` (Primary 50000), `fic-mfa-empty-password-guard`
-  (Additional -99998), `fic-mfa-after` (Additional -99999), `fic-sss-failfast`
-  (Primary 128, only with SSSD).
-* The permanent package hook `fic-empty-password-hook`
-  (`substack fic-empty-password`, Additional -100001) is admitted only in the
-  neutral or the canonical active guard form; all other substacks are rejected.
-* One `pam-auth-update` invocation publishes the topology. `pam-auth-update`
-  runs with a cleared environment + explicit `DEBIAN_FRONTEND=noninteractive`
-  and a minimal PATH.
-* Compensation is **semantic**: `pam-auth-update --force` restores the proven
-  original selection, only when the current selection equals the expected new
-  one; then selection, effective absence and exact file content/metadata are
-  re-proven. FIC never writes captured bytes over unknown state.
-* Journal `Applied` write failure after a proven publication does NOT
-  compensate: the Prepared record is retained for confirmation.
-* `releaseSystemMfa` uses the journal activation domain, not a re-detected
-  topology.
-* Inspection states: Absent / Present / Partial / Unprovable.
-* Guaranteed service catalog excludes `chfn/chsh/cups/ppp` (they inherit
-  `common-auth` but their service-specific pre-gates are outside the proven
-  guarantee, notably for `Authsucc`).
-* Debian 13 trusted authentication bypasses now include `chfn`/`chsh`
-  `pam_rootok` (setuid probe).
+* `IDENTITY_ACCESS/PAM/mfa_required` remains intentionally unregistered until
+  SSH integration, privileged unlock bridge, Grace B and alternative-route
+  control are implemented.
+* Stock `/usr/share/pam-configs/sss`, stock/derivative selection mechanism,
+  MutationJournal, transaction/compensation/recovery are unchanged.
+* Shared raw common-auth SSSD route proof admits only a positive numeric jump
+  landing exactly on `required pam_permit.so`, with exactly one `requisite
+  pam_deny.so` and optionally `include fic-faillock-authfail` immediately before
+  deny. Direct faillock calls, other hooks, substacks and unknown intermediates
+  are rejected. Stock and active derivative use the same path proof, with
+  separately checked exact control actions. Expanded hook behavior remains
+  subject to the existing full MFA graph proof.
 
 ### Completed
 
-* Stock SSSD failure path proven: the effective control must carry a positive
-  numeric jump to the priming `required pam_permit.so`, `success=0` is rejected
-  (Linux-PAM treats it as ignore), effective `success=end` is rejected, and the
-  `default=ignore` failure path must hit exactly one `requisite pam_deny.so`
-  before the permit (`optional`/`required deny` are not admitted). Profile-level
-  `success=end` in `/usr/share/pam-configs/sss` remains valid and unchanged.
-* Per-path authfail regression: a Primary control
-  `[success=2 auth_err=1 default=ignore]` that skips the only authfail on a wrong
-  password is rejected by `authfailExecutions` with the existing diagnostic.
-* Native Debian 13 (final-followup3): 3 strategies × 57 PASS / 0 FAIL / 1 SKIP;
-  SSSD scenario 40 PASS / 0 FAIL / 0 SKIP (incl. `optional pam_deny.so` negative
-  and stock profile bytes after ordinary/partial/error release).
+* Removed module-name-only exceptions for pam_faillock/pam_sss and broad FIC
+  hook allowlist; include kind/target and structural position are checked.
+* Added inspectSssdRouteContract unit regressions for canonical routes with
+  and without a hook, direct sufficient/required authsucc, direct authfail,
+  unknown modules, other hooks/substack, missing/optional/required deny.
+* Native negatives now run while MFA profiles are active and require SSSD
+  topology conflict from active verification and absence verification.
+* All temporary common-auth mutations restored in finally and checked for
+  exact byte equality, then normal topology accepted again. Stock SSSD profile
+  byte equality checked after ordinary/partial/mutation-then-error release.
+* Native libpam probe reproduces sufficient/authsucc success after an ignored
+  provider failure; both admitted failure paths reject it. Failed SSSD provider
+  is modeled with pam_deny/default=ignore, without an LDAP login claim.
 
 ### Changed areas
 
-* `fic/src/modules/identity_access/pam/PamSystemMfaTopology.{h,cpp}`
-  (failure-path barrier, success=0/end rules, `inspectSssdRouteContract` shared
-  by production verifiers and tests)
+* `fic/src/modules/identity_access/pam/PamSystemMfaTopology.cpp`
 * `tests/fic/modules/identity_access/pam/PamSystemMfaTopologyTests.cpp`
-  (stock failure-path/strict-control and per-path authfail regressions)
-* `tests/integration/pam-mfa-d13/system_mfa_native.py` (`optional pam_deny.so`
-  negative)
-* `docs/system-mfa-d13.md`, `docs/HANDOFF.md`; evidence in
-  `docs/native-mfa-d13/final-followup3/`
+* `tests/integration/pam-mfa-d13/system_mfa_native.py`
+* `docs/system-mfa-d13.md`, this handoff;
+  evidence/reproduction in `docs/native-mfa-d13/sssd-failure-p1/`.
 
 ### Validation (actually executed)
 
 * `cmake --build build-mfa-check -j2 --target fic fic_system_mfa_core_driver
   pam_system_mfa_topology_tests pam_control_flow_analyzer_tests
-  rollback_executor_tests` — 0 errors.
-* `ctest -R '^(pam_system_mfa_topology_tests|pam_control_flow_analyzer_tests|rollback_executor_tests|pam_packaging_static_checks)$'`
+  rollback_executor_tests` — PASS.
+* `ctest --test-dir build-mfa-check -R '^(pam_system_mfa_topology_tests|pam_control_flow_analyzer_tests|rollback_executor_tests|pam_packaging_static_checks)$' --output-on-failure`
   — 4/4 PASS.
-* Native container (real `pam-auth-update`, libpam, `pam_faillock`,
-  `pam_google_authenticator`, `libpam-sss`): 3 strategies × 57 PASS / 0 FAIL /
-  1 SKIP; SSSD 40 PASS / 0 FAIL / 0 SKIP.
-* Evidence: `docs/native-mfa-d13/final-followup3/` (no credentials/TOTP secrets).
+* Final disposable Debian 13 SSSD scenario, real pam-auth-update and
+  libpam `1.7.0-5`: **56 PASS / 0 FAIL / 0 SKIP**. Native driver/probe rebuilt
+  inside the container from final source.
+* Source semantics inspected in Linux-PAM v1.7.0 pam_faillock, handlers and
+  dispatcher; links and reproduction in evidence README.
 * `git diff --check` — clean.
 
 ### Remaining
 
-* Re-register `mfa_required` only after SSH migration/adapter, privileged
-  unlock bridge, Grace B and alternative-route control are implemented.
-* Real LDAP authentication and GUI/RDP/VNC E2E are still not executed; the SSSD
-  native scenario validates the PAM topology/selection, not an LDAP login.
-* `PAM_IGNORE` for non-local (SSSD) users is a documented pam_faillock(8)
-  behavior; the lockout guarantee is proven for local accounts only.
-* Local native matrix SKIP: SSSD derivative is not applicable on the files-only
-  route; it is covered by the dedicated SSSD scenario.
+* No real LDAP authentication or SSH/GUI/RDP/VNC E2E was run in this task.
+* No full distribution/strategy matrix was requested or run; previous local
+  three-strategy results are retained in `final-followup3/`, not revalidated.
+* Host PAM/security state was not modified; native changes stayed in disposable
+  containers. No package install on the host. No push.

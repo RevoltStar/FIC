@@ -420,7 +420,7 @@ pam::PamEffectiveStack stockRouteStack(const std::string& sssControl,
     return parseStack({
         "[success=3 default=ignore] pam_unix.so nullok try_first_pass",
         sssControl + " pam_sss.so use_first_pass",
-        "[default=die] pam_faillock.so authfail",
+        "include fic-faillock-authfail",
         denyControl + " pam_deny.so",
         "required pam_permit.so",
     });
@@ -442,6 +442,35 @@ void testSssdStockFailurePath() {
     require(stockRouteKind(stockRouteStack("[success=2 default=ignore]", "requisite"),
                            stockSelection) == Route::Stock,
             "canonical stock SSSD route must be admitted");
+
+    auto plain = stockRouteStack("[success=1 default=ignore]", "requisite");
+    plain.entries.erase(plain.entries.begin() + 2);
+    require(stockRouteKind(plain, stockSelection) == Route::Stock,
+            "stock route without the FIC hook must be admitted");
+    for (const auto& intermediate : {
+             "sufficient pam_faillock.so authsucc",
+             "required pam_faillock.so authsucc",
+             "[default=die] pam_faillock.so authfail",
+             "optional pam_unknown.so",
+             "include fic-faillock-authsucc",
+             "include fic-faillock-preauth",
+             "include fic-empty-password",
+             "substack fic-faillock-authfail"}) {
+        for (const bool derivative : {false, true}) {
+            auto stack = parseStack({
+                std::string(derivative ?
+                    "[success=2 auth_err=ignore user_unknown=ignore default=die]" :
+                    "[success=2 default=ignore]") + " pam_sss.so use_first_pass",
+                intermediate, "requisite pam_deny.so", "required pam_permit.so"});
+            require(stockRouteKind(stack, derivative ? derivativeSelection : stockSelection)
+                        == Route::Conflict,
+                    std::string("unproven SSSD intermediate must fail: ") + intermediate);
+        }
+    }
+    auto missingDeny = stockRouteStack("[success=1 default=ignore]", "requisite");
+    missingDeny.entries.erase(missingDeny.entries.begin() + 3);
+    require(stockRouteKind(missingDeny, stockSelection) == Route::Conflict,
+            "missing SSSD deny barrier must fail");
 
     // Linux-PAM resolves success=0 to ignore, never to a jump.
     require(stockRouteKind(stockRouteStack("[success=0 default=ignore]", "requisite"),

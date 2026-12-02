@@ -537,8 +537,8 @@ struct SssdRouteInspection {
 // the primary block and lands on the priming pam_permit. Whole-control
 // semantics are checked: [success=ignore default=ignore] silently ignores a
 // successful SSSD authentication and must never be classified as Stock.
-bool parseStockSuccessJump(const std::string& control, bool& endJump,
-                           unsigned& jump) {
+bool parseSssdSuccessJump(const std::string& control, bool& endJump,
+                          unsigned& jump, bool derivative) {
     std::string value = control;
     const auto first = value.find_first_not_of(" \t");
     const auto last = value.find_last_not_of(" \t");
@@ -547,7 +547,9 @@ bool parseStockSuccessJump(const std::string& control, bool& endJump,
     value = value.substr(first + 1, last - first - 1);
     std::istringstream actions(value);
     bool success = false;
-    bool defaultIgnore = false;
+    bool defaultAction = false;
+    bool authErrIgnore = false;
+    bool userUnknownIgnore = false;
     for (std::string action; actions >> action;) {
         const auto equals = action.find('=');
         if (equals == std::string::npos) return false;
@@ -559,7 +561,7 @@ bool parseStockSuccessJump(const std::string& control, bool& endJump,
             if (argument == "end") {
                 // Profile-level representation only. An effective
                 // /etc/pam.d/common-auth must carry the resolved numeric jump;
-                // isStockSssdRule() rejects this form there.
+                // isAdmittedSssdRule() rejects this form there.
                 endJump = true;
                 continue;
             }
@@ -576,28 +578,39 @@ bool parseStockSuccessJump(const std::string& control, bool& endJump,
             if (value == 0) return false;
             jump = static_cast<unsigned>(value);
         } else if (key == "default") {
-            if (defaultIgnore || argument != "ignore") return false;
-            defaultIgnore = true;
+            if (defaultAction || argument != (derivative ? "die" : "ignore"))
+                return false;
+            defaultAction = true;
+        } else if (derivative && key == "auth_err") {
+            if (authErrIgnore || argument != "ignore") return false;
+            authErrIgnore = true;
+        } else if (derivative && key == "user_unknown") {
+            if (userUnknownIgnore || argument != "ignore") return false;
+            userUnknownIgnore = true;
         } else {
             return false;
         }
     }
-    return success && defaultIgnore;
+    return success && defaultAction &&
+           (!derivative || (authErrIgnore && userUnknownIgnore));
 }
 
-bool isStockSssdRule(const PamRule& rule, std::size_t index,
-                     const std::vector<PamStackEntry>& entries) {
-    if (rule.module != "pam_sss.so" || rule.arguments.size() != 1 ||
+bool isAdmittedSssdRule(const PamRule& rule, std::size_t index,
+                     const std::vector<PamStackEntry>& entries, bool derivative = false) {
+    if (rule.includeKind != PamIncludeKind::None ||
+        rule.module != "pam_sss.so" || rule.arguments.size() != 1 ||
         rule.arguments.front() != "use_first_pass")
         return false;
     bool endJump = false;
     unsigned jump = 0;
-    if (!parseStockSuccessJump(rule.control, endJump, jump)) return false;
+    if (!parseSssdSuccessJump(rule.control, endJump, jump, derivative)) return false;
     // Effective common-auth must carry the numeric jump emitted by
     // pam-auth-update; `end` is only the profile-level representation.
     if (endJump) return false;
     const std::size_t target = index + 1 + jump;
     if (target >= entries.size() || entries[target].isSubstack() ||
+        entries[target].rule.includeKind != PamIncludeKind::None ||
+        !entries[target].rule.arguments.empty() ||
         entries[target].rule.module != "pam_permit.so" ||
         compact(entries[target].rule.control) != "required")
         return false;
@@ -608,24 +621,21 @@ bool isStockSssdRule(const PamRule& rule, std::size_t index,
     unsigned barriers = 0;
     for (std::size_t skipped = index + 1; skipped < target; ++skipped) {
         if (entries[skipped].isSubstack()) return false;
-        if (entries[skipped].rule.includeKind != PamIncludeKind::None) {
-            // Raw common-auth parsing keeps FIC accounting hooks as include
-            // entries; only the known FIC slots may sit between the stock SSSD
-            // rule and the priming permit.
-            const auto& targetName = entries[skipped].rule.includeTarget;
-            if (targetName != "fic-faillock-preauth" &&
-                targetName != "fic-faillock-authfail" &&
-                targetName != "fic-faillock-authsucc" &&
-                targetName != "fic-empty-password")
+        const auto& skippedRule = entries[skipped].rule;
+        if (skippedRule.includeKind != PamIncludeKind::None) {
+            // Only the canonical accounting slot may precede the deny.
+            // Its body is independently proven by the owned-slot verifier.
+            if (skipped != index + 1 || target != index + 3 ||
+                skippedRule.includeKind != PamIncludeKind::Include ||
+                skippedRule.includeTarget != "fic-faillock-authfail" ||
+                compact(skippedRule.control) != "include" ||
+                !skippedRule.arguments.empty())
                 return false;
             continue;
         }
-        const auto& skippedRule = entries[skipped].rule;
-        if (skippedRule.module == "pam_faillock.so" ||
-            skippedRule.module == "pam_sss.so")
-            continue;
         if (skippedRule.module == "pam_deny.so" &&
-            compact(skippedRule.control) == "requisite") {
+            compact(skippedRule.control) == "requisite" &&
+            skippedRule.arguments.empty()) {
             ++barriers;
             continue;
         }
@@ -660,8 +670,9 @@ SssdRouteInspection inspectSssdRoute(const std::map<std::string, unsigned>& sele
         if (control.find("auth_err=ignore") != std::string::npos &&
             control.find("user_unknown=ignore") != std::string::npos &&
             control.find("default=die") != std::string::npos) {
-            ++result.failFastRules;
-        } else if (isStockSssdRule(entry.rule, index, entries)) {
+            if (isAdmittedSssdRule(entry.rule, index, entries, true))
+                ++result.failFastRules;
+        } else if (isAdmittedSssdRule(entry.rule, index, entries)) {
             ++result.stockControlRules;
         }
     }

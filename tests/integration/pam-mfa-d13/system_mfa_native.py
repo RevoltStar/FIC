@@ -279,6 +279,69 @@ def run_sssd(secret):
           Path("/etc/pam.d/common-auth").read_bytes() == before,
           output.splitlines()[-1] if output else "")
 
+    # Exercise the actual libpam failure semantics without an LDAP dependency.
+    # pam_deny/default=ignore models a failed stock SSSD provider.
+    probe_path = Path("/etc/pam.d/fic-native-sssd-failure")
+    probe_original = probe_path.read_bytes() if probe_path.exists() else None
+    try:
+        for control, expected_success in (("sufficient", True), ("required", False)):
+            probe_path.write_text(
+                "auth [success=2 default=ignore] pam_deny.so\n"
+                f"auth {control} pam_faillock.so authsucc\n"
+                "auth requisite pam_deny.so\nauth required pam_permit.so\n")
+            completed = run([PROBE, probe_path.name, USER], input_text="wrong\n-\n")
+            check(f"native authsucc {control} failure-path semantics",
+                  (completed.returncode == 0) == expected_success)
+        for hook in (False, True):
+            probe_path.write_text(
+                f"auth [success={2 if hook else 1} default=ignore] pam_deny.so\n" +
+                ("auth include fic-faillock-authfail\n" if hook else "") +
+                "auth requisite pam_deny.so\nauth required pam_permit.so\n")
+            completed = run([PROBE, probe_path.name, USER], input_text="wrong\n-\n")
+            check(f"native admitted failure path rejects password (authfail hook={hook})",
+                  completed.returncode != 0 and
+                  f"pam={6 if hook else 7} " in completed.stdout)
+    finally:
+        if probe_original is None:
+            probe_path.unlink(missing_ok=True)
+        else:
+            probe_path.write_bytes(probe_original)
+
+    # Keep MFA selection active: these negatives must reach the shared SSSD
+    # route verifier, not fail at the earlier profile-selection gate.
+    common_path = Path("/etc/pam.d/common-auth")
+    active_bytes = common_path.read_bytes()
+    active_selection = selection()
+    active_mutations = [
+        ("sufficient authsucc", re.sub(
+            r"(?m)^auth\s+include\s+fic-faillock-authfail\s*$",
+            "auth sufficient pam_faillock.so authsucc", common_active)),
+        ("optional deny", re.sub(
+            r"(?m)^auth\s+requisite\s+pam_deny\.so\s*$",
+            "auth optional pam_deny.so", common_active)),
+    ]
+    for name, mutated in active_mutations:
+        try:
+            check(f"active mutation changes common-auth: {name}", mutated != common_active)
+            common_path.write_text(mutated)
+            verify_code, verify_output = driver("verify")
+            check(f"active verifier detects SSSD topology conflict: {name}",
+                  "verify=FAIL" in verify_output and "SSSD topology conflict" in verify_output and
+                  "MFA profile is not selected exactly once" not in verify_output,
+                  verify_output.strip())
+            _, absent_output = driver("release-absent")
+            check(f"corrupted active topology is not safe for absence: {name}",
+                  "absent=0" in absent_output and
+                  "SSSD topology conflict" in absent_output, absent_output.strip())
+            check(f"negative keeps active MFA selection: {name}",
+                  selection() == active_selection)
+        finally:
+            common_path.write_bytes(active_bytes)
+        check(f"exact active common-auth bytes restored: {name}",
+              common_path.read_bytes() == active_bytes)
+        check(f"restored active topology accepted: {name}",
+              "verify=PRESENT" in driver("verify")[1])
+
     code, output = driver("release")
     check("SSSD release succeeds", "release=1" in output,
           output.splitlines()[-1] if output else "")
@@ -337,17 +400,18 @@ def run_sssd(secret):
         ("optional pam_deny.so", optional_deny(common_released)),
     ]
     for name, mutated in mutations:
-        Path("/etc/pam.d/common-auth").write_text(mutated)
-        check(f"verifier rejects stock SSSD control: {name}", inspect() != "ABSENT",
-              inspect())
-        absent_code, absent_output = driver("release-absent")
-        check(f"release absence is not proven with stock control: {name}",
-              "absent=0" in absent_output,
-              absent_output.strip())
-        verify_code, verify_output = driver("verify")
-        check(f"active verifier fails with stock control: {name}",
-              "verify=FAIL" in verify_output, verify_output.strip())
-        Path("/etc/pam.d/common-auth").write_bytes(released_bytes)
+        try:
+            Path("/etc/pam.d/common-auth").write_text(mutated)
+            check(f"verifier rejects stock SSSD control: {name}", inspect() != "ABSENT",
+                  inspect())
+            absent_code, absent_output = driver("release-absent")
+            check(f"release absence is not proven with stock control: {name}",
+                  "absent=0" in absent_output,
+                  absent_output.strip())
+        finally:
+            Path("/etc/pam.d/common-auth").write_bytes(released_bytes)
+        check(f"exact released common-auth bytes restored: {name}",
+              Path("/etc/pam.d/common-auth").read_bytes() == released_bytes)
     check("exact stock control is accepted again", inspect() == "ABSENT", inspect())
     check("post-release absence is proven with the exact stock control",
           "absent=1" in driver("release-absent")[1])

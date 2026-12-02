@@ -1,0 +1,3 @@
+# Preserve verbatim generated PAM snapshots and native output as evidence.
+*.log -whitespace
+sssd/common-auth.* -whitespace

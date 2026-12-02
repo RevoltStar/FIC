@@ -166,8 +166,12 @@ Stock control проверяется по **всей семантике control*
 `/usr/share/pam-configs/sss`), jump должен попадать на priming
 `required pam_permit.so`, а `success=0` отклоняется (Linux-PAM трактует его как
 `ignore`). `default=ignore` обязан привести к реальному fail-closed барьеру до
-permit: между sss и permit допускаются только известные FIC accounting hooks и
-ровно один `requisite pam_deny.so`. `optional`/`required pam_deny.so`,
+permit: между sss и permit допускается только ровно один
+`requisite pam_deny.so`, с необязательным `auth include fic-faillock-authfail`
+непосредственно перед ним. Проверяются include kind и target; прямые вызовы
+`pam_faillock.so` (включая `sufficient ... authsucc`), другие hooks, substacks
+и неизвестные модули запрещены. Тот же landing/failure-path proof применяется
+к активной derivative с её точным fail-fast control. `optional`/`required pam_deny.so`,
 отсутствие `use_first_pass`, дублированный effective `pam_sss.so` и неизвестные
 действия control дают Conflict; такая topology не классифицируется как Stock и
 не признаётся release. Штатный профиль Debian 13 не изменяется.
@@ -234,12 +238,19 @@ secrets).
   изменение `common-auth`, детерминированный сбой Applied-записи, SSSD release
   после частичной мутации, drift detection.
 
-SSSD failure path: подмена штатного `requisite pam_deny.so` на
-`optional pam_deny.so` в released `common-auth` приводит к тому, что inspection
-не признаёт topology отсутствующей, `release-absent` не доказывает отсутствие
-MFA, а active verifier завершается ошибкой; после восстановления байтов штатная
-topology снова принимается. Исходные байты stock profile сохраняются после
-обычного, partial и mutation-then-error release.
+SSSD failure-path P1: отдельный повтор в `docs/native-mfa-d13/sssd-failure-p1/`
+проверяет подмены `include fic-faillock-authfail` на
+`sufficient pam_faillock.so authsucc` и `requisite pam_deny.so` на `optional`
+**при активных MFA-профилях**. Production active verifier и `release-absent`
+обязаны диагностировать `SSSD topology conflict`; отказ из-за отсутствующих
+MFA-профилей не засчитывается. После `finally` проверяются точные исходные
+байты `common-auth` и повторное принятие активной topology. Released stock
+negatives также восстанавливаются в `finally` с побайтовой проверкой.
+Native libpam probe отдельно воспроизводит успешный обход через sufficient
+и отказ для обоих разрешённых failure paths (с authfail hook и без него),
+моделируя SSSD failure через `pam_deny/default=ignore`, без LDAP.
+Исходные байты stock profile сохраняются после обычного, partial и
+mutation-then-error release.
 
 Empty-password differential: пользователь сначала успешно входит с
 password+OTP (доказывает валидную TOTP-регистрацию), затем пароль удаляется.
