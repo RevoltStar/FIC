@@ -460,11 +460,10 @@ bool initPolicyRegistry(
     if (!platform.pam.emptyPasswordAuthSelection.empty()) {
         cafArr.push_back(std::make_unique<PamDenyEmptyPasswordLoginPolicy>(platform.pam));
     }
-    // Debian 13 mandatory system-wide MFA. Other platforms keep their existing
-    // MFA behaviour (or none); the policy is not registered there.
-    if (platform.id == "debian-13") {
-        cafArr.push_back(std::make_unique<PamMfaRequiredPolicy>(platform, executables));
-    }
+    // Debian 13 mandatory system-wide MFA is NOT user-activatable yet: the
+    // remaining production components (SSH integration, privileged unlock
+    // bridge, grace window, alternative-route control) are not implemented.
+    // The internal PAM core stays available to native/transaction drivers.
     if (!platform.pam.passwordlessLoginTargets.empty()) {
         cafArr.push_back(std::make_unique<PamDisableNopasswdloginPolicy>(
             platform.pam));

@@ -172,7 +172,7 @@ PamRollbackResult undoPamCapability(
             return {PamRollbackState::Failed, "system MFA release hook unavailable"};
         bool changed = false;
         std::string error;
-        if (!options.systemMfaRelease(mutationId, changed, error))
+        if (!options.systemMfaRelease(mutationId, undo.activationIdentifiers, changed, error))
             return {PamRollbackState::Conflict, error};
         return {changed ? PamRollbackState::Released : PamRollbackState::AlreadyReleased,
                 "system MFA PAM topology released"};

@@ -97,21 +97,52 @@ bool proveSystemMfaAuthGraph(const PamEffectiveStack& stack,
                              const std::string& service,
                              const fic::platform::PamPlatformConfig& platform,
                              const std::filesystem::path& primarySource,
-                             bool hasSssdPasswordRoute, std::string& error);
+                             bool hasSssdPasswordRoute, std::string& error,
+                             std::optional<fic::platform::PamFaillockStrategy> faillock =
+                                 std::nullopt);
 
 // Read-only proof of the package payload only (no selection state).
 bool verifySystemMfaPackageProfiles(const std::string& profileDirectory,
                                     std::string& error);
 
-// Full installed-state verification. Reads the package profiles and every
-// catalog service that exists on the host, and requires the common-auth
-// route plus the complete MFA topology. Read-only.
+// Full installed-state verification (package profiles, selection, SSSD
+// derivative, prerequisites, effective graph and joint faillock invariants).
+// Used after publication, on repeated apply and when confirming a Prepared
+// record. Read-only.
 bool verifyDebian13SystemMfa(const fic::platform::PlatformProfile& platform,
                              const std::string& profileDirectory,
                              std::string& error);
 
-// Post-disable proof: no MFA profile is selected, common-auth has no TOTP
-// rule, and no FIC SSSD derivative remains active.
+// Explicit selection-database directory (isolated transaction tests).
+bool verifyDebian13SystemMfa(const fic::platform::PlatformProfile& platform,
+                             const std::string& profileDirectory,
+                             const std::string& stateDirectory,
+                             std::string& error);
+
+enum class PamSystemMfaState {
+    // Proven absence of every MFA-core resource.
+    Absent,
+    // Proven complete active state (full active verifier passed).
+    Present,
+    // Some MFA-core resource exists but the state is incomplete/inconsistent.
+    Partial,
+    // State cannot be established from trusted reads.
+    Unprovable
+};
+
+struct PamSystemMfaInspection {
+    PamSystemMfaState state = PamSystemMfaState::Unprovable;
+    // True when the observed domain carries the FIC SSSD derivative.
+    bool sssdDerivative = false;
+    std::string detail;
+};
+
+PamSystemMfaInspection inspectSystemMfa(const fic::platform::PlatformProfile& platform,
+                                        const std::string& profileDirectory,
+                                        const std::string& stateDirectory);
+
+// Post-disable proof: no MFA profile is selected, common-auth has no MFA
+// rules (including the inline guard), and no FIC SSSD derivative remains.
 bool verifyDebian13SystemMfaAbsent(const fic::platform::PlatformProfile& platform,
                                    const std::string& profileDirectory,
                                    const std::string& stateDirectory,

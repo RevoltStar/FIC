@@ -1177,6 +1177,22 @@ bool validatePamUndoPayload(const UndoDisablePamCapability& payload,
         }
         return true;
     }
+    if (payload.capability == "mfa_required") {
+        const std::vector<std::string> core{"fic-mfa-before",
+                                            "fic-mfa-empty-password-guard",
+                                            "fic-mfa-after"};
+        std::vector<std::string> withSssd = core;
+        withSssd.push_back("fic-sss-failfast");
+        if (payload.topology != PamTopologyKind::PamAuthUpdate ||
+            (payload.activationIdentifiers != core &&
+             payload.activationIdentifiers != withSssd) ||
+            payload.hadAppliedProvenance || payload.previousStrategy ||
+            payload.targetStrategy) {
+            error = "invalid system MFA PAM undo domain";
+            return false;
+        }
+        return true;
+    }
     if (payload.capability != "enable_authentication_lockout" &&
         payload.capability != "enable_password_history" &&
         payload.capability != "enable_password_quality") {

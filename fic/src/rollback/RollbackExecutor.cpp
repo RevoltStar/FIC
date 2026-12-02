@@ -134,7 +134,12 @@ bool isSupportedPamPolicy(const std::string& policyName) {
            policyName == "deny_empty_password_login" ||
            policyName == "enable_authentication_lockout" ||
            policyName == "enable_password_history" ||
-           policyName == "enable_password_quality";
+           policyName == "enable_password_quality" ||
+           // Debian 13 system MFA core: the policy is not user-activatable yet
+           // (no registry registration), but resources created by the
+           // production backend/tests must stay releasable through the
+           // journal-backed domain.
+           policyName == "mfa_required";
 }
 
 bool isSupportedUserCreationPolicy(const std::string& policyName) {
@@ -1577,31 +1582,22 @@ RollbackExecutorDeps productionRollbackDeps(
     // owns the single pam-auth-update generation; the journal record id is
     // the ownership proof required by the disable path.
     deps.systemMfaPresent = [platform](bool& present, std::string& error) {
-        present = false;
-        if (platform.id != "debian-13") {
-            error.clear();
-            return true;
+        const auto inspection = fic::identity::pam::inspectSystemMfa(
+            platform, "/usr/share/pam-configs", "/var/lib/pam");
+        if (inspection.state == fic::identity::pam::PamSystemMfaState::Unprovable) {
+            error = "system MFA state is unprovable: " + inspection.detail;
+            return false;
         }
-        std::ifstream stream("/var/lib/pam/auth", std::ios::binary);
-        if (!stream.is_open()) {
-            error.clear();
-            return true;
-        }
-        const std::string marker =
-            std::string("Module: ") + fic::identity::pam::systemMfaBeforeProfile;
-        for (std::string line; std::getline(stream, line);) {
-            if (line == marker) {
-                present = true;
-                break;
-            }
-        }
+        present = inspection.state != fic::identity::pam::PamSystemMfaState::Absent;
         error.clear();
         return true;
     };
     deps.systemMfaRelease = [platform, &executables](
-                                std::uint64_t id, bool& changed, std::string& error) {
+                                std::uint64_t id,
+                                const std::vector<std::string>& domain,
+                                bool& changed, std::string& error) {
         return fic::identity::pam::releaseSystemMfa(
-            platform, executables, id, {}, changed, error);
+            platform, executables, id, domain, {}, changed, error);
     };
     const fic::platform::SysctlPlatformConfig sysctlConfig = platform.sysctl;
     deps.reapplySysctl=[&executables](const std::string& key,std::string& error){return reapplySysctlPrefix(executables,key,error);};

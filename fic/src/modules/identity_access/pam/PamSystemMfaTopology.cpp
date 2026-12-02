@@ -57,11 +57,15 @@ bool matchesRule(const PamRule& rule, const ExpectedRule& expected) {
            rule.arguments == expected.arguments;
 }
 
+// Counts EVERY occurrence in the whole stack (so a duplicate outside the
+// expected search range is still detected) and returns the first occurrence
+// at or after `from`.
 std::size_t findBlock(const std::vector<PamStackEntry>& entries,
                       const std::vector<ExpectedRule>& expected, std::size_t from,
                       std::size_t& matches) {
     matches = 0;
-    for (std::size_t start = from; start + expected.size() <= entries.size(); ++start) {
+    std::size_t first = std::string::npos;
+    for (std::size_t start = 0; start + expected.size() <= entries.size(); ++start) {
         bool all = true;
         for (std::size_t i = 0; i < expected.size(); ++i) {
             if (entries[start + i].isSubstack() ||
@@ -70,12 +74,11 @@ std::size_t findBlock(const std::vector<PamStackEntry>& entries,
                 break;
             }
         }
-        if (all) {
-            ++matches;
-            if (matches == 1) return start;
-        }
+        if (!all) continue;
+        ++matches;
+        if (first == std::string::npos && start >= from) first = start;
     }
-    return std::string::npos;
+    return first;
 }
 
 std::string profileText(const char* name, int priority, const char* type,
@@ -85,6 +88,122 @@ std::string profileText(const char* name, int priority, const char* type,
         << "\nAuth-Type: " << type << "\nAuth:\n";
     for (const auto& line : lines) out << "    " << line << "\n";
     return out.str();
+}
+
+bool hasFaillockModule(const std::vector<PamStackEntry>& entries) {
+    for (const auto& entry : entries) {
+        if (entry.rule.module == "pam_faillock.so") return true;
+        if (hasFaillockModule(entry.substack)) return true;
+    }
+    return false;
+}
+
+bool successJump(const PamRule& rule, int& jump) {
+    const auto control = compact(rule.control);
+    const auto position = control.find("success=");
+    if (position == std::string::npos) return false;
+    const auto start = position + std::string("success=").size();
+    std::size_t end = start;
+    while (end < control.size() && std::isdigit(static_cast<unsigned char>(control[end]))) ++end;
+    if (end == start) return false;
+    jump = std::stoi(control.substr(start, end - start));
+    return jump >= 0;
+}
+
+// The numeric success jump of a Primary provider is not pinned: it is
+// admitted only when it lands exactly on the pam-auth-update priming
+// `pam_permit` and skips nothing but other Primary providers and the
+// faillock/deny accounting barriers of the same generated block.
+bool proveSuccessLanding(const std::vector<PamStackEntry>& entries,
+                         std::size_t index, const PamRule& rule,
+                         const std::string& label, std::string& error) {
+    int jump = 0;
+    if (!successJump(rule, jump))
+        return fail(error, label + " has no numeric success jump");
+    const std::size_t target = index + 1 + static_cast<std::size_t>(jump);
+    if (target >= entries.size())
+        return fail(error, label + " success jump leaves the authentication stack");
+    if (entries[target].isSubstack() || entries[target].rule.module != "pam_permit.so")
+        return fail(error,
+                    label + " success jump does not land on the priming pam_permit");
+    for (std::size_t skipped = index + 1; skipped < target; ++skipped) {
+        if (entries[skipped].isSubstack())
+            return fail(error, label + " success jump skips a substack");
+        const auto& module = entries[skipped].rule.module;
+        if (module != "pam_sss.so" && module != "pam_faillock.so" &&
+            module != "pam_deny.so")
+            return fail(error, label + " success jump skips an unexpected module: " + module);
+    }
+    return true;
+}
+
+// The standard FIC package hook `fic-empty-password-hook`
+// (Additional -100001, `substack fic-empty-password`) is part of every
+// installed FIC system. Only that exact, independently validated substack is
+// admitted here: the neutral package body or the admitted fail-fast guard.
+std::vector<ExpectedRule> mfaBeforeBlock() {
+    const std::string& selector = systemMfaServiceSelector();
+    const std::string secret = std::string("secret=") + systemMfaTotpSecret;
+    return {
+        {succeedIf, beforeSelectorControl, {"service", "in", selector, "quiet"}},
+        {succeedIf, beforeGuardControl, {"user", "!~", "*/*", "quiet"}},
+        {google, beforeGuardControl, {"user=root", secret, "noskewadj", "forward_pass"}},
+    };
+}
+
+std::vector<ExpectedRule> mfaGuardBlock() {
+    return {
+        {localUser, guardLocalUserControl, {}},
+        {"pam_unix.so", guardUnixControl, {"use_first_pass"}},
+        {"pam_deny.so", "optional", {}},
+    };
+}
+
+std::vector<ExpectedRule> mfaAfterBlock() {
+    const std::string& selector = systemMfaServiceSelector();
+    const std::string secret = std::string("secret=") + systemMfaTotpSecret;
+    return {
+        {succeedIf, afterSelectorControl, {"service", "in", selector, "quiet"}},
+        {succeedIf, beforeGuardControl, {"user", "!~", "*/*", "quiet"}},
+        {google, afterFactorControl, {"user=root", secret, "noskewadj"}},
+    };
+}
+
+bool proveStandaloneEmptyPasswordSubstack(const PamStackEntry& entry,
+                                          const std::filesystem::path& slotPath,
+                                          std::string& error) {
+    const auto& rule = entry.rule;
+    if (compact(rule.control) != "substack" ||
+        rule.includeTarget != "fic-empty-password")
+        return fail(error, "unexpected substack in the MFA authentication stack: " +
+                           rule.includeTarget);
+    if (entry.substack.empty())
+        return fail(error, "empty standalone empty-password substack");
+    for (const auto& child : entry.substack) {
+        if (child.isSubstack() || child.rule.source != slotPath)
+            return fail(error,
+                        "standalone empty-password substack has an unexpected source or nesting");
+    }
+    if (entry.substack.size() == 1) {
+        const auto& only = entry.substack.front().rule;
+        return (only.module == "pam_deny.so" && compact(only.control) == "optional" &&
+                only.arguments.empty()) ||
+               fail(error,
+                    "standalone empty-password substack is neither neutral nor the admitted guard");
+    }
+    const std::vector<ExpectedRule> guard{
+        {localUser, guardLocalUserControl, {}},
+        {"pam_unix.so", guardUnixControl, {"use_first_pass"}},
+        {"pam_deny.so", "optional", {}},
+    };
+    if (entry.substack.size() != guard.size())
+        return fail(error, "standalone empty-password substack is not the admitted guard");
+    for (std::size_t i = 0; i < guard.size(); ++i) {
+        if (!matchesRule(entry.substack[i].rule, guard[i]))
+            return fail(error,
+                        "standalone empty-password substack body differs from the admitted guard");
+    }
+    return true;
 }
 
 } // namespace
@@ -106,11 +225,10 @@ const std::vector<PamSystemMfaRoute>& systemMfaRoutes() {
         {"su", PamSystemMfaInput::Interactive},
         {"su-l", PamSystemMfaInput::Interactive},
         {"polkit-1", PamSystemMfaInput::Interactive},
-        // Inherited application PAM clients (no service-specific adapter).
-        {"chfn", PamSystemMfaInput::Interactive},
-        {"chsh", PamSystemMfaInput::Interactive},
-        {"cups", PamSystemMfaInput::Interactive},
-        {"ppp", PamSystemMfaInput::Interactive},
+        // chfn/chsh/cups/ppp inherit the protected common-auth stack, but
+        // their service-specific pre-common-auth gates (pam_shells, pam_rootok
+        // or a local server ACCOUNT stack) are outside the proven MFA guarantee;
+        // they are intentionally not part of the verified route catalog.
     };
     return routes;
 }
@@ -201,28 +319,17 @@ bool proveSystemMfaAuthGraph(const PamEffectiveStack& stack,
                              const std::string& service,
                              const fic::platform::PamPlatformConfig& platform,
                              const std::filesystem::path& primarySource,
-                             bool hasSssdPasswordRoute, std::string& error) {
+                             bool hasSssdPasswordRoute, std::string& error,
+                             std::optional<fic::platform::PamFaillockStrategy> faillock) {
     error.clear();
     if (stack.group != PamManagementGroup::Auth)
         return fail(error, "system MFA proof requires an authentication stack");
-    const std::string selector = systemMfaServiceSelector();
+    const std::string& selector = systemMfaServiceSelector();
     const std::string secret = std::string("secret=") + systemMfaTotpSecret;
 
-    const std::vector<ExpectedRule> before{
-        {succeedIf, beforeSelectorControl, {"service", "in", selector, "quiet"}},
-        {succeedIf, beforeGuardControl, {"user", "!~", "*/*", "quiet"}},
-        {google, beforeGuardControl, {"user=root", secret, "noskewadj", "forward_pass"}},
-    };
-    const std::vector<ExpectedRule> guard{
-        {localUser, guardLocalUserControl, {}},
-        {"pam_unix.so", guardUnixControl, {"use_first_pass"}},
-        {"pam_deny.so", "optional", {}},
-    };
-    const std::vector<ExpectedRule> after{
-        {succeedIf, afterSelectorControl, {"service", "in", selector, "quiet"}},
-        {succeedIf, beforeGuardControl, {"user", "!~", "*/*", "quiet"}},
-        {google, afterFactorControl, {"user=root", secret, "noskewadj"}},
-    };
+    const std::vector<ExpectedRule> before = mfaBeforeBlock();
+    const std::vector<ExpectedRule> guard = mfaGuardBlock();
+    const std::vector<ExpectedRule> after = mfaAfterBlock();
 
     std::size_t beforeMatches = 0, guardMatches = 0, afterMatches = 0;
     const std::size_t beforeAt = findBlock(stack.entries, before, 0, beforeMatches);
@@ -237,13 +344,24 @@ bool proveSystemMfaAuthGraph(const PamEffectiveStack& stack,
     if (afterAt == std::string::npos || afterMatches != 1)
         return fail(error, "missing or duplicated mandatory MFA interactive gate");
 
+    const std::filesystem::path emptyPasswordSlot =
+        primarySource.parent_path() / "fic-empty-password";
     std::size_t unixPrimary = std::string::npos;
     std::size_t sssPrimary = std::string::npos;
     std::size_t googleRules = 0;
+    std::size_t substacks = 0;
     for (std::size_t index = 0; index < stack.entries.size(); ++index) {
         const auto& entry = stack.entries[index];
-        if (entry.isSubstack())
-            return fail(error, "unexpected MFA substack in the common auth stack");
+        if (entry.isSubstack()) {
+            if (++substacks > 1 || index < afterAt + after.size())
+                return fail(error,
+                            "duplicated or misplaced standalone empty-password substack");
+            if (!proveStandaloneEmptyPasswordSubstack(entry, emptyPasswordSlot, error))
+                return false;
+            continue;
+        }
+        if (entry.rule.includeKind != PamIncludeKind::None)
+            return fail(error, "unexpanded include in the effective MFA authentication stack");
         const auto& rule = entry.rule;
         if (compact(rule.control).find("done") != std::string::npos)
             return fail(error, "success=done/default=done is outside the MFA contract");
@@ -255,7 +373,12 @@ bool proveSystemMfaAuthGraph(const PamEffectiveStack& stack,
         if (rule.module == "pam_sss.so" && rule.source == primarySource) {
             if (sssPrimary != std::string::npos)
                 return fail(error, "duplicated SSSD primary");
-            if (compact(rule.control) != compact(sssFailFastControl))
+            const auto control = compact(rule.control);
+            if (control.find("success=") == std::string::npos ||
+                control.find("auth_err=ignore") == std::string::npos ||
+                control.find("user_unknown=ignore") == std::string::npos ||
+                control.find("default=die") == std::string::npos ||
+                control.find("default=ignore") != std::string::npos)
                 return fail(error,
                             "SSSD primary does not use the FIC fail-fast provider-error control");
             sssPrimary = index;
@@ -277,10 +400,23 @@ bool proveSystemMfaAuthGraph(const PamEffectiveStack& stack,
                      }))
         return fail(error,
                     "single-input MFA requires a Unix primary that accepts the forwarded token");
+    if (!proveSuccessLanding(stack.entries, unixPrimary, unixRule, "Unix primary", error))
+        return false;
+    if (sssPrimary != std::string::npos &&
+        !proveSuccessLanding(stack.entries, sssPrimary, stack.entries[sssPrimary].rule,
+                             "SSSD primary", error))
+        return false;
 
+    std::optional<fic::platform::PamFaillockStrategy> strategy = faillock;
+    if (!strategy && hasFaillockModule(stack.entries)) {
+        std::string detection;
+        strategy = detectPamFaillockStrategy(stack, detection);
+        if (!strategy)
+            return fail(error, "unsupported pam_faillock topology: " + detection);
+    }
     return proveSystemMfaAuthenticationPaths(
         stack, platform, primarySource, selector, systemMfaSingleInputService(service),
-        hasSssdPasswordRoute, error);
+        hasSssdPasswordRoute, error, strategy);
 }
 
 
@@ -295,18 +431,29 @@ bool provePackageProfile(const fs::path& path, const std::string& expected,
            fail(error, "MFA package profile differs from the admitted body: " + path.string());
 }
 
-bool proveSelection(const fs::path& state, const std::vector<std::string>& profiles,
-                    std::string& error) {
-    const auto content = readTrustedPamFile(state, 0, 64 * 1024, error);
-    if (content.status != SecureStateReadStatus::Proven)
-        return fail(error, "pam-auth-update auth selection is untrusted");
+bool readSelectionCounts(const fs::path& stateDirectory,
+                         std::map<std::string, unsigned>& counts,
+                         std::string& error) {
+    counts.clear();
+    const auto content =
+        readTrustedPamFile(stateDirectory / "auth", 0, 64 * 1024, error);
+    if (content.status != SecureStateReadStatus::Proven) {
+        if (error.empty()) error = "pam-auth-update auth selection is untrusted";
+        return false;
+    }
     std::istringstream lines(content.content);
     std::string line;
-    std::map<std::string, unsigned> counts;
     while (std::getline(lines, line)) {
         const std::string prefix = "Module: ";
         if (line.compare(0, prefix.size(), prefix) == 0) ++counts[line.substr(prefix.size())];
     }
+    return true;
+}
+
+bool proveSelection(const fs::path& state, const std::vector<std::string>& profiles,
+                    std::string& error) {
+    std::map<std::string, unsigned> counts;
+    if (!readSelectionCounts(state.parent_path(), counts, error)) return false;
     for (const auto& profile : profiles)
         if (counts[profile] != 1)
             return fail(error, "MFA profile is not selected exactly once: " + profile);
@@ -332,15 +479,25 @@ bool verifySystemMfaPackageProfiles(const std::string& profileDirectory,
 bool verifyDebian13SystemMfa(const fic::platform::PlatformProfile& platform,
                              const std::string& profileDirectory,
                              std::string& error) {
+    return verifyDebian13SystemMfa(platform, profileDirectory, "/var/lib/pam", error);
+}
+
+bool verifyDebian13SystemMfa(const fic::platform::PlatformProfile& platform,
+                             const std::string& profileDirectory,
+                             const std::string& stateDirectory,
+                             std::string& error) {
     error.clear();
     if (platform.id != "debian-13" || platform.pam.configDirectories.empty())
         return fail(error, "system MFA is only admitted on Debian 13");
     if (!verifySystemMfaPackageProfiles(profileDirectory, error)) return false;
-    if (!proveSelection(fs::path("/var/lib/pam") / "auth",
-                        {systemMfaBeforeProfile, systemMfaGuardProfile,
-                         systemMfaAfterProfile},
-                        error))
-        return false;
+    std::map<std::string, unsigned> selection;
+    if (!readSelectionCounts(stateDirectory, selection, error)) return false;
+    for (const auto* profile : {systemMfaBeforeProfile, systemMfaGuardProfile,
+                                systemMfaAfterProfile}) {
+        if (selection[profile] != 1)
+            return fail(error, std::string("MFA profile is not selected exactly once: ") +
+                               profile);
+    }
 
     const fs::path directory = platform.pam.configDirectories.front();
     const fs::path commonAuth = directory / "common-auth";
@@ -354,6 +511,16 @@ bool verifyDebian13SystemMfa(const fic::platform::PlatformProfile& platform,
                                      [](const auto& rule) {
                                          return rule.module == "pam_sss.so";
                                      });
+    if (hasSssd) {
+        if (selection[systemMfaSssdProfile] != 1 || selection["sss"] != 0)
+            return fail(error, "SSSD derivative must be the single active SSSD provider");
+        if (!verifySystemMfaSssdProfile(profileDirectory, stateDirectory, true, error))
+            return false;
+    } else if (selection[systemMfaSssdProfile] != 0) {
+        return fail(error,
+                    "SSSD derivative is selected without a supported SSSD password route");
+    }
+    if (!proveDebian13MfaPrerequisites(platform, hasSssd, error)) return false;
 
     PamConfiguration configuration(platform.pam);
     std::vector<std::string> services{"common-auth"};
@@ -365,6 +532,35 @@ bool verifyDebian13SystemMfa(const fic::platform::PlatformProfile& platform,
             return false;
         if (!proveSystemMfaAuthGraph(stack, service, platform.pam, commonAuth, hasSssd, error))
             return fail(error, "system MFA verification failed for " + service + ": " + error);
+        if (service == "common-auth") continue;
+        std::optional<fic::platform::PamFaillockStrategy> strategy;
+        if (hasFaillockModule(stack.entries)) {
+            strategy = detectPamFaillockStrategy(stack, error);
+            if (!strategy)
+                return fail(error,
+                            "unsupported pam_faillock topology for " + service + ": " + error);
+        }
+        PamEffectiveStack account;
+        if (!configuration.buildEffectiveStack(service, PamManagementGroup::Account, account,
+                                               error))
+            return false;
+        const auto faillockAccount =
+            std::count_if(account.entries.begin(), account.entries.end(),
+                          [](const PamStackEntry& entry) {
+                              return entry.rule.module == "pam_faillock.so" &&
+                                     entry.rule.control == "required" &&
+                                     entry.rule.arguments.empty();
+                          });
+        if (strategy && *strategy != fic::platform::PamFaillockStrategy::Authsucc) {
+            if (faillockAccount != 1)
+                return fail(error,
+                            "supported faillock strategy requires the account lockout rule for " +
+                                service);
+        } else if (faillockAccount != 0) {
+            return fail(error,
+                        "neutral/Authsucc account topology must not carry the preauth "
+                        "account rule for " + service);
+        }
     }
     return true;
 }
@@ -468,43 +664,110 @@ bool verifySystemMfaSssdProfile(const std::string& profileDirectory,
     return true;
 }
 
+PamSystemMfaInspection inspectSystemMfa(const fic::platform::PlatformProfile& platform,
+                                        const std::string& profileDirectory,
+                                        const std::string& stateDirectory) {
+    PamSystemMfaInspection result;
+    result.state = PamSystemMfaState::Unprovable;
+    if (platform.id != "debian-13" || platform.pam.configDirectories.empty()) {
+        result.detail = "system MFA is only defined on Debian 13";
+        return result;
+    }
+    std::map<std::string, unsigned> selection;
+    std::string error;
+    if (!readSelectionCounts(stateDirectory, selection, error)) {
+        result.detail = "selection state: " + error;
+        return result;
+    }
+    result.sssdDerivative = selection[systemMfaSssdProfile] != 0;
+    const bool anySelected = selection[systemMfaBeforeProfile] != 0 ||
+                              selection[systemMfaGuardProfile] != 0 ||
+                              selection[systemMfaAfterProfile] != 0 ||
+                              result.sssdDerivative;
+
+    const fs::path commonAuth =
+        platform.pam.configDirectories.front() / "common-auth";
+    const auto common = readTrustedPamFile(commonAuth, 0, 1024 * 1024, error);
+    if (common.status != SecureStateReadStatus::Proven) {
+        result.detail = "common-auth: " + error;
+        return result;
+    }
+    std::vector<PamRule> rules;
+    if (!PamConfiguration::parseRulesContent(commonAuth, common.content, rules, error)) {
+        result.detail = "common-auth parse: " + error;
+        return result;
+    }
+    std::vector<PamStackEntry> entries;
+    entries.reserve(rules.size());
+    for (auto& rule : rules) entries.push_back({std::move(rule), {}});
+
+    std::size_t before = 0, guard = 0, after = 0, otp = 0, failFast = 0;
+    findBlock(entries, mfaBeforeBlock(), 0, before);
+    findBlock(entries, mfaGuardBlock(), 0, guard);
+    findBlock(entries, mfaAfterBlock(), 0, after);
+    bool hasSssdRule = false;
+    for (const auto& entry : entries) {
+        const auto& rule = entry.rule;
+        if (rule.module == "pam_sss.so") hasSssdRule = true;
+        if (rule.module == "pam_google_authenticator.so" &&
+            std::find(rule.arguments.begin(), rule.arguments.end(),
+                      "secret=" + std::string(systemMfaTotpSecret)) != rule.arguments.end())
+            ++otp;
+        if (rule.module == "pam_sss.so") {
+            const auto control = compact(rule.control);
+            if (control.find("auth_err=ignore") != std::string::npos &&
+                control.find("user_unknown=ignore") != std::string::npos &&
+                control.find("default=die") != std::string::npos)
+                ++failFast;
+        }
+    }
+    const bool physical = before + guard + after + otp + failFast != 0;
+    if (!physical && !anySelected) {
+        result.state = PamSystemMfaState::Absent;
+        result.detail = "no system MFA resource is selected or present in common-auth";
+        return result;
+    }
+    const bool selectionCoherent =
+        hasSssdRule ? (selection[systemMfaSssdProfile] == 1 && selection["sss"] == 0)
+                    : (selection[systemMfaSssdProfile] == 0);
+    if (before == 1 && guard == 1 && after == 1 && otp == 2 && selectionCoherent &&
+        selection[systemMfaBeforeProfile] == 1 &&
+        selection[systemMfaGuardProfile] == 1 &&
+        selection[systemMfaAfterProfile] == 1) {
+        std::string verifyError;
+        if (verifyDebian13SystemMfa(platform, profileDirectory, stateDirectory, verifyError)) {
+            result.state = PamSystemMfaState::Present;
+            result.detail = "complete admitted system MFA topology";
+        } else {
+            result.state = PamSystemMfaState::Partial;
+            result.detail = verifyError;
+        }
+        return result;
+    }
+    result.state = PamSystemMfaState::Partial;
+    result.detail = "incomplete MFA state: selected(before=" +
+        std::to_string(selection[systemMfaBeforeProfile]) + ",guard=" +
+        std::to_string(selection[systemMfaGuardProfile]) + ",after=" +
+        std::to_string(selection[systemMfaAfterProfile]) + ",derivative=" +
+        std::to_string(selection[systemMfaSssdProfile]) + ") physical(before=" +
+        std::to_string(before) + ",guard=" + std::to_string(guard) + ",after=" +
+        std::to_string(after) + ",otp=" + std::to_string(otp) + ",failfast=" +
+        std::to_string(failFast) + ")";
+    return result;
+}
+
 bool verifyDebian13SystemMfaAbsent(const fic::platform::PlatformProfile& platform,
                                    const std::string& profileDirectory,
                                    const std::string& stateDirectory,
                                    std::string& error) {
     error.clear();
-    if (platform.id != "debian-13" || platform.pam.configDirectories.empty())
-        return fail(error, "system MFA is only defined on Debian 13");
     if (!verifySystemMfaPackageProfiles(profileDirectory, error)) return false;
-    const auto selection = readTrustedPamFile(fs::path(stateDirectory) / "auth", 0,
-                                              64 * 1024, error);
-    if (selection.status != SecureStateReadStatus::Proven)
-        return fail(error, "pam-auth-update auth selection is untrusted");
-    std::istringstream lines(selection.content);
-    std::string line;
-    while (std::getline(lines, line)) {
-        for (const auto* profile : {systemMfaBeforeProfile, systemMfaGuardProfile,
-                                    systemMfaAfterProfile, systemMfaSssdProfile}) {
-            if (line == std::string("Module: ") + profile)
-                return fail(error,
-                            std::string("MFA profile remains selected after release: ") + profile);
-        }
-    }
-    const fs::path commonAuth = platform.pam.configDirectories.front() / "common-auth";
-    const auto common = readTrustedPamFile(commonAuth, 0, 1024 * 1024, error);
-    if (common.status != SecureStateReadStatus::Proven)
-        return fail(error, "common-auth is absent or untrusted");
-    std::vector<PamRule> rules;
-    if (!PamConfiguration::parseRulesContent(commonAuth, common.content, rules, error))
-        return false;
-    for (const auto& rule : rules) {
-        if (rule.module == google)
-            return fail(error, "Google TOTP rule remains in common-auth after release");
-        if (rule.module == "pam_sss.so" &&
-            compact(rule.control) == compact(sssFailFastControl))
-            return fail(error, "FIC SSSD fail-fast primary remains after release");
-    }
-    return true;
+    const auto inspection = inspectSystemMfa(platform, profileDirectory, stateDirectory);
+    if (inspection.state == PamSystemMfaState::Absent) return true;
+    return fail(error, (inspection.state == PamSystemMfaState::Unprovable
+                            ? "system MFA absence is unprovable: "
+                            : "system MFA resources remain: ") +
+                           inspection.detail);
 }
 
 } // namespace fic::identity::pam

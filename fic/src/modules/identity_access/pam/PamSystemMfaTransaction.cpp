@@ -15,6 +15,7 @@
 #include <optional>
 #include <set>
 #include <sstream>
+#include <vector>
 
 namespace fic::identity::pam {
 namespace {
@@ -29,16 +30,19 @@ constexpr char kDefaultProfileDirectory[] = "/usr/share/pam-configs";
 const PolicyRef policy{"IDENTITY_ACCESS", "PAM", systemMfaPolicy};
 const std::string resource = std::string("capability/") + systemMfaPolicy;
 
-std::string processFailure(const ProcessResult& result) {
-    if (!result.error.empty()) return result.error;
-    if (result.timedOut) return "pam-auth-update timed out";
-    return "pam-auth-update exited with code " + std::to_string(result.exitCode) +
-           (result.standardError.empty() ? "" : ": " + result.standardError);
-}
-
 bool fail(std::string& error, const std::string& message) {
     error = message;
     return false;
+}
+
+std::string processFailure(const ProcessResult& result) {
+    if (!result.error.empty()) return result.error;
+    if (result.timedOut) return "pam-auth-update timed out";
+    std::string detail = "pam-auth-update exited with code " +
+                         std::to_string(result.exitCode);
+    if (!result.standardError.empty()) detail += ": " + result.standardError;
+    if (!result.standardOutput.empty()) detail += " [stdout: " + result.standardOutput + "]";
+    return detail;
 }
 
 bool readPlain(const fs::path& path, std::string& content) {
@@ -63,27 +67,95 @@ fs::path profileDirectory(const PamSystemMfaTransactionOptions& options) {
                                             : options.profileDirectory;
 }
 
-// SSSD is in use when its PAM profile is selected, or (after an interrupted
-// publication) when the FIC derivative is selected.
-bool sssdActive(const fs::path& state) {
-    std::string content;
-    if (!readPlain(state / "auth", content)) return false;
-    std::istringstream lines(content);
-    for (std::string line; std::getline(lines, line);) {
-        if (line == "Module: sss" || line == std::string("Module: ") + systemMfaSssdProfile)
-            return true;
-    }
-    return false;
+std::vector<fs::path> transactionPaths(const PamSystemMfaTransactionOptions& options) {
+    const auto state = stateDirectory(options);
+    const auto config = configDirectory(options);
+    return {state / "auth", state / "account", state / "password", state / "session",
+            state / "session-noninteractive", state / "seen", config / "common-auth",
+            config / "common-account", config / "common-password", config / "common-session",
+            config / "common-session-noninteractive"};
 }
 
-bool mfaProfilesPresent(const fs::path& state) {
+bool readSelection(const fs::path& state, std::set<std::string>& selection,
+                   std::string& error) {
+    selection.clear();
     std::string content;
-    if (!readPlain(state / "auth", content)) return false;
+    if (!readPlain(state / "auth", content))
+        return fail(error, "pam-auth-update auth selection cannot be read");
     std::istringstream lines(content);
     for (std::string line; std::getline(lines, line);) {
-        if (line == std::string("Module: ") + systemMfaBeforeProfile) return true;
+        const std::string prefix = "Module: ";
+        if (line.compare(0, prefix.size(), prefix) == 0) selection.insert(line.substr(prefix.size()));
     }
-    return false;
+    error.clear();
+    return true;
+}
+
+struct FileFingerprint {
+    fs::path path;
+    bool existed = false;
+    AtomicTargetState state;
+};
+
+using Snapshot = std::vector<FileFingerprint>;
+
+// Exact pre-transaction state. It is used for conflict detection and for
+// proving that a semantic compensation really restored the original bytes and
+// metadata. FIC never writes this snapshot back over an unknown state.
+bool captureSnapshot(const PamSystemMfaTransactionOptions& options, Snapshot& snapshot,
+                     std::string& error) {
+    snapshot.clear();
+    for (const auto& path : transactionPaths(options)) {
+        std::error_code ec;
+        const auto status = fs::symlink_status(path, ec);
+        if (ec && ec != std::errc::no_such_file_or_directory)
+            return fail(error, "cannot inspect PAM transaction path " + path.string());
+        FileFingerprint fingerprint;
+        fingerprint.path = path;
+        if (!fs::exists(status)) {
+            snapshot.push_back(std::move(fingerprint));
+            continue;
+        }
+        if (!fs::is_regular_file(status))
+            return fail(error, "PAM transaction path is not a regular file: " + path.string());
+        std::string captureError;
+        if (!AtomicFileWriter::captureTargetState(path.string(), fingerprint.state,
+                                                  &captureError))
+            return fail(error, "cannot capture PAM transaction state " + path.string() +
+                                   ": " + captureError);
+        if (fingerprint.state.owner != 0 || (fingerprint.state.mode & 0022) != 0)
+            return fail(error, "PAM transaction file is not root-private: " + path.string());
+        fingerprint.existed = true;
+        snapshot.push_back(std::move(fingerprint));
+    }
+    error.clear();
+    return true;
+}
+
+bool snapshotMatches(const Snapshot& snapshot, std::string& error) {
+    for (const auto& entry : snapshot) {
+        std::error_code ec;
+        const auto status = fs::symlink_status(entry.path, ec);
+        if (ec && ec != std::errc::no_such_file_or_directory)
+            return fail(error, "cannot re-inspect " + entry.path.string());
+        if (!entry.existed) {
+            if (fs::exists(status))
+                return fail(error, "unexpected object appeared at " + entry.path.string());
+            continue;
+        }
+        if (!fs::exists(status))
+            return fail(error, "transaction file disappeared: " + entry.path.string());
+        AtomicTargetState current;
+        std::string captureError;
+        if (!AtomicFileWriter::captureTargetState(entry.path.string(), current, &captureError))
+            return fail(error, "cannot re-capture " + entry.path.string() + ": " + captureError);
+        if (current.content != entry.state.content || current.mode != entry.state.mode ||
+            current.owner != entry.state.owner || current.group != entry.state.group)
+            return fail(error, "transaction file changed after compensation: " +
+                                   entry.path.string());
+    }
+    error.clear();
+    return true;
 }
 
 bool runPamAuthUpdate(const fic::platform::PlatformExecutableResolver& executables,
@@ -91,58 +163,113 @@ bool runPamAuthUpdate(const fic::platform::PlatformExecutableResolver& executabl
                       const std::vector<std::string>& arguments, std::string& error) {
     fs::path executable;
     if (!executables.resolve(fic::platform::ExecutableId::PamAuthUpdate, executable, error))
-        return false;
+        return fail(error, "preflight: pam-auth-update executable unavailable: " + error);
     ProcessOptions processOptions;
     processOptions.timeout = std::chrono::seconds(60);
     processOptions.clearEnvironment = true;
+    // pam-auth-update drives debconf during generation and may invoke system
+    // helpers; the daemon runs with a cleared environment, so the
+    // noninteractive frontend and a minimal PATH must be explicit.
+    processOptions.environment = {{"DEBIAN_FRONTEND", "noninteractive"},
+                                  {"PATH", "/usr/sbin:/usr/bin:/sbin:/bin"}};
     const ProcessResult result = options.runner(executable.string(), arguments, processOptions);
-    if (!result.success())
-        return fail(error, "pam-auth-update failed: " + processFailure(result));
+    if (!result.success()) return fail(error, "pam-auth-update: " + processFailure(result));
     error.clear();
     return true;
 }
 
-using StateSnapshot = std::map<fs::path, std::optional<std::string>>;
+} // namespace
 
-bool snapshotState(const PamSystemMfaTransactionOptions& options,
-                   StateSnapshot& snapshot, std::string& error) {
-    snapshot.clear();
-    const auto state = stateDirectory(options);
-    const auto config = configDirectory(options);
-    std::vector<fs::path> paths{
-        state / "auth", state / "account", state / "password", state / "session",
-        state / "session-noninteractive", state / "seen", config / "common-auth",
-        config / "common-account", config / "common-password", config / "common-session",
-        config / "common-session-noninteractive"};
-    for (const auto& path : paths) {
-        std::string content;
-        if (readPlain(path, content)) {
-            snapshot[path] = content;
-        } else if (!fs::exists(path)) {
-            snapshot[path] = std::nullopt;
-        } else {
-            return fail(error, "cannot snapshot PAM state file " + path.string());
-        }
-    }
+namespace {
+
+std::set<std::string> mfaDomain(bool sssd) {
+    std::set<std::string> domain{systemMfaBeforeProfile, systemMfaGuardProfile,
+                                 systemMfaAfterProfile};
+    if (sssd) domain.insert(systemMfaSssdProfile);
+    return domain;
+}
+
+std::set<std::string> expectedSelectionAfterEnable(const std::set<std::string>& original,
+                                                   bool sssd) {
+    std::set<std::string> expected = original;
+    expected.erase("sss");
+    for (const auto& profile : mfaDomain(sssd)) expected.insert(profile);
+    return expected;
+}
+
+bool recordMatchesDomain(const MutationRecord& record, bool sssd, std::string& error) {
+    const auto* undo = std::get_if<UndoDisablePamCapability>(&record.undo.payload);
+    std::vector<std::string> expected{systemMfaBeforeProfile, systemMfaGuardProfile,
+                                      systemMfaAfterProfile};
+    if (sssd) expected.push_back(systemMfaSssdProfile);
+    if (record.id == 0 || record.undo.backend != MutationBackend::Pam ||
+        record.resource != resource || undo == nullptr ||
+        undo->capability != systemMfaPolicy ||
+        undo->topology != PamTopologyKind::PamAuthUpdate ||
+        undo->activationIdentifiers != expected)
+        return fail(error, "system MFA journal provenance differs from the observed domain");
     error.clear();
     return true;
 }
 
-bool restoreState(const StateSnapshot& snapshot, std::string& error) {
-    for (const auto& [path, content] : snapshot) {
-        if (!content) {
-            std::error_code ignored;
-            fs::remove(path, ignored);
-            continue;
-        }
-        AtomicWriteOptions writeOptions;
-        writeOptions.createIfMissing = true;
-        std::string writeError;
-        if (!AtomicFileWriter::write(path.string(), *content, writeOptions, &writeError))
-            return fail(error, "cannot restore " + path.string() + ": " + writeError);
+enum class CompensationResult { Restored, NotNeeded, Conflict, Failed };
+
+// Semantic compensation: the selection is restored to the proven original,
+// then the effective state must equal the pre-transaction snapshot. FIC never
+// writes captured bytes over a state it cannot attribute to this transaction.
+CompensationResult compensate(const fic::platform::PlatformProfile& platform,
+                              const fic::platform::PlatformExecutableResolver& executables,
+                              PamSystemMfaTransactionOptions& options,
+                              const Snapshot& snapshot,
+                              const std::set<std::string>& originalSelection,
+                              const std::set<std::string>& newSelection,
+                              std::string& failure) {
+    std::set<std::string> current;
+    std::string error;
+    if (!readSelection(stateDirectory(options), current, error))
+        return CompensationResult::Failed;
+    if (current == originalSelection) {
+        if (!snapshotMatches(snapshot, error))
+            return CompensationResult::Conflict;
+        failure = "no selection change was published; nothing to compensate";
+        return CompensationResult::NotNeeded;
     }
-    error.clear();
-    return true;
+    if (current != newSelection) {
+        failure = "external selection change detected; automatic compensation refused";
+        return CompensationResult::Conflict;
+    }
+    // Compensation restores the proven original selection. --force is safe
+    // here: the only local modifications in this window are this transaction's
+    // own generated output, and the postcondition re-proves the exact state.
+    std::vector<std::string> arguments{"--force", "--disable"};
+    for (const auto& profile : newSelection)
+        if (originalSelection.count(profile) == 0) arguments.push_back(profile);
+    arguments.push_back("--enable");
+    for (const auto& profile : originalSelection) arguments.push_back(profile);
+    if (!runPamAuthUpdate(executables, options, arguments, error)) {
+        failure = "compensation " + error;
+        return CompensationResult::Failed;
+    }
+    std::set<std::string> restored;
+    if (!readSelection(stateDirectory(options), restored, error) ||
+        restored != originalSelection) {
+        failure = "compensation did not restore the original profile selection";
+        return CompensationResult::Failed;
+    }
+    if (!verifyDebian13SystemMfaAbsent(platform, profileDirectory(options).string(),
+                                       stateDirectory(options).string(), error)) {
+        failure = "compensation postcondition failed: " + error;
+        return CompensationResult::Failed;
+    }
+    if (!snapshotMatches(snapshot, error)) return CompensationResult::Conflict;
+    failure.clear();
+    return CompensationResult::Restored;
+}
+
+bool confirmPreparedOrApply(const MutationRecord& record, MutationJournal& journal,
+                            std::string& error) {
+    if (record.status == MutationStatus::Applied) return true;
+    return journal.setStatus(record.id, MutationStatus::Applied, error);
 }
 
 } // namespace
@@ -154,25 +281,20 @@ std::vector<std::string> systemMfaEnableArguments(bool sssd) {
         arguments.push_back("sss");
     }
     arguments.push_back("--enable");
-    for (const auto* profile : {systemMfaBeforeProfile, systemMfaGuardProfile,
-                                systemMfaAfterProfile})
-        arguments.push_back(profile);
-    if (sssd) arguments.push_back(systemMfaSssdProfile);
+    for (const auto& profile : mfaDomain(sssd)) arguments.push_back(profile);
     return arguments;
 }
 
 std::vector<std::string> systemMfaDisableArguments(bool sssd) {
     std::vector<std::string> arguments{"--disable"};
-    for (const auto* profile : {systemMfaBeforeProfile, systemMfaGuardProfile,
-                                systemMfaAfterProfile})
-        arguments.push_back(profile);
+    for (const auto& profile : mfaDomain(sssd)) arguments.push_back(profile);
     if (sssd) {
-        arguments.push_back(systemMfaSssdProfile);
         arguments.push_back("--enable");
         arguments.push_back("sss");
     }
     return arguments;
 }
+
 
 bool applySystemMfa(const fic::platform::PlatformProfile& platform,
                     const fic::platform::PlatformExecutableResolver& executables,
@@ -180,35 +302,60 @@ bool applySystemMfa(const fic::platform::PlatformProfile& platform,
                     std::string& error) {
     error.clear();
     if (platform.id != "debian-13" || platform.pam.configDirectories.empty())
-        return fail(error, "system MFA is only supported on Debian 13");
+        return fail(error, "preflight: system MFA is only supported on Debian 13");
     if (!options.runner) options.runner = VerifiedProcessExecutor::execute;
-    const auto state = stateDirectory(options);
-    const auto profiles = profileDirectory(options);
     PamProviderManagedLock::Handle lock;
-    if (!PamProviderManagedLock::acquire(lock, error)) return false;
-    if (!journal.usable()) return fail(error, "system MFA journal is not usable");
-    if (mfaProfilesPresent(state)) {
-        // Idempotent re-apply. The topology must verify; an existing record is
-        // only confirmed, never duplicated.
-        const auto records = journal.activeRecords(policy);
-        if (records.size() > 1)
-            return fail(error, "ambiguous system MFA journal provenance");
-        if (!verifyDebian13SystemMfa(platform, profiles.string(), error)) return false;
+    if (!PamProviderManagedLock::acquire(lock, error))
+        return fail(error, "preflight: " + error);
+    if (!journal.usable()) return fail(error, "journal: system MFA journal is not usable");
+
+    const auto profiles = profileDirectory(options).string();
+    const auto state = stateDirectory(options).string();
+    const auto inspection = inspectSystemMfa(platform, profiles, state);
+    if (inspection.state == PamSystemMfaState::Unprovable)
+        return fail(error, "preflight: system MFA state is unprovable: " + inspection.detail);
+
+    std::set<std::string> selection;
+    if (!readSelection(stateDirectory(options), selection, error))
+        return fail(error, "preflight: " + error);
+    const bool stockSss = selection.count("sss") != 0;
+    const bool derivative = selection.count(systemMfaSssdProfile) != 0;
+    if (stockSss && derivative)
+        return fail(error,
+                    "preflight: both stock and FIC derivative SSSD profiles are selected");
+    const bool sssd = stockSss || derivative;
+
+    const auto records = journal.activeRecords(policy);
+    if (records.size() > 1)
+        return fail(error, "journal: ambiguous system MFA provenance");
+
+    if (inspection.state == PamSystemMfaState::Present) {
+        // Repeated apply: inspectSystemMfa already ran the full active
+        // verifier (package profiles, selection, derivative, TOTP/NSS/SSSD
+        // prerequisites, effective graph and faillock invariants).
         if (records.empty())
-            return fail(error, "system MFA is active without journal provenance");
-        const auto& record = records.front();
-        return record.status == MutationStatus::Applied ||
-               journal.setStatus(record.id, MutationStatus::Applied, error);
+            return fail(error, "journal: system MFA is active without provenance");
+        if (!recordMatchesDomain(records.front(), inspection.sssdDerivative, error)) return false;
+        if (!confirmPreparedOrApply(records.front(), journal, error))
+            return fail(error, "journal: " + error);
+        return true;
     }
+    if (inspection.state == PamSystemMfaState::Partial)
+        return fail(error, "preflight: system MFA state is partial or inconsistent: " +
+                               inspection.detail);
+    if (!records.empty())
+        return fail(error,
+                    "journal: system MFA provenance exists without active resources");
 
-    if (!verifySystemMfaPackageProfiles(profiles.string(), error)) return false;
-    const bool sssd = sssdActive(state);
-    if (sssd && !verifySystemMfaSssdProfile(profiles.string(), state.string(), false, error))
-        return false;
-    if (!proveDebian13MfaPrerequisites(platform, sssd, error)) return false;
+    if (!verifySystemMfaPackageProfiles(profiles, error))
+        return fail(error, "preflight: " + error);
+    if (sssd && !verifySystemMfaSssdProfile(profiles, state, false, error))
+        return fail(error, "preflight: " + error);
+    if (!proveDebian13MfaPrerequisites(platform, sssd, error))
+        return fail(error, "preflight: " + error);
 
-    StateSnapshot snapshot;
-    if (!snapshotState(options, snapshot, error)) return false;
+    Snapshot snapshot;
+    if (!captureSnapshot(options, snapshot, error)) return fail(error, "preflight: " + error);
 
     MutationRecord prepared;
     prepared.policy = policy;
@@ -222,62 +369,110 @@ bool applySystemMfa(const fic::platform::PlatformProfile& platform,
     if (sssd) undo.activationIdentifiers.push_back(systemMfaSssdProfile);
     prepared.undo.payload = std::move(undo);
     MutationId id = 0;
-    if (!journal.prepareMutation(std::move(prepared), id, error)) return false;
+    if (!journal.prepareMutation(std::move(prepared), id, error))
+        return fail(error, "journal: " + error);
 
     std::string failure;
     if (runPamAuthUpdate(executables, options, systemMfaEnableArguments(sssd), failure) &&
-        verifyDebian13SystemMfa(platform, profiles.string(), failure) &&
-        (!sssd || verifySystemMfaSssdProfile(profiles.string(), state.string(), true, failure))) {
-        return journal.setStatus(id, MutationStatus::Applied, error);
-    }
-    if (failure.empty()) failure = "system MFA publication was not proven";
-    std::string compensation;
-    if (!restoreState(snapshot, compensation)) {
-        error = failure + "; system MFA compensation failed: " + compensation;
+        verifyDebian13SystemMfa(platform, profiles, state, failure)) {
+        if (journal.setStatus(id, MutationStatus::Applied, error)) return true;
+        // The system mutation IS published. The existing recovery contract
+        // keeps the Prepared record for later confirmation; never compensate
+        // just because the journal could not be updated.
+        error = "journal: system MFA was published but the Applied status could not be "
+                "recorded; Prepared record retained for confirmation: " + error;
         return false;
     }
-    if (!journal.discard(id, compensation))
-        error = failure + "; prepared system MFA record retained: " + compensation;
-    else
-        error = failure;
+    if (failure.empty()) failure = "postcondition: publication was not proven";
+    std::string compensation;
+    const CompensationResult result =
+        compensate(platform, executables, options, snapshot, selection,
+                   expectedSelectionAfterEnable(selection, sssd), compensation);
+    if (result == CompensationResult::Restored || result == CompensationResult::NotNeeded) {
+        std::string discardError;
+        if (!journal.discard(id, discardError))
+            error = failure + "; compensation: " + compensation +
+                    "; journal: prepared record retained: " + discardError;
+        else
+            error = failure + " (" + compensation + ")";
+        return false;
+    }
+    error = failure + "; compensation: " + compensation +
+            (result == CompensationResult::Conflict
+                 ? "; prepared journal record retained for conflict resolution"
+                 : "; prepared journal record retained");
     return false;
 }
 
+
 bool releaseSystemMfa(const fic::platform::PlatformProfile& platform,
                       const fic::platform::PlatformExecutableResolver& executables,
-                      std::uint64_t mutationId, PamSystemMfaTransactionOptions options,
-                      bool& changed, std::string& error) {
+                      std::uint64_t mutationId,
+                      const std::vector<std::string>& journalDomain,
+                      PamSystemMfaTransactionOptions options, bool& changed,
+                      std::string& error) {
     changed = false;
     error.clear();
     if (platform.id != "debian-13" || platform.pam.configDirectories.empty())
-        return fail(error, "system MFA is only supported on Debian 13");
+        return fail(error, "preflight: system MFA is only supported on Debian 13");
     if (!options.runner) options.runner = VerifiedProcessExecutor::execute;
-    const auto state = stateDirectory(options);
-    const auto profiles = profileDirectory(options);
     PamProviderManagedLock::Handle lock;
-    if (!PamProviderManagedLock::acquire(lock, error)) return false;
-    if (mutationId == 0) return fail(error, "system MFA release has no journal mutation id");
-    if (!mfaProfilesPresent(state))
-        return verifySystemMfaPackageProfiles(profiles.string(), error) &&
-               verifyDebian13SystemMfaAbsent(platform, profiles.string(), state.string(), error);
+    if (!PamProviderManagedLock::acquire(lock, error))
+        return fail(error, "preflight: " + error);
+    if (mutationId == 0)
+        return fail(error, "journal: system MFA release has no mutation id");
+    const std::set<std::string> domain(journalDomain.begin(), journalDomain.end());
+    const std::set<std::string> allowed{systemMfaBeforeProfile, systemMfaGuardProfile,
+                                        systemMfaAfterProfile, systemMfaSssdProfile};
+    if (domain.empty() ||
+        !std::includes(allowed.begin(), allowed.end(), domain.begin(), domain.end()) ||
+        domain.count(systemMfaBeforeProfile) == 0 ||
+        domain.count(systemMfaGuardProfile) == 0 ||
+        domain.count(systemMfaAfterProfile) == 0)
+        return fail(error, "journal: unexpected system MFA activation domain");
+    const bool derivativeDomain = domain.count(systemMfaSssdProfile) != 0;
 
-    const bool sssd = sssdActive(state);
-    StateSnapshot snapshot;
-    if (!snapshotState(options, snapshot, error)) return false;
+    const auto profiles = profileDirectory(options).string();
+    const auto state = stateDirectory(options).string();
+    const auto inspection = inspectSystemMfa(platform, profiles, state);
+    if (inspection.state == PamSystemMfaState::Unprovable)
+        return fail(error, "release: system MFA state is unprovable: " + inspection.detail);
+    if (inspection.state == PamSystemMfaState::Partial)
+        return fail(error, "release: partial or inconsistent state; no destructive release: " +
+                               inspection.detail);
+    if (inspection.state == PamSystemMfaState::Absent) {
+        // Proven absence: idempotent release, the caller resolves the record.
+        return verifyDebian13SystemMfaAbsent(platform, profiles, state, error) ||
+               fail(error, "release: " + error);
+    }
+    if (inspection.sssdDerivative != derivativeDomain)
+        return fail(error,
+                    "release: observed SSSD domain differs from the journal activation domain");
+
+    std::set<std::string> selection;
+    if (!readSelection(stateDirectory(options), selection, error))
+        return fail(error, "release: " + error);
+    std::vector<std::string> arguments{"--disable"};
+    for (const auto& profile : domain)
+        if (selection.count(profile) != 0) arguments.push_back(profile);
+    if (derivativeDomain && selection.count("sss") == 0) {
+        arguments.push_back("--enable");
+        arguments.push_back("sss");
+    }
     std::string failure;
-    if (runPamAuthUpdate(executables, options, systemMfaDisableArguments(sssd), failure) &&
-        verifyDebian13SystemMfaAbsent(platform, profiles.string(), state.string(), failure)) {
+    if (runPamAuthUpdate(executables, options, arguments, failure) &&
+        verifyDebian13SystemMfaAbsent(platform, profiles, state, failure)) {
         changed = true;
-        error.clear();
         return true;
     }
-    if (failure.empty()) failure = "system MFA release was not proven";
-    std::string compensation;
-    if (!restoreState(snapshot, compensation)) {
-        error = failure + "; system MFA release compensation failed: " + compensation;
-        return false;
+    const auto after = inspectSystemMfa(platform, profiles, state);
+    if (after.state == PamSystemMfaState::Absent) {
+        changed = true;
+        return true;
     }
-    return fail(error, failure);
+    return fail(error, "release: " + (failure.empty() ? std::string("not proven") : failure) +
+                           "; state: " + after.detail +
+                           "; journal provenance retained");
 }
 
 } // namespace fic::identity::pam

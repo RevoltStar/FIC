@@ -52,7 +52,7 @@ std::vector<std::string> canonicalLines() {
         beforeLine,
         userGuardLine,
         beforeTotpLine,
-        "[success=2 default=ignore] pam_unix.so nullok try_first_pass",
+        "[success=1 default=ignore] pam_unix.so nullok try_first_pass",
         "requisite pam_deny.so",
         "required pam_permit.so",
         guardLocalLine,
@@ -64,7 +64,29 @@ std::vector<std::string> canonicalLines() {
     };
 }
 
-pam::PamEffectiveStack parseStack(const std::vector<std::string>& lines) {
+pam::PamStackEntry emptyPasswordSubstack(bool active) {
+    pam::PamStackEntry entry;
+    entry.rule.source = "/etc/pam.d/common-auth";
+    entry.rule.group = pam::PamManagementGroup::Auth;
+    entry.rule.control = "substack";
+    entry.rule.includeKind = pam::PamIncludeKind::Substack;
+    entry.rule.includeTarget = "fic-empty-password";
+    const std::string body = active
+        ? std::string("auth ") + guardLocalLine + "\n" + "auth " + guardUnixLine +
+              "\n" + "auth optional pam_deny.so\n"
+        : "auth optional pam_deny.so\n";
+    std::vector<pam::PamRule> children;
+    std::string error;
+    require(pam::PamConfiguration::parseRulesContent("/etc/pam.d/fic-empty-password", body,
+                                                     children, error),
+            error);
+    for (auto& rule : children) entry.substack.push_back({std::move(rule), {}});
+    return entry;
+}
+
+pam::PamEffectiveStack parseStack(const std::vector<std::string>& lines,
+                                  bool neutralSubstack = false,
+                                  bool activeSubstack = false) {
     pam::PamEffectiveStack stack;
     stack.service = "login";
     stack.group = pam::PamManagementGroup::Auth;
@@ -73,26 +95,30 @@ pam::PamEffectiveStack parseStack(const std::vector<std::string>& lines) {
     const std::filesystem::path source = "/etc/pam.d/common-auth";
     require(pam::PamConfiguration::parseRulesContent(source, join(lines), rules, error), error);
     for (auto& rule : rules) stack.entries.push_back({std::move(rule), {}});
+    if (neutralSubstack || activeSubstack)
+        stack.entries.push_back(emptyPasswordSubstack(activeSubstack));
     stack.sourceFiles.insert(source);
     return stack;
 }
 
 bool proves(const std::vector<std::string>& lines, const std::string& service,
-            bool sssd = false) {
+            bool sssd = false, bool neutralSubstack = false, bool activeSubstack = false,
+            std::optional<fic::platform::PamFaillockStrategy> faillock = std::nullopt) {
     std::string error;
-    const auto stack = parseStack(lines);
+    const auto stack = parseStack(lines, neutralSubstack, activeSubstack);
     const bool ok = pam::proveSystemMfaAuthGraph(
-        stack, service, testPlatform(), "/etc/pam.d/common-auth", sssd, error);
+        stack, service, testPlatform(), "/etc/pam.d/common-auth", sssd, error, faillock);
     if (!ok) std::cerr << "unexpected proof failure: " << error << "\n";
     return ok;
 }
 
 bool rejects(const std::vector<std::string>& lines, const std::string& service,
-             bool sssd = false) {
+             bool sssd = false, bool neutralSubstack = false, bool activeSubstack = false,
+             std::optional<fic::platform::PamFaillockStrategy> faillock = std::nullopt) {
     std::string error;
-    const auto stack = parseStack(lines);
+    const auto stack = parseStack(lines, neutralSubstack, activeSubstack);
     return !pam::proveSystemMfaAuthGraph(
-        stack, service, testPlatform(), "/etc/pam.d/common-auth", sssd, error);
+        stack, service, testPlatform(), "/etc/pam.d/common-auth", sssd, error, faillock);
 }
 
 } // namespace
@@ -167,24 +193,46 @@ void testPublication() {
 void testGraphProof() {
     require(proves(canonicalLines(), "login"), "canonical interactive stack must prove");
     require(proves(canonicalLines(), "sddm"), "canonical single-input stack must prove");
+    // The permanent FIC fic-empty-password-hook substack is part of every
+    // installed system and must be admitted in both neutral and active form.
+    require(proves(canonicalLines(), "login", false, true, false),
+            "neutral standalone empty-password substack must be admitted");
+    require(proves(canonicalLines(), "login", false, false, true),
+            "active standalone empty-password substack must be admitted");
 
     auto missingGuard = canonicalLines();
     missingGuard.erase(missingGuard.begin() + 6);
     require(rejects(missingGuard, "login"), "missing empty-password guard must fail closed");
 
-    auto duplicated = canonicalLines();
+    auto duplicatedBefore = canonicalLines();
     const auto head = canonicalLines();
-    duplicated.insert(duplicated.begin(), head.begin(), head.begin() + 3);
-    require(rejects(duplicated, "login"), "duplicated before-primary gate must fail closed");
+    duplicatedBefore.insert(duplicatedBefore.begin(), head.begin(), head.begin() + 3);
+    require(rejects(duplicatedBefore, "login"), "duplicated before gate must fail closed");
+
+    auto duplicatedAfter = canonicalLines();
+    const auto tail = canonicalLines();
+    duplicatedAfter.insert(duplicatedAfter.end(), tail.end() - 3, tail.end());
+    require(rejects(duplicatedAfter, "login"), "duplicated after gate must fail closed");
+
+    // A duplicated guard does not change the Google Authenticator rule count,
+    // so it must be detected structurally.
+    auto duplicatedGuard = canonicalLines();
+    duplicatedGuard.insert(duplicatedGuard.end(), head.begin() + 6, head.begin() + 9);
+    require(rejects(duplicatedGuard, "login"), "duplicated guard must fail closed");
+
+    auto misplacedGuard = canonicalLines();
+    std::rotate(misplacedGuard.begin() + 3, misplacedGuard.begin() + 6,
+                misplacedGuard.begin() + 9);
+    require(rejects(misplacedGuard, "login"), "misplaced guard must fail closed");
+
+    auto swapped = canonicalLines();
+    std::swap(swapped[0], swapped[11]);
+    require(rejects(swapped, "login"), "reordered MFA branches must fail closed");
 
     auto doneControl = canonicalLines();
     doneControl[2] = "[success=done default=die] pam_google_authenticator.so user=root "
                      "secret=/etc/security/fic-mfa/totp-${USER} noskewadj forward_pass";
     require(rejects(doneControl, "sddm"), "success=done in the OTP gate must fail closed");
-
-    auto swapped = canonicalLines();
-    std::swap(swapped[0], swapped[11]);
-    require(rejects(swapped, "login"), "reordered MFA branches must fail closed");
 
     auto noForward = canonicalLines();
     noForward[2] = "[success=ignore default=die] pam_google_authenticator.so user=root "
@@ -193,9 +241,15 @@ void testGraphProof() {
             "single-input gate without forward_pass must fail closed");
 
     auto noFirstPass = canonicalLines();
-    noFirstPass[3] = "[success=2 default=ignore] pam_unix.so nullok";
+    noFirstPass[3] = "[success=1 default=ignore] pam_unix.so nullok";
     require(rejects(noFirstPass, "sddm"),
             "single-input primary without a forwarded-token option must fail closed");
+
+    // The numeric jump is admitted only when it actually lands on the
+    // pam-auth-update priming pam_permit.
+    auto wrongJump = canonicalLines();
+    wrongJump[3] = "[success=0 default=ignore] pam_unix.so nullok try_first_pass";
+    require(rejects(wrongJump, "login"), "primary success jump must land on pam_permit");
 }
 
 void testSssdDerivative() {
@@ -204,23 +258,116 @@ void testSssdDerivative() {
                 std::string::npos,
             "stock SSSD profile bytes drifted");
     const auto derivative = pam::systemMfaSssdProfileContent();
-    require(derivative.find(
-                "[success=end auth_err=ignore user_unknown=ignore default=die]\t"
-                "pam_sss.so use_first_pass") != std::string::npos,
+    require(derivative.find("[success=end auth_err=ignore user_unknown=ignore default=die]\t"
+                            "pam_sss.so use_first_pass") != std::string::npos,
             "derivative must ignore real password errors and die on provider errors");
     require(derivative.find("Account-Type: Additional") != std::string::npos &&
                 derivative.find("Password-Initial:") != std::string::npos,
             "derivative must preserve the non-auth management groups");
+
     auto sssdStack = canonicalLines();
-    sssdStack[3] = "[success=3 default=ignore] pam_unix.so nullok try_first_pass";
+    sssdStack[3] = "[success=2 default=ignore] pam_unix.so nullok try_first_pass";
     sssdStack.insert(sssdStack.begin() + 4,
-                     "[success=2 auth_err=ignore user_unknown=ignore default=die] "
+                     "[success=1 auth_err=ignore user_unknown=ignore default=die] "
                      "pam_sss.so use_first_pass");
     require(proves(sssdStack, "login", true), "canonical SSSD derivative route must prove");
+
+    // The literal jump value is not pinned: the research generation with an
+    // authfail barrier uses unix success=3 and sss success=2 and must be
+    // admitted because both land on the priming pam_permit.
+    const std::vector<std::string> otherJump{
+        "optional pam_deny.so",
+        beforeLine, userGuardLine, beforeTotpLine,
+        "[success=3 default=ignore] pam_unix.so nullok try_first_pass",
+        "[success=2 auth_err=ignore user_unknown=ignore default=die] "
+        "pam_sss.so use_first_pass",
+        "[default=die] pam_faillock.so authfail",
+        "requisite pam_deny.so",
+        "required pam_permit.so",
+        guardLocalLine, guardUnixLine, "optional pam_deny.so",
+        afterSelectorLine, userGuardLine, afterTotpLine,
+        "required pam_faillock.so authsucc",
+    };
+    require(proves(otherJump, "login", true),
+            "a semantically correct numeric SSSD jump must be admitted");
+
+    auto badJump = sssdStack;
+    badJump[4] = "[success=7 auth_err=ignore user_unknown=ignore default=die] "
+                 "pam_sss.so use_first_pass";
+    require(rejects(badJump, "login", true), "SSSD jump that leaves the stack must fail");
+
     auto stockControl = sssdStack;
     stockControl[4] = "[success=2 default=ignore] pam_sss.so use_first_pass";
     require(rejects(stockControl, "login", true),
             "stock SSSD control that hides provider outage must fail closed");
+    auto mixedControl = sssdStack;
+    mixedControl[4] = "[success=2 auth_err=ignore user_unknown=ignore default=ignore] "
+                      "pam_sss.so use_first_pass";
+    require(rejects(mixedControl, "login", true),
+            "SSSD control without default=die must fail closed");
+}
+
+std::vector<std::string> preauthStack() {
+    return {
+        "required pam_faillock.so preauth",
+        beforeLine, userGuardLine, beforeTotpLine,
+        "[success=2 default=ignore] pam_unix.so nullok try_first_pass",
+        "[default=die] pam_faillock.so authfail",
+        "requisite pam_deny.so",
+        "required pam_permit.so",
+        guardLocalLine, guardUnixLine, "optional pam_deny.so",
+        afterSelectorLine, userGuardLine, afterTotpLine,
+        "optional pam_deny.so",
+    };
+}
+
+std::vector<std::string> authsuccStack() {
+    return {
+        "optional pam_deny.so",
+        beforeLine, userGuardLine, beforeTotpLine,
+        "[success=2 default=ignore] pam_unix.so nullok try_first_pass",
+        "[default=die] pam_faillock.so authfail",
+        "requisite pam_deny.so",
+        "required pam_permit.so",
+        guardLocalLine, guardUnixLine, "optional pam_deny.so",
+        afterSelectorLine, userGuardLine, afterTotpLine,
+        "required pam_faillock.so authsucc",
+    };
+}
+
+void testFaillock() {
+    using fic::platform::PamFaillockStrategy;
+    require(proves(preauthStack(), "login"), "PreauthRequired topology must prove");
+    require(proves(authsuccStack(), "login"), "Authsucc topology must prove");
+
+    auto noPreauth = preauthStack();
+    noPreauth.erase(noPreauth.begin());
+    require(rejects(noPreauth, "login", false, false, false, PamFaillockStrategy::PreauthRequired),
+            "successful path without preauth must fail closed");
+
+    auto noAuthfail = preauthStack();
+    noAuthfail.erase(noAuthfail.begin() + 5);
+    require(rejects(noAuthfail, "login", false, false, false,
+                    PamFaillockStrategy::PreauthRequired),
+            "wrong password path without authfail accounting must fail closed");
+
+    // authfail before the single-input OTP gate: a wrong OTP would be counted
+    // as a wrong password.
+    auto otpCounted = preauthStack();
+    otpCounted.insert(otpCounted.begin(), "[default=die] pam_faillock.so authfail");
+    require(rejects(otpCounted, "login", false, false, false,
+                    PamFaillockStrategy::PreauthRequired),
+            "authfail reachable on a TOTP failure must fail closed");
+
+    // Premature authsucc: authsucc runs before the MFA-after gate and a late
+    // mandatory failure turns the path into a failure after the reset.
+    auto premature = authsuccStack();
+    premature.erase(premature.end() - 1);
+    premature.insert(premature.begin() + 8, "required pam_faillock.so authsucc");
+    premature.push_back("required pam_deny.so");
+    require(rejects(premature, "login", false, false, false,
+                    PamFaillockStrategy::Authsucc),
+            "authsucc reset followed by a mandatory failure must fail closed");
 }
 
 } // namespace
@@ -232,11 +379,11 @@ int main() {
         testPublication();
         testGraphProof();
         testSssdDerivative();
+        testFaillock();
     } catch (const std::exception& failure) {
         std::cerr << "FAIL: " << failure.what() << "\n";
         return 1;
     }
-    std::cout << "PASS: system MFA topology renderer, catalog, publication and graph proof\n";
+    std::cout << "PASS: system MFA topology renderer, catalog, publication, graph and faillock proofs\n";
     return 0;
 }
-

@@ -1434,6 +1434,11 @@ add_executable(rollback_executor_tests
     ${CMAKE_SOURCE_DIR}/fic/src/modules/firewall/FirewallCoordinator.cpp
     ${CMAKE_SOURCE_DIR}/fic/src/incident/IncidentStateStore.cpp
     ${CMAKE_SOURCE_DIR}/fic/src/incident/IncidentResponseMode.cpp
+    ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PamSystemMfaTransaction.cpp
+    ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PamSystemMfaTopology.cpp
+    ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PamMfaTopology.cpp
+    ${CMAKE_SOURCE_DIR}/fic/src/incident/PamIncidentAccessGateVerifier.cpp
+    ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PamProviderManagedLock.cpp
 )
 target_include_directories(rollback_executor_tests PRIVATE
     ${CMAKE_SOURCE_DIR}/fic/src
@@ -1690,6 +1695,11 @@ add_test(NAME pam_control_flow_analyzer_tests
 add_executable(pam_system_mfa_topology_tests
     fic/modules/identity_access/pam/PamSystemMfaTopologyTests.cpp
     ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PamSystemMfaTopology.cpp
+    ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PamMfaTopology.cpp
+    ${CMAKE_SOURCE_DIR}/fic/src/incident/PamIncidentAccessGateVerifier.cpp
+    ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/sssd/SssdConfiguration.cpp
+    ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/shared/configuration/PreparedFileChange.cpp
+    ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/composite/ConfigurationTransaction.cpp
     ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PamConfiguration.cpp
     ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PamControlFlowAnalyzer.cpp
     ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PamCapabilityVerifier.cpp
@@ -1715,6 +1725,49 @@ target_link_libraries(pam_system_mfa_topology_tests PRIVATE
 )
 add_test(NAME pam_system_mfa_topology_tests COMMAND pam_system_mfa_topology_tests)
 set_tests_properties(pam_system_mfa_topology_tests PROPERTIES LABELS "unit")
+
+# Native (Debian 13, root, disposable container) driver for the production
+# system MFA PAM core. It is a test fixture, never part of the product CLI.
+add_executable(fic_system_mfa_core_driver
+    integration/pam-mfa-d13/SystemMfaCoreMain.cpp
+    ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PamSystemMfaTransaction.cpp
+    ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PamSystemMfaTopology.cpp
+    ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PamMfaTopology.cpp
+    ${CMAKE_SOURCE_DIR}/fic/src/incident/PamIncidentAccessGateVerifier.cpp
+    ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/sssd/SssdConfiguration.cpp
+    ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/shared/configuration/PreparedFileChange.cpp
+    ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/composite/ConfigurationTransaction.cpp
+    ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PamProviderManagedLock.cpp
+    ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PamConfiguration.cpp
+    ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PamControlFlowAnalyzer.cpp
+    ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PamCapabilityVerifier.cpp
+    ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PamManagedPasswordSlots.cpp
+    ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PamConfigFileTransaction.cpp
+    ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PamOptionFile.cpp
+    ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PamOptionValueCodec.cpp
+    ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PamPlatformComposition.cpp
+    ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PamProviderCatalog.cpp
+    ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PamProviderInspector.cpp
+    ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PamProviderSemanticVerifier.cpp
+    ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PamProviderModuleArguments.cpp
+    ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PamPwhistoryArguments.cpp
+    ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PwhistoryConfigFile.cpp
+    ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PasswdqcConfigFile.cpp
+    ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PwqualityConfigFile.cpp
+    ${CMAKE_SOURCE_DIR}/fic/src/modules/dac/sudo/SudoersDisabledWrapper.cpp
+    ${CMAKE_SOURCE_DIR}/fic/src/rollback/MutationJournal.cpp
+    ${CMAKE_SOURCE_DIR}/fic/src/rollback/ScopeTransition.cpp
+)
+target_include_directories(fic_system_mfa_core_driver PRIVATE
+    ${CMAKE_SOURCE_DIR}/fic/src
+    ${CMAKE_BINARY_DIR}/fic/generated/include
+)
+target_link_libraries(fic_system_mfa_core_driver PRIVATE
+    fic-core fic-policy fic-platform Threads::Threads
+)
+add_executable(fic_mfa_auth_probe integration/pam-mfa-d13/auth.c)
+target_include_directories(fic_mfa_auth_probe PRIVATE ${FIC_ACCESS_PAM_INCLUDE_DIR})
+target_link_libraries(fic_mfa_auth_probe PRIVATE ${FIC_ACCESS_PAM_LIBRARY})
 
 add_executable(pam_auth_update_topology_tests
     fic/modules/identity_access/pam/PamAuthUpdateTopologyManagerTests.cpp

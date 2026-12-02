@@ -91,6 +91,7 @@ struct Evidence {
     bool providerReached = false;
     bool providerSucceeded = false;
     bool preauthSucceeded = false;
+    bool preauthReached = false;
     bool preauthDenied = false;
     bool preauthFailedClosed = false;
     bool authfailReached = false;
@@ -99,6 +100,15 @@ struct Evidence {
     bool accountSucceeded = false;
     bool authenticationSuccessObserved = false;
     bool authenticationFailureObserved = false;
+    // SystemTwoBranch only: factor failures (Google TOTP) and the auxiliary
+    // empty-password token re-check must never be accounted as a wrong
+    // primary password by pam_faillock.
+    bool otpFactorFailureObserved = false;
+    bool guardTokenFailureObserved = false;
+    // SystemTwoBranch only: an authentication provider was unavailable (as
+    // opposed to proving a wrong password). Such a path must not be counted
+    // by authfail and must not be required to reach it.
+    bool primaryProviderUnavailable = false;
     // Password-group token-state evidence (Rule G symbolic execution):
     // sticky per-path state carried by every symbolic state.
     bool passwordQualitySucceeded = false;
@@ -153,6 +163,13 @@ std::string lowerCopy(std::string value) {
 
 std::string moduleBaseName(const PamRule& rule) {
     return std::filesystem::path(rule.module).filename().string();
+}
+
+std::string compactControl(std::string value) {
+    value.erase(std::remove_if(value.begin(), value.end(),
+                               [](unsigned char c) { return std::isspace(c); }),
+                value.end());
+    return value;
 }
 
 const fic::platform::PamTrustedAuthenticationExclusionRule*
@@ -466,7 +483,7 @@ PamModuleRole moduleRole(const std::string& module) {
 void recordEvidence(ExecutionState& state,
                     const PamRule& rule,
                     const std::string& result,
-                    PamProviderKind provider) {
+                    PamProviderKind provider, bool systemMfaForm) {
     const std::string module = moduleBaseName(rule);
     const bool expectedProvider = module == pamProviderModuleName(provider);
     if (expectedProvider) {
@@ -502,6 +519,7 @@ void recordEvidence(ExecutionState& state,
         if (rule.group == PamManagementGroup::Account && result == "success") {
             state.evidence.accountSucceeded = true;
         } else if (hasArgument(rule, "preauth")) {
+            state.evidence.preauthReached = true;
             state.evidence.preauthSucceeded |= result == "success";
             state.evidence.preauthDenied |= result == "auth_err";
         } else if (hasArgument(rule, "authfail")) {
@@ -520,6 +538,25 @@ void recordEvidence(ExecutionState& state,
     if (rule.group == PamManagementGroup::Auth && !expectedProvider &&
         (role == PamModuleRole::CredentialAuthenticator ||
          role == PamModuleRole::Unknown)) {
+        if (systemMfaForm && module == "pam_google_authenticator.so") {
+            // The TOTP factor is not a primary credential: its failure (or a
+            // provider error / missing registration) must not be accounted by
+            // pam_faillock authfail as a wrong password.
+            state.evidence.otpFactorFailureObserved |=
+                authenticationFailureResult(result);
+            return;
+        }
+        if (systemMfaForm && module == "pam_unix.so" &&
+            compactControl(rule.control) == "[success=okdefault=die]") {
+            // The auxiliary empty-password guard re-checks the already proven
+            // primary token with use_first_pass. A failure here denies the
+            // empty token; it is not a new wrong-password attempt.
+            state.evidence.guardTokenFailureObserved |=
+                authenticationFailureResult(result);
+            return;
+        }
+        if (systemMfaForm && module == "pam_sss.so" && result == "authinfo_unavail")
+            state.evidence.primaryProviderUnavailable = true;
         state.evidence.authenticationSuccessObserved |= result == "success";
         state.evidence.authenticationFailureObserved |=
             authenticationFailureResult(result);
@@ -690,6 +727,7 @@ bool sameState(const ExecutionState& left, const ExecutionState& right) {
         a.providerSucceeded == b.providerSucceeded &&
         a.mfaPreauthFailed == b.mfaPreauthFailed &&
         a.preauthSucceeded == b.preauthSucceeded &&
+        a.preauthReached == b.preauthReached &&
         a.preauthDenied == b.preauthDenied &&
         a.preauthFailedClosed == b.preauthFailedClosed &&
         a.authfailReached == b.authfailReached &&
@@ -698,6 +736,9 @@ bool sameState(const ExecutionState& left, const ExecutionState& right) {
         a.accountSucceeded == b.accountSucceeded &&
         a.authenticationSuccessObserved == b.authenticationSuccessObserved &&
         a.authenticationFailureObserved == b.authenticationFailureObserved &&
+        a.otpFactorFailureObserved == b.otpFactorFailureObserved &&
+        a.guardTokenFailureObserved == b.guardTokenFailureObserved &&
+        a.primaryProviderUnavailable == b.primaryProviderUnavailable &&
         a.passwordQualitySucceeded == b.passwordQualitySucceeded &&
         a.passwordHistoryReached == b.passwordHistoryReached &&
         a.passwordHistorySucceeded == b.passwordHistorySucceeded &&
@@ -892,7 +933,8 @@ bool executeStack(const std::vector<PamStackEntry>& entries,
                         state.evidence.mfaForwardedToken = hasArgument(rule, "forward_pass");
                     }
                 }
-                recordEvidence(state, entry.rule, result, provider);
+                recordEvidence(state, entry.rule, result, provider,
+                               budget.mfaForm == PamMfaForm::SystemTwoBranch);
                 const auto found = control.actions.find(result);
                 const ControlAction action = found == control.actions.end()
                     ? control.defaultAction
@@ -1911,7 +1953,8 @@ bool proveSystemMfaAuthenticationPaths(
     const fic::platform::PamPlatformConfig& platformConfig,
     const std::filesystem::path& primarySource,
     const std::string& serviceSelector, bool singleInputService,
-    bool hasSssdPasswordRoute, std::string& error) {
+    bool hasSssdPasswordRoute, std::string& error,
+    std::optional<fic::platform::PamFaillockStrategy> faillock) {
     error.clear();
     const auto proveSubject = [&](IdentitySubject subject, bool blank) {
         ExecutionState initial;
@@ -1931,8 +1974,58 @@ bool proveSystemMfaAuthenticationPaths(
         }
         bool mfaSuccess = false;
         for (const auto& state : states) {
-            if (!stackSucceeded(state)) continue;
             const auto& e = state.evidence;
+            // PAM_NEW_AUTHTOK_REQD with a positive impression is a successful
+            // authentication outcome (the token must be updated later).
+            const bool positive =
+                stackSucceeded(state) ||
+                (state.impression == Impression::Positive &&
+                 state.status == "new_authtok_reqd");
+            // A verified privileged-caller exemption (pam_rootok for su/su-l)
+            // is not an MFA path and is not subject to the MFA/faillock gates.
+            const bool trustedBypass = e.trustedAuthenticationBypass.has_value();
+            // Joint MFA/faillock invariants over the same symbolic engine.
+            if (!trustedBypass && e.authfailReached &&
+                (e.otpFactorFailureObserved || e.guardTokenFailureObserved)) {
+                error = "pam_faillock authfail is reached after an auxiliary "
+                        "TOTP/guard failure; a second factor must not increase "
+                        "the password counter";
+                return false;
+            }
+            if (!trustedBypass && e.authsuccSucceeded &&
+                (e.otpFactorFailureObserved || e.guardTokenFailureObserved)) {
+                error = "pam_faillock authsucc success accounting happens on a "
+                        "path with an auxiliary TOTP/guard failure";
+                return false;
+            }
+            if (!trustedBypass && faillock.has_value()) {
+                if (*faillock == fic::platform::PamFaillockStrategy::Authsucc) {
+                    if (!positive && e.authsuccSucceeded) {
+                        error = "pam_faillock authsucc resets the tally on a "
+                                "path that finally fails authentication";
+                        return false;
+                    }
+                } else {
+                    if (positive && !e.preauthReached) {
+                        // Both preauth strategies are backed by the verified
+                        // REQUIRED account lockout rule; the preauth rule must
+                        // still be executed on every successful path (a PAM
+                        // IGNORE outcome is acceptable only with that account
+                        // barrier, which the caller verifies separately).
+                        error = "successful MFA path bypasses pam_faillock preauth";
+                        return false;
+                    }
+                    if (e.authenticationFailureObserved &&
+                        !e.authenticationSuccessObserved && !e.authfailReached &&
+                        !e.primaryProviderUnavailable && !e.preauthDenied &&
+                        !e.preauthFailedClosed) {
+                        error = "wrong primary password is not accounted by "
+                                "pam_faillock authfail";
+                        return false;
+                    }
+                }
+            }
+            if (!positive) continue;
             // The verified pam_rootok path of su/su-l is a privileged-caller
             // exemption, not an MFA success.
             if (e.trustedAuthenticationBypass) continue;

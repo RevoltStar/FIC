@@ -1,0 +1,229 @@
+{
+  "strategy": "preauth_requisite",
+  "results": [
+    {
+      "name": "install permanent FIC hooks and MFA profiles",
+      "status": "PASS",
+      "detail": "INSTALLED strategy=preauth_requisite"
+    },
+    {
+      "name": "baseline state is absent",
+      "status": "PASS",
+      "detail": "ABSENT"
+    },
+    {
+      "name": "baseline active verifier refuses absence",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "first apply publishes the topology",
+      "status": "PASS",
+      "detail": "[LOCK_DEBUG][09:12:14] PID 1241: ExclusivePidLock destroyed, PID: 1241"
+    },
+    {
+      "name": "first apply leaves the active state present",
+      "status": "PASS",
+      "detail": "PRESENT"
+    },
+    {
+      "name": "full active verifier passes",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "exactly one journal record",
+      "status": "PASS",
+      "detail": "1"
+    },
+    {
+      "name": "real pam-auth-update generated the before gate",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "real pam-auth-update generated the early inline guard",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "the standalone FIC empty-password substack is retained",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "repeated apply succeeds",
+      "status": "PASS",
+      "detail": "[LOCK_DEBUG][09:12:14] PID 1257: ExclusivePidLock destroyed, PID: 1257"
+    },
+    {
+      "name": "repeated apply does not rewrite common-auth",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "interactive correct password + correct OTP",
+      "status": "PASS",
+      "detail": "pam=0 password_prompts=1 otp_prompts=1"
+    },
+    {
+      "name": "interactive success leaves the tally empty",
+      "status": "PASS",
+      "detail": "0"
+    },
+    {
+      "name": "interactive wrong password + correct OTP is denied",
+      "status": "PASS",
+      "detail": "pam=6 password_prompts=1 otp_prompts=0"
+    },
+    {
+      "name": "wrong password increments the tally",
+      "status": "PASS",
+      "detail": "1"
+    },
+    {
+      "name": "interactive correct password + wrong OTP is denied",
+      "status": "PASS",
+      "detail": "pam=7 password_prompts=1 otp_prompts=1"
+    },
+    {
+      "name": "wrong OTP does not increment the tally",
+      "status": "PASS",
+      "detail": "0"
+    },
+    {
+      "name": "missing TOTP registration is denied",
+      "status": "PASS",
+      "detail": "pam=7 password_prompts=1 otp_prompts=1"
+    },
+    {
+      "name": "missing registration does not count as a wrong password",
+      "status": "PASS",
+      "detail": "0"
+    },
+    {
+      "name": "TOTP provider error is denied",
+      "status": "PASS",
+      "detail": "pam=7 password_prompts=1 otp_prompts=1"
+    },
+    {
+      "name": "TOTP provider error does not count as a wrong password",
+      "status": "PASS",
+      "detail": "0"
+    },
+    {
+      "name": "single-input combined password+OTP",
+      "status": "PASS",
+      "detail": "pam=0 password_prompts=1 otp_prompts=0"
+    },
+    {
+      "name": "single-input success leaves the tally empty",
+      "status": "PASS",
+      "detail": "0"
+    },
+    {
+      "name": "single-input wrong password + correct OTP is denied",
+      "status": "PASS",
+      "detail": "pam=6 password_prompts=1 otp_prompts=0"
+    },
+    {
+      "name": "single-input wrong password increments the tally",
+      "status": "PASS",
+      "detail": "1"
+    },
+    {
+      "name": "empty password + correct OTP is denied",
+      "status": "PASS",
+      "detail": "pam=7 password_prompts=1 otp_prompts=0"
+    },
+    {
+      "name": "empty password guard does not count as a wrong password",
+      "status": "PASS",
+      "detail": "0"
+    },
+    {
+      "name": "three wrong passwords reach the lock threshold",
+      "status": "PASS",
+      "detail": "3"
+    },
+    {
+      "name": "locked account cannot bypass lockout through MFA",
+      "status": "PASS",
+      "detail": "pam=7 password_prompts=0 otp_prompts=0"
+    },
+    {
+      "name": "repeated apply rejects a corrupted package profile",
+      "status": "PASS",
+      "detail": "[LOCK_DEBUG][09:12:42] PID 1329: ExclusivePidLock destroyed, PID: 1329"
+    },
+    {
+      "name": "repeated apply recovers after the profile is restored",
+      "status": "PASS",
+      "detail": "[LOCK_DEBUG][09:12:42] PID 1330: ExclusivePidLock destroyed, PID: 1330"
+    },
+    {
+      "name": "release of the active topology",
+      "status": "PASS",
+      "detail": "[LOCK_DEBUG][09:12:42] PID 1331: ExclusivePidLock destroyed, PID: 1331"
+    },
+    {
+      "name": "release leaves no MFA resource",
+      "status": "PASS",
+      "detail": "ABSENT"
+    },
+    {
+      "name": "post-release absence is proven",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "failed publication is compensated",
+      "status": "PASS",
+      "detail": "[LOCK_DEBUG][09:12:42] PID 1345: ExclusivePidLock destroyed, PID: 1345"
+    },
+    {
+      "name": "compensation restores the absent state",
+      "status": "PASS",
+      "detail": "ABSENT"
+    },
+    {
+      "name": "compensation removes the prepared journal record",
+      "status": "PASS",
+      "detail": "0"
+    },
+    {
+      "name": "re-create the topology before the second release",
+      "status": "PASS",
+      "detail": "[LOCK_DEBUG][09:12:43] PID 1394: ExclusivePidLock destroyed, PID: 1394"
+    },
+    {
+      "name": "second release succeeds",
+      "status": "PASS",
+      "detail": "release=1 changed=1 error=\n[LOCK_DEBUG][09:12:43] PID 1404: ExclusivePidLock created for: /run/fic/pam-provider-managed.lock\n[LOCK_DEBUG][09:12:43] PID 1404: Attempting to acquire lock (nonBlocking=0)\n[LOCK_DEBUG][09:12:43] PID 1404: Lock file opened, FD: 3\n[LOCK_DEBUG][09:12:43] PID 1404: Calling flock with operation: 2\n[LOCK_DEBUG][09:12:43] PID 1404: flock acquired successfully\n[LOCK_DEBUG][09:12:43] PID 1404: Stored PID: 0, current PID: 1404\n[LOCK_DEBUG][09:12:43] PID 1404: No PID stored in lock file\n[LOCK_DEBUG][09:12:43] PID 1404: Current PID written successfully\n[LOCK_DEBUG][09:12:43] PID 1404: Lock acquired successfully\n[LOCK_DEBUG][09:12:43] PID 1404: Releasing lock, PID: 1404\n[LOCK_DEBUG][09:12:43] PID 1404: Lock released successfully\n[LOCK_DEBUG][09:12:43] PID 1404: ExclusivePidLock destroyed, PID: 1404"
+    },
+    {
+      "name": "second release leaves no resource",
+      "status": "PASS",
+      "detail": "ABSENT"
+    },
+    {
+      "name": "re-enable after release",
+      "status": "PASS",
+      "detail": "apply=1 error=\n[LOCK_DEBUG][09:12:43] PID 1416: ExclusivePidLock created for: /run/fic/pam-provider-managed.lock\n[LOCK_DEBUG][09:12:43] PID 1416: Attempting to acquire lock (nonBlocking=0)\n[LOCK_DEBUG][09:12:43] PID 1416: Lock file opened, FD: 3\n[LOCK_DEBUG][09:12:43] PID 1416: Calling flock with operation: 2\n[LOCK_DEBUG][09:12:43] PID 1416: flock acquired successfully\n[LOCK_DEBUG][09:12:43] PID 1416: Stored PID: 0, current PID: 1416\n[LOCK_DEBUG][09:12:43] PID 1416: No PID stored in lock file\n[LOCK_DEBUG][09:12:43] PID 1416: Current PID written successfully\n[LOCK_DEBUG][09:12:43] PID 1416: Lock acquired successfully\n[LOCK_DEBUG][09:12:43] PID 1416: Releasing lock, PID: 1416\n[LOCK_DEBUG][09:12:43] PID 1416: Lock released successfully\n[LOCK_DEBUG][09:12:43] PID 1416: ExclusivePidLock destroyed, PID: 1416"
+    },
+    {
+      "name": "re-enabled topology is present",
+      "status": "PASS",
+      "detail": "PRESENT"
+    },
+    {
+      "name": "strategy teardown reset reaches absent",
+      "status": "PASS",
+      "detail": "ABSENT"
+    }
+  ],
+  "skips": [
+    "journal durability fault injection did not hit the Applied write",
+    "SSSD derivative: no sss profile is selected in this image"
+  ]
+}

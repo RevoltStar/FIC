@@ -1,5 +1,12 @@
 # Debian 13 Google TOTP topology and StructuralEffective proof
 
+> **Status (2026-12-02)**: the authoritative PAM-core status, transaction,
+> compensation, rollback, faillock proof and native Debian 13 results are in
+> [`system-mfa-d13.md`](system-mfa-d13.md). `IDENTITY_ACCESS/PAM/mfa_required`
+> is **not registered** in the production policy registry yet: SSH integration,
+> privileged unlock bridge, grace window and alternative-route control are not
+> implemented, so user-facing activation is intentionally unavailable.
+
 > **Production system-wide MFA (`mfa_required`)**: the current implemented
 > contract, its verified PAM topology, publication unit, SSSD derivative and
 > explicit remaining gaps are described in

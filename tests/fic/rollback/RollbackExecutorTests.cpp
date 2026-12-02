@@ -403,6 +403,10 @@ void testEnrollmentMatrix() {
                     RollbackEnrollment::Supported,
                 "PAM capability topology policy must be enrolled");
     }
+    require(rollbackEnrollment({"IDENTITY_ACCESS", "PAM", "mfa_required"}) ==
+                RollbackEnrollment::Supported,
+            "Debian 13 system MFA core resources must stay releasable even while "
+            "the user-facing policy is not registered");
     require(rollbackEnrollment({"IDENTITY_ACCESS", "PAM",
                                 "future_pam_policy"}) ==
                 RollbackEnrollment::Unsupported,
@@ -3329,6 +3333,61 @@ void testOptionalResourcesRequirePhysicalAbsenceProof() {
     require(!rollbackPolicyBeforeDisable(kernel,"vm.swappiness",deps).rollbackCompleted(),"staged SYSCTL artifact was skipped");
 }
 
+void testSystemMfaReleaseRouting() {
+    const std::vector<std::string> fullDomain{"fic-mfa-before",
+                                              "fic-mfa-empty-password-guard",
+                                              "fic-mfa-after", "fic-sss-failfast"};
+    fic::rollback::PamRollbackOptions options;
+    bool called = false;
+    options.systemMfaRelease = [&](std::uint64_t id,
+                                   const std::vector<std::string>& domain, bool& changed,
+                                   std::string&) {
+        called = true;
+        changed = true;
+        return id == 7 && domain == fullDomain;
+    };
+    UndoDisablePamCapability undo;
+    undo.capability = "mfa_required";
+    undo.topology = PamTopologyKind::PamAuthUpdate;
+    undo.activationIdentifiers = fullDomain;
+    auto result = fic::rollback::undoPamCapability(options, 7, undo);
+    require(called && result.state == PamRollbackState::Released,
+            "system MFA release must route through the production hook");
+
+    called = false;
+    undo.activationIdentifiers = {"fic-mfa-before"};
+    result = fic::rollback::undoPamCapability(options, 7, undo);
+    require(!called && result.state == PamRollbackState::Conflict,
+            "an invalid system MFA activation domain must fail closed");
+
+    options.systemMfaRelease = {};
+    undo.activationIdentifiers = {"fic-mfa-before", "fic-mfa-empty-password-guard",
+                                  "fic-mfa-after"};
+    result = fic::rollback::undoPamCapability(options, 7, undo);
+    require(result.state == PamRollbackState::Failed,
+            "a missing system MFA release hook must fail closed");
+
+    bool present = false;
+    options.systemMfaPresent = [&](bool& value, std::string&) {
+        value = present;
+        return true;
+    };
+    require(fic::rollback::inspectUnrecordedPamCapability(options, "mfa_required").state ==
+                PamRollbackState::AlreadyReleased,
+            "proven absence without provenance is AlreadyReleased");
+    present = true;
+    require(fic::rollback::inspectUnrecordedPamCapability(options, "mfa_required").state ==
+                PamRollbackState::Conflict,
+            "present MFA resources without provenance are a conflict");
+    options.systemMfaPresent = [](bool&, std::string& error) {
+        error = "unprovable";
+        return false;
+    };
+    require(fic::rollback::inspectUnrecordedPamCapability(options, "mfa_required").state ==
+                PamRollbackState::Conflict,
+            "unprovable state must not be reported as AlreadyReleased");
+}
+
 int main(int argc, char** argv) {
     if (argc == 3 && std::string(argv[1]) == "--firewall-provenance")
         return runFirewallProvenanceTests(argv[2]);
@@ -3350,6 +3409,7 @@ int main(int argc, char** argv) {
         void (*test)();
     } tests[] = {
         {"enrollment matrix", testEnrollmentMatrix},
+        {"system MFA release routing", testSystemMfaReleaseRouting},
         {"DE joint owner release", testDesktopJointOwnerRelease},
         {"DM joint release and enrollment", testDisplayManagerJointRelease},
         {"FSTAB non-reverting lifecycle", testFstabNonRevertingLifecycle},

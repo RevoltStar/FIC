@@ -42,11 +42,13 @@ bool applySystemMfa(const fic::platform::PlatformProfile& platform,
                     fic::rollback::MutationJournal& journal,
                     PamSystemMfaTransactionOptions options, std::string& error);
 
-// Release the topology owned by `mutationId`. `changed` is false when the
+// Release the topology owned by `mutationId`, using the journal activation
+// domain (not a dynamically re-detected one). `changed` is false when the
 // host is already in the released state.
 bool releaseSystemMfa(const fic::platform::PlatformProfile& platform,
                       const fic::platform::PlatformExecutableResolver& executables,
                       std::uint64_t mutationId,
+                      const std::vector<std::string>& journalDomain,
                       PamSystemMfaTransactionOptions options,
                       bool& changed, std::string& error);
 

@@ -152,7 +152,8 @@ bool proveSystemMfaAuthenticationPaths(
     const fic::platform::PamPlatformConfig& platformConfig,
     const std::filesystem::path& primarySource,
     const std::string& serviceSelector, bool singleInputService,
-    bool hasSssdPasswordRoute, std::string& error);
+    bool hasSssdPasswordRoute, std::string& error,
+    std::optional<fic::platform::PamFaillockStrategy> faillock = std::nullopt);
 
 // Classifies the pam_faillock topology of an expanded authentication stack
 // into one of the supported integration strategies. Returns nullopt and sets
