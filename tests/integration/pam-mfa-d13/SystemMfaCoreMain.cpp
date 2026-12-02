@@ -181,18 +181,20 @@ void apply(bool compensateAfterMutation, bool journalStatusFailure) {
     }
     std::string error;
     if (journalStatusFailure) {
-        (void)journal();
-        auto journalWrites = std::make_shared<int>(0);
-        AtomicFileWriter::setDirectoryFsyncHookForTests(
-            [journalWrites](const std::string& target) {
-                if (target != kJournalPath) return true;
-                ++*journalWrites;
-                // First journal document fsync = Prepared record (before the
-                // publication); second = Applied status. Only the second fails.
-                return *journalWrites != 2;
+        // Fail ONLY the Applied transition, after the real publication. The
+        // narrow journal seam is deterministic: prepare/other statuses are
+        // untouched.
+        MutationJournal::setStatusHookForTests(
+            [](fic::rollback::MutationId, fic::rollback::MutationStatus status,
+               std::string& reason) {
+                if (status != fic::rollback::MutationStatus::Applied) return true;
+                reason = "injected Applied journal write failure";
+                return false;
             });
-        apply(false, false);
-        AtomicFileWriter::setDirectoryFsyncHookForTests({});
+        const bool ok =
+            pam::applySystemMfa(platformProfile(), resolver(), journal(), options, error);
+        MutationJournal::setStatusHookForTests({});
+        std::cout << "apply=" << ok << " error=" << error << "\n";
         return;
     }
     const bool ok =
@@ -200,6 +202,63 @@ void apply(bool compensateAfterMutation, bool journalStatusFailure) {
     std::cout << "apply=" << ok << " error=" << error << "\n";
 }
 
+
+void applyCompensateExternalChange() {
+    pam::PamSystemMfaTransactionOptions options;
+    auto failedOnce = std::make_shared<bool>(false);
+    options.runner = [failedOnce](const std::string& executable,
+                                  const std::vector<std::string>& arguments,
+                                  const ProcessOptions& processOptions) {
+        ProcessResult result = ProcessExecutor::execute(executable, arguments, processOptions);
+        if (!*failedOnce) {
+            *failedOnce = true;
+            // A third party changes common-auth immediately after the real
+            // publication; compensation must preserve these bytes.
+            std::ofstream external("/etc/pam.d/common-auth", std::ios::app);
+            external << "# FIC-NATIVE-EXTERNAL-CHANGE\n";
+            external.close();
+            result.exitCode = 1;
+            result.started = true;
+        }
+        return result;
+    };
+    std::string error;
+    const bool ok =
+        pam::applySystemMfa(platformProfile(), resolver(), journal(), options, error);
+    std::cout << "apply=" << ok << " error=" << error << "\n";
+}
+
+void releaseWithInjectedFailure() {
+    std::string error;
+    const auto records = journal().activeRecords({"IDENTITY_ACCESS", "PAM", "mfa_required"});
+    require(records.size() == 1, "expected exactly one active system MFA record");
+    const auto* undo =
+        std::get_if<fic::rollback::UndoDisablePamCapability>(&records.front().undo.payload);
+    require(undo != nullptr, "system MFA record lacks the capability payload");
+    pam::PamSystemMfaTransactionOptions options;
+    auto failedOnce = std::make_shared<bool>(false);
+    options.runner = [failedOnce](const std::string& executable,
+                                  const std::vector<std::string>& arguments,
+                                  const ProcessOptions& processOptions) {
+        ProcessResult result = ProcessExecutor::execute(executable, arguments, processOptions);
+        if (!*failedOnce) {
+            // The real invocation already restored the state; report failure.
+            *failedOnce = true;
+            result.exitCode = 1;
+            result.started = true;
+        }
+        return result;
+    };
+    bool changed = false;
+    const bool ok = pam::releaseSystemMfa(platformProfile(), resolver(), records.front().id,
+                                          undo->activationIdentifiers, options, changed, error);
+    std::cout << "release=" << ok << " changed=" << changed << " error=" << error << "\n";
+    if (ok) {
+        std::string discardError;
+        require(journal().discard(records.front().id, discardError),
+                "journal discard failed: " + discardError);
+    }
+}
 
 const char* stateName(pam::PamSystemMfaState state) {
     switch (state) {
@@ -307,6 +366,10 @@ int main(int argc, char** argv) {
             apply(false, false);
         } else if (command == "apply-compensate") {
             apply(true, false);
+        } else if (command == "apply-compensate-external") {
+            applyCompensateExternalChange();
+        } else if (command == "release-error-after-mutation") {
+            releaseWithInjectedFailure();
         } else if (command == "apply-journal-failure") {
             apply(false, true);
         } else if (command == "apply-journal-durability-failure") {

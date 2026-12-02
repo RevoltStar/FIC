@@ -350,6 +350,9 @@ bool proveSystemMfaAuthGraph(const PamEffectiveStack& stack,
     std::size_t sssPrimary = std::string::npos;
     std::size_t googleRules = 0;
     std::size_t substacks = 0;
+    std::size_t preauthRules = 0;
+    std::size_t authfailRules = 0;
+    std::size_t authsuccRules = 0;
     for (std::size_t index = 0; index < stack.entries.size(); ++index) {
         const auto& entry = stack.entries[index];
         if (entry.isSubstack()) {
@@ -366,6 +369,15 @@ bool proveSystemMfaAuthGraph(const PamEffectiveStack& stack,
         if (compact(rule.control).find("done") != std::string::npos)
             return fail(error, "success=done/default=done is outside the MFA contract");
         if (rule.module == google) ++googleRules;
+        if (rule.module == "pam_faillock.so") {
+            const auto hasArg = [&](const char* argument) {
+                return std::find(rule.arguments.begin(), rule.arguments.end(), argument) !=
+                       rule.arguments.end();
+            };
+            if (hasArg("preauth")) ++preauthRules;
+            else if (hasArg("authfail")) ++authfailRules;
+            else if (hasArg("authsucc")) ++authsuccRules;
+        }
         if (rule.module == "pam_unix.so" && rule.source == primarySource &&
             unixPrimary == std::string::npos &&
             compact(rule.control).find("default=ignore") != std::string::npos)
@@ -414,6 +426,20 @@ bool proveSystemMfaAuthGraph(const PamEffectiveStack& stack,
         if (!strategy)
             return fail(error, "unsupported pam_faillock topology: " + detection);
     }
+    if (preauthRules > 1 || authfailRules > 1 || authsuccRules > 1)
+        return fail(error, "duplicated pam_faillock accounting rule in the MFA stack");
+    if (strategy) {
+        if (*strategy == fic::platform::PamFaillockStrategy::Authsucc) {
+            if (authsuccRules != 1 || authfailRules != 1 || preauthRules != 0)
+                return fail(error,
+                            "Authsucc topology requires exactly one authsucc and one "
+                            "authfail rule and no preauth rule");
+        } else if (preauthRules != 1 || authfailRules != 1 || authsuccRules != 0) {
+            return fail(error,
+                        "preauth topology requires exactly one preauth and one authfail "
+                        "rule and no authsucc rule");
+        }
+    }
     return proveSystemMfaAuthenticationPaths(
         stack, platform, primarySource, selector, systemMfaSingleInputService(service),
         hasSssdPasswordRoute, error, strategy);
@@ -458,6 +484,96 @@ bool proveSelection(const fs::path& state, const std::vector<std::string>& profi
         if (counts[profile] != 1)
             return fail(error, "MFA profile is not selected exactly once: " + profile);
     return true;
+}
+
+// Single contract shared by the active verifier, the absence verifier and the
+// inspection: stock selection, derivative selection and the effective
+// pam_sss.so control must agree. Any other combination is a conflict.
+enum class SssdRoute { None, Stock, Derivative, Conflict };
+
+struct SssdRouteInspection {
+    SssdRoute route = SssdRoute::Conflict;
+    unsigned stockSelected = 0;
+    unsigned derivativeSelected = 0;
+    unsigned effectiveRules = 0;
+    unsigned failFastRules = 0;
+    unsigned stockControlRules = 0;
+    std::string detail;
+};
+
+SssdRouteInspection inspectSssdRoute(const std::map<std::string, unsigned>& selection,
+                                     const std::vector<PamStackEntry>& entries) {
+    SssdRouteInspection result;
+    result.stockSelected = selection.count("sss") ? selection.at("sss") : 0;
+    result.derivativeSelected =
+        selection.count(systemMfaSssdProfile) ? selection.at(systemMfaSssdProfile) : 0;
+    for (const auto& entry : entries) {
+        if (entry.isSubstack()) {
+            for (const auto& child : entry.substack) {
+                if (child.rule.module == "pam_sss.so") ++result.effectiveRules;
+            }
+            continue;
+        }
+        if (entry.rule.module == "pam_sss.so") ++result.effectiveRules;
+    }
+    for (const auto& entry : entries) {
+        const auto countRule = [&](const PamRule& rule) {
+            if (rule.module != "pam_sss.so") return;
+            const auto control = compact(rule.control);
+            if (control.find("auth_err=ignore") != std::string::npos &&
+                control.find("user_unknown=ignore") != std::string::npos &&
+                control.find("default=die") != std::string::npos) {
+                ++result.failFastRules;
+            } else if (control.find("success=") != std::string::npos &&
+                       control.find("default=ignore") != std::string::npos) {
+                ++result.stockControlRules;
+            }
+        };
+        if (entry.isSubstack()) {
+            for (const auto& child : entry.substack) countRule(child.rule);
+        } else {
+            countRule(entry.rule);
+        }
+    }
+    if (result.stockSelected > 1 || result.derivativeSelected > 1) {
+        result.detail = "duplicated SSSD profile selection";
+        return result;
+    }
+    if (result.stockSelected != 0 && result.derivativeSelected != 0) {
+        result.detail = "stock and FIC derivative SSSD profiles are both selected";
+        return result;
+    }
+    if (result.stockSelected == 0 && result.derivativeSelected == 0) {
+        if (result.effectiveRules != 0) {
+            result.detail = "pam_sss.so is effective without a selected SSSD profile";
+            return result;
+        }
+        result.route = SssdRoute::None;
+        return result;
+    }
+    if (result.effectiveRules != 1) {
+        result.detail = "the effective SSSD provider is not exactly one pam_sss.so rule";
+        return result;
+    }
+    if (result.stockSelected == 1) {
+        if (result.failFastRules != 0 || result.stockControlRules != 1) {
+            result.detail = "stock SSSD selection does not carry the stock pam_sss.so control";
+            return result;
+        }
+        result.route = SssdRoute::Stock;
+        return result;
+    }
+    if (result.failFastRules != 1 || result.stockControlRules != 0) {
+        result.detail = "FIC derivative selection does not carry the fail-fast control";
+        return result;
+    }
+    result.route = SssdRoute::Derivative;
+    return result;
+}
+
+bool proveStockSssdControl(const SssdRouteInspection& route, std::string& error) {
+    return route.route == SssdRoute::Stock ||
+           fail(error, "effective pam_sss.so does not match the stock SSSD control");
 }
 
 } // namespace
@@ -507,19 +623,22 @@ bool verifyDebian13SystemMfa(const fic::platform::PlatformProfile& platform,
     std::vector<PamRule> commonRules;
     if (!PamConfiguration::parseRulesContent(commonAuth, common.content, commonRules, error))
         return false;
-    const bool hasSssd = std::any_of(commonRules.begin(), commonRules.end(),
-                                     [](const auto& rule) {
-                                         return rule.module == "pam_sss.so";
-                                     });
-    if (hasSssd) {
-        if (selection[systemMfaSssdProfile] != 1 || selection["sss"] != 0)
-            return fail(error, "SSSD derivative must be the single active SSSD provider");
-        if (!verifySystemMfaSssdProfile(profileDirectory, stateDirectory, true, error))
-            return false;
-    } else if (selection[systemMfaSssdProfile] != 0) {
+    const auto route = inspectSssdRoute(selection, [&] {
+        std::vector<PamStackEntry> entries;
+        entries.reserve(commonRules.size());
+        for (const auto& rule : commonRules) entries.push_back({rule, {}});
+        return entries;
+    }());
+    if (route.route == SssdRoute::Conflict)
+        return fail(error, "SSSD topology conflict: " + route.detail);
+    if (route.route == SssdRoute::Stock)
         return fail(error,
-                    "SSSD derivative is selected without a supported SSSD password route");
-    }
+                    "SSSD route must use the FIC fail-fast derivative while system MFA "
+                    "is active");
+    const bool hasSssd = route.route == SssdRoute::Derivative;
+    if (hasSssd &&
+        !verifySystemMfaSssdProfile(profileDirectory, stateDirectory, true, error))
+        return false;
     if (!proveDebian13MfaPrerequisites(platform, hasSssd, error)) return false;
 
     PamConfiguration configuration(platform.pam);
@@ -556,6 +675,9 @@ bool verifyDebian13SystemMfa(const fic::platform::PlatformProfile& platform,
                 return fail(error,
                             "supported faillock strategy requires the account lockout rule for " +
                                 service);
+            if (!proveAccountLockoutReachability(account, platform.pam, error))
+                return fail(error, "account lockout proof failed for " + service + ": " +
+                                       error);
         } else if (faillockAccount != 0) {
             return fail(error,
                         "neutral/Authsucc account topology must not carry the preauth "
@@ -679,11 +801,6 @@ PamSystemMfaInspection inspectSystemMfa(const fic::platform::PlatformProfile& pl
         result.detail = "selection state: " + error;
         return result;
     }
-    result.sssdDerivative = selection[systemMfaSssdProfile] != 0;
-    const bool anySelected = selection[systemMfaBeforeProfile] != 0 ||
-                              selection[systemMfaGuardProfile] != 0 ||
-                              selection[systemMfaAfterProfile] != 0 ||
-                              result.sssdDerivative;
 
     const fs::path commonAuth =
         platform.pam.configDirectories.front() / "common-auth";
@@ -701,11 +818,24 @@ PamSystemMfaInspection inspectSystemMfa(const fic::platform::PlatformProfile& pl
     entries.reserve(rules.size());
     for (auto& rule : rules) entries.push_back({std::move(rule), {}});
 
+    const auto sssdRoute = inspectSssdRoute(selection, entries);
+    result.sssdDerivative = sssdRoute.route == SssdRoute::Derivative;
+    result.stockSss = sssdRoute.stockSelected;
+    result.mfaSelectionCount = selection[systemMfaBeforeProfile] +
+                               selection[systemMfaGuardProfile] +
+                               selection[systemMfaAfterProfile];
+    const bool anySelected = result.mfaSelectionCount != 0 || result.sssdDerivative;
+    if (sssdRoute.route == SssdRoute::Conflict) {
+        result.state = PamSystemMfaState::Partial;
+        result.detail = "SSSD topology conflict: " + sssdRoute.detail;
+        return result;
+    }
+
     std::size_t before = 0, guard = 0, after = 0, otp = 0, failFast = 0;
     findBlock(entries, mfaBeforeBlock(), 0, before);
     findBlock(entries, mfaGuardBlock(), 0, guard);
     findBlock(entries, mfaAfterBlock(), 0, after);
-    bool hasSssdRule = false;
+    bool hasSssdRule = sssdRoute.effectiveRules != 0;
     for (const auto& entry : entries) {
         const auto& rule = entry.rule;
         if (rule.module == "pam_sss.so") hasSssdRule = true;
@@ -728,8 +858,8 @@ PamSystemMfaInspection inspectSystemMfa(const fic::platform::PlatformProfile& pl
         return result;
     }
     const bool selectionCoherent =
-        hasSssdRule ? (selection[systemMfaSssdProfile] == 1 && selection["sss"] == 0)
-                    : (selection[systemMfaSssdProfile] == 0);
+        hasSssdRule ? (sssdRoute.route == SssdRoute::Derivative)
+                    : (sssdRoute.route == SssdRoute::None);
     if (before == 1 && guard == 1 && after == 1 && otp == 2 && selectionCoherent &&
         selection[systemMfaBeforeProfile] == 1 &&
         selection[systemMfaGuardProfile] == 1 &&
@@ -763,11 +893,67 @@ bool verifyDebian13SystemMfaAbsent(const fic::platform::PlatformProfile& platfor
     error.clear();
     if (!verifySystemMfaPackageProfiles(profileDirectory, error)) return false;
     const auto inspection = inspectSystemMfa(platform, profileDirectory, stateDirectory);
-    if (inspection.state == PamSystemMfaState::Absent) return true;
-    return fail(error, (inspection.state == PamSystemMfaState::Unprovable
-                            ? "system MFA absence is unprovable: "
-                            : "system MFA resources remain: ") +
-                           inspection.detail);
+    if (inspection.state != PamSystemMfaState::Absent)
+        return fail(error, (inspection.state == PamSystemMfaState::Unprovable
+                                ? "system MFA absence is unprovable: "
+                                : "system MFA resources remain: ") +
+                               inspection.detail);
+
+    // Absence of MFA must not hide a broken SSSD route: verify the shared
+    // stock/derivative/effective contract as well.
+    std::map<std::string, unsigned> selection;
+    if (!readSelectionCounts(stateDirectory, selection, error)) return false;
+    const fs::path commonAuth = platform.pam.configDirectories.front() / "common-auth";
+    const auto common = readTrustedPamFile(commonAuth, 0, 1024 * 1024, error);
+    if (common.status != SecureStateReadStatus::Proven)
+        return fail(error, "common-auth is absent or untrusted");
+    std::vector<PamRule> rules;
+    if (!PamConfiguration::parseRulesContent(commonAuth, common.content, rules, error))
+        return false;
+    std::vector<PamStackEntry> entries;
+    entries.reserve(rules.size());
+    for (auto& rule : rules) entries.push_back({std::move(rule), {}});
+    const auto route = inspectSssdRoute(selection, entries);
+    if (route.route == SssdRoute::Conflict)
+        return fail(error, "SSSD topology conflict after release: " + route.detail);
+    if (route.route == SssdRoute::Derivative)
+        return fail(error, "FIC SSSD derivative remains selected after release");
+    if (!verifySystemMfaSssdProfile(profileDirectory, stateDirectory, false, error))
+        return false;
+    return true;
+}
+
+bool verifySystemMfaReleased(const fic::platform::PlatformProfile& platform,
+                             const std::string& profileDirectory,
+                             const std::string& stateDirectory,
+                             const std::vector<std::string>& journalDomain,
+                             std::string& error) {
+    if (!verifyDebian13SystemMfaAbsent(platform, profileDirectory, stateDirectory, error))
+        return false;
+    const bool derivativeDomain =
+        std::find(journalDomain.begin(), journalDomain.end(), systemMfaSssdProfile) !=
+        journalDomain.end();
+    if (!derivativeDomain) return true;
+
+    // The activation domain owned the FIC derivative, so a release is only
+    // proven when the stock provider is selected and effective again.
+    std::map<std::string, unsigned> selection;
+    if (!readSelectionCounts(stateDirectory, selection, error)) return false;
+    const fs::path commonAuth = platform.pam.configDirectories.front() / "common-auth";
+    const auto common = readTrustedPamFile(commonAuth, 0, 1024 * 1024, error);
+    if (common.status != SecureStateReadStatus::Proven)
+        return fail(error, "common-auth is absent or untrusted");
+    std::vector<PamRule> rules;
+    if (!PamConfiguration::parseRulesContent(commonAuth, common.content, rules, error))
+        return false;
+    std::vector<PamStackEntry> entries;
+    entries.reserve(rules.size());
+    for (auto& rule : rules) entries.push_back({std::move(rule), {}});
+    const auto route = inspectSssdRoute(selection, entries);
+    if (route.route != SssdRoute::Stock)
+        return fail(error, "stock SSSD profile is not restored after release: " +
+                               route.detail);
+    return true;
 }
 
 } // namespace fic::identity::pam

@@ -155,6 +155,12 @@ bool proveSystemMfaAuthenticationPaths(
     bool hasSssdPasswordRoute, std::string& error,
     std::optional<fic::platform::PamFaillockStrategy> faillock = std::nullopt);
 
+// Account-phase counterpart: every successful account path must reach the
+// (required) pam_faillock account rule and no account denial may be ignored.
+bool proveAccountLockoutReachability(const PamEffectiveStack& account,
+                                     const fic::platform::PamPlatformConfig& platformConfig,
+                                     std::string& error);
+
 // Classifies the pam_faillock topology of an expanded authentication stack
 // into one of the supported integration strategies. Returns nullopt and sets
 // error when the topology is not enabled, is ambiguous, or cannot be proven

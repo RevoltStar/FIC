@@ -243,6 +243,11 @@ std::function<void()>& beforeFinalJournalProofHook() {
     return hook;
 }
 
+std::function<bool(MutationId, MutationStatus, std::string&)>& statusHook() {
+    static std::function<bool(MutationId, MutationStatus, std::string&)> hook;
+    return hook;
+}
+
 bool validScopeCheckpoint(const ScopeTransitionCheckpoint& checkpoint,
                           std::string& error) {
     const std::set<std::string> known{"FLY", "GNOME", "KDE", "XFCE", "LXQT", "SDDM", "GDM", "LIGHTDM"};
@@ -4967,6 +4972,7 @@ bool MutationJournal::abortSshTransitionNoEffect(MutationId id,std::string& erro
 
 bool MutationJournal::setStatus(MutationId id, MutationStatus status,
                                 std::string& error) {
+    if (statusHook() && !statusHook()(id, status, error)) return false;
     return setStatusWithMessage(id, status, std::string(), error);
 }
 
@@ -5334,6 +5340,11 @@ void MutationJournal::setBeforeVirginJournalInstallHookForTests(
 void MutationJournal::setBeforeFinalJournalProofHookForTests(
     std::function<void()> hook) {
     beforeFinalJournalProofHook() = std::move(hook);
+}
+
+void MutationJournal::setStatusHookForTests(
+    std::function<bool(MutationId, MutationStatus, std::string&)> hook) {
+    statusHook() = std::move(hook);
 }
 
 bool MutationJournal::persistSssdChange(const std::vector<MutationRecord>& previous,

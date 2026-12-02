@@ -238,10 +238,11 @@ CompensationResult compensate(const fic::platform::PlatformProfile& platform,
         failure = "external selection change detected; automatic compensation refused";
         return CompensationResult::Conflict;
     }
-    // Compensation restores the proven original selection. --force is safe
-    // here: the only local modifications in this window are this transaction's
-    // own generated output, and the postcondition re-proves the exact state.
-    std::vector<std::string> arguments{"--force", "--disable"};
+    // Never force-overwrite: if pam-auth-update cannot restore the proven
+    // original selection without --force, compensation must fail closed so a
+    // third-party local modification is preserved. The postcondition below
+    // re-proves the exact pre-transaction state.
+    std::vector<std::string> arguments{"--disable"};
     for (const auto& profile : newSelection)
         if (originalSelection.count(profile) == 0) arguments.push_back(profile);
     arguments.push_back("--enable");
@@ -434,42 +435,95 @@ bool releaseSystemMfa(const fic::platform::PlatformProfile& platform,
 
     const auto profiles = profileDirectory(options).string();
     const auto state = stateDirectory(options).string();
+    std::set<std::string> selectionBefore;
+    if (!readSelection(stateDirectory(options), selectionBefore, error))
+        return fail(error, "release: " + error);
+
+    const auto released = [&](std::string& reason) {
+        return verifySystemMfaReleased(platform, profiles, state, journalDomain, reason);
+    };
+    const auto preserveSelection = [&](std::string& reason) {
+        std::set<std::string> selectionAfter;
+        if (!readSelection(stateDirectory(options), selectionAfter, reason)) return false;
+        std::set<std::string> expected = selectionBefore;
+        for (const auto& profile : domain) expected.erase(profile);
+        if (derivativeDomain) expected.insert("sss");
+        if (selectionAfter != expected) {
+            reason = "third-party profile selection change during release";
+            return false;
+        }
+        return true;
+    };
+    const auto restoreStockSssd = [&](std::string& reason) {
+        if (!runPamAuthUpdate(executables, options, {"--enable", "sss"}, reason))
+            return false;
+        return released(reason) && preserveSelection(reason);
+    };
+
     const auto inspection = inspectSystemMfa(platform, profiles, state);
     if (inspection.state == PamSystemMfaState::Unprovable)
         return fail(error, "release: system MFA state is unprovable: " + inspection.detail);
-    if (inspection.state == PamSystemMfaState::Partial)
+
+    if (inspection.state == PamSystemMfaState::Absent) {
+        std::string reason;
+        if (released(reason)) return true;
+        if (derivativeDomain && inspection.mfaSelectionCount == 0 &&
+            !inspection.sssdDerivative) {
+            // Partial release already removed the MFA profiles but did not
+            // restore the stock provider: complete it.
+            if (restoreStockSssd(reason)) {
+                changed = true;
+                return true;
+            }
+        }
+        return fail(error, "release: absence is not a proven release for this domain: " +
+                               reason);
+    }
+    if (inspection.state == PamSystemMfaState::Partial) {
+        if (derivativeDomain && inspection.mfaSelectionCount == 0 &&
+            !inspection.sssdDerivative) {
+            std::string reason;
+            if (restoreStockSssd(reason)) {
+                changed = true;
+                return true;
+            }
+            return fail(error, "release: partial SSSD release could not be restored: " +
+                                   reason);
+        }
         return fail(error, "release: partial or inconsistent state; no destructive release: " +
                                inspection.detail);
-    if (inspection.state == PamSystemMfaState::Absent) {
-        // Proven absence: idempotent release, the caller resolves the record.
-        return verifyDebian13SystemMfaAbsent(platform, profiles, state, error) ||
-               fail(error, "release: " + error);
     }
     if (inspection.sssdDerivative != derivativeDomain)
         return fail(error,
                     "release: observed SSSD domain differs from the journal activation domain");
 
-    std::set<std::string> selection;
-    if (!readSelection(stateDirectory(options), selection, error))
-        return fail(error, "release: " + error);
     std::vector<std::string> arguments{"--disable"};
     for (const auto& profile : domain)
-        if (selection.count(profile) != 0) arguments.push_back(profile);
-    if (derivativeDomain && selection.count("sss") == 0) {
+        if (selectionBefore.count(profile) != 0) arguments.push_back(profile);
+    if (derivativeDomain && selectionBefore.count("sss") == 0) {
         arguments.push_back("--enable");
         arguments.push_back("sss");
     }
     std::string failure;
-    if (runPamAuthUpdate(executables, options, arguments, failure) &&
-        verifyDebian13SystemMfaAbsent(platform, profiles, state, failure)) {
-        changed = true;
-        return true;
+    if (runPamAuthUpdate(executables, options, arguments, failure)) {
+        std::string reason;
+        if (released(reason) && preserveSelection(reason)) {
+            changed = true;
+            return true;
+        }
+    }
+    // Post-error / partial-mutation reconciliation: the command may have
+    // already removed the derivative without restoring the stock provider.
+    if (derivativeDomain) {
+        std::string reason;
+        const auto after = inspectSystemMfa(platform, profiles, state);
+        if (after.mfaSelectionCount == 0 && !after.sssdDerivative &&
+            restoreStockSssd(reason)) {
+            changed = true;
+            return true;
+        }
     }
     const auto after = inspectSystemMfa(platform, profiles, state);
-    if (after.state == PamSystemMfaState::Absent) {
-        changed = true;
-        return true;
-    }
     return fail(error, "release: " + (failure.empty() ? std::string("not proven") : failure) +
                            "; state: " + after.detail +
                            "; journal provenance retained");

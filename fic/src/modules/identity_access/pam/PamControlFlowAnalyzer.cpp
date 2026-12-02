@@ -95,9 +95,17 @@ struct Evidence {
     bool preauthDenied = false;
     bool preauthFailedClosed = false;
     bool authfailReached = false;
+    // The authfail rule observed a real failure but its control did not make
+    // that failure terminal (ignore/ok/bad-to-continue): the attempt would not
+    // be counted by pam_faillock.
+    bool authfailIgnored = false;
+    bool authsuccReached = false;
     bool authsuccSucceeded = false;
     bool authsuccDenied = false;
     bool accountSucceeded = false;
+    // Account-phase pam_faillock lockout rule (preauth strategies).
+    bool accountLockoutReached = false;
+    bool accountLockoutDenied = false;
     bool authenticationSuccessObserved = false;
     bool authenticationFailureObserved = false;
     // SystemTwoBranch only: factor failures (Google TOTP) and the auxiliary
@@ -516,8 +524,10 @@ void recordEvidence(ExecutionState& state,
     }
 
     if (provider == PamProviderKind::PamFaillock && expectedProvider) {
-        if (rule.group == PamManagementGroup::Account && result == "success") {
-            state.evidence.accountSucceeded = true;
+        if (rule.group == PamManagementGroup::Account) {
+            if (result == "success") state.evidence.accountSucceeded = true;
+            state.evidence.accountLockoutReached = true;
+            state.evidence.accountLockoutDenied |= result == "auth_err";
         } else if (hasArgument(rule, "preauth")) {
             state.evidence.preauthReached = true;
             state.evidence.preauthSucceeded |= result == "success";
@@ -525,6 +535,7 @@ void recordEvidence(ExecutionState& state,
         } else if (hasArgument(rule, "authfail")) {
             state.evidence.authfailReached = true;
         } else if (hasArgument(rule, "authsucc")) {
+            state.evidence.authsuccReached = true;
             if (result == "success") {
                 state.evidence.authsuccSucceeded = true;
             } else if (result != "ignore") {
@@ -555,7 +566,9 @@ void recordEvidence(ExecutionState& state,
                 authenticationFailureResult(result);
             return;
         }
-        if (systemMfaForm && module == "pam_sss.so" && result == "authinfo_unavail")
+        if (systemMfaForm && module == "pam_sss.so" &&
+            result != "success" && result != "auth_err" &&
+            result != "user_unknown")
             state.evidence.primaryProviderUnavailable = true;
         state.evidence.authenticationSuccessObserved |= result == "success";
         state.evidence.authenticationFailureObserved |=
@@ -731,9 +744,13 @@ bool sameState(const ExecutionState& left, const ExecutionState& right) {
         a.preauthDenied == b.preauthDenied &&
         a.preauthFailedClosed == b.preauthFailedClosed &&
         a.authfailReached == b.authfailReached &&
+        a.authfailIgnored == b.authfailIgnored &&
+        a.authsuccReached == b.authsuccReached &&
         a.authsuccSucceeded == b.authsuccSucceeded &&
         a.authsuccDenied == b.authsuccDenied &&
         a.accountSucceeded == b.accountSucceeded &&
+        a.accountLockoutReached == b.accountLockoutReached &&
+        a.accountLockoutDenied == b.accountLockoutDenied &&
         a.authenticationSuccessObserved == b.authenticationSuccessObserved &&
         a.authenticationFailureObserved == b.authenticationFailureObserved &&
         a.otpFactorFailureObserved == b.otpFactorFailureObserved &&
@@ -880,6 +897,16 @@ bool executeStack(const std::vector<PamStackEntry>& entries,
                 results = {budget.mfaSingleInputService ? "success" : "auth_err"};
             }
             if (mfaPreauth) results.push_back("system_err");
+            if (moduleBaseName(rule) == "pam_faillock.so" &&
+                hasArgument(rule, "authsucc") &&
+                incoming.subject == IdentitySubject::Local) {
+                // pam_faillock(8): PAM_IGNORE is documented only for users
+                // absent from the passwd database. A local subject is present,
+                // so an ignore outcome cannot be used to skip the mandatory
+                // reset/lockout decision.
+                results.erase(std::remove(results.begin(), results.end(), "ignore"),
+                              results.end());
+            }
             for (const auto& result : results) {
                 if (++budget.transitions > kMaximumSymbolicTransitions) {
                     error = "PAM symbolic transition limit exceeded";
@@ -939,6 +966,18 @@ bool executeStack(const std::vector<PamStackEntry>& entries,
                 const ControlAction action = found == control.actions.end()
                     ? control.defaultAction
                     : found->second;
+                if (provider == PamProviderKind::PamFaillock &&
+                    moduleBaseName(entry.rule) == "pam_faillock.so" &&
+                    hasArgument(entry.rule, "authfail") &&
+                    authenticationFailureResult(result) &&
+                    action.kind != ActionKind::Bad &&
+                    action.kind != ActionKind::Die) {
+                    // The wrong password reached authfail but the control does
+                    // not terminate the failure: pam_faillock would still
+                    // record it, yet the stack could continue to a later
+                    // success. This is not a reliable accounting barrier.
+                    state.evidence.authfailIgnored = true;
+                }
                 if (budget.mfaPrimarySource && action.kind == ActionKind::Reset) {
                     error = "reset is outside the supported MFA authentication contract";
                     return false;
@@ -1998,30 +2037,58 @@ bool proveSystemMfaAuthenticationPaths(
                         "path with an auxiliary TOTP/guard failure";
                 return false;
             }
-            if (!trustedBypass && faillock.has_value()) {
-                if (*faillock == fic::platform::PamFaillockStrategy::Authsucc) {
-                    if (!positive && e.authsuccSucceeded) {
-                        error = "pam_faillock authsucc resets the tally on a "
-                                "path that finally fails authentication";
-                        return false;
-                    }
-                } else {
-                    if (positive && !e.preauthReached) {
-                        // Both preauth strategies are backed by the verified
-                        // REQUIRED account lockout rule; the preauth rule must
-                        // still be executed on every successful path (a PAM
-                        // IGNORE outcome is acceptable only with that account
-                        // barrier, which the caller verifies separately).
-                        error = "successful MFA path bypasses pam_faillock preauth";
-                        return false;
-                    }
+            if (!trustedBypass) {
+                if (faillock.has_value()) {
+                    // A wrong primary password that cannot be recovered by
+                    // another provider (and is not an account/preauth denial)
+                    // must reach and be counted by pam_faillock authfail. This
+                    // applies to both strategies.
                     if (e.authenticationFailureObserved &&
-                        !e.authenticationSuccessObserved && !e.authfailReached &&
+                        !e.authenticationSuccessObserved &&
+                        (!e.authfailReached || e.authfailIgnored) &&
                         !e.primaryProviderUnavailable && !e.preauthDenied &&
                         !e.preauthFailedClosed) {
                         error = "wrong primary password is not accounted by "
                                 "pam_faillock authfail";
                         return false;
+                    }
+                    if (*faillock == fic::platform::PamFaillockStrategy::Authsucc) {
+                        if (!positive && e.authsuccSucceeded) {
+                            error = "pam_faillock authsucc resets the tally on a "
+                                    "path that finally fails authentication";
+                            return false;
+                        }
+                        if (positive && !e.authsuccReached) {
+                            error = "successful MFA path bypasses pam_faillock "
+                                    "authsucc (early success)";
+                            return false;
+                        }
+                        if (positive && e.authsuccDenied) {
+                            error = "pam_faillock authsucc denial is ignored by a "
+                                    "successful MFA path";
+                            return false;
+                        }
+                        // PAM_IGNORE is documented for users absent from the
+                        // passwd database. A local account is always present, so
+                        // an ignore outcome cannot prove the mandatory reset
+                        // there. Non-local (SSSD) lockout semantics are outside
+                        // the proven local-account contract.
+                        if (positive && e.authsuccReached && !e.authsuccSucceeded &&
+                            !e.authsuccDenied && subject == IdentitySubject::Local) {
+                            error = "local successful MFA path does not prove a "
+                                    "successful pam_faillock authsucc";
+                            return false;
+                        }
+                    } else {
+                        if (positive && !e.preauthReached) {
+                            // Both preauth strategies are backed by the verified
+                            // REQUIRED account lockout rule; the preauth rule must
+                            // still be executed on every successful path (a PAM
+                            // IGNORE outcome is acceptable only with that account
+                            // barrier, which the caller verifies separately).
+                            error = "successful MFA path bypasses pam_faillock preauth";
+                            return false;
+                        }
                     }
                 }
             }
@@ -2052,6 +2119,45 @@ bool proveSystemMfaAuthenticationPaths(
            proveSubject(IdentitySubject::Local, true) &&
            (!hasSssdPasswordRoute ||
             proveSubject(IdentitySubject::NonLocal, false));
+}
+
+bool proveAccountLockoutReachability(const PamEffectiveStack& account,
+                                     const fic::platform::PamPlatformConfig& platformConfig,
+                                     std::string& error) {
+    error.clear();
+    if (account.group != PamManagementGroup::Account) {
+        error = "account lockout proof requires an account stack";
+        return false;
+    }
+    std::vector<ExecutionState> states;
+    ExecutionBudget budget;
+    if (!executeStack(account.entries, ExecutionState{}, PamProviderKind::PamFaillock,
+                      account.service, platformConfig, states, error, budget)) {
+        return false;
+    }
+    bool success = false;
+    for (const auto& state : states) {
+        const bool positive =
+            stackSucceeded(state) ||
+            (state.impression == Impression::Positive &&
+             state.status == "new_authtok_reqd");
+        if (!positive) continue;
+        success = true;
+        if (!state.evidence.accountLockoutReached) {
+            error = "successful account path bypasses the pam_faillock account rule";
+            return false;
+        }
+        if (state.evidence.accountLockoutDenied) {
+            error = "pam_faillock account denial is ignored by a successful "
+                    "account path";
+            return false;
+        }
+    }
+    if (!success) {
+        error = "no successful account path can be proven";
+        return false;
+    }
+    return true;
 }
 
 bool provePamRuleSuppression(const PamEffectiveStack& original,

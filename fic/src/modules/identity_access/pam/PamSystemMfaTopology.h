@@ -134,6 +134,10 @@ struct PamSystemMfaInspection {
     PamSystemMfaState state = PamSystemMfaState::Unprovable;
     // True when the observed domain carries the FIC SSSD derivative.
     bool sssdDerivative = false;
+    // Number of selected MFA-core profiles (before, guard, after).
+    unsigned mfaSelectionCount = 0;
+    // Number of selected stock `sss` profiles.
+    unsigned stockSss = 0;
     std::string detail;
 };
 
@@ -147,6 +151,16 @@ bool verifyDebian13SystemMfaAbsent(const fic::platform::PlatformProfile& platfor
                                    const std::string& profileDirectory,
                                    const std::string& stateDirectory,
                                    std::string& error);
+
+// Full release proof for a journal activation domain. When the domain carries
+// the FIC SSSD derivative, this additionally requires the stock `sss` profile
+// to be selected exactly once and the effective pam_sss.so control to be the
+// stock control. `Absent` alone is NOT a release proof for an SSSD domain.
+bool verifySystemMfaReleased(const fic::platform::PlatformProfile& platform,
+                             const std::string& profileDirectory,
+                             const std::string& stateDirectory,
+                             const std::vector<std::string>& journalDomain,
+                             std::string& error);
 
 // Prerequisite proof shared with the staged SSH backend: TOTP store,
 // NSS identity sources and the supported LDAP/SSSD password contract.

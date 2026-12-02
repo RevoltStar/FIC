@@ -335,6 +335,53 @@ std::vector<std::string> authsuccStack() {
     };
 }
 
+pam::PamEffectiveStack parseAccountStack(const std::vector<std::string>& lines) {
+    pam::PamEffectiveStack stack;
+    stack.service = "login";
+    stack.group = pam::PamManagementGroup::Account;
+    std::vector<pam::PamRule> rules;
+    std::string error;
+    const std::filesystem::path source = "/etc/pam.d/common-account";
+    std::string content;
+    for (const auto& line : lines) content += "account " + line + "\n";
+    require(pam::PamConfiguration::parseRulesContent(source, content, rules, error), error);
+    for (auto& rule : rules) stack.entries.push_back({std::move(rule), {}});
+    stack.sourceFiles.insert(source);
+    return stack;
+}
+
+bool accountProves(const std::vector<std::string>& lines) {
+    std::string error;
+    const bool ok = pam::proveAccountLockoutReachability(
+        parseAccountStack(lines), testPlatform(), error);
+    if (!ok) std::cerr << "unexpected account proof failure: " << error << "\n";
+    return ok;
+}
+
+bool accountRejects(const std::vector<std::string>& lines) {
+    std::string error;
+    return !pam::proveAccountLockoutReachability(
+        parseAccountStack(lines), testPlatform(), error);
+}
+
+void testAccountLockout() {
+    require(accountProves({"required pam_faillock.so",
+                           "[success=1 default=ignore] pam_unix.so",
+                           "requisite pam_deny.so",
+                           "required pam_permit.so"}),
+            "canonical account lockout stack must prove");
+    require(accountRejects({"sufficient pam_permit.so",
+                            "required pam_faillock.so"}),
+            "early sufficient account success must not bypass the lockout rule");
+    require(accountRejects({"optional pam_faillock.so",
+                            "required pam_permit.so"}),
+            "an ignored account lockout denial must fail closed");
+    require(accountRejects({"[success=1 default=ignore] pam_unix.so",
+                            "requisite pam_deny.so",
+                            "required pam_permit.so"}),
+            "a missing account lockout rule must fail closed");
+}
+
 void testFaillock() {
     using fic::platform::PamFaillockStrategy;
     require(proves(preauthStack(), "login"), "PreauthRequired topology must prove");
@@ -368,6 +415,52 @@ void testFaillock() {
     require(rejects(premature, "login", false, false, false,
                     PamFaillockStrategy::Authsucc),
             "authsucc reset followed by a mandatory failure must fail closed");
+
+    // An optional authsucc ignores the lockout denial and lets a later permit
+    // succeed.
+    auto optionalAuthsucc = authsuccStack();
+    optionalAuthsucc.back() = "optional pam_faillock.so authsucc";
+    optionalAuthsucc.push_back("required pam_permit.so");
+    require(rejects(optionalAuthsucc, "login", false, false, false,
+                    PamFaillockStrategy::Authsucc),
+            "an ignored authsucc denial must fail closed");
+
+    // An early sufficient success before authsucc bypasses the mandatory reset.
+    auto earlyPermit = authsuccStack();
+    earlyPermit.insert(earlyPermit.end() - 1, "sufficient pam_permit.so");
+    require(rejects(earlyPermit, "login", false, false, false,
+                    PamFaillockStrategy::Authsucc),
+            "an early sufficient success before authsucc must fail closed");
+
+    // authfail present but its control does not terminate the failure.
+    auto ignoredAuthfail = preauthStack();
+    ignoredAuthfail[5] = "optional pam_faillock.so authfail";
+    require(rejects(ignoredAuthfail, "login", false, false, false,
+                    PamFaillockStrategy::PreauthRequired),
+            "an authfail control that ignores the failure must fail closed");
+
+    // Duplicated accounting rules must not look like a valid barrier.
+    auto duplicateAuthfail = preauthStack();
+    duplicateAuthfail.insert(duplicateAuthfail.begin() + 6,
+                             "[default=die] pam_faillock.so authfail");
+    require(rejects(duplicateAuthfail, "login", false, false, false,
+                    PamFaillockStrategy::PreauthRequired),
+            "duplicated authfail rules must fail closed");
+    auto duplicateAuthsucc = authsuccStack();
+    duplicateAuthsucc.insert(duplicateAuthsucc.end() - 1,
+                             "required pam_faillock.so authsucc");
+    require(rejects(duplicateAuthsucc, "login", false, false, false,
+                    PamFaillockStrategy::Authsucc),
+            "duplicated authsucc rules must fail closed");
+
+    // The pam_faillock(8) alternative: sufficient authsucc followed by a
+    // mandatory deny is semantically safe because a denial falls through to
+    // the deny rule.
+    auto manpage = authsuccStack();
+    manpage.back() = "sufficient pam_faillock.so authsucc";
+    manpage.push_back("required pam_deny.so");
+    require(proves(manpage, "login"),
+            "sufficient authsucc + required deny must prove");
 }
 
 } // namespace
@@ -380,6 +473,7 @@ int main() {
         testGraphProof();
         testSssdDerivative();
         testFaillock();
+        testAccountLockout();
     } catch (const std::exception& failure) {
         std::cerr << "FAIL: " << failure.what() << "\n";
         return 1;

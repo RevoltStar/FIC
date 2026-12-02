@@ -76,14 +76,19 @@ Transaction фиксирует точный pre-state (identity/metadata/content
 * Ownership — journal `UndoDisablePamCapability` + точный activation domain
   (`fic-mfa-before`, `fic-mfa-empty-password-guard`, `fic-mfa-after`
   [, `fic-sss-failfast`]).
-* Compensation **семантическая**: при доказанной неудаче публикации
-  `pam-auth-update --force` возвращает исходный selection. FIC никогда не
-  перезаписывает captured bytes поверх неизвестного состояния.
+* Compensation **семантическая** и **без `--force`**: при доказанной неудаче
+  публикации `pam-auth-update` возвращает исходный selection в обычном режиме.
+  Если без принудительной перезаписи восстановить состояние нельзя, компенсация
+  завершается Conflict, сторонние байты сохраняются, Prepared record остаётся.
+  FIC никогда не перезаписывает captured bytes поверх неизвестного состояния.
 * Компенсация выполняется только если текущий selection равен ожидаемому
   новому (иначе — conflict, запись сохраняется).
 * После компенсации повторно доказывается: selection = исходный, effective
   MFA-отсутствие, и содержимое всех transaction-файлов совпадает с pre-state
   (content/mode/owner/group). Только тогда Prepared record удаляется.
+* Стороннее изменение `common-*` в окне публикации распознаётся как Conflict:
+  байты не перезаписываются, компенсация не объявляется успешной, запись
+  сохраняется.
 * Ошибка записи `Applied` после доказанной публикации **не** запускает
   компенсацию: Prepared сохраняется для подтверждения (recovery contract).
 
@@ -122,9 +127,38 @@ Drift (изменённый profile, SSSD derivative, selection, TOTP metadata) 
 `mfa_required` входит в `isSupportedPamPolicy()` (rollback enrollment), но
 политика не зарегистрирована в production registry. `releaseSystemMfa()`
 использует **journal activation domain**, а не динамически найденную
-конфигурацию; stock `sss` восстанавливается только если derivative входил в
-domain. Отсутствие записи при наличии ресурсов — conflict, а не release.
+конфигурацию.
 
+Release домена с `fic-sss-failfast` доказывается `verifySystemMfaReleased()`:
+MFA-профили отключены, derivative не выбран, stock `sss` выбран ровно один раз,
+эффективный `pam_sss.so` использует штатный control (не fail-fast), остальные
+профили сохранены. `Absent` сам по себе **не** является доказательством release
+для SSSD-домена.
+
+Повторный release после частичной мутации (MFA-профили удалены, stock `sss` не
+восстановлен) выполняет `--enable sss` и заново доказывает состояние. Ошибка
+`pam-auth-update` после фактической мутации не принимается на веру: состояние
+перепроверяется с диска, и только доказанный release считается успешным. Если
+безопасное восстановление невозможно — Conflict, provenance сохраняется.
+Изменение сторонней части selection в окне release — Conflict.
+
+## SSSD route coherence
+
+Один контракт (`inspectSssdRoute()`) используется active verifier, inspection и
+release:
+
+| stock `sss` | derivative | effective `pam_sss.so` | Результат |
+|---|---|---|---|
+| нет | нет | нет | допустимо (route None) |
+| нет | да | ровно один, fail-fast control | допустимо (route Derivative) |
+| да | нет | ровно один, stock control | допустимо только вне MFA (route Stock) |
+| да | да | любой | Conflict |
+| да | нет | нет | Conflict |
+| нет | да | нет | Conflict |
+| дублирование выбора/правил | — | — | Conflict |
+
+При активной MFA route Stock запрещён: SSSD обязан использовать derivative.
+При release route Derivative запрещён; для derivative-домена требуется Stock.
 
 ## Faillock proof
 
@@ -133,37 +167,67 @@ domain. Отсутствие записи при наличии ресурсов
 * TOTP failure и auxiliary guard failure **не** учитываются как неверный
   пароль и не должны достигать `authfail`;
 * `authfail` после TOTP/guard failure — отказ proof;
+* неверный Primary обязан достигнуть `authfail`, и control `authfail` должен
+  терминировать неудачу (`required`/`requisite`/`default=die`); правило с
+  `optional`/`ignore` не считается accounting barrier;
+* недостижимый `authfail`, дублированные `authfail`/`authsucc`/`preauth` —
+  отказ;
+* `Authsucc`: каждый успешный путь обязан выполнить `authsucc`
+  (`authsuccReached`); отказ `authsucc` не может быть проигнорирован
+  (`authsuccDenied` на успешном пути — отказ); ранний `sufficient pam_permit`
+  до `authsucc` — отказ;
 * `Authsucc` reset на пути, который затем обязанно падает — отказ;
-* `PreauthRequired`/`PreauthRequisite`: каждая успешная ветвь проходит
-  preauth; account lockout rule (`required pam_faillock.so`) обязателен для
-  обеих preauth-стратегий и отдельно проверяется;
+* для локального пользователя успешный путь обязан доказать успешный
+  `authsucc`; `PAM_IGNORE` документирован pam_faillock(8) только для
+  отсутствующих в passwd пользователей, поэтому для Local он исключён из
+  модели;
+* `PreauthRequired`/`PreauthRequisite`: каждая успешная auth-ветвь проходит
+  preauth; account lockout rule (`required pam_faillock.so`) обязателен,
+  достижим на каждом успешном account-пути, и его отказ не может быть
+  проигнорирован (`proveAccountLockoutReachability`);
 * `Authsucc`: account rule не требуется; сброс допустим только без позднего
   обязательного отказа;
 * `PAM_NEW_AUTHTOK_REQD` с positive impression — успешный исход;
-* provider outage (`authinfo_unavail` у `pam_sss`) не требует `authfail` и не
-  считается неверным паролем.
+* provider outage (`pam_sss` не-`auth_err`/`user_unknown` исходы) не требует
+  `authfail` и не считается неверным паролем.
+
+Ограничение: `PAM_IGNORE` для non-local (SSSD) пользователя — документированное
+поведение pam_faillock(8) для отсутствующих в passwd accounts; гарантия lockout
+доказана для локальных учётных записей.
 
 ## Native Debian 13
 
-Доказательства: `docs/native-mfa-d13/final/` (без credentials/TOTP secrets).
+Доказательства: `docs/native-mfa-d13/final-followup/` (без credentials/TOTP
+secrets).
 
 * реальный `pam-auth-update` (не ручной `common-auth`);
 * реальные `pam_unix`, `pam_faillock`, `pam_google_authenticator`, libpam;
 * production backend через `fic_system_mfa_core_driver`;
-* 3 faillock стратегии × 44 PASS, 0 FAIL, 2 SKIP;
+* 3 faillock стратегии × **57 PASS, 0 FAIL, 1 SKIP**;
+* отдельный SSSD topology сценарий: **24 PASS, 0 FAIL, 0 SKIP** (stock `sss` →
+  derivative → stock, partial release, mutation-then-error, сторонний profile);
 * подтверждены: apply/reapply/release/re-apply, tally (1 после неверного
   пароля; 0 после неверного OTP/отсутствия регистрации/provider error),
-  lockout, empty-password guard, compensation, journal Prepared retention,
-  standalone empty-password substack, drift detection.
+  lockout, empty-password guard (дифференциально), compensation, внешнее
+  изменение `common-auth`, детерминированный сбой Applied-записи, SSSD release
+  после частичной мутации, drift detection.
 
-SKIP: (1) SSSD derivative — в образе не выбран `sss` (локальный files-only
-route); (2) детерминированный сбой fsync Applied-записи журнала не всегда
-попадает в нужную запись. Реальный LDAP/SSSD auth и GUI/RDP/VNC E2E в этом
-этапе не выполнялись.
+Empty-password differential: пользователь сначала успешно входит с
+password+OTP (доказывает валидную TOTP-регистрацию), затем пароль удаляется.
+С активным inline guard вход с одним корректным OTP отклоняется; с отключённым
+guard тот же вход успешен — это доказывает, что отказ вызван именно guard, а не
+отсутствующим/сломанным вторым фактором; tally не увеличивается.
 
-Воспроизведение:
+SKIP в локальной матрице: SSSD derivative не применим на files-only route; он
+проверяется отдельным SSSD-сценарием. Реальный LDAP authentication и
+GUI/RDP/VNC E2E по-прежнему не выполняются.
+
+Воспроизведение (образ собирается из `Dockerfile.native`):
 
 ```bash
+docker build -t localhost/fic-d13-mfa-runtime:local \
+    -f tests/integration/pam-mfa-d13/Dockerfile.native \
+    tests/integration/pam-mfa-d13
 bash tests/integration/pam-mfa-d13/run-system-mfa-native.sh
 ```
 
@@ -184,4 +248,3 @@ bash tests/integration/pam-mfa-d13/run-system-mfa-native.sh
 доказанных маршрутов без позднего обязательного отказа. `chfn/chsh`
 исключены из гарантируемого каталога именно из-за такого service-specific
 порядка.
-

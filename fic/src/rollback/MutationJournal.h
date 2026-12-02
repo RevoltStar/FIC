@@ -287,6 +287,14 @@ public:
     static void setBeforeFinalJournalProofHookForTests(
         std::function<void()> hook);
 
+    // Narrow test-only seam for the public setStatus() convenience entrypoint:
+    // the hook observes (id, status) and may refuse the transition with an
+    // error. Used by the Debian 13 native driver to deterministically fail the
+    // Applied write AFTER a proven publication. Production code must never set
+    // this hook.
+    static void setStatusHookForTests(
+        std::function<bool(MutationId, MutationStatus, std::string&)> hook);
+
 private:
     bool completeSssdReleaseImpl(MutationId, const SssdDisableProof*, std::string&);
     // Strict existing-journal load: identical parser/durability flow to

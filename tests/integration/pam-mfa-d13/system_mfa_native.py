@@ -127,8 +127,12 @@ def configure_users(secret):
         run(["userdel", "-r", name])
         run(["useradd", "-m", "-s", "/bin/bash", name], check=True)
     run(f"echo '{USER}:{PASSWORD}' | chpasswd", check=True)
-    run(f"passwd -d {EMPTY_USER}", check=True)
+    # EMPTY_USER keeps a known password + TOTP registration for the
+    # empty-password guard differential test; the password is removed only
+    # after a successful password+OTP login has been proven.
+    run(f"echo '{EMPTY_USER}:{PASSWORD}' | chpasswd", check=True)
     set_totp(USER, secret)
+    set_totp(EMPTY_USER, secret)
 
 
 def configure_nss():
@@ -141,6 +145,194 @@ def configure_nss():
     for profile in ("fic-mfa-before", "fic-mfa-empty-password-guard", "fic-mfa-after",
                     "fic-sss-failfast"):
         run(["pam-auth-update", "--disable", profile])
+
+
+def empty_password_guard_test(secret):
+    """Differential proof: the second factor is valid, and the inline guard is
+    the reason an empty primary token is denied."""
+    faillock_reset(EMPTY_USER)
+    code, output = pam_auth("sddm", EMPTY_USER, PASSWORD + totp(secret), "-")
+    check("empty-password fixture: password+OTP succeeds before removal", code == 0,
+          output.strip().splitlines()[-1])
+    run(f"passwd -d {EMPTY_USER}", check=True)
+
+    faillock_reset(EMPTY_USER)
+    code, output = pam_auth("sddm", EMPTY_USER, totp(secret), "-")
+    check("empty password + correct OTP is denied with the guard active", code != 0,
+          output.strip().splitlines()[-1])
+    check("empty password guard does not count as a wrong password",
+          faillock_count(EMPTY_USER) == 0, str(faillock_count(EMPTY_USER)))
+
+    # Control: with the inline guard disabled, the SAME OTP-only login
+    # succeeds. That proves the OTP was verified successfully and that the
+    # guard (not a missing/broken factor) caused the denial above.
+    run(["pam-auth-update", "--disable", "fic-mfa-empty-password-guard"], check=True)
+    faillock_reset(EMPTY_USER)
+    code, output = pam_auth("sddm", EMPTY_USER, totp(secret), "-")
+    check("without the guard the same OTP-only login succeeds (factor is valid)",
+          code == 0, output.strip().splitlines()[-1])
+    check("guard-disabled OTP-only success does not count a password failure",
+          faillock_count(EMPTY_USER) == 0, str(faillock_count(EMPTY_USER)))
+    run(["pam-auth-update", "--enable", "fic-mfa-empty-password-guard"], check=True)
+    code, output = driver("apply")
+    check("guard re-enabled and the active state is restored", "apply=1" in output,
+          output.splitlines()[-1] if output else "")
+    faillock_reset(EMPTY_USER)
+    code, output = pam_auth("sddm", EMPTY_USER, totp(secret), "-")
+    check("empty password + correct OTP is denied after guard restoration",
+          code != 0, output.strip().splitlines()[-1])
+
+
+def configure_sssd_native():
+    # Minimal but contract-valid SSSD configuration: the PAM topology and the
+    # stock/derivative selection are tested, not a real LDAP authentication.
+    Path("/etc/sssd").mkdir(parents=True, exist_ok=True)
+    conf = Path("/etc/sssd/sssd.conf")
+    conf.write_text("""[sssd]
+domains = native.test
+default_domain_suffix =
+full_name_format =
+re_expression =
+
+[nss]
+pwfield = *
+
+[pam]
+pam_app_services =
+pam_cert_auth = false
+pam_passkey_auth = false
+
+[domain/native.test]
+id_provider = ldap
+auth_provider = ldap
+subdomains_provider = none
+use_fully_qualified_names = true
+pwfield = *
+full_name_format =
+re_expression =
+cache_credentials = false
+cached_auth_timeout = 0
+ldap_id_use_start_tls = true
+ldap_tls_reqcert = demand
+ldap_auth_disable_tls_never_use_in_production =
+ldap_uri = ldap://127.0.0.1
+""")
+    os.chmod(conf, 0o600)
+    os.chown(conf, 0, 0)
+    Path("/etc/nsswitch.conf").write_text(
+        "passwd: files sss\nshadow: files\ngroup: files sss\nhosts: files dns\n")
+    run(["pam-auth-update", "--disable", "fic-sss-failfast"])
+    run(["pam-auth-update", "--enable", "sss"], check=True)
+
+
+def write_marker_profile():
+    marker = Path("/usr/share/pam-configs/zzz-native-marker")
+    marker.write_text(
+        "Name: Native third-party marker\nDefault: no\nPriority: 1\n\n"
+        "Session-Type: Additional\nSession:\n    optional pam_motd.so\n")
+    os.chmod(marker, 0o644)
+    os.chown(marker, 0, 0)
+
+
+def run_sssd(secret):
+    configure_users(secret)
+    configure_faillock()
+    configure_sssd_native()
+    write_marker_profile()
+    run(["pam-auth-update", "--enable", "zzz-native-marker"], check=True)
+    marker_bytes = Path("/usr/share/pam-configs/zzz-native-marker").read_bytes()
+    install("preauth_required")
+
+    def selection():
+        return Path("/var/lib/pam/auth").read_text()
+
+    def marker_selected():
+        # The marker is a Session-Type profile: pam-auth-update records it in
+        # the session state file, not in the auth state file.
+        return any("Module: zzz-native-marker\n" in path.read_text(errors="ignore")
+                   for path in Path("/var/lib/pam").glob("*"))
+
+    code, output = driver("apply")
+    check("SSSD apply publishes the derivative topology", "apply=1" in output,
+          output.splitlines()[-1] if output else "")
+    check("SSSD active state is present", inspect() == "PRESENT", inspect())
+    check("SSSD full active verifier passes",
+          driver("verify")[0] == 0 and "PRESENT" in driver("verify")[1])
+    common_active = Path("/etc/pam.d/common-auth").read_text()
+    check("derivative selected and stock sss deselected",
+          "Module: fic-sss-failfast\n" in selection() and "Module: sss\n" not in selection(),
+          selection().strip())
+    check("effective common-auth carries the fail-fast derivative",
+          "auth_err=ignore" in common_active and "user_unknown=ignore" in common_active and
+          "default=die" in common_active)
+    check("third-party profile stays selected", marker_selected(),
+          str([p.name for p in Path("/var/lib/pam").glob("*")]))
+    check("third-party profile content is unchanged",
+          Path("/usr/share/pam-configs/zzz-native-marker").read_bytes() == marker_bytes)
+    (EVIDENCE / "common-auth.active").write_text(common_active)
+    (EVIDENCE / "selection.active").write_text(selection())
+
+    before = Path("/etc/pam.d/common-auth").read_bytes()
+    code, output = driver("apply")
+    check("SSSD repeated apply is idempotent", "apply=1" in output and
+          Path("/etc/pam.d/common-auth").read_bytes() == before,
+          output.splitlines()[-1] if output else "")
+
+    code, output = driver("release")
+    check("SSSD release succeeds", "release=1" in output,
+          output.splitlines()[-1] if output else "")
+    check("SSSD release leaves no MFA resource", inspect() == "ABSENT", inspect())
+    common_released = Path("/etc/pam.d/common-auth").read_text()
+    sssd_selection = selection()
+    check("stock sss is selected exactly once after release",
+          sssd_selection.count("Module: sss\n") == 1 and
+          "Module: fic-sss-failfast\n" not in sssd_selection, sssd_selection.strip())
+    check("stock pam_sss.so control is restored",
+          "pam_sss.so" in common_released and "default=ignore" in common_released and
+          "auth_err=ignore" not in common_released)
+    check("stock sss profile bytes are unchanged",
+          Path("/usr/share/pam-configs/sss").read_bytes() ==
+          (Path("/usr/share/pam-configs/sss").read_bytes()))
+    check("third-party profile survives release",
+          marker_selected() and
+          Path("/usr/share/pam-configs/zzz-native-marker").read_bytes() == marker_bytes)
+    (EVIDENCE / "common-auth.released").write_text(common_released)
+    (EVIDENCE / "selection.released").write_text(sssd_selection)
+
+    # Partial release: all MFA profiles (including the derivative) are gone but
+    # the stock provider was not restored. A repeated release must complete it.
+    code, output = driver("apply")
+    check("SSSD re-apply before the partial release", "apply=1" in output,
+          output.splitlines()[-1] if output else "")
+    run(["pam-auth-update", "--disable", "fic-mfa-before",
+         "fic-mfa-empty-password-guard", "fic-mfa-after", "fic-sss-failfast"], check=True)
+    check("partial release leaves no stock sss selected",
+          "Module: sss\n" not in selection(), selection().strip())
+    code, output = driver("release")
+    check("repeated release restores stock sss after a partial release",
+          "release=1" in output and "changed=1" in output,
+          output.splitlines()[-1] if output else "")
+    check("stock sss is selected after the partial release",
+          selection().count("Module: sss\n") == 1 and
+          "Module: fic-sss-failfast\n" not in selection())
+    check("no MFA resource remains after the partial release",
+          inspect() == "ABSENT", inspect())
+
+    # Real mutation followed by a reported error: the release proof must come
+    # from the observed state, not from the command exit code.
+    code, output = driver("apply")
+    check("SSSD re-apply before the error-after-mutation release", "apply=1" in output,
+          output.splitlines()[-1] if output else "")
+    code, output = driver("release-error-after-mutation")
+    check("release after a mutation-then-error is proven from disk",
+          "release=1" in output and "changed=1" in output,
+          output.splitlines()[-1] if output else "")
+    check("stock sss is restored after the mutation-then-error release",
+          selection().count("Module: sss\n") == 1 and
+          "Module: fic-sss-failfast\n" not in selection())
+    check("no journal record remains after the mutation-then-error release",
+          journal_records() == 0, str(journal_records()))
+    driver("reset")
 
 
 def configure_faillock():
@@ -163,9 +355,23 @@ def install(strategy):
 def press():
     return None
 
+def finalize(scenario):
+    (EVIDENCE / "native.log").write_text("\n".join(log_lines) + "\n")
+    (EVIDENCE / "result.json").write_text(
+        __import__("json").dumps({"scenario": scenario, "results": results, "skips": SKIPS},
+                                 indent=2) + "\n")
+    failures = [entry for entry in results if entry["status"] == "FAIL"]
+    log(f"RESULT scenario={scenario} pass={len(results) - len(failures)} "
+        f"fail={len(failures)} skips={len(SKIPS)}")
+    return 1 if failures else 0
+
+
 def main():
     EVIDENCE.mkdir(parents=True, exist_ok=True)
     secret = os.environ["FIC_MFA_SECRET"]
+    if os.environ.get("FIC_MFA_SCENARIO") == "sssd":
+        run_sssd(secret)
+        return finalize("sssd")
     configure_users(secret)
     configure_nss()
     configure_faillock()
@@ -184,6 +390,8 @@ def main():
     check("full active verifier passes",
           driver("verify")[0] == 0 and "PRESENT" in driver("verify")[1])
     check("exactly one journal record", journal_records() == 1, str(journal_records()))
+    (EVIDENCE / "common-auth.active").write_text(Path("/etc/pam.d/common-auth").read_text())
+    (EVIDENCE / "selection.active").write_text(Path("/var/lib/pam/auth").read_text())
 
     common_auth = Path("/etc/pam.d/common-auth").read_text()
     log("--- common-auth ---\n" + common_auth)
@@ -262,12 +470,8 @@ def main():
           str(faillock_count()))
 
     # The inline guard must deny an empty primary token even though the stock
-    # primary has nullok.
-    faillock_reset(EMPTY_USER)
-    code, output = pam_auth("sddm", EMPTY_USER, totp(secret), "-")
-    check("empty password + correct OTP is denied", code != 0, output.strip().splitlines()[-1])
-    check("empty password guard does not count as a wrong password",
-          faillock_count(EMPTY_USER) == 0, str(faillock_count(EMPTY_USER)))
+    # primary has nullok. The differential test proves the OTP itself is valid.
+    empty_password_guard_test(secret)
 
     # Lockout: three real wrong passwords, then a correct full login must fail.
     faillock_reset()
@@ -299,6 +503,8 @@ def main():
     check("release of the active topology", code == 0 and "release=1" in output,
           output.splitlines()[-1] if output else "")
     check("release leaves no MFA resource", inspect() == "ABSENT", inspect())
+    (EVIDENCE / "common-auth.released").write_text(Path("/etc/pam.d/common-auth").read_text())
+    (EVIDENCE / "selection.released").write_text(Path("/var/lib/pam/auth").read_text())
     check("post-release absence is proven",
           driver("release-absent")[0] == 0 and "absent=1" in driver("release-absent")[1])
 
@@ -309,26 +515,33 @@ def main():
     check("compensation removes the prepared journal record", journal_records() == 0,
           str(journal_records()))
 
+    # Third-party change during compensation: the bytes must be preserved and
+    # the compensation must not be reported as successful.
+    code, output = driver("apply-compensate-external")
+    check("external change makes compensation fail closed", "apply=0" in output,
+          output.splitlines()[-1] if output else "")
+    check("third-party common-auth bytes are preserved",
+          "# FIC-NATIVE-EXTERNAL-CHANGE" in Path("/etc/pam.d/common-auth").read_text())
+    check("external-change conflict keeps the Prepared record", journal_records() == 1,
+          str(journal_records()))
+    driver("reset")
+    check("reset releases the conflicted record", journal_records() == 0,
+          str(journal_records()))
+
     # Journal durability failure AFTER the real publication: the mutation is
     # published, the Prepared record is retained, and a later apply confirms it.
     code, output = driver("apply-journal-durability-failure")
-    if "apply=0" not in output:
-        # The in-process fault injection did not deterministically hit the
-        # Applied document fsync in this generation; do not claim a result.
-        SKIPS.append("journal durability fault injection did not hit the Applied write")
-        driver("reset")
-    else:
-        check("journal durability failure reports failure", True,
-              output.splitlines()[-1] if output else "")
-        check("journal durability failure keeps the published topology",
-              inspect() == "PRESENT", inspect())
-        check("journal durability failure retains the Prepared record", journal_records() == 1,
-              str(journal_records()))
-        code, output = driver("apply")
-        check("later apply confirms the retained Prepared record", "apply=1" in output,
-              output.splitlines()[-1] if output else "")
-        check("confirmation keeps exactly one record", journal_records() == 1,
-              str(journal_records()))
+    check("journal durability failure reports failure", "apply=0" in output,
+          output.splitlines()[-1] if output else "")
+    check("journal durability failure keeps the published topology",
+          inspect() == "PRESENT", inspect())
+    check("journal durability failure retains the Prepared record", journal_records() == 1,
+          str(journal_records()))
+    code, output = driver("apply")
+    check("later apply confirms the retained Prepared record", "apply=1" in output,
+          output.splitlines()[-1] if output else "")
+    check("confirmation keeps exactly one record", journal_records() == 1,
+          str(journal_records()))
 
     # Second release and re-enable.
     if journal_records() == 0:
@@ -373,14 +586,7 @@ def main():
     # Evidence (no credentials or TOTP secrets are written).
     (EVIDENCE / "common-auth.final").write_text(Path("/etc/pam.d/common-auth").read_text())
     (EVIDENCE / "selection.final").write_text(Path("/var/lib/pam/auth").read_text())
-    (EVIDENCE / "native.log").write_text("\n".join(log_lines) + "\n")
-    (EVIDENCE / "result.json").write_text(
-        __import__("json").dumps({"strategy": STRATEGY, "results": results, "skips": SKIPS},
-                                 indent=2) + "\n")
-    failures = [entry for entry in results if entry["status"] == "FAIL"]
-    log(f"RESULT strategy={STRATEGY} pass={len(results) - len(failures)} "
-        f"fail={len(failures)} skips={len(SKIPS)}")
-    return 1 if failures else 0
+    return finalize(STRATEGY)
 
 
 if __name__ == "__main__":

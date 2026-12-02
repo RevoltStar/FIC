@@ -3,15 +3,15 @@
 ### Current base
 
 * branch `main`;
-* previous commit `af9a8706` (`feat(pam): Debian 13 mandatory system MFA core topology`);
-* current work is committed locally on top of it (not pushed).
+* previous commit `2bf03bf7` (`fix(pam): complete Debian 13 system MFA PAM core`);
+* current follow-up is committed locally on top of it (not pushed).
 
 ### Current task
 
-Production PAM core for Debian 13 system-wide MFA: audit fixes, real
-`pam-auth-update` transaction with semantic compensation, full active verifier,
-inspection states, rollback enrollment, joint faillock proof, native Debian 13
-matrix.
+Follow-up hardening of the Debian 13 system MFA PAM core: SSSD release proof,
+Authsucc/Preauth faillock proof, `--force`-free compensation, empty-password
+native differential, unified SSSD route contract, deterministic journal fault
+injection, dedicated SSSD native scenario.
 
 `IDENTITY_ACCESS/PAM/mfa_required` is **intentionally NOT registered** in the
 production policy registry until SSH integration, privileged unlock bridge,
@@ -45,28 +45,28 @@ grace window and alternative-route control are implemented.
 
 ### Completed
 
-* All P1/P2 audit defects confirmed by code and fixed:
-  P1-1 substack compatibility, P1-2 rollback enrollment, P1-3 policy
-  unregistered, P1-4 semantic compensation, P1-5 unified full verifier on
-  repeated apply, P1-6 inspection states, P1-7 joint faillock proof, P2-8 SSSD
-  numeric jump proven semantically (no literal pinning), P2-9 duplicate block
-  counting.
-* New transaction regression/native driver
-  `tests/integration/pam-mfa-d13/SystemMfaCoreMain.cpp` and
-  `fic_mfa_auth_probe` (`auth.c`).
-* Native Debian 13 matrix: 3 faillock strategies × 44 PASS / 0 FAIL / 2 SKIP.
-* Docs rewritten: `docs/system-mfa-d13.md`, pointer in
-  `docs/pam-mfa-d13.md`.
+* Audit follow-up defects confirmed by code and fixed:
+  SSSD release proof (`Absent` alone is not a release; stock `sss` restoration,
+  partial/repeat/mutation-then-error reconciliation), Authsucc/Preauth faillock
+  proof (authsuccReached/authsuccDenied, authfail accounting control,
+  duplicates, account lockout reachability), compensation without `--force`
+  (third-party bytes preserved), empty-password native differential test,
+  unified SSSD route contract (stock/derivative/effective graph), deterministic
+  `Applied` journal fault seam.
+* New transaction/native coverage: external-change conflict, mutation-then-error
+  release, stock `sss` restore after a partial release, third-party profile
+  preserved, SSSD topology scenario.
+* Native Debian 13 (final-followup): 3 strategies × 57 PASS / 0 FAIL / 1 SKIP;
+  SSSD scenario 24 PASS / 0 FAIL / 0 SKIP.
+* Reproducible native image recipe: `tests/integration/pam-mfa-d13/Dockerfile.native`.
 
 ### Changed areas
 
 * `fic/src/modules/identity_access/pam/{PamSystemMfaTopology,PamSystemMfaTransaction,PamControlFlowAnalyzer}.*`
-* `fic/src/rollback/{MutationJournal.cpp,RollbackExecutor.cpp,PamRollback.cpp,*.h}`
-* `fic/src/daemon/main_function.cpp` (registration removed)
-* `fic/src/platform/profiles/Debian13Profile.cpp` (chfn/chsh bypass)
-* `fic/CMakeLists.txt`, `tests/CMakeLists.txt`, `tests/fic/...`,
-  `tests/integration/pam-mfa-d13/`
-* `docs/{HANDOFF.md,system-mfa-d13.md,pam-mfa-d13.md}`
+* `fic/src/rollback/MutationJournal.{h,cpp}` (narrow `setStatus` test seam)
+* `tests/fic/modules/identity_access/pam/PamSystemMfaTopologyTests.cpp`
+* `tests/integration/pam-mfa-d13/{SystemMfaCoreMain.cpp,system_mfa_native.py,run-system-mfa-native.sh,Dockerfile.native}`
+* `docs/{system-mfa-d13.md,HANDOFF.md}`; evidence in `docs/native-mfa-d13/final-followup/`
 
 ### Validation (actually executed)
 
@@ -76,18 +76,19 @@ grace window and alternative-route control are implemented.
   `rollback_executor_tests` — OK.
 * `ctest -R '^(pam_system_mfa_topology_tests|pam_control_flow_analyzer_tests|rollback_executor_tests|pam_packaging_static_checks)$'`
   — 4/4 PASS.
-* Native container (`localhost/fic-d13-mfa-runtime:local`, real
-  `pam-auth-update`, real libpam/pam_faillock/pam_google_authenticator):
-  3 strategies × 44 PASS, 0 FAIL, 2 SKIP.
-  Evidence: `docs/native-mfa-d13/final/`.
-* `python3 tests/integration/packaging/PamPackagingChecks.py .` — PASS.
+* Native container (real `pam-auth-update`, libpam, `pam_faillock`,
+  `pam_google_authenticator`, `libpam-sss`): 3 strategies × 57 PASS / 0 FAIL /
+  1 SKIP; SSSD topology 24 PASS / 0 FAIL / 0 SKIP.
+* Evidence: `docs/native-mfa-d13/final-followup/` (no credentials/TOTP secrets).
 * `git diff --check` — clean.
 
 ### Remaining
 
 * Re-register `mfa_required` only after SSH migration/adapter, privileged
   unlock bridge, Grace B and alternative-route control are implemented.
-* Native SKIPs: SSSD derivative (no `sss` selected in the local files-only
-  native route) and deterministic Applied-fsync fault injection; real
-  LDAP/SSSD authentication and GUI/RDP/VNC E2E were not executed.
-* `mfa_unlock_grace_period` is not implemented.
+* Real LDAP authentication and GUI/RDP/VNC E2E are still not executed; the SSSD
+  native scenario validates the PAM topology/selection, not an LDAP login.
+* `PAM_IGNORE` for non-local (SSSD) users is a documented pam_faillock(8)
+  behavior; the lockout guarantee is proven for local accounts only.
+* Local native matrix SKIP: SSSD derivative is not applicable on the files-only
+  route; it is covered by the dedicated SSSD scenario.
