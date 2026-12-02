@@ -546,6 +546,16 @@ install_fic_pam_profiles() {
     done
     if [[ "$FIC_PACKAGING_TARGET_PLATFORM" == debian-13 ]]; then
         install -m 0644 "$ROOT_DIR/packaging/deb/pam-configs/fic-empty-password-hook" "$profile_dir/"
+        # Mandatory system MFA: two immutable inline bodies plus the early
+        # fail-fast empty-password guard and the FIC SSSD derivative. They are
+        # published together by ONE pam-auth-update invocation and are never
+        # selected by the package itself.
+        for profile in fic-mfa-before fic-mfa-empty-password-guard \
+            fic-mfa-after fic-sss-failfast; do
+            install -m 0644 \
+                "$ROOT_DIR/packaging/deb/pam-configs/$profile" \
+                "$profile_dir/$profile"
+        done
     fi
 }
 

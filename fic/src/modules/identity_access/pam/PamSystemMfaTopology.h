@@ -1,0 +1,127 @@
+#ifndef FIC_PAM_SYSTEM_MFA_TOPOLOGY_H
+#define FIC_PAM_SYSTEM_MFA_TOPOLOGY_H
+
+#include "modules/identity_access/pam/PamControlFlowAnalyzer.h"
+
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace fic::identity::pam {
+
+// Debian 13 system-wide MFA is published as TWO immutable pam-auth-update
+// profiles generated from one pam-auth-update invocation. The before profile
+// is the single-input gate in the Primary block; the after profile is the
+// interactive gate (and the empty-password guard) in the Additional block.
+// Neither profile is a mutable FIC-owned include file: the bodies below are
+// the package payload, so a mixed before/after generation cannot be produced
+// by two independent file replacements.
+inline constexpr char systemMfaPolicy[] = "mfa_required";
+inline constexpr char systemMfaBeforeProfile[] = "fic-mfa-before";
+inline constexpr char systemMfaGuardProfile[] = "fic-mfa-empty-password-guard";
+inline constexpr char systemMfaAfterProfile[] = "fic-mfa-after";
+inline constexpr char systemMfaGoogleModule[] = "pam_google_authenticator.so";
+inline constexpr char systemMfaSssdProfile[] = "fic-sss-failfast";
+inline constexpr char systemMfaCredentialStore[] = "/etc/security/fic-mfa";
+inline constexpr char systemMfaTotpSecret[] =
+    "/etc/security/fic-mfa/totp-${USER}";
+
+// One compiled-in, verified service catalog. There is deliberately no path
+// for an unprivileged client to declare its own PAM service name or its own
+// input mode: unknown services are interactive (fail closed for single-input
+// clients, which cannot answer a second prompt).
+enum class PamSystemMfaInput {
+    // The client supplies one field: password concatenated with the TOTP code.
+    SingleInput,
+    // The client supports sequential PAM conversations: password, then TOTP.
+    Interactive
+};
+
+struct PamSystemMfaRoute {
+    std::string service;
+    PamSystemMfaInput input = PamSystemMfaInput::Interactive;
+    // True when the Debian 13 research proved this exact client contract.
+    bool proven = true;
+};
+
+const std::vector<PamSystemMfaRoute>& systemMfaRoutes();
+std::optional<PamSystemMfaRoute> systemMfaRoute(const std::string& service);
+bool systemMfaSingleInputService(const std::string& service);
+
+// Colon-separated selector shared by BOTH MFA branches. Derived only from the
+// compiled-in catalog; never from policy values or runtime input.
+const std::string& systemMfaServiceSelector();
+
+struct PamSystemMfaProfileContent {
+    // Full /usr/share/pam-configs/fic-mfa-before payload.
+    std::string before;
+    // Full /usr/share/pam-configs/fic-mfa-empty-password-guard payload.
+    std::string guard;
+    // Full /usr/share/pam-configs/fic-mfa-after payload.
+    std::string after;
+};
+
+bool buildDebian13SystemMfaProfiles(PamSystemMfaProfileContent& profiles,
+                                    std::string& error);
+
+// The publication unit: both profiles are enabled by ONE pam-auth-update
+// invocation and disabled by ONE invocation.
+struct PamSystemMfaPublication {
+    std::vector<std::string> profiles;
+    std::vector<std::string> enableArguments() const;
+    std::vector<std::string> disableArguments() const;
+};
+
+PamSystemMfaPublication systemMfaPublication();
+
+// FIC-owned derivative of the Debian 13 SSSD auth profile. The stock
+// /usr/share/pam-configs/sss file is never edited: this profile is selected
+// instead of it, and only when the SSSD password route is active. Exact
+// stock bytes are pinned so a changed package profile is never silently
+// accepted by the old clone.
+std::string systemMfaSssdProfileContent();
+const std::string& systemMfaStockSssdProfileContent();
+
+// Proves the derivative profile bytes and (when `derivativeActive`) that the
+// stock `sss` profile is deselected. Read-only.
+bool verifySystemMfaSssdProfile(const std::string& profileDirectory,
+                                const std::string& stateDirectory,
+                                bool derivativeActive, std::string& error);
+
+// Structural proof of the effective auth graph of one service against the
+// exact canonical bodies. `primarySource` is the common-auth path the Primary
+// rules must come from. The proof is symbolic: every successful path must
+// prove the primary password AND the TOTP factor, in the mode required by the
+// catalog entry for `service`.
+bool proveSystemMfaAuthGraph(const PamEffectiveStack& stack,
+                             const std::string& service,
+                             const fic::platform::PamPlatformConfig& platform,
+                             const std::filesystem::path& primarySource,
+                             bool hasSssdPasswordRoute, std::string& error);
+
+// Read-only proof of the package payload only (no selection state).
+bool verifySystemMfaPackageProfiles(const std::string& profileDirectory,
+                                    std::string& error);
+
+// Full installed-state verification. Reads the package profiles and every
+// catalog service that exists on the host, and requires the common-auth
+// route plus the complete MFA topology. Read-only.
+bool verifyDebian13SystemMfa(const fic::platform::PlatformProfile& platform,
+                             const std::string& profileDirectory,
+                             std::string& error);
+
+// Post-disable proof: no MFA profile is selected, common-auth has no TOTP
+// rule, and no FIC SSSD derivative remains active.
+bool verifyDebian13SystemMfaAbsent(const fic::platform::PlatformProfile& platform,
+                                   const std::string& profileDirectory,
+                                   const std::string& stateDirectory,
+                                   std::string& error);
+
+// Prerequisite proof shared with the staged SSH backend: TOTP store,
+// NSS identity sources and the supported LDAP/SSSD password contract.
+bool proveDebian13MfaPrerequisites(const fic::platform::PlatformProfile& platform,
+                                   bool hasSssdPasswordRoute, std::string& error);
+
+} // namespace fic::identity::pam
+
+#endif // FIC_PAM_SYSTEM_MFA_TOPOLOGY_H

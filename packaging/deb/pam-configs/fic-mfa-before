@@ -1,0 +1,8 @@
+Name: FIC mandatory MFA single-input gate
+Default: no
+Priority: 50000
+Auth-Type: Primary
+Auth:
+    [success=ignore auth_err=2 default=die] pam_succeed_if.so service in sddm:xrdp-sesman:tigervnc:vnc quiet
+    [success=ignore default=die] pam_succeed_if.so user !~ */* quiet
+    [success=ignore default=die] pam_google_authenticator.so user=root secret=/etc/security/fic-mfa/totp-${USER} noskewadj forward_pass

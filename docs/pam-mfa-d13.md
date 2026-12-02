@@ -1,5 +1,11 @@
 # Debian 13 Google TOTP topology and StructuralEffective proof
 
+> **Production system-wide MFA (`mfa_required`)**: the current implemented
+> contract, its verified PAM topology, publication unit, SSSD derivative and
+> explicit remaining gaps are described in
+> [system-mfa-d13.md](system-mfa-d13.md). This document keeps the staged
+> SSH / dedicated-service contracts that the system policy reuses.
+
 D13-2 supplies the production C++ renderer and verifier in `PamMfaTopology`.
 The renderer returns a disabled-by-default `pam-auth-update` Additional
 profile with `auth substack fic-mfa`, a neutral slot, and a mandatory slot.

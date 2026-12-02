@@ -315,6 +315,43 @@ def main() -> int:
     require("Password-Initial:" in history, "history profile has no Password-Initial stanza")
 
 
+    # Debian 13 mandatory system MFA: immutable inline bodies with exact
+    # priorities, one shared selector for both branches, and the FIC SSSD
+    # derivative. The package never selects them itself.
+    before = (profile_dir / "fic-mfa-before").read_text(encoding="utf-8")
+    guard = (profile_dir / "fic-mfa-empty-password-guard").read_text(encoding="utf-8")
+    after = (profile_dir / "fic-mfa-after").read_text(encoding="utf-8")
+    require(field(before, "Auth-Type") == "Primary" and
+            field(before, "Priority") == "50000",
+            "fic-mfa-before must be the Primary single-input gate at priority 50000")
+    require(field(guard, "Auth-Type") == "Additional" and
+            field(guard, "Priority") == "-99998",
+            "empty-password guard must be Additional at priority -99998")
+    require(field(after, "Auth-Type") == "Additional" and
+            field(after, "Priority") == "-99999",
+            "fic-mfa-after must be Additional at priority -99999")
+    selector = "sddm:xrdp-sesman:tigervnc:vnc"
+    require(before.count(selector) == 1 and after.count(selector) == 1,
+            "both MFA branches must use the same single-input selector")
+    require("success=done" not in before and "success=done" not in after,
+            "the MFA branches must not use success=done")
+    require("forward_pass" in before and "forward_pass" not in after,
+            "only the single-input branch forwards the primary password")
+    require("[success=ignore perm_denied=1 default=die] pam_localuser.so" in guard and
+            "[success=ok default=die] pam_unix.so use_first_pass" in guard,
+            "MFA guard must reuse the exact fail-fast local password body")
+    sss_derivative = (profile_dir / "fic-sss-failfast").read_text(encoding="utf-8")
+    require("[success=end auth_err=ignore user_unknown=ignore default=die]" in sss_derivative,
+            "SSSD derivative must fail closed on provider errors only")
+    require("Account-Type: Additional" in sss_derivative and
+            "Password-Initial:" in sss_derivative,
+            "SSSD derivative must preserve the non-auth management groups")
+    deb_builder = (root / "packaging/deb/build-fic-debian12-deb.sh").read_text(encoding="utf-8")
+    for profile in ("fic-mfa-before", "fic-mfa-empty-password-guard",
+                    "fic-mfa-after", "fic-sss-failfast"):
+        require(profile in deb_builder,
+                f"Debian 13 staging does not install {profile}")
+
     hooks=(root/'fic/src/daemon/PackagePamHooks.cpp').read_text()
     helper=(root/'fic/package/PackageInfrastructureMain.cpp').read_text()
     for profile in ('fic-faillock-hook-preauth','fic-faillock-hook-authfail',

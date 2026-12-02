@@ -114,6 +114,8 @@
 [module:IDENTITY_ACCESS][policy:failed_authentication_attempts]=Неудачные PAM-аутентификации до блокировки
 [module:IDENTITY_ACCESS][policy:deny_empty_password_login]=Запрет входа с пустым паролем
 [module:IDENTITY_ACCESS][policy:deny_empty_password_login][description]=Запрещает аутентификацию локальной учётной записи с пустым паролем в поддерживаемом PAM-стеке Debian 13.
+[module:IDENTITY_ACCESS][policy:mfa_required]=Обязательная многофакторная аутентификация
+[module:IDENTITY_ACCESS][policy:mfa_required][description]=На Debian 13 требует пароль или открытый ключ и код зарегистрированного TOTP для входа, разблокировки и аутентификации sudo, su и polkit. Не защищает приложения с собственной аутентификацией.
 [module:IDENTITY_ACCESS][policy:disable_nopasswdlogin]=Отключение беспарольного входа через nopasswdlogin
 [module:IDENTITY_ACCESS][policy:disable_nopasswdlogin][description]=Подавляет поддерживаемые PAM-правила беспарольного входа через nopasswdlogin в объявленных платформой сервисах. Исходные строки сохраняются в обёртках с журнальным доказательством владения и восстанавливаются при безопасном rollback. После внешней замены PAM-конфигурации ограничение восстанавливается следующим успешным apply.
 [module:IDENTITY_ACCESS][policy:disable_root_sddm_login]=Запрет входа root через SDDM

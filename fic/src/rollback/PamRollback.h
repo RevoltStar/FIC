@@ -41,6 +41,10 @@ struct PamRollbackOptions {
     std::function<bool(
         bool& qualityRequested, bool& historyRequested, std::string& error)>
         jointRequestedState{};
+    // Debian 13 mandatory system MFA: release/absence hooks. Unwired means
+    // the domain fails closed.
+    std::function<bool(std::uint64_t, bool&, std::string&)> systemMfaRelease;
+    std::function<bool(bool&, std::string&)> systemMfaPresent;
 };
 
 enum class PamRollbackState { Released, AlreadyReleased, Conflict, Failed };

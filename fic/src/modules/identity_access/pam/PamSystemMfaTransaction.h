@@ -1,0 +1,55 @@
+#ifndef FIC_PAM_SYSTEM_MFA_TRANSACTION_H
+#define FIC_PAM_SYSTEM_MFA_TRANSACTION_H
+
+#include "platform/PlatformExecutableResolver.h"
+#include "platform/PlatformProfile.h"
+
+#include <fic/core/process/ProcessExecutor.h>
+
+#include <cstdint>
+#include <filesystem>
+#include <functional>
+#include <string>
+#include <vector>
+
+namespace fic::rollback {
+class MutationJournal;
+}
+
+namespace fic::identity::pam {
+
+struct PamSystemMfaTransactionOptions {
+    std::function<ProcessResult(const std::string&, const std::vector<std::string>&,
+                                const ProcessOptions&)> runner;
+    // pam-auth-update selection database (/var/lib/pam).
+    std::filesystem::path stateDirectory;
+    // Generated common-* directory (/etc/pam.d).
+    std::filesystem::path configDirectory;
+    // Packaged pam-auth-update profiles (/usr/share/pam-configs).
+    std::filesystem::path profileDirectory;
+};
+
+// Both profiles are enabled (and disabled) by ONE pam-auth-update invocation,
+// so common-auth is regenerated exactly once per generation. The FIC SSSD
+// derivative replaces the stock `sss` selection in the same invocation.
+std::vector<std::string> systemMfaEnableArguments(bool sssd);
+std::vector<std::string> systemMfaDisableArguments(bool sssd);
+
+// Publish the mandatory MFA topology. The journal record is the ownership
+// proof; a failed publication restores the exact pre-mutation snapshot.
+bool applySystemMfa(const fic::platform::PlatformProfile& platform,
+                    const fic::platform::PlatformExecutableResolver& executables,
+                    fic::rollback::MutationJournal& journal,
+                    PamSystemMfaTransactionOptions options, std::string& error);
+
+// Release the topology owned by `mutationId`. `changed` is false when the
+// host is already in the released state.
+bool releaseSystemMfa(const fic::platform::PlatformProfile& platform,
+                      const fic::platform::PlatformExecutableResolver& executables,
+                      std::uint64_t mutationId,
+                      PamSystemMfaTransactionOptions options,
+                      bool& changed, std::string& error);
+
+} // namespace fic::identity::pam
+
+#endif // FIC_PAM_SYSTEM_MFA_TRANSACTION_H

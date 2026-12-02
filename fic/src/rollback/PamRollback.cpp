@@ -1,5 +1,6 @@
 #include "rollback/PamRollback.h"
 #include "modules/identity_access/pam/PamEmptyPasswordLogin.h"
+#include "modules/identity_access/pam/PamSystemMfaTopology.h"
 
 #include "modules/identity_access/IdentityAccessPolicy.h"
 #include "modules/identity_access/pam/PamPlatformComposition.h"
@@ -153,6 +154,28 @@ PamRollbackResult undoPamCapability(
             return {PamRollbackState::Conflict, error};
         return {changed ? PamRollbackState::Released : PamRollbackState::AlreadyReleased,
                 "empty-password PAM slot is neutral"};
+    }
+    if (undo.capability == fic::identity::pam::systemMfaPolicy) {
+        const std::vector<std::string> expected{
+            fic::identity::pam::systemMfaBeforeProfile,
+            fic::identity::pam::systemMfaGuardProfile,
+            fic::identity::pam::systemMfaAfterProfile};
+        const bool sssdDomain =
+            undo.activationIdentifiers ==
+            std::vector<std::string>{expected[0], expected[1], expected[2],
+                                     fic::identity::pam::systemMfaSssdProfile};
+        if (mutationId == 0 || undo.topology != PamTopologyKind::PamAuthUpdate ||
+            (undo.activationIdentifiers != expected && !sssdDomain)) {
+            return {PamRollbackState::Conflict, "invalid system MFA release domain"};
+        }
+        if (!options.systemMfaRelease)
+            return {PamRollbackState::Failed, "system MFA release hook unavailable"};
+        bool changed = false;
+        std::string error;
+        if (!options.systemMfaRelease(mutationId, changed, error))
+            return {PamRollbackState::Conflict, error};
+        return {changed ? PamRollbackState::Released : PamRollbackState::AlreadyReleased,
+                "system MFA PAM topology released"};
     }
     // C2 joint password topology domain: the rollback is ONE joint
     // semantic transition through the C2 planner/executor, never the
@@ -313,6 +336,19 @@ PamRollbackResult undoPamCapability(
 
 PamRollbackResult inspectUnrecordedPamCapability(
     const PamRollbackOptions& options, const std::string& policyName) {
+    if (policyName == fic::identity::pam::systemMfaPolicy) {
+        if (!options.systemMfaPresent)
+            return {PamRollbackState::Failed, "system MFA inspection hook unavailable"};
+        bool present = false;
+        std::string error;
+        if (!options.systemMfaPresent(present, error))
+            return {PamRollbackState::Conflict, error};
+        if (present)
+            return {PamRollbackState::Conflict,
+                    "FIC-owned system MFA topology has no active journal provenance"};
+        return {PamRollbackState::AlreadyReleased,
+                "no system MFA PAM profile is selected"};
+    }
     if (policyName == fic::identity::pam::emptyPasswordPolicy) {
         bool changed = false;
         std::string error;

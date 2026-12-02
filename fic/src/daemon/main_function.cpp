@@ -1,6 +1,7 @@
 #include "main_function.h"
 #include "modules/identity_access/alt_groups/AltGroupPolicies.h"
 #include "modules/identity_access/pam/policies/PamDenyEmptyPasswordLoginPolicy.h"
+#include "modules/identity_access/pam/policies/PamMfaRequiredPolicy.h"
 
 #include "daemon/PolicyDisableFlow.h"
 #include "policy/execution/PolicyDependencyGraph.h"
@@ -458,6 +459,11 @@ bool initPolicyRegistry(
             platform.pam, passwordOptionCoordinatorFactory));
     if (!platform.pam.emptyPasswordAuthSelection.empty()) {
         cafArr.push_back(std::make_unique<PamDenyEmptyPasswordLoginPolicy>(platform.pam));
+    }
+    // Debian 13 mandatory system-wide MFA. Other platforms keep their existing
+    // MFA behaviour (or none); the policy is not registered there.
+    if (platform.id == "debian-13") {
+        cafArr.push_back(std::make_unique<PamMfaRequiredPolicy>(platform, executables));
     }
     if (!platform.pam.passwordlessLoginTargets.empty()) {
         cafArr.push_back(std::make_unique<PamDisableNopasswdloginPolicy>(

@@ -121,7 +121,15 @@ bool proveNoEmptyUnixPasswordPath(
 
 // Internal MFA proof over a graph whose source paths and provider semantics
 // have already been admitted by the Debian 13 verifier.
-enum class PamMfaForm { InteractiveTwoPrompt, SingleInputForwardPass, SshStagedAuthentication };
+enum class PamMfaForm {
+    InteractiveTwoPrompt,
+    SingleInputForwardPass,
+    SshStagedAuthentication,
+    // Debian 13 system-wide MFA: one Primary-block single-input gate plus one
+    // Additional-block interactive gate sharing the same pam-auth-update
+    // generation. Both factor rules live in the same common-auth source.
+    SystemTwoBranch
+};
 
 bool proveMfaAuthenticationPaths(
     const PamEffectiveStack& stack,
@@ -131,6 +139,20 @@ bool proveMfaAuthenticationPaths(
     bool hasSssdPasswordRoute, std::string& error,
     PamMfaForm form = PamMfaForm::InteractiveTwoPrompt,
     bool requireSshPreauth = false);
+
+// Symbolic proof for the Debian 13 system-wide two-branch MFA topology.
+// Both factor branches share the caller-admitted service selector. The
+// selector outcome is fixed by the compiled-in catalog (single-input service:
+// success; every other service: auth_err), never by an unprivileged client.
+// Every successful path must prove the primary password and the TOTP factor;
+// single-input routes must prove the factor BEFORE the primary, interactive
+// routes must prove it AFTER the primary.
+bool proveSystemMfaAuthenticationPaths(
+    const PamEffectiveStack& stack,
+    const fic::platform::PamPlatformConfig& platformConfig,
+    const std::filesystem::path& primarySource,
+    const std::string& serviceSelector, bool singleInputService,
+    bool hasSssdPasswordRoute, std::string& error);
 
 // Classifies the pam_faillock topology of an expanded authentication stack
 // into one of the supported integration strategies. Returns nullopt and sets

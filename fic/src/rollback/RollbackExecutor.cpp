@@ -1,4 +1,6 @@
 #include "modules/identity_access/pam/PamNopasswdloginPackageProof.h"
+#include "modules/identity_access/pam/PamSystemMfaTopology.h"
+#include "modules/identity_access/pam/PamSystemMfaTransaction.h"
 #include "modules/net/ssh/SshResourceLock.h"
 #include "modules/net/ssh/SshMfaPolicy.h"
 #include "modules/dac/sudo/SudoersAuthenticationTransaction.h"
@@ -36,6 +38,7 @@
 #include "modules/identity_access/alt_groups/AltGroupTransaction.h"
 
 #include <algorithm>
+#include <fstream>
 #include <map>
 #include <mutex>
 #include <utility>
@@ -178,6 +181,8 @@ PamRollbackOptions pamOptions(const RollbackExecutorDeps& deps) {
     PamRollbackOptions options{deps.pamPlatform, deps.pamManagerFactory};
     options.jointTransition = deps.pamPasswordTopologyTransition;
     options.jointRequestedState = deps.pamPasswordRequestedState;
+    options.systemMfaRelease = deps.systemMfaRelease;
+    options.systemMfaPresent = deps.systemMfaPresent;
     return options;
 }
 
@@ -1568,6 +1573,36 @@ RollbackExecutorDeps productionRollbackDeps(
     deps.userCreationPlatform = platform.userCreation;
     deps.passwordAgingPlatform = platform.passwordAging;
     deps.pamPlatform = platform.pam;
+    // Debian 13 mandatory system MFA release/absence hooks. The transaction
+    // owns the single pam-auth-update generation; the journal record id is
+    // the ownership proof required by the disable path.
+    deps.systemMfaPresent = [platform](bool& present, std::string& error) {
+        present = false;
+        if (platform.id != "debian-13") {
+            error.clear();
+            return true;
+        }
+        std::ifstream stream("/var/lib/pam/auth", std::ios::binary);
+        if (!stream.is_open()) {
+            error.clear();
+            return true;
+        }
+        const std::string marker =
+            std::string("Module: ") + fic::identity::pam::systemMfaBeforeProfile;
+        for (std::string line; std::getline(stream, line);) {
+            if (line == marker) {
+                present = true;
+                break;
+            }
+        }
+        error.clear();
+        return true;
+    };
+    deps.systemMfaRelease = [platform, &executables](
+                                std::uint64_t id, bool& changed, std::string& error) {
+        return fic::identity::pam::releaseSystemMfa(
+            platform, executables, id, {}, changed, error);
+    };
     const fic::platform::SysctlPlatformConfig sysctlConfig = platform.sysctl;
     deps.reapplySysctl=[&executables](const std::string& key,std::string& error){return reapplySysctlPrefix(executables,key,error);};
     deps.sysctlOptions = [sysctlConfig]() {

@@ -573,6 +573,16 @@ bool verifyDebian13Mfa(const fic::platform::PlatformProfile& platform,
                               error, sshFaillock, nullptr);
 }
 
+bool proveDebian13MfaPrerequisites(const fic::platform::PlatformProfile& platform,
+                                   bool hasSssdPasswordRoute, std::string& error) {
+    error.clear();
+    if (platform.id != "debian-13" || platform.pam.configDirectories.empty())
+        return reject(error, "system MFA prerequisites are only defined on Debian 13");
+    // The same TOTP store, NSS namespace and supported LDAP/SSSD proof is
+    // required for the common-auth topology and for the staged SSH backend.
+    return provePasswordIdentities(hasSssdPasswordRoute, error) && proveTotpStore(error);
+}
+
 bool buildDebian13SshMfaCandidate(const fic::platform::PlatformProfile& platform,
     bool sssd, std::optional<fic::platform::PamFaillockStrategy> faillock,
     PamSshMfaCandidate& candidate, std::string& error) {

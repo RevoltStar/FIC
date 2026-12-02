@@ -21,10 +21,7 @@ namespace fic::identity::pam {
 namespace {
 using namespace fic::rollback;
 
-constexpr char rules[] =
-    "auth [success=ignore perm_denied=1 default=die] pam_localuser.so\n"
-    "auth [success=ok default=die] pam_unix.so use_first_pass\n"
-    "auth optional pam_deny.so\n";
+const std::string rules = emptyPasswordGuardRules;
 
 const PolicyRef policy{"IDENTITY_ACCESS", "PAM", emptyPasswordPolicy};
 const std::string resource = std::string("capability/") + emptyPasswordPolicy;

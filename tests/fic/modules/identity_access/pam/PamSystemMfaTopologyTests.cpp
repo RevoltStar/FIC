@@ -1,0 +1,242 @@
+#include "modules/identity_access/pam/PamConfiguration.h"
+#include "modules/identity_access/pam/PamSystemMfaTopology.h"
+#include "platform/PlatformProfile.h"
+
+#include <algorithm>
+#include <iostream>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+namespace {
+
+namespace pam = fic::identity::pam;
+
+void require(bool condition, const std::string& message) {
+    if (!condition) throw std::runtime_error(message);
+}
+
+fic::platform::PamPlatformConfig testPlatform() {
+    fic::platform::PamPlatformConfig platform;
+    platform.configDirectories = {"/etc/pam.d"};
+    platform.moduleDirectories = {"/lib/security"};
+    return platform;
+}
+
+const char* beforeLine =
+    "[success=ignore auth_err=2 default=die] pam_succeed_if.so service in "
+    "sddm:xrdp-sesman:tigervnc:vnc quiet";
+const char* userGuardLine =
+    "[success=ignore default=die] pam_succeed_if.so user !~ */* quiet";
+const char* beforeTotpLine =
+    "[success=ignore default=die] pam_google_authenticator.so user=root "
+    "secret=/etc/security/fic-mfa/totp-${USER} noskewadj forward_pass";
+const char* guardLocalLine =
+    "[success=ignore perm_denied=1 default=die] pam_localuser.so";
+const char* guardUnixLine = "[success=ok default=die] pam_unix.so use_first_pass";
+const char* afterSelectorLine =
+    "[success=2 auth_err=ignore default=die] pam_succeed_if.so service in "
+    "sddm:xrdp-sesman:tigervnc:vnc quiet";
+const char* afterTotpLine =
+    "[success=ok default=die] pam_google_authenticator.so user=root "
+    "secret=/etc/security/fic-mfa/totp-${USER} noskewadj";
+
+std::string join(const std::vector<std::string>& lines) {
+    std::string result;
+    for (const auto& line : lines) result += "auth " + line + "\n";
+    return result;
+}
+
+std::vector<std::string> canonicalLines() {
+    return {
+        beforeLine,
+        userGuardLine,
+        beforeTotpLine,
+        "[success=2 default=ignore] pam_unix.so nullok try_first_pass",
+        "requisite pam_deny.so",
+        "required pam_permit.so",
+        guardLocalLine,
+        guardUnixLine,
+        "optional pam_deny.so",
+        afterSelectorLine,
+        userGuardLine,
+        afterTotpLine,
+    };
+}
+
+pam::PamEffectiveStack parseStack(const std::vector<std::string>& lines) {
+    pam::PamEffectiveStack stack;
+    stack.service = "login";
+    stack.group = pam::PamManagementGroup::Auth;
+    std::vector<pam::PamRule> rules;
+    std::string error;
+    const std::filesystem::path source = "/etc/pam.d/common-auth";
+    require(pam::PamConfiguration::parseRulesContent(source, join(lines), rules, error), error);
+    for (auto& rule : rules) stack.entries.push_back({std::move(rule), {}});
+    stack.sourceFiles.insert(source);
+    return stack;
+}
+
+bool proves(const std::vector<std::string>& lines, const std::string& service,
+            bool sssd = false) {
+    std::string error;
+    const auto stack = parseStack(lines);
+    const bool ok = pam::proveSystemMfaAuthGraph(
+        stack, service, testPlatform(), "/etc/pam.d/common-auth", sssd, error);
+    if (!ok) std::cerr << "unexpected proof failure: " << error << "\n";
+    return ok;
+}
+
+bool rejects(const std::vector<std::string>& lines, const std::string& service,
+             bool sssd = false) {
+    std::string error;
+    const auto stack = parseStack(lines);
+    return !pam::proveSystemMfaAuthGraph(
+        stack, service, testPlatform(), "/etc/pam.d/common-auth", sssd, error);
+}
+
+} // namespace
+
+namespace {
+
+void testProfiles() {
+    pam::PamSystemMfaProfileContent profiles;
+    std::string error;
+    require(pam::buildDebian13SystemMfaProfiles(profiles, error), error);
+    require(profiles.before ==
+                "Name: FIC mandatory MFA single-input gate\n"
+                "Default: no\n"
+                "Priority: 50000\n"
+                "Auth-Type: Primary\n"
+                "Auth:\n"
+                "    [success=ignore auth_err=2 default=die] pam_succeed_if.so service in "
+                "sddm:xrdp-sesman:tigervnc:vnc quiet\n"
+                "    [success=ignore default=die] pam_succeed_if.so user !~ */* quiet\n"
+                "    [success=ignore default=die] pam_google_authenticator.so user=root "
+                "secret=/etc/security/fic-mfa/totp-${USER} noskewadj forward_pass\n",
+            "before profile body drifted from the researched bytes");
+    require(profiles.guard.find("Priority: -99998") != std::string::npos,
+            "guard must sort before the interactive gate");
+    require(profiles.guard.find("    [success=ok default=die] pam_unix.so use_first_pass\n") !=
+                std::string::npos,
+            "guard must reuse the exact fail-fast body");
+    require(profiles.after.find("Priority: -99999") != std::string::npos,
+            "interactive gate priority changed");
+    require(profiles.after.find("    [success=ok default=die] pam_google_authenticator.so") !=
+                std::string::npos,
+            "interactive gate must require the OTP result");
+    require(profiles.after.find("forward_pass") == std::string::npos,
+            "interactive gate must not forward a password");
+}
+
+void testCatalog() {
+    require(pam::systemMfaServiceSelector() == "sddm:xrdp-sesman:tigervnc:vnc",
+            "selector must be the compiled-in single-input catalog");
+    require(pam::systemMfaSingleInputService("sddm"), "sddm must be single-input");
+    require(pam::systemMfaSingleInputService("xrdp-sesman"), "xrdp must be single-input");
+    require(!pam::systemMfaSingleInputService("login"), "login must be interactive");
+    require(!pam::systemMfaSingleInputService("gdm-password"),
+            "GDM login must be interactive");
+    require(!pam::systemMfaSingleInputService("sudo"), "sudo must be interactive");
+    require(!pam::systemMfaRoute("unknown-service").has_value(),
+            "unknown services must not be admitted by the catalog");
+    require(!pam::systemMfaSingleInputService("unknown-service"),
+            "unknown services must not be classified single-input");
+}
+
+void testPublication() {
+    const auto publication = pam::systemMfaPublication();
+    require(publication.profiles ==
+                std::vector<std::string>{pam::systemMfaBeforeProfile,
+                                         pam::systemMfaGuardProfile,
+                                         pam::systemMfaAfterProfile},
+            "publication unit must contain both branches and the guard");
+    require(publication.enableArguments() ==
+                std::vector<std::string>{"--enable", pam::systemMfaBeforeProfile,
+                                         pam::systemMfaGuardProfile,
+                                         pam::systemMfaAfterProfile},
+            "enable must be one invocation");
+    require(publication.disableArguments() ==
+                std::vector<std::string>{"--disable", pam::systemMfaBeforeProfile,
+                                         pam::systemMfaGuardProfile,
+                                         pam::systemMfaAfterProfile},
+            "disable must be one invocation");
+}
+
+
+void testGraphProof() {
+    require(proves(canonicalLines(), "login"), "canonical interactive stack must prove");
+    require(proves(canonicalLines(), "sddm"), "canonical single-input stack must prove");
+
+    auto missingGuard = canonicalLines();
+    missingGuard.erase(missingGuard.begin() + 6);
+    require(rejects(missingGuard, "login"), "missing empty-password guard must fail closed");
+
+    auto duplicated = canonicalLines();
+    const auto head = canonicalLines();
+    duplicated.insert(duplicated.begin(), head.begin(), head.begin() + 3);
+    require(rejects(duplicated, "login"), "duplicated before-primary gate must fail closed");
+
+    auto doneControl = canonicalLines();
+    doneControl[2] = "[success=done default=die] pam_google_authenticator.so user=root "
+                     "secret=/etc/security/fic-mfa/totp-${USER} noskewadj forward_pass";
+    require(rejects(doneControl, "sddm"), "success=done in the OTP gate must fail closed");
+
+    auto swapped = canonicalLines();
+    std::swap(swapped[0], swapped[11]);
+    require(rejects(swapped, "login"), "reordered MFA branches must fail closed");
+
+    auto noForward = canonicalLines();
+    noForward[2] = "[success=ignore default=die] pam_google_authenticator.so user=root "
+                   "secret=/etc/security/fic-mfa/totp-${USER} noskewadj";
+    require(rejects(noForward, "sddm"),
+            "single-input gate without forward_pass must fail closed");
+
+    auto noFirstPass = canonicalLines();
+    noFirstPass[3] = "[success=2 default=ignore] pam_unix.so nullok";
+    require(rejects(noFirstPass, "sddm"),
+            "single-input primary without a forwarded-token option must fail closed");
+}
+
+void testSssdDerivative() {
+    require(pam::systemMfaStockSssdProfileContent().find(
+                "[success=end default=ignore]\tpam_sss.so use_first_pass") !=
+                std::string::npos,
+            "stock SSSD profile bytes drifted");
+    const auto derivative = pam::systemMfaSssdProfileContent();
+    require(derivative.find(
+                "[success=end auth_err=ignore user_unknown=ignore default=die]\t"
+                "pam_sss.so use_first_pass") != std::string::npos,
+            "derivative must ignore real password errors and die on provider errors");
+    require(derivative.find("Account-Type: Additional") != std::string::npos &&
+                derivative.find("Password-Initial:") != std::string::npos,
+            "derivative must preserve the non-auth management groups");
+    auto sssdStack = canonicalLines();
+    sssdStack[3] = "[success=3 default=ignore] pam_unix.so nullok try_first_pass";
+    sssdStack.insert(sssdStack.begin() + 4,
+                     "[success=2 auth_err=ignore user_unknown=ignore default=die] "
+                     "pam_sss.so use_first_pass");
+    require(proves(sssdStack, "login", true), "canonical SSSD derivative route must prove");
+    auto stockControl = sssdStack;
+    stockControl[4] = "[success=2 default=ignore] pam_sss.so use_first_pass";
+    require(rejects(stockControl, "login", true),
+            "stock SSSD control that hides provider outage must fail closed");
+}
+
+} // namespace
+
+int main() {
+    try {
+        testProfiles();
+        testCatalog();
+        testPublication();
+        testGraphProof();
+        testSssdDerivative();
+    } catch (const std::exception& failure) {
+        std::cerr << "FAIL: " << failure.what() << "\n";
+        return 1;
+    }
+    std::cout << "PASS: system MFA topology renderer, catalog, publication and graph proof\n";
+    return 0;
+}
+

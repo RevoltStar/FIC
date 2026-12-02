@@ -114,6 +114,8 @@
 [module:IDENTITY_ACCESS][policy:failed_authentication_attempts]=Failed PAM authentications before lockout
 [module:IDENTITY_ACCESS][policy:deny_empty_password_login]=Deny login with an empty password
 [module:IDENTITY_ACCESS][policy:deny_empty_password_login][description]=Rejects local account authentication with an empty password in the supported Debian 13 PAM stack.
+[module:IDENTITY_ACCESS][policy:mfa_required]=Require multi-factor authentication
+[module:IDENTITY_ACCESS][policy:mfa_required][description]=On Debian 13 requires a password or public key plus a registered TOTP code for login, unlock and sudo/su/polkit authentication. It does not protect applications with their own authentication.
 [module:IDENTITY_ACCESS][policy:disable_nopasswdlogin]=Disable passwordless login via nopasswdlogin
 [module:IDENTITY_ACCESS][policy:disable_nopasswdlogin][description]=Suppresses supported nopasswdlogin PAM bypass rules in platform-declared services. Original lines remain in journal-bound ownership wrappers and are restored by a verified rollback. After external PAM configuration replacement, the restriction returns on the next successful apply.
 [module:IDENTITY_ACCESS][policy:disable_root_sddm_login]=Disable root login through SDDM

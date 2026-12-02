@@ -81,6 +81,11 @@ struct RollbackExecutorDeps {
     std::function<bool(
         bool& qualityRequested, bool& historyRequested, std::string& error)>
         pamPasswordRequestedState;
+    // Debian 13 mandatory system MFA: release/absence hooks for the
+    // IDENTITY_ACCESS/PAM mfa_required capability. Wired from the platform
+    // profile and executable resolver; unwired means fail closed.
+    std::function<bool(std::uint64_t, bool&, std::string&)> systemMfaRelease;
+    std::function<bool(bool&, std::string&)> systemMfaPresent;
     // SYSCTL backend configuration (managed file layout etc.).
     std::function<SysctlConfigurationOptions()> sysctlOptions;
     // Runtime /proc/sys root override for tests; production default is used when empty.

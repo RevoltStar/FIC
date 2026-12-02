@@ -1,47 +1,75 @@
-# GNOME screenlock_timeout — маркеры владения секциями
+# Debian 13 system-wide MFA — core implementation
 
 ### Current base
 
-Ветка `main`. Задача начата от `162e775145fa43fc4f4381054ecb5c084b542351`.
-Первопричина появилась в `521599b07bd1cb924b345c474fee98a3cf7d37f6`.
+* branch `main`;
+* HEAD `493bce4b227e8530ed5e1d2f7971e1ad0dfe8efe` (clean tree at start).
+
+### Current task
+
+Production `IDENTITY_ACCESS/PAM/mfa_required` for Debian 13: two immutable
+`pam-auth-update` MFA bodies published in one `common-auth` generation, early
+empty-password guard, FIC SSSD fail-fast derivative, journal-backed
+apply/release. Broader research scope is only partially implemented; the exact
+boundary is in `docs/system-mfa-d13.md`.
+
+### Accepted architecture / invariants
+
+* `mfa_required` is registered only for `platform.id == "debian-13"`; other
+  platforms (including the existing `ssh_mfa_required`) are untouched.
+* Profiles `fic-mfa-before` (Primary 50000), `fic-mfa-empty-password-guard`
+  (Additional -99998), `fic-mfa-after` (Additional -99999) and
+  `fic-sss-failfast` (Primary 128) are package payload, never selected by the
+  package. Enable/disable is ONE `pam-auth-update` invocation.
+* `pam-auth-update` sorts enabled profiles by descending Priority.
+* Single-input selector is the compiled-in catalog
+  `sddm:xrdp-sesman:tigervnc:vnc`; unknown services are interactive (fail
+  closed for one-field clients).
+* SSSD control is `auth_err=ignore user_unknown=ignore default=die`; the stock
+  `/usr/share/pam-configs/sss` is never edited and its bytes are pinned.
+* Ownership: journal `UndoDisablePamCapability` + exact profile identifiers;
+  release through `PamRollback`, no separate ownership engine.
 
 ### Completed
 
-* `GnomeSystemBackend.cpp` сохраняет точку вставки перед маркером
-  непосредственно следующей секции. Соседство проверяется прежними
-  ownership-проверками. Preflight и публикация используют одну проекцию.
-* `GnomeSystemBackendTests.cpp` проверяет повторный preflight и readback после
-  apply, повторный apply, reload журнала, 600 → 300, mutation ID, rollback,
-  повторное включение и смешанные секции со сторонним содержимым.
-* `gnome-journal-native-driver.cpp` проверяет байтовое совпадение нативной
-  компиляции с опубликованным dconf cache и все четыре значения и блокировки
-  через GSettings от `nobody`.
-* Восстановление повреждённого состояния описано в
-  `docs/graphical-scope-transactions.md`. Штатное отключение снимает scalar
-  projections и возвращает соседство маркеров перед освобождением секций.
-  После отключения можно снова включить политику. Дополнительный путь
-  автоматического изменения файлов backend не добавлялся.
+* `PamSystemMfaTopology` (renderer, catalog, publication unit, structural +
+  symbolic graph proof, installed-state verify/absent verify).
+* `PamControlFlowAnalyzer`: `PamMfaForm::SystemTwoBranch`,
+  `mfaFactorBeforePrimary` evidence, catalog-fixed selector outcome,
+  `proveSystemMfaAuthenticationPaths`.
+* `PamSystemMfaTransaction` (single-invocation apply/release, snapshot restore,
+  idempotent re-apply).
+* `PamMfaRequiredPolicy` + registration + `IDENTITY_ACCESS.conf` default
+  (`DISABLE`) + ru/en strings.
+* Rollback wiring (`PamRollback`, `RollbackExecutorDeps`, production hooks).
+* Debian 13 packaging profiles and staging; packaging static checks.
+* Unit test `pam_system_mfa_topology_tests`.
+
+### Changed areas
+
+* `fic/src/modules/identity_access/pam/` (new files + analyzer),
+* `fic/src/rollback/`,
+* `fic/src/daemon/main_function.cpp`,
+* `fic/src/resources/{config,lang}/`,
+* `packaging/deb/`,
+* `tests/`,
+* `docs/system-mfa-d13.md`, `docs/pam-mfa-d13.md`.
 
 ### Validation
 
-* RED на исходном backend — первое применение успешно, post-apply preflight
-  завершился с `GNOME group creation marker disappeared: screensaver-group`.
-  GREEN — целевая сборка `fic` и CTest для GNOME backend, глобального
-  reconciler, screenlock timeout, архитектурного и package-release контрактов.
-* Изолированный эксперимент с настоящим journal/witness от исходного
-  backend и моделью команд dconf: 17 активных записей. После обновления
-  повторный apply отказал до записи. И release владельца, и прямой rollback
-  освободили все 17 записей и убрали созданное дерево dconf. Повторный apply,
-  verification и rollback успешны. При отдельном подтверждении точечный
-  CAS-перенос двух существующих комментариев вернул возможность apply с теми
-  же ID и теми же байтами lockfile и cache.
-* Нативный `gnome_journal_native_probe` в Docker ALT p11 и Debian 13 — PASS
-  на обеих платформах. Четыре значения и все четыре `writable=false`
-  подтверждены от `nobody` на таймаутах 600 и 300. Нативная компиляция
-  совпала с cache, rollback убрал созданные артефакты.
+* `cmake -S . -B build-mfa-check -DFIC_TARGET_PLATFORM=debian-13` — OK.
+* `cmake --build build-mfa-check --target fic -j2` — OK.
+* `pam_system_mfa_topology_tests` — PASS.
+* `pam_control_flow_analyzer_tests` — PASS (no analyzer regression).
+* `python3 tests/integration/packaging/PamPackagingChecks.py .` — PASS.
+* Not run: native PAM provider matrix, Debian 13 VM E2E, package
+  install/upgrade/purge, other-platform full builds.
 
 ### Remaining
 
-Живой GNOME Shell и операция блокировки экрана не проверялись. Проверка
-исходного повреждённого состояния проводилась через production backend,
-без IPC и package upgrade.
+* `mfa_unlock_grace_period` + grace B store, privileged unlock bridge
+  (KDE/XFCE), GDM reauth integration.
+* SSH migration `ssh_mfa_required` → `mfa_required` and the dedicated SSH
+  renderer SSSD-control fix.
+* Native Debian 13 gate and real E2E (needs a disposable VM/snapshot).
+* GUI/CLI special editors (generic policy editor already works).
