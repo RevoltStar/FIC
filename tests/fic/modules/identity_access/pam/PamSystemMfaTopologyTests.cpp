@@ -121,6 +121,38 @@ bool rejects(const std::vector<std::string>& lines, const std::string& service,
         stack, service, testPlatform(), "/etc/pam.d/common-auth", sssd, error, faillock);
 }
 
+bool rejectsWith(const std::vector<std::string>& lines, const std::string& service,
+                 const std::string& needle, bool sssd = false,
+                 bool neutralSubstack = false, bool activeSubstack = false,
+                 std::optional<fic::platform::PamFaillockStrategy> faillock = std::nullopt) {
+    std::string error;
+    const auto stack = parseStack(lines, neutralSubstack, activeSubstack);
+    const bool ok = pam::proveSystemMfaAuthGraph(
+        stack, service, testPlatform(), "/etc/pam.d/common-auth", sssd, error, faillock);
+    if (ok) return false;
+    if (error.find(needle) == std::string::npos) {
+        std::cerr << "rejection reason mismatch (expected '" << needle << "'): "
+                  << error << "\n";
+        return false;
+    }
+    return true;
+}
+
+bool rejectsStackWith(const pam::PamEffectiveStack& stack, const std::string& service,
+                      const std::string& needle,
+                      std::optional<fic::platform::PamFaillockStrategy> faillock = std::nullopt) {
+    std::string error;
+    const bool ok = pam::proveSystemMfaAuthGraph(
+        stack, service, testPlatform(), "/etc/pam.d/common-auth", false, error, faillock);
+    if (ok) return false;
+    if (error.find(needle) == std::string::npos) {
+        std::cerr << "rejection reason mismatch (expected '" << needle << "'): "
+                  << error << "\n";
+        return false;
+    }
+    return true;
+}
+
 } // namespace
 
 namespace {
@@ -335,6 +367,25 @@ std::vector<std::string> authsuccStack() {
     };
 }
 
+pam::PamEffectiveStack stackWithNestedAuthfail(const std::vector<std::string>& lines) {
+    auto stack = parseStack(lines);
+    pam::PamStackEntry nested;
+    nested.rule.source = "/etc/pam.d/common-auth";
+    nested.rule.group = pam::PamManagementGroup::Auth;
+    nested.rule.control = "substack";
+    nested.rule.includeKind = pam::PamIncludeKind::Substack;
+    nested.rule.includeTarget = "foreign-accounting-stack";
+    pam::PamRule child;
+    child.source = "/etc/pam.d/foreign-accounting-stack";
+    child.group = pam::PamManagementGroup::Auth;
+    child.control = "[default=die]";
+    child.module = "pam_faillock.so";
+    child.arguments = {"authfail"};
+    nested.substack.push_back({std::move(child), {}});
+    stack.entries.push_back(std::move(nested));
+    return stack;
+}
+
 pam::PamEffectiveStack parseAccountStack(const std::vector<std::string>& lines) {
     pam::PamEffectiveStack stack;
     stack.service = "login";
@@ -439,18 +490,40 @@ void testFaillock() {
                     PamFaillockStrategy::PreauthRequired),
             "an authfail control that ignores the failure must fail closed");
 
-    // Duplicated accounting rules must not look like a valid barrier.
-    auto duplicateAuthfail = preauthStack();
-    duplicateAuthfail.insert(duplicateAuthfail.begin() + 6,
+    // A duplicated authfail must be detected even when the success jumps are
+    // kept valid: the rejection must not come from a broken success branch.
+    auto validBase = preauthStack();
+    require(proves(validBase, "login"), "canonical preauth stack must prove");
+    auto executedDuplicate = preauthStack();
+    // Insert a second authfail; shift the unix jump so the success branch still
+    // lands on the priming pam_permit.
+    executedDuplicate[4] = "[success=3 default=ignore] pam_unix.so nullok try_first_pass";
+    executedDuplicate.insert(executedDuplicate.begin() + 6,
                              "[default=die] pam_faillock.so authfail");
-    require(rejects(duplicateAuthfail, "login", false, false, false,
-                    PamFaillockStrategy::PreauthRequired),
-            "duplicated authfail rules must fail closed");
+    require(rejectsWith(executedDuplicate, "login", "duplicated pam_faillock authfail",
+                        false, false, false, PamFaillockStrategy::PreauthRequired),
+            "a duplicated authfail must be rejected with the accounting diagnostic");
+
+    // A duplicate nested inside a substack is a second executable instance.
+    require(rejectsStackWith(stackWithNestedAuthfail(preauthStack()), "login",
+                             "duplicated pam_faillock authfail",
+                             PamFaillockStrategy::PreauthRequired),
+            "a nested duplicate authfail must be rejected as a duplicate");
+    // A single authfail that lives only inside a substack is not admitted.
+    auto withoutTopLevelAuthfail = preauthStack();
+    withoutTopLevelAuthfail.erase(withoutTopLevelAuthfail.begin() + 5);
+    withoutTopLevelAuthfail[4] =
+        "[success=1 default=ignore] pam_unix.so nullok try_first_pass";
+    require(rejectsStackWith(stackWithNestedAuthfail(withoutTopLevelAuthfail), "login",
+                             "nested", PamFaillockStrategy::PreauthRequired),
+            "a nested authfail must be rejected as a nested accounting rule");
+
+    // Duplicated accounting rules must not look like a valid barrier.
     auto duplicateAuthsucc = authsuccStack();
     duplicateAuthsucc.insert(duplicateAuthsucc.end() - 1,
                              "required pam_faillock.so authsucc");
-    require(rejects(duplicateAuthsucc, "login", false, false, false,
-                    PamFaillockStrategy::Authsucc),
+    require(rejectsWith(duplicateAuthsucc, "login", "authsucc", false, false, false,
+                        PamFaillockStrategy::Authsucc),
             "duplicated authsucc rules must fail closed");
 
     // The pam_faillock(8) alternative: sufficient authsucc followed by a

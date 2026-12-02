@@ -1,0 +1,24 @@
+[  0%] Built target fic-platform
+[  0%] Built target fic-core
+[ 50%] Built target fic-policy
+[100%] Built target fic_system_mfa_core_driver
+Built target fic_mfa_auth_probe
+[  0%] Built target fic-platform
+[  0%] Built target fic-core
+[ 50%] Built target fic-policy
+[100%] Building CXX object tests/CMakeFiles/pam_system_mfa_topology_tests.dir/__/fic/src/modules/identity_access/pam/PamControlFlowAnalyzer.cpp.o
+[100%] Building CXX object tests/CMakeFiles/pam_system_mfa_topology_tests.dir/__/fic/src/modules/identity_access/pam/PamSystemMfaTopology.cpp.o
+[100%] Building CXX object tests/CMakeFiles/pam_system_mfa_topology_tests.dir/fic/modules/identity_access/pam/PamSystemMfaTopologyTests.cpp.o
+[100%] Linking CXX executable pam_system_mfa_topology_tests
+[100%] Built target pam_system_mfa_topology_tests
+[  0%] Built target fic-platform
+[  0%] Built target fic-core
+[  0%] Built target sddm_test_profile_Debian13
+[  0%] Built target sddm_test_profile_AltP11
+[  0%] Built target sddm_test_profile_Debian12
+[  0%] Built target sddm_test_profile_Ubuntu2404
+[  0%] Built target sddm_test_profile_Ubuntu2604
+[ 50%] Built target fic-policy
+[ 50%] Building CXX object tests/CMakeFiles/pam_control_flow_analyzer_tests.dir/__/fic/src/modules/identity_access/pam/PamControlFlowAnalyzer.cpp.o
+[ 50%] Linking CXX executable pam_control_flow_analyzer_tests
+[100%] Built target pam_control_flow_analyzer_tests

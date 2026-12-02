@@ -98,6 +98,36 @@ bool hasFaillockModule(const std::vector<PamStackEntry>& entries) {
     return false;
 }
 
+// Effective pam_faillock accounting rules, including nested substacks. A rule
+// duplicated inside a substack is a second executable instance and must not be
+// accepted as a single accounting barrier.
+struct FaillockRuleCounts {
+    unsigned preauth = 0;
+    unsigned authfail = 0;
+    unsigned authsucc = 0;
+    bool nested = false;
+};
+
+void countFaillockRules(const std::vector<PamStackEntry>& entries, bool nested,
+                        FaillockRuleCounts& counts) {
+    for (const auto& entry : entries) {
+        if (entry.isSubstack()) {
+            countFaillockRules(entry.substack, true, counts);
+            continue;
+        }
+        if (entry.rule.includeKind != PamIncludeKind::None) continue;
+        if (entry.rule.module != "pam_faillock.so") continue;
+        const auto hasArg = [&](const char* argument) {
+            return std::find(entry.rule.arguments.begin(), entry.rule.arguments.end(),
+                             argument) != entry.rule.arguments.end();
+        };
+        if (hasArg("preauth")) ++counts.preauth;
+        else if (hasArg("authfail")) ++counts.authfail;
+        else if (hasArg("authsucc")) ++counts.authsucc;
+        if (nested) counts.nested = true;
+    }
+}
+
 bool successJump(const PamRule& rule, int& jump) {
     const auto control = compact(rule.control);
     const auto position = control.find("success=");
@@ -324,6 +354,18 @@ bool proveSystemMfaAuthGraph(const PamEffectiveStack& stack,
     error.clear();
     if (stack.group != PamManagementGroup::Auth)
         return fail(error, "system MFA proof requires an authentication stack");
+    FaillockRuleCounts faillockCounts;
+    countFaillockRules(stack.entries, false, faillockCounts);
+    // A second executable authfail instance would account one failure twice,
+    // even when both instances originate from the same included file.
+    if (faillockCounts.authfail > 1)
+        return fail(error, "duplicated pam_faillock authfail accounting rule");
+    if (faillockCounts.nested)
+        return fail(error,
+                    "pam_faillock authfail/preauth/authsucc accounting rule nested in a "
+                    "substack is not admitted");
+    if (faillockCounts.preauth > 1 || faillockCounts.authsucc > 1)
+        return fail(error, "ambiguous pam_faillock preauth/authsucc topology");
     const std::string& selector = systemMfaServiceSelector();
     const std::string secret = std::string("secret=") + systemMfaTotpSecret;
 
@@ -350,9 +392,6 @@ bool proveSystemMfaAuthGraph(const PamEffectiveStack& stack,
     std::size_t sssPrimary = std::string::npos;
     std::size_t googleRules = 0;
     std::size_t substacks = 0;
-    std::size_t preauthRules = 0;
-    std::size_t authfailRules = 0;
-    std::size_t authsuccRules = 0;
     for (std::size_t index = 0; index < stack.entries.size(); ++index) {
         const auto& entry = stack.entries[index];
         if (entry.isSubstack()) {
@@ -369,15 +408,6 @@ bool proveSystemMfaAuthGraph(const PamEffectiveStack& stack,
         if (compact(rule.control).find("done") != std::string::npos)
             return fail(error, "success=done/default=done is outside the MFA contract");
         if (rule.module == google) ++googleRules;
-        if (rule.module == "pam_faillock.so") {
-            const auto hasArg = [&](const char* argument) {
-                return std::find(rule.arguments.begin(), rule.arguments.end(), argument) !=
-                       rule.arguments.end();
-            };
-            if (hasArg("preauth")) ++preauthRules;
-            else if (hasArg("authfail")) ++authfailRules;
-            else if (hasArg("authsucc")) ++authsuccRules;
-        }
         if (rule.module == "pam_unix.so" && rule.source == primarySource &&
             unixPrimary == std::string::npos &&
             compact(rule.control).find("default=ignore") != std::string::npos)
@@ -426,15 +456,15 @@ bool proveSystemMfaAuthGraph(const PamEffectiveStack& stack,
         if (!strategy)
             return fail(error, "unsupported pam_faillock topology: " + detection);
     }
-    if (preauthRules > 1 || authfailRules > 1 || authsuccRules > 1)
-        return fail(error, "duplicated pam_faillock accounting rule in the MFA stack");
     if (strategy) {
         if (*strategy == fic::platform::PamFaillockStrategy::Authsucc) {
-            if (authsuccRules != 1 || authfailRules != 1 || preauthRules != 0)
+            if (faillockCounts.authsucc != 1 || faillockCounts.authfail != 1 ||
+                faillockCounts.preauth != 0)
                 return fail(error,
                             "Authsucc topology requires exactly one authsucc and one "
                             "authfail rule and no preauth rule");
-        } else if (preauthRules != 1 || authfailRules != 1 || authsuccRules != 0) {
+        } else if (faillockCounts.preauth != 1 || faillockCounts.authfail != 1 ||
+                   faillockCounts.authsucc != 0) {
             return fail(error,
                         "preauth topology requires exactly one preauth and one authfail "
                         "rule and no authsucc rule");
@@ -501,38 +531,114 @@ struct SssdRouteInspection {
     std::string detail;
 };
 
+// Exact Debian 13 stock contract from /usr/share/pam-configs/sss:
+//   [success=end default=ignore] pam_sss.so use_first_pass
+// pam-auth-update resolves `end` to the numeric jump that skips the rest of
+// the primary block and lands on the priming pam_permit. Whole-control
+// semantics are checked: [success=ignore default=ignore] silently ignores a
+// successful SSSD authentication and must never be classified as Stock.
+bool parseStockSuccessJump(const std::string& control, bool& endJump,
+                           unsigned& jump) {
+    std::string value = control;
+    const auto first = value.find_first_not_of(" \t");
+    const auto last = value.find_last_not_of(" \t");
+    if (first == std::string::npos || value[first] != '[' || value[last] != ']')
+        return false;
+    value = value.substr(first + 1, last - first - 1);
+    std::istringstream actions(value);
+    bool success = false;
+    bool defaultIgnore = false;
+    for (std::string action; actions >> action;) {
+        const auto equals = action.find('=');
+        if (equals == std::string::npos) return false;
+        const std::string key = action.substr(0, equals);
+        const std::string argument = action.substr(equals + 1);
+        if (key == "success") {
+            if (success) return false;
+            success = true;
+            if (argument == "end") {
+                endJump = true;
+                continue;
+            }
+            if (argument.empty() ||
+                !std::all_of(argument.begin(), argument.end(),
+                             [](unsigned char c) { return std::isdigit(c) != 0; }))
+                return false;
+            jump = static_cast<unsigned>(std::stoul(argument));
+        } else if (key == "default") {
+            if (defaultIgnore || argument != "ignore") return false;
+            defaultIgnore = true;
+        } else {
+            return false;
+        }
+    }
+    return success && defaultIgnore;
+}
+
+bool isStockSssdRule(const PamRule& rule, std::size_t index,
+                     const std::vector<PamStackEntry>& entries) {
+    if (rule.module != "pam_sss.so" || rule.arguments.size() != 1 ||
+        rule.arguments.front() != "use_first_pass")
+        return false;
+    bool endJump = false;
+    unsigned jump = 0;
+    if (!parseStockSuccessJump(rule.control, endJump, jump)) return false;
+    if (endJump) return true;
+    const std::size_t target = index + 1 + jump;
+    if (target >= entries.size() || entries[target].isSubstack() ||
+        entries[target].rule.module != "pam_permit.so")
+        return false;
+    for (std::size_t skipped = index + 1; skipped < target; ++skipped) {
+        if (entries[skipped].isSubstack()) return false;
+        if (entries[skipped].rule.includeKind != PamIncludeKind::None) {
+            // Raw common-auth parsing keeps FIC accounting hooks as include
+            // entries; only the known FIC slots may sit between the stock SSSD
+            // rule and the priming permit.
+            const auto& targetName = entries[skipped].rule.includeTarget;
+            if (targetName != "fic-faillock-preauth" &&
+                targetName != "fic-faillock-authfail" &&
+                targetName != "fic-faillock-authsucc" &&
+                targetName != "fic-empty-password")
+                return false;
+            continue;
+        }
+        const auto& module = entries[skipped].rule.module;
+        if (module != "pam_faillock.so" && module != "pam_deny.so" &&
+            module != "pam_sss.so")
+            return false;
+    }
+    return true;
+}
+
 SssdRouteInspection inspectSssdRoute(const std::map<std::string, unsigned>& selection,
                                      const std::vector<PamStackEntry>& entries) {
     SssdRouteInspection result;
     result.stockSelected = selection.count("sss") ? selection.at("sss") : 0;
     result.derivativeSelected =
         selection.count(systemMfaSssdProfile) ? selection.at(systemMfaSssdProfile) : 0;
-    for (const auto& entry : entries) {
+    for (std::size_t index = 0; index < entries.size(); ++index) {
+        const auto& entry = entries[index];
         if (entry.isSubstack()) {
             for (const auto& child : entry.substack) {
-                if (child.rule.module == "pam_sss.so") ++result.effectiveRules;
+                if (child.rule.module != "pam_sss.so") continue;
+                ++result.effectiveRules;
+                const auto control = compact(child.rule.control);
+                if (control.find("auth_err=ignore") != std::string::npos &&
+                    control.find("user_unknown=ignore") != std::string::npos &&
+                    control.find("default=die") != std::string::npos)
+                    ++result.failFastRules;
             }
             continue;
         }
-        if (entry.rule.module == "pam_sss.so") ++result.effectiveRules;
-    }
-    for (const auto& entry : entries) {
-        const auto countRule = [&](const PamRule& rule) {
-            if (rule.module != "pam_sss.so") return;
-            const auto control = compact(rule.control);
-            if (control.find("auth_err=ignore") != std::string::npos &&
-                control.find("user_unknown=ignore") != std::string::npos &&
-                control.find("default=die") != std::string::npos) {
-                ++result.failFastRules;
-            } else if (control.find("success=") != std::string::npos &&
-                       control.find("default=ignore") != std::string::npos) {
-                ++result.stockControlRules;
-            }
-        };
-        if (entry.isSubstack()) {
-            for (const auto& child : entry.substack) countRule(child.rule);
-        } else {
-            countRule(entry.rule);
+        if (entry.rule.module != "pam_sss.so") continue;
+        ++result.effectiveRules;
+        const auto control = compact(entry.rule.control);
+        if (control.find("auth_err=ignore") != std::string::npos &&
+            control.find("user_unknown=ignore") != std::string::npos &&
+            control.find("default=die") != std::string::npos) {
+            ++result.failFastRules;
+        } else if (isStockSssdRule(entry.rule, index, entries)) {
+            ++result.stockControlRules;
         }
     }
     if (result.stockSelected > 1 || result.derivativeSelected > 1) {
@@ -569,11 +675,6 @@ SssdRouteInspection inspectSssdRoute(const std::map<std::string, unsigned>& sele
     }
     result.route = SssdRoute::Derivative;
     return result;
-}
-
-bool proveStockSssdControl(const SssdRouteInspection& route, std::string& error) {
-    return route.route == SssdRoute::Stock ||
-           fail(error, "effective pam_sss.so does not match the stock SSSD control");
 }
 
 } // namespace

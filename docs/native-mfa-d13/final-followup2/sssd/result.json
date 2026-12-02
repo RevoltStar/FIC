@@ -1,0 +1,191 @@
+{
+  "scenario": "sssd",
+  "results": [
+    {
+      "name": "install permanent FIC hooks and MFA profiles",
+      "status": "PASS",
+      "detail": "INSTALLED strategy=preauth_required"
+    },
+    {
+      "name": "SSSD apply publishes the derivative topology",
+      "status": "PASS",
+      "detail": "[LOCK_DEBUG][11:09:47] PID 1325: ExclusivePidLock destroyed, PID: 1325"
+    },
+    {
+      "name": "SSSD active state is present",
+      "status": "PASS",
+      "detail": "PRESENT"
+    },
+    {
+      "name": "SSSD full active verifier passes",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "derivative selected and stock sss deselected",
+      "status": "PASS",
+      "detail": "Module: fic-faillock-hook-preauth\ninclude                     fic-faillock-preauth\nModule: fic-mfa-before\n[success=ignore auth_err=2 default=die] pam_succeed_if.so service in sddm:xrdp-sesman:tigervnc:vnc quiet\n[success=ignore default=die] pam_succeed_if.so user !~ */* quiet\n[success=ignore default=die] pam_google_authenticator.so user=root secret=/etc/security/fic-mfa/totp-${USER} noskewadj forward_pass\nModule: unix\n[success=end default=ignore]\tpam_unix.so nullok try_first_pass\nModule: fic-sss-failfast\n[success=end auth_err=ignore user_unknown=ignore default=die]\tpam_sss.so use_first_pass\nModule: fic-faillock-hook-authfail\ninclude                     fic-faillock-authfail\nModule: fic-mfa-empty-password-guard\n[success=ignore perm_denied=1 default=die] pam_localuser.so\n[success=ok default=die] pam_unix.so use_first_pass\noptional pam_deny.so\nModule: fic-mfa-after\n[success=2 auth_err=ignore default=die] pam_succeed_if.so service in sddm:xrdp-sesman:tigervnc:vnc quiet\n[success=ignore default=die] pam_succeed_if.so user !~ */* quiet\n[success=ok default=die] pam_google_authenticator.so user=root secret=/etc/security/fic-mfa/totp-${USER} noskewadj\nModule: fic-faillock-hook-authsucc\ninclude                     fic-faillock-authsucc\nModule: fic-empty-password-hook\nsubstack fic-empty-password"
+    },
+    {
+      "name": "effective common-auth carries the fail-fast derivative",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "third-party profile stays selected",
+      "status": "PASS",
+      "detail": "['seen', 'password', 'session', 'session-noninteractive', 'account', 'auth']"
+    },
+    {
+      "name": "third-party profile content is unchanged",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "SSSD repeated apply is idempotent",
+      "status": "PASS",
+      "detail": "[LOCK_DEBUG][11:09:47] PID 1339: ExclusivePidLock destroyed, PID: 1339"
+    },
+    {
+      "name": "SSSD release succeeds",
+      "status": "PASS",
+      "detail": "[LOCK_DEBUG][11:09:48] PID 1340: ExclusivePidLock destroyed, PID: 1340"
+    },
+    {
+      "name": "SSSD release leaves no MFA resource",
+      "status": "PASS",
+      "detail": "ABSENT"
+    },
+    {
+      "name": "stock sss is selected exactly once after release",
+      "status": "PASS",
+      "detail": "Module: fic-faillock-hook-preauth\ninclude                     fic-faillock-preauth\nModule: unix\n[success=end default=ignore]\tpam_unix.so nullok try_first_pass\nModule: sss\n[success=end default=ignore]\tpam_sss.so use_first_pass\nModule: fic-faillock-hook-authfail\ninclude                     fic-faillock-authfail\nModule: fic-faillock-hook-authsucc\ninclude                     fic-faillock-authsucc\nModule: fic-empty-password-hook\nsubstack fic-empty-password"
+    },
+    {
+      "name": "stock pam_sss.so control is the Debian 13 stock semantics",
+      "status": "PASS",
+      "detail": "['auth [success=2 default=ignore] pam_sss.so use_first_pass']"
+    },
+    {
+      "name": "stock sss profile bytes are unchanged after release",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "third-party profile survives release",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "verifier rejects stock SSSD control: success=ignore",
+      "status": "PASS",
+      "detail": "PARTIAL"
+    },
+    {
+      "name": "release absence is not proven with stock control: success=ignore",
+      "status": "PASS",
+      "detail": "absent=0 error=system MFA resources remain: SSSD topology conflict: stock SSSD selection does not carry the stock pam_sss.so control"
+    },
+    {
+      "name": "active verifier fails with stock control: success=ignore",
+      "status": "PASS",
+      "detail": "verify=FAIL error=MFA profile is not selected exactly once: fic-mfa-before"
+    },
+    {
+      "name": "verifier rejects stock SSSD control: missing use_first_pass",
+      "status": "PASS",
+      "detail": "PARTIAL"
+    },
+    {
+      "name": "release absence is not proven with stock control: missing use_first_pass",
+      "status": "PASS",
+      "detail": "absent=0 error=system MFA resources remain: SSSD topology conflict: stock SSSD selection does not carry the stock pam_sss.so control"
+    },
+    {
+      "name": "active verifier fails with stock control: missing use_first_pass",
+      "status": "PASS",
+      "detail": "verify=FAIL error=MFA profile is not selected exactly once: fic-mfa-before"
+    },
+    {
+      "name": "verifier rejects stock SSSD control: duplicated pam_sss.so",
+      "status": "PASS",
+      "detail": "PARTIAL"
+    },
+    {
+      "name": "release absence is not proven with stock control: duplicated pam_sss.so",
+      "status": "PASS",
+      "detail": "absent=0 error=system MFA resources remain: SSSD topology conflict: the effective SSSD provider is not exactly one pam_sss.so rule"
+    },
+    {
+      "name": "active verifier fails with stock control: duplicated pam_sss.so",
+      "status": "PASS",
+      "detail": "verify=FAIL error=MFA profile is not selected exactly once: fic-mfa-before"
+    },
+    {
+      "name": "exact stock control is accepted again",
+      "status": "PASS",
+      "detail": "ABSENT"
+    },
+    {
+      "name": "post-release absence is proven with the exact stock control",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "SSSD re-apply before the partial release",
+      "status": "PASS",
+      "detail": "[LOCK_DEBUG][11:09:48] PID 1367: ExclusivePidLock destroyed, PID: 1367"
+    },
+    {
+      "name": "partial release leaves no stock sss selected",
+      "status": "PASS",
+      "detail": "Module: fic-faillock-hook-preauth\ninclude                     fic-faillock-preauth\nModule: unix\n[success=end default=ignore]\tpam_unix.so nullok try_first_pass\nModule: fic-faillock-hook-authfail\ninclude                     fic-faillock-authfail\nModule: fic-faillock-hook-authsucc\ninclude                     fic-faillock-authsucc\nModule: fic-empty-password-hook\nsubstack fic-empty-password"
+    },
+    {
+      "name": "repeated release restores stock sss after a partial release",
+      "status": "PASS",
+      "detail": "[LOCK_DEBUG][11:09:48] PID 1384: ExclusivePidLock destroyed, PID: 1384"
+    },
+    {
+      "name": "stock sss is selected after the partial release",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "no MFA resource remains after the partial release",
+      "status": "PASS",
+      "detail": "ABSENT"
+    },
+    {
+      "name": "stock sss profile bytes are unchanged after the partial release",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "SSSD re-apply before the error-after-mutation release",
+      "status": "PASS",
+      "detail": "[LOCK_DEBUG][11:09:48] PID 1396: ExclusivePidLock destroyed, PID: 1396"
+    },
+    {
+      "name": "release after a mutation-then-error is proven from disk",
+      "status": "PASS",
+      "detail": "[LOCK_DEBUG][11:09:48] PID 1406: ExclusivePidLock destroyed, PID: 1406"
+    },
+    {
+      "name": "stock sss is restored after the mutation-then-error release",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "no journal record remains after the mutation-then-error release",
+      "status": "PASS",
+      "detail": "0"
+    },
+    {
+      "name": "stock sss profile bytes are unchanged after the mutation-then-error release",
+      "status": "PASS",
+      "detail": ""
+    }
+  ],
+  "skips": []
+}

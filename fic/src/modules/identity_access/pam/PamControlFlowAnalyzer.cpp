@@ -95,6 +95,10 @@ struct Evidence {
     bool preauthDenied = false;
     bool preauthFailedClosed = false;
     bool authfailReached = false;
+    // Number of authfail executions on this path that observed a real
+    // authentication failure. A duplicated authfail rule would account the
+    // same failure more than once.
+    unsigned authfailExecutions = 0;
     // The authfail rule observed a real failure but its control did not make
     // that failure terminal (ignore/ok/bad-to-continue): the attempt would not
     // be counted by pam_faillock.
@@ -534,6 +538,9 @@ void recordEvidence(ExecutionState& state,
             state.evidence.preauthDenied |= result == "auth_err";
         } else if (hasArgument(rule, "authfail")) {
             state.evidence.authfailReached = true;
+            // Every executable authfail instance processes the primary
+            // failure once; a duplicate rule would process it twice.
+            ++state.evidence.authfailExecutions;
         } else if (hasArgument(rule, "authsucc")) {
             state.evidence.authsuccReached = true;
             if (result == "success") {
@@ -744,6 +751,7 @@ bool sameState(const ExecutionState& left, const ExecutionState& right) {
         a.preauthDenied == b.preauthDenied &&
         a.preauthFailedClosed == b.preauthFailedClosed &&
         a.authfailReached == b.authfailReached &&
+        a.authfailExecutions == b.authfailExecutions &&
         a.authfailIgnored == b.authfailIgnored &&
         a.authsuccReached == b.authsuccReached &&
         a.authsuccSucceeded == b.authsuccSucceeded &&
@@ -1764,6 +1772,12 @@ detectPamFaillockStrategy(const PamEffectiveStack& authStack,
         return std::nullopt;
     }
 
+    if (authfailRules.size() > 1) {
+        error = "ambiguous pam_faillock topology with duplicated authfail "
+            "accounting rules";
+        return std::nullopt;
+    }
+
     if (preauthRules.size() > 1 || authsuccRules.size() > 1) {
         error = "ambiguous pam_faillock topology with duplicated "
             "preauth or authsucc rules";
@@ -2045,11 +2059,11 @@ bool proveSystemMfaAuthenticationPaths(
                     // applies to both strategies.
                     if (e.authenticationFailureObserved &&
                         !e.authenticationSuccessObserved &&
-                        (!e.authfailReached || e.authfailIgnored) &&
+                        (e.authfailExecutions != 1 || e.authfailIgnored) &&
                         !e.primaryProviderUnavailable && !e.preauthDenied &&
                         !e.preauthFailedClosed) {
-                        error = "wrong primary password is not accounted by "
-                                "pam_faillock authfail";
+                        error = "wrong primary password is not accounted exactly once "
+                                "by pam_faillock authfail";
                         return false;
                     }
                     if (*faillock == fic::platform::PamFaillockStrategy::Authsucc) {

@@ -241,6 +241,7 @@ def run_sssd(secret):
     write_marker_profile()
     run(["pam-auth-update", "--enable", "zzz-native-marker"], check=True)
     marker_bytes = Path("/usr/share/pam-configs/zzz-native-marker").read_bytes()
+    stock_profile_bytes = Path("/usr/share/pam-configs/sss").read_bytes()
     install("preauth_required")
 
     def selection():
@@ -287,17 +288,55 @@ def run_sssd(secret):
     check("stock sss is selected exactly once after release",
           sssd_selection.count("Module: sss\n") == 1 and
           "Module: fic-sss-failfast\n" not in sssd_selection, sssd_selection.strip())
-    check("stock pam_sss.so control is restored",
-          "pam_sss.so" in common_released and "default=ignore" in common_released and
-          "auth_err=ignore" not in common_released)
-    check("stock sss profile bytes are unchanged",
-          Path("/usr/share/pam-configs/sss").read_bytes() ==
-          (Path("/usr/share/pam-configs/sss").read_bytes()))
+    stock_lines = [" ".join(line.split()) for line in common_released.splitlines()
+                   if "pam_sss.so" in line and not line.lstrip().startswith("#")]
+    check("stock pam_sss.so control is the Debian 13 stock semantics",
+          len(stock_lines) == 1 and re.fullmatch(
+              r"auth \[success=(?:end|\d+) default=ignore\] pam_sss\.so use_first_pass",
+              stock_lines[0]) is not None,
+          str(stock_lines))
+    check("stock sss profile bytes are unchanged after release",
+          Path("/usr/share/pam-configs/sss").read_bytes() == stock_profile_bytes)
     check("third-party profile survives release",
           marker_selected() and
           Path("/usr/share/pam-configs/zzz-native-marker").read_bytes() == marker_bytes)
     (EVIDENCE / "common-auth.released").write_text(common_released)
     (EVIDENCE / "selection.released").write_text(sssd_selection)
+
+    # Stock-control contract negatives: the selection/profile stay stock, but
+    # the effective rule is corrupted exactly as a third-party edit could.
+    released_bytes = Path("/etc/pam.d/common-auth").read_bytes()
+
+    def replaced_stock(control, arguments):
+        lines = common_released.splitlines()
+        for index, line in enumerate(lines):
+            if "pam_sss.so" in line and not line.lstrip().startswith("#"):
+                lines[index] = f"auth\t{control}\tpam_sss.so {arguments}".rstrip()
+                return "\n".join(lines) + "\n"
+        raise RuntimeError("stock pam_sss.so line not found")
+
+    mutations = [
+        ("success=ignore", replaced_stock("[success=ignore default=ignore]",
+                                          "use_first_pass")),
+        ("missing use_first_pass", replaced_stock("[success=end default=ignore]", "")),
+        ("duplicated pam_sss.so", common_released +
+         "auth\t[success=end default=ignore]\tpam_sss.so use_first_pass\n"),
+    ]
+    for name, mutated in mutations:
+        Path("/etc/pam.d/common-auth").write_text(mutated)
+        check(f"verifier rejects stock SSSD control: {name}", inspect() != "ABSENT",
+              inspect())
+        absent_code, absent_output = driver("release-absent")
+        check(f"release absence is not proven with stock control: {name}",
+              "absent=0" in absent_output,
+              absent_output.strip())
+        verify_code, verify_output = driver("verify")
+        check(f"active verifier fails with stock control: {name}",
+              "verify=FAIL" in verify_output, verify_output.strip())
+        Path("/etc/pam.d/common-auth").write_bytes(released_bytes)
+    check("exact stock control is accepted again", inspect() == "ABSENT", inspect())
+    check("post-release absence is proven with the exact stock control",
+          "absent=1" in driver("release-absent")[1])
 
     # Partial release: all MFA profiles (including the derivative) are gone but
     # the stock provider was not restored. A repeated release must complete it.
@@ -317,6 +356,8 @@ def run_sssd(secret):
           "Module: fic-sss-failfast\n" not in selection())
     check("no MFA resource remains after the partial release",
           inspect() == "ABSENT", inspect())
+    check("stock sss profile bytes are unchanged after the partial release",
+          Path("/usr/share/pam-configs/sss").read_bytes() == stock_profile_bytes)
 
     # Real mutation followed by a reported error: the release proof must come
     # from the observed state, not from the command exit code.
@@ -332,6 +373,8 @@ def run_sssd(secret):
           "Module: fic-sss-failfast\n" not in selection())
     check("no journal record remains after the mutation-then-error release",
           journal_records() == 0, str(journal_records()))
+    check("stock sss profile bytes are unchanged after the mutation-then-error release",
+          Path("/usr/share/pam-configs/sss").read_bytes() == stock_profile_bytes)
     driver("reset")
 
 

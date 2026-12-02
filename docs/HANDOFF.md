@@ -45,41 +45,42 @@ grace window and alternative-route control are implemented.
 
 ### Completed
 
-* Audit follow-up defects confirmed by code and fixed:
-  SSSD release proof (`Absent` alone is not a release; stock `sss` restoration,
-  partial/repeat/mutation-then-error reconciliation), Authsucc/Preauth faillock
-  proof (authsuccReached/authsuccDenied, authfail accounting control,
-  duplicates, account lockout reachability), compensation without `--force`
-  (third-party bytes preserved), empty-password native differential test,
-  unified SSSD route contract (stock/derivative/effective graph), deterministic
-  `Applied` journal fault seam.
-* New transaction/native coverage: external-change conflict, mutation-then-error
-  release, stock `sss` restore after a partial release, third-party profile
-  preserved, SSSD topology scenario.
-* Native Debian 13 (final-followup): 3 strategies × 57 PASS / 0 FAIL / 1 SKIP;
-  SSSD scenario 24 PASS / 0 FAIL / 0 SKIP.
-* Reproducible native image recipe: `tests/integration/pam-mfa-d13/Dockerfile.native`.
+* Three audit findings fixed: unique effective `authfail` (recursive count incl.
+  nested substacks + per-path `authfailExecutions`), strict whole-control stock
+  `pam_sss.so` contract (`success=end`/numeric landing + `default=ignore` +
+  `use_first_pass`, rejects `success=ignore`), native stock-profile bytes compare
+  against the original captured state.
+* Native Debian 13 (final-followup2): 3 strategies × 57 PASS / 0 FAIL / 1 SKIP;
+  SSSD scenario 37 PASS / 0 FAIL / 0 SKIP (incl. stock-control negatives and
+  stock bytes after ordinary/partial/error release).
+* Host: build OK; `pam_system_mfa_topology_tests`,
+  `pam_control_flow_analyzer_tests`, `rollback_executor_tests`,
+  `pam_packaging_static_checks` — 4/4 PASS.
 
 ### Changed areas
 
-* `fic/src/modules/identity_access/pam/{PamSystemMfaTopology,PamSystemMfaTransaction,PamControlFlowAnalyzer}.*`
-* `fic/src/rollback/MutationJournal.{h,cpp}` (narrow `setStatus` test seam)
+* `fic/src/modules/identity_access/pam/PamControlFlowAnalyzer.{h,cpp}`
+  (duplicate authfail detection, per-path execution count)
+* `fic/src/modules/identity_access/pam/PamSystemMfaTopology.cpp`
+  (recursive faillock counts, whole-control stock SSSD check)
 * `tests/fic/modules/identity_access/pam/PamSystemMfaTopologyTests.cpp`
-* `tests/integration/pam-mfa-d13/{SystemMfaCoreMain.cpp,system_mfa_native.py,run-system-mfa-native.sh,Dockerfile.native}`
-* `docs/{system-mfa-d13.md,HANDOFF.md}`; evidence in `docs/native-mfa-d13/final-followup/`
+  (duplicate/nested authfail, valid-jump regression)
+* `tests/integration/pam-mfa-d13/system_mfa_native.py` (stock bytes, stock
+  control negatives)
+* `docs/system-mfa-d13.md`, `docs/HANDOFF.md`; evidence in
+  `docs/native-mfa-d13/final-followup2/`
 
 ### Validation (actually executed)
 
-* `cmake -S . -B build-mfa-check -DFIC_TARGET_PLATFORM=debian-13`; build `fic`,
-  `fic_system_mfa_core_driver`, `fic_mfa_auth_probe`,
-  `pam_system_mfa_topology_tests`, `pam_control_flow_analyzer_tests`,
-  `rollback_executor_tests` — OK.
+* `cmake --build build-mfa-check -j2 --target fic fic_system_mfa_core_driver
+  pam_system_mfa_topology_tests pam_control_flow_analyzer_tests
+  rollback_executor_tests` — 0 errors.
 * `ctest -R '^(pam_system_mfa_topology_tests|pam_control_flow_analyzer_tests|rollback_executor_tests|pam_packaging_static_checks)$'`
   — 4/4 PASS.
 * Native container (real `pam-auth-update`, libpam, `pam_faillock`,
   `pam_google_authenticator`, `libpam-sss`): 3 strategies × 57 PASS / 0 FAIL /
-  1 SKIP; SSSD topology 24 PASS / 0 FAIL / 0 SKIP.
-* Evidence: `docs/native-mfa-d13/final-followup/` (no credentials/TOTP secrets).
+  1 SKIP; SSSD 37 PASS / 0 FAIL / 0 SKIP.
+* Evidence: `docs/native-mfa-d13/final-followup2/` (no credentials/TOTP secrets).
 * `git diff --check` — clean.
 
 ### Remaining
