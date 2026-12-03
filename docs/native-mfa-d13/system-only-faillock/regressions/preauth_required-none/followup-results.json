@@ -1,0 +1,117 @@
+[
+  {
+    "action": "enable",
+    "fault": "",
+    "result": {
+      "applied": true,
+      "detail": "",
+      "owners": [
+        {
+          "active": true,
+          "id": 4,
+          "policy": "NET:SshEdit:ssh_mfa_required",
+          "ssh_phase": 1,
+          "status": "applied"
+        },
+        {
+          "active": true,
+          "id": 5,
+          "policy": "IDENTITY_ACCESS:PAM:mfa_required",
+          "ssh_phase": -1,
+          "status": "applied"
+        }
+      ],
+      "saved": false,
+      "success": true
+    }
+  },
+  {
+    "transition": "preauth_required:none",
+    "returncode": 1,
+    "stdout": "failed to disable enable_authentication_lockout: RecoveryRequired: active System MFA pins faillock presence and strategy; complete MFA disable before changing authentication lockout; requested faillock differs from proven active System MFA topology\n",
+    "stderr": "",
+    "unchanged": {
+      "/etc/pam.d/common-auth": true,
+      "/etc/pam.d/fic-mfa-ssh-auth": true,
+      "/etc/pam.d/fic-faillock-preauth": true,
+      "/etc/pam.d/fic-faillock-authfail": true,
+      "/etc/pam.d/fic-faillock-account": true,
+      "/etc/pam.d/fic-faillock-authsucc": true,
+      "/opt/fic/db/mutation-journal.json": true
+    }
+  },
+  {
+    "ssh": "password,keyboard-interactive",
+    "accepted": true,
+    "prompts": [
+      "password",
+      "otp"
+    ]
+  },
+  {
+    "ssh": "publickey,keyboard-interactive",
+    "accepted": true,
+    "prompts": [
+      "otp"
+    ]
+  },
+  {
+    "local_pam": 0,
+    "output": "pam=0 password_prompts=1 otp_prompts=1\n"
+  },
+  {
+    "action": "apply",
+    "fault": "",
+    "result": {
+      "applied": true,
+      "detail": "",
+      "owners": [
+        {
+          "active": true,
+          "id": 4,
+          "policy": "NET:SshEdit:ssh_mfa_required",
+          "ssh_phase": 1,
+          "status": "applied"
+        },
+        {
+          "active": true,
+          "id": 5,
+          "policy": "IDENTITY_ACCESS:PAM:mfa_required",
+          "ssh_phase": -1,
+          "status": "applied"
+        }
+      ],
+      "saved": false,
+      "success": true
+    }
+  },
+  {
+    "action": "disable",
+    "fault": "",
+    "result": {
+      "applied": true,
+      "detail": "",
+      "owners": [
+        {
+          "active": false,
+          "id": 4,
+          "policy": "NET:SshEdit:ssh_mfa_required",
+          "ssh_phase": 5,
+          "status": "rolled_back"
+        },
+        {
+          "active": false,
+          "id": 5,
+          "policy": "IDENTITY_ACCESS:PAM:mfa_required",
+          "ssh_phase": -1,
+          "status": "rolled_back"
+        }
+      ],
+      "saved": true,
+      "success": true
+    }
+  },
+  {
+    "uninstall": 0
+  }
+]

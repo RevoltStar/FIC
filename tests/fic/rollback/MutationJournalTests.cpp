@@ -3245,6 +3245,55 @@ void testSshReleaseRequiresDisableAcknowledgement() {
     file.write(doc.dump());MutationJournal malformed(file.path);require(!malformed.load(e),"release accepted non-null ownership target");
 }
 
+void testSystemOnlyFaillockCompatibility() {
+    using fic::identity::pam::checkMfaFaillockCompatibility;
+    using fic::platform::PamFaillockStrategy;
+    TempFile file; MutationJournal journal(file.path); std::string error;
+    require(journal.initializeOrLoad(error),error);
+    MutationRecord record;
+    record.policy={"IDENTITY_ACCESS","PAM","mfa_required"};
+    record.resource="capability/mfa_required";
+    record.undo.backend=MutationBackend::Pam;
+    UndoDisablePamCapability undo;
+    undo.capability="mfa_required";
+    undo.activationIdentifiers={"fic-mfa-before","fic-mfa-empty-password-guard","fic-mfa-after"};
+    record.undo.payload=undo;
+    MutationId id=0; require(journal.prepareMutation(record,id,error),error);
+    unsigned proofs=0;
+    const fic::identity::pam::SystemMfaFaillockProof proof=[&](const auto&,auto requested,auto&) {
+        ++proofs; return requested==PamFaillockStrategy::PreauthRequired;
+    };
+    require(!checkMfaFaillockCompatibility(journal,PamFaillockStrategy::PreauthRequired,error,proof)&&proofs==0,
+            "Prepared System-only owner admitted faillock reapply");
+    require(journal.setStatus(id,MutationStatus::Applied,error),error);
+    require(!checkMfaFaillockCompatibility(journal,PamFaillockStrategy::PreauthRequired,error),
+            "System-only owner accepted absent topology proof");
+    const auto before=file.read();
+    require(checkMfaFaillockCompatibility(journal,PamFaillockStrategy::PreauthRequired,error,proof),
+            "proven System-only unchanged reapply refused");
+    for (auto requested:{std::optional<PamFaillockStrategy>{},
+                        std::optional{PamFaillockStrategy::PreauthRequisite},
+                        std::optional{PamFaillockStrategy::Authsucc}})
+        require(!checkMfaFaillockCompatibility(journal,requested,error,proof),
+                "System-only owner admitted presence/strategy change");
+    const fic::identity::pam::SystemMfaFaillockProof noFaillock=[](const auto&,auto requested,auto&) {
+        return !requested;
+    };
+    require(checkMfaFaillockCompatibility(journal,std::nullopt,error,noFaillock) &&
+            !checkMfaFaillockCompatibility(journal,PamFaillockStrategy::PreauthRequired,error,noFaillock),
+            "System-only owner without faillock admitted a presence change");
+    require(file.read()==before,"read-only compatibility proof changed journal");
+    const fic::identity::pam::SystemMfaFaillockProof unproven=[](const auto&,auto,auto&){return false;};
+    require(!checkMfaFaillockCompatibility(journal,PamFaillockStrategy::PreauthRequired,error,unproven),
+            "unproven System topology admitted reapply");
+    require(journal.setStatus(id,MutationStatus::RollbackFailed,error),error);
+    require(!checkMfaFaillockCompatibility(journal,PamFaillockStrategy::PreauthRequired,error,proof),
+            "unfinished System release admitted reapply");
+    require(journal.setStatus(id,MutationStatus::RolledBack,error),error);
+    require(checkMfaFaillockCompatibility(journal,PamFaillockStrategy::Authsucc,error),
+            "released MFA continued pinning faillock");
+}
+
 void testSshMfaPublicationAndReleaseOrder() {
     for (const bool uninstall : {false,true}) {
     TempFile file;
@@ -3440,6 +3489,7 @@ int main() {
         const char* name;
         void (*test)();
     } tests[] = {
+        {"System-only MFA faillock compatibility", testSystemOnlyFaillockCompatibility},
         {"SSH MFA journal publication and release ordering", testSshMfaPublicationAndReleaseOrder},
         {"SSH multi-file journal publication",testSshMultiFilePublicationContract},
         {"failed SSH transition cannot promote",testFailedSshTransitionCannotBePromoted},

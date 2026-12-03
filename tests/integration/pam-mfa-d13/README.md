@@ -124,3 +124,11 @@ Use `FIC_D13_MFA_PACKAGE_LIFECYCLE=unified-sssd` and
 Accounting probes distinguish provider errors from wrong passwords;
 cache=true is an experiment outside the verified contract and is restored
 to false before reapply/removal. See the [compatibility report and evidence](../../../docs/native-mfa-d13/compatibility-followup/README.md).
+
+
+`FIC_MFA_FOLLOWUP_CASE=system-only` exercises `release-pam` failure after SSH
+release/ACK, refuses both strategy changes and lockout disable with exact
+file/journal hash and metadata comparisons, checks real local password/TOTP,
+unchanged reapply, deny parameter update, disable retry and package removal.
+`audit:system-only` records the first transition on old packages without
+asserting that the vulnerable baseline is safe. See the [System-only report](../../../docs/native-mfa-d13/system-only-faillock/README.md).

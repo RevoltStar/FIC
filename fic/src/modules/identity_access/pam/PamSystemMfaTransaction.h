@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -39,6 +40,12 @@ std::vector<std::string> systemMfaDisableArguments(bool sssd);
 // Read-only ownership/release admission, sharing the backend domain validator.
 bool preflightSystemMfaRelease(const fic::platform::PlatformProfile&,
     const fic::rollback::MutationRecord&, std::string&);
+
+// Read-only compatibility admission under the caller's identity -> SSH -> PAM locks.
+// Proves ownership, the complete active System topology and its actual faillock strategy.
+bool proveSystemMfaFaillockCompatibility(const fic::platform::PlatformProfile&,
+    const fic::rollback::MutationRecord&, std::optional<fic::platform::PamFaillockStrategy>,
+    std::string&);
 
 // Publish the mandatory MFA topology. The journal record is the ownership
 // proof; a failed publication restores the exact pre-mutation snapshot.

@@ -1,0 +1,61 @@
+[
+  {
+    "action": "enable",
+    "fault": "",
+    "result": {
+      "applied": true,
+      "detail": "",
+      "owners": [
+        {
+          "active": true,
+          "id": 4,
+          "policy": "NET:SshEdit:ssh_mfa_required",
+          "ssh_phase": 1,
+          "status": "applied"
+        },
+        {
+          "active": true,
+          "id": 5,
+          "policy": "IDENTITY_ACCESS:PAM:mfa_required",
+          "ssh_phase": -1,
+          "status": "applied"
+        }
+      ],
+      "saved": false,
+      "success": true
+    }
+  },
+  {
+    "action": "disable",
+    "fault": "release-pam",
+    "result": {
+      "applied": false,
+      "detail": "DISABLE saved; System PAM release: native injected release-pam",
+      "owners": [
+        {
+          "active": false,
+          "id": 4,
+          "policy": "NET:SshEdit:ssh_mfa_required",
+          "ssh_phase": 5,
+          "status": "rolled_back"
+        },
+        {
+          "active": true,
+          "id": 5,
+          "policy": "IDENTITY_ACCESS:PAM:mfa_required",
+          "ssh_phase": -1,
+          "status": "applied"
+        }
+      ],
+      "saved": true,
+      "success": false
+    }
+  },
+  {
+    "target": "authsucc",
+    "returncode": 1,
+    "stdout": "\u041d\u0435 \u0443\u0434\u0430\u043b\u043e\u0441\u044c \u043f\u0440\u0438\u043c\u0435\u043d\u0438\u0442\u044c \u043f\u043e\u043b\u0438\u0442\u0438\u043a\u0443\nsummary: total=1, applied=0, failed=1, disabled=0, not_found=0\nIDENTITY_ACCESS:PAM:enable_authentication_lockout failed - \u041d\u0435 \u0443\u0434\u0430\u043b\u043e\u0441\u044c \u043f\u0440\u0438\u043c\u0435\u043d\u0438\u0442\u044c \u043f\u043e\u043b\u0438\u0442\u0438\u043a\u0443\n  [2026-12-03 08:39:32.810 +0000] [ERROR] [daemon] PAM postcondition failed: PAM structural proof failed: state=broken: system MFA verification failed for common-auth: pam_faillock authsucc resets the tally on a path that finally fails authentication\n",
+    "stderr": "",
+    "unchanged": false
+  }
+]

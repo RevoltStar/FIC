@@ -5,6 +5,7 @@
 #include "modules/identity_access/pam/PamPlatformComposition.h"
 #include "rollback/DaemonMutationJournal.h"
 #include "modules/identity_access/pam/PamMfaCompatibility.h"
+#include "modules/identity_access/pam/PamSystemMfaTransaction.h"
 #include "modules/identity_access/pam/PamSystemMfaTopology.h"
 #include "modules/identity_access/pam/PamProviderManagedLock.h"
 #include "modules/net/ssh/SshResourceLock.h"
@@ -151,7 +152,11 @@ bool PamCapabilityActivationPolicy::applyPam(
         std::string detail;
         auto* ownership = fic::rollback::DaemonMutationJournal::instance().tryGet(detail);
         if (!fic::identity::pam::PamProviderManagedLock::acquire(pamLock,detail) || !ownership ||
-            !fic::identity::pam::checkMfaFaillockCompatibility(*ownership,strategy,detail)) {
+            !fic::identity::pam::checkMfaFaillockCompatibility(*ownership,strategy,detail,
+                [this](const auto& record,auto requested,auto& error) {
+                    auto platform=fic::platform::makeBuildPlatformProfile(); platform.pam=platformConfig_;
+                    return fic::identity::pam::proveSystemMfaFaillockCompatibility(platform,record,requested,error);
+                })) {
             log(detail,logLevel::ERROR); return false;
         }
     }

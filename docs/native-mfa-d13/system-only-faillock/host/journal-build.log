@@ -1,0 +1,6 @@
+[  0%] Built target fic-platform
+[ 50%] Built target fic-core
+[ 50%] Built target fic-policy
+[ 50%] Building CXX object tests/CMakeFiles/mutation_journal_tests.dir/fic/rollback/MutationJournalTests.cpp.o
+[ 50%] Linking CXX executable mutation_journal_tests
+[100%] Built target mutation_journal_tests

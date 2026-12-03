@@ -129,6 +129,73 @@ esac
             (out/'unified-results.json').write_text(json.dumps(evidence,indent=2))
         return
 
+    if os.environ.get('FIC_MFA_FOLLOWUP_CASE') in ('system-only','audit:system-only'):
+        import hashlib,stat,re
+        observational=os.environ['FIC_MFA_FOLLOWUP_CASE'].startswith('audit:')
+        stock_profiles={p.name:p.read_bytes() for p in Path('/usr/share/pam-configs').iterdir()
+                        if p.is_file() and not p.name.startswith('fic-')}
+        def snapshot():
+            files=set()
+            for directory in ('/usr/share/pam-configs','/var/lib/pam','/etc/pam.d','/etc/ssh/sshd_config.d'):
+                files.update(p for p in Path(directory).rglob('*') if p.is_file())
+            files.add(main)
+            files.update(Path('/opt/fic/db').glob('mutation-journal*'))
+            return {str(p):{'sha256':hashlib.sha256(p.read_bytes()).hexdigest(),
+                            'mode':stat.S_IMODE(p.stat().st_mode),'uid':p.stat().st_uid,'gid':p.stat().st_gid}
+                    for p in sorted(files) if p.is_file()}
+        def local_mfa():
+            authenticate('System-only partial DISABLE',user,password,otp(),True)
+            authenticate('System-only wrong OTP',user,password,wrong_otp(),False)
+        try:
+            enabled=invoke('enable')
+            assert sum(r['active'] for r in enabled['owners'])==2
+            partial=invoke('disable',False,'release-pam')
+            assert not any(r['active'] for r in partial['owners'] if r['policy'].startswith('NET:'))
+            assert sum(r['active'] for r in partial['owners'])==1
+            assert 'mfa_required.status=DISABLE' in Path('/opt/fic/config/IDENTITY_ACCESS.conf').read_text()
+            selection=Path('/var/lib/pam/auth').read_text()
+            assert all(name in selection for name in ('fic-mfa-before','fic-mfa-empty-password-guard','fic-mfa-after'))
+            assert not Path('/etc/pam.d/fic-sshd-mfa').exists()
+            local_mfa()
+            for target in ('authsucc','preauth_requisite','none'):
+                if target!='none':run(cli,'policy','set','IDENTITY_ACCESS','enable_authentication_lockout',target)
+                before=snapshot()
+                changed=subprocess.run([cli,'policy','disable' if target=='none' else 'apply',
+                    'IDENTITY_ACCESS','enable_authentication_lockout'],capture_output=True,text=True,timeout=120)
+                after=snapshot()
+                evidence.append({'target':target,'returncode':changed.returncode,'stdout':changed.stdout,
+                                 'stderr':changed.stderr,'unchanged':before==after})
+                (out/('system-only-'+target+'-before.json')).write_text(json.dumps(before,indent=2))
+                (out/('system-only-'+target+'-after.json')).write_text(json.dumps(after,indent=2))
+                if observational: break
+                assert changed.returncode!=0 and before==after,evidence[-1]
+                local_mfa()
+            if not observational:
+                run(cli,'policy','set','IDENTITY_ACCESS','enable_authentication_lockout','preauth_required')
+                run(cli,'policy','apply','IDENTITY_ACCESS','enable_authentication_lockout')
+                run(cli,'policy','set','IDENTITY_ACCESS','failed_authentication_attempts','4')
+                run(cli,'policy','enable','IDENTITY_ACCESS','failed_authentication_attempts')
+                run(cli,'policy','apply','IDENTITY_ACCESS','failed_authentication_attempts')
+                assert re.search(r'(?m)^\s*deny\s*=\s*4\s*$',Path('/etc/security/faillock.conf').read_text())
+                local_mfa()
+                evidence.append({'unchanged_reapply':'PASS','deny_parameter':'PASS'})
+                released=invoke('disable')
+                assert not any(r['active'] for r in released['owners'])
+                common=Path('/etc/pam.d/common-auth').read_text()
+                assert 'pam_google_authenticator.so' not in common and 'pam_fic_access.so mfa' not in common
+                run(cli,'policy','set','IDENTITY_ACCESS','enable_authentication_lockout','preauth_requisite')
+                run(cli,'policy','apply','IDENTITY_ACCESS','enable_authentication_lockout')
+                evidence.append({'disable_retry':'PASS','strategy_change_after_release':'PASS'})
+                assert Path('/usr/share/pam-configs/sss').read_bytes()==stock_sss
+                assert stock_profiles=={name:(Path('/usr/share/pam-configs')/name).read_bytes() for name in stock_profiles}
+                selection=Path('/var/lib/pam/auth').read_text()
+                assert all(name not in selection for name in ('fic-mfa-before','fic-mfa-empty-password-guard','fic-mfa-after'))
+                run('apt-get','-y','remove','fic',timeout=240)
+                evidence.append({'uninstall':'PASS','stock_sss':'unchanged'})
+        finally:
+            (out/'system-only-results.json').write_text(json.dumps(evidence,indent=2))
+        return
+
     audit = os.environ.get('FIC_MFA_FOLLOWUP_CASE')
     if audit:
         observational=audit.startswith('audit:')

@@ -1,0 +1,4 @@
+python3 -m py_compile tests/integration/pam-mfa-d13/unified_cases.py
+exit=0
+git diff --check
+exit=0

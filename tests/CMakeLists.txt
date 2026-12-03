@@ -4002,3 +4002,6 @@ foreach(consumer IN LISTS mfa_option_consumers)
         endforeach()
     endif()
 endforeach()
+
+target_sources(pam_capability_activation_policy_tests PRIVATE
+    ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PamSystemMfaTransaction.cpp)

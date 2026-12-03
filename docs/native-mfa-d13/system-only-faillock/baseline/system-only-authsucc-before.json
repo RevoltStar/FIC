@@ -1,0 +1,374 @@
+{
+  "/etc/pam.d/chfn": {
+    "sha256": "d66a095a330d7e20d0bbb56a4cb28a4b1bfc92e8a5a5e9bfc3d0a51c5e3d7170",
+    "mode": 420,
+    "uid": 0,
+    "gid": 0
+  },
+  "/etc/pam.d/chpasswd": {
+    "sha256": "f3f96229e82bf41a7fd3ec12e697b3465235d96bb1e44c39ba91157425a36082",
+    "mode": 420,
+    "uid": 0,
+    "gid": 0
+  },
+  "/etc/pam.d/chsh": {
+    "sha256": "0101e7e589ce40435c5a8709888225400a78ab6be86dfc5fef86ee23ba5338ad",
+    "mode": 420,
+    "uid": 0,
+    "gid": 0
+  },
+  "/etc/pam.d/common-account": {
+    "sha256": "00edde310c1e99f00d85c26e751d61795e8efafcccf757430bb1384cd694a3c2",
+    "mode": 420,
+    "uid": 0,
+    "gid": 0
+  },
+  "/etc/pam.d/common-auth": {
+    "sha256": "1f41f1fa08de44bd58a095f78489b5caed09b176613fb0d1195415789327bb01",
+    "mode": 420,
+    "uid": 0,
+    "gid": 0
+  },
+  "/etc/pam.d/common-password": {
+    "sha256": "7f5172321895e81a2c71f4bc3e4ba0d46f418d7d3111e21420cd78b02924f229",
+    "mode": 420,
+    "uid": 0,
+    "gid": 0
+  },
+  "/etc/pam.d/common-session": {
+    "sha256": "f1ee6802a30cba8a3e93d62bfb4207238d0491cc1a82e9ff328f1ed635227c32",
+    "mode": 420,
+    "uid": 0,
+    "gid": 0
+  },
+  "/etc/pam.d/common-session-noninteractive": {
+    "sha256": "5c624c6f8a8c9b1c75e487f339bbb67d02622736c133e26b39cf72600c39399b",
+    "mode": 420,
+    "uid": 0,
+    "gid": 0
+  },
+  "/etc/pam.d/fic-empty-password": {
+    "sha256": "e641788943966abd1a29b98faa85a9b3d6d0f080d036a777573cf9030facd9ac",
+    "mode": 420,
+    "uid": 0,
+    "gid": 0
+  },
+  "/etc/pam.d/fic-faillock-account": {
+    "sha256": "b307ce0c7c474a6db62d4fbab1eb8b36616297b5fbaa1f372ee3bc243d67e5ac",
+    "mode": 420,
+    "uid": 0,
+    "gid": 0
+  },
+  "/etc/pam.d/fic-faillock-authfail": {
+    "sha256": "11aee853eb5fbc28ace2dcfbdd1336b08155c243aa9f7d1afb3813c870fe7f8b",
+    "mode": 420,
+    "uid": 0,
+    "gid": 0
+  },
+  "/etc/pam.d/fic-faillock-authsucc": {
+    "sha256": "bf3feab127c8f54a49b98a2c2a5865ab1f43f41711647cbe9d86a62e134653a8",
+    "mode": 420,
+    "uid": 0,
+    "gid": 0
+  },
+  "/etc/pam.d/fic-faillock-preauth": {
+    "sha256": "48297854e3d8d210e245cee2c0d63ed1c3c7728dd18748d474785e3a5f1c35ac",
+    "mode": 420,
+    "uid": 0,
+    "gid": 0
+  },
+  "/etc/pam.d/fic-password-history": {
+    "sha256": "9601e36ee0db20bd1c9f7a7e53f60236e1ffa9a4029a589c92b22a7557a2ac89",
+    "mode": 420,
+    "uid": 0,
+    "gid": 0
+  },
+  "/etc/pam.d/fic-password-history-initial": {
+    "sha256": "9601e36ee0db20bd1c9f7a7e53f60236e1ffa9a4029a589c92b22a7557a2ac89",
+    "mode": 420,
+    "uid": 0,
+    "gid": 0
+  },
+  "/etc/pam.d/fic-password-quality": {
+    "sha256": "9601e36ee0db20bd1c9f7a7e53f60236e1ffa9a4029a589c92b22a7557a2ac89",
+    "mode": 420,
+    "uid": 0,
+    "gid": 0
+  },
+  "/etc/pam.d/login": {
+    "sha256": "71b58114fcdc0e037b9700a92f14638a4a24f8480f23b03cc26740511fdd56dc",
+    "mode": 420,
+    "uid": 0,
+    "gid": 0
+  },
+  "/etc/pam.d/newusers": {
+    "sha256": "26e75ce7c9066801b8db380ff9d8ba58a5e8cf2de5fb38ffd1db5ba62c85acef",
+    "mode": 420,
+    "uid": 0,
+    "gid": 0
+  },
+  "/etc/pam.d/other": {
+    "sha256": "d13078e71d3351ef7f63a7265ddb50b710a2598b9febc78810fbb0130a02695a",
+    "mode": 420,
+    "uid": 0,
+    "gid": 0
+  },
+  "/etc/pam.d/passwd": {
+    "sha256": "87696fad1046d6b33b6d3407bb419980987331b4dcd8905f7a6041bced90c51d",
+    "mode": 420,
+    "uid": 0,
+    "gid": 0
+  },
+  "/etc/pam.d/runuser": {
+    "sha256": "2d430cb6628248953568010427d663f3305856f3cb055955c2239bea226c5280",
+    "mode": 420,
+    "uid": 0,
+    "gid": 0
+  },
+  "/etc/pam.d/runuser-l": {
+    "sha256": "be9329a8b26e3cfd4af879fe60900f646f8188f3fbe491688f23d4d8b491c5b1",
+    "mode": 420,
+    "uid": 0,
+    "gid": 0
+  },
+  "/etc/pam.d/sshd": {
+    "sha256": "d72d52e69884891a1ab0a8f377e3d6ee3d74065e08b8537a30235306c0d50e23",
+    "mode": 420,
+    "uid": 0,
+    "gid": 0
+  },
+  "/etc/pam.d/sssd-shadowutils": {
+    "sha256": "6aca7b020cf85fe4df6d8148d6a046a24080e571c7a90c230b71d3caab1e7f97",
+    "mode": 420,
+    "uid": 0,
+    "gid": 0
+  },
+  "/etc/pam.d/su": {
+    "sha256": "fda16622dc6198eae5d6ae522bb820b7b68dbf2e73899295c4cac9744f7c7904",
+    "mode": 420,
+    "uid": 0,
+    "gid": 0
+  },
+  "/etc/pam.d/su-l": {
+    "sha256": "4d10241676e97e5e8d8935e5c8e8f6cb2f871afb881059715f155909be9ebd77",
+    "mode": 420,
+    "uid": 0,
+    "gid": 0
+  },
+  "/etc/pam.d/sudo": {
+    "sha256": "5355ef86ec2f1103fbb9db4f441ec15abdc31383d85774b77849b1fb3bed302e",
+    "mode": 420,
+    "uid": 0,
+    "gid": 0
+  },
+  "/etc/pam.d/sudo-i": {
+    "sha256": "46a50463de89ae075fbcfced2efc1a4c56d45d4cb3d47ea02fbb599eaa2e5392",
+    "mode": 420,
+    "uid": 0,
+    "gid": 0
+  },
+  "/etc/ssh/sshd_config": {
+    "sha256": "39467695cfb3ce5fd49354adbca8dfe991b29ff6865593b54cf37af3c04b03e8",
+    "mode": 420,
+    "uid": 0,
+    "gid": 0
+  },
+  "/opt/fic/db/mutation-journal.json": {
+    "sha256": "f9444b0c85c8299b5daef857f4dab19889a0b1335df9800ba5b9a4f5bfb364d9",
+    "mode": 384,
+    "uid": 0,
+    "gid": 0
+  },
+  "/opt/fic/db/mutation-journal.json.initialized": {
+    "sha256": "0fa7def5f200d53086a7d7fe253e27262fb0cd134abdb3f8d50024969e1da320",
+    "mode": 384,
+    "uid": 0,
+    "gid": 0
+  },
+  "/usr/share/pam-configs/fic-empty-password-hook": {
+    "sha256": "58dca0a91ba5f46a8c999b99e48b36d8de0a80f11fbb6640cc80772abc144afb",
+    "mode": 420,
+    "uid": 0,
+    "gid": 0
+  },
+  "/usr/share/pam-configs/fic-faillock-authfail": {
+    "sha256": "d64202c2762bf258ee15abf0e936a800b144c4da425a1ce4341d90945c19cf44",
+    "mode": 420,
+    "uid": 0,
+    "gid": 0
+  },
+  "/usr/share/pam-configs/fic-faillock-authsucc": {
+    "sha256": "7e108a58fdd858a8305884429223999cc66c2cb67380aa88feb0be3b5afa6169",
+    "mode": 420,
+    "uid": 0,
+    "gid": 0
+  },
+  "/usr/share/pam-configs/fic-faillock-hook-account": {
+    "sha256": "ff5fd3c2f5d98861572bf140fb910a7e20aef83666ae926070811fe2e3233847",
+    "mode": 420,
+    "uid": 0,
+    "gid": 0
+  },
+  "/usr/share/pam-configs/fic-faillock-hook-authfail": {
+    "sha256": "1a8d01856f0d24dbcb239ad994ebcabd57541873f1003315fb5c4b641169372a",
+    "mode": 420,
+    "uid": 0,
+    "gid": 0
+  },
+  "/usr/share/pam-configs/fic-faillock-hook-authsucc": {
+    "sha256": "686e1d8ac934e7db3d975c6962dd6efc58f210e4c8526e7339c57f2df43f2853",
+    "mode": 420,
+    "uid": 0,
+    "gid": 0
+  },
+  "/usr/share/pam-configs/fic-faillock-hook-preauth": {
+    "sha256": "2ad612d96d5f4e87fd18c9335176a77bd16322a62268876b8e8248b5d7742c37",
+    "mode": 420,
+    "uid": 0,
+    "gid": 0
+  },
+  "/usr/share/pam-configs/fic-faillock-notify": {
+    "sha256": "347ca7be997520ff78cf939896f4248b98a20c1c0956c06473241dd1ee13e70e",
+    "mode": 420,
+    "uid": 0,
+    "gid": 0
+  },
+  "/usr/share/pam-configs/fic-faillock-preauth-required": {
+    "sha256": "53c39bac3d102aa2cdcf029d56846f4cb3a4fa8b271ba77980ea534689b57fbe",
+    "mode": 420,
+    "uid": 0,
+    "gid": 0
+  },
+  "/usr/share/pam-configs/fic-incident-access": {
+    "sha256": "4050394f01ff35cf9e35cd9bd009a40554b077f00c9c96541d7b069838c8532d",
+    "mode": 420,
+    "uid": 0,
+    "gid": 0
+  },
+  "/usr/share/pam-configs/fic-mfa-after": {
+    "sha256": "fad9cb1d1ba1179f5d6184e1219d95d34f6b9b72de33de28554f16e06baf9816",
+    "mode": 420,
+    "uid": 0,
+    "gid": 0
+  },
+  "/usr/share/pam-configs/fic-mfa-before": {
+    "sha256": "9c88a79c3fcd59f3c9ef54821b02a0859a3ded9b88c8597daa29351a74cd50de",
+    "mode": 420,
+    "uid": 0,
+    "gid": 0
+  },
+  "/usr/share/pam-configs/fic-mfa-empty-password-guard": {
+    "sha256": "4bc3ea8b7ecf4fe242dc0923468d9ae9414ff4790d60808cb71977c728d983ff",
+    "mode": 420,
+    "uid": 0,
+    "gid": 0
+  },
+  "/usr/share/pam-configs/fic-password-history-hook": {
+    "sha256": "a6329ee4505ced08277ac07c18e1ac5fd72cf90ddb8970d9cde11ebbc0898c18",
+    "mode": 420,
+    "uid": 0,
+    "gid": 0
+  },
+  "/usr/share/pam-configs/fic-password-history-initial-hook": {
+    "sha256": "dfb1fbfb4536a9f6f87a4ae71a3c42ff5c95a47ec03a022a9007e0fb6780f29c",
+    "mode": 420,
+    "uid": 0,
+    "gid": 0
+  },
+  "/usr/share/pam-configs/fic-password-quality-hook": {
+    "sha256": "891d91ec7c4d6fffc4d02d8f19188d799595423b40854b9403e2da67de00c44c",
+    "mode": 420,
+    "uid": 0,
+    "gid": 0
+  },
+  "/usr/share/pam-configs/fic-pwhistory": {
+    "sha256": "aabd66c5081cc815c746e85fde6ea1fefeb596679f018f3e4366cb7d280f7a36",
+    "mode": 420,
+    "uid": 0,
+    "gid": 0
+  },
+  "/usr/share/pam-configs/fic-pwquality": {
+    "sha256": "c2b45e51190538ab92b28d44e61c8edbc534520bbd02655e467a931c247eefe8",
+    "mode": 420,
+    "uid": 0,
+    "gid": 0
+  },
+  "/usr/share/pam-configs/fic-sss-failfast": {
+    "sha256": "5510e513eeaf7110abf8c7e123208d789e3812745048ab95705d47e6bdcf1892",
+    "mode": 420,
+    "uid": 0,
+    "gid": 0
+  },
+  "/usr/share/pam-configs/mkhomedir": {
+    "sha256": "ea2840c7336e177f75943580824fe69a5edff790c30c1c40c286462151e22dfa",
+    "mode": 420,
+    "uid": 0,
+    "gid": 0
+  },
+  "/usr/share/pam-configs/pwquality": {
+    "sha256": "275eba27dc2b2725251e3d799f9447ae377107d5a144868060164d8112a6cf6e",
+    "mode": 420,
+    "uid": 0,
+    "gid": 0
+  },
+  "/usr/share/pam-configs/sss": {
+    "sha256": "dbf60a48be68d50ef39822590f124bae5e6db7dbc962401a8014448d2ac5ed36",
+    "mode": 420,
+    "uid": 0,
+    "gid": 0
+  },
+  "/usr/share/pam-configs/sss-smart-card-optional": {
+    "sha256": "67769a63d15a85a18f9d045ce1407a29b9f852e56583ac5e521342333a62885e",
+    "mode": 420,
+    "uid": 0,
+    "gid": 0
+  },
+  "/usr/share/pam-configs/sss-smart-card-required": {
+    "sha256": "243c2dcb39da0209b1f64ed73ad21f2c463d296cad97f1173f72295d1f83fe97",
+    "mode": 420,
+    "uid": 0,
+    "gid": 0
+  },
+  "/usr/share/pam-configs/unix": {
+    "sha256": "66528ec667294fd2eaa1418ad4372f51e0c9a8fbe628275242276ca070639276",
+    "mode": 420,
+    "uid": 0,
+    "gid": 0
+  },
+  "/var/lib/pam/account": {
+    "sha256": "20d3d34f0d0123d24bef79a5173320e333ed751d93319a1827341e477b30b4d1",
+    "mode": 420,
+    "uid": 0,
+    "gid": 0
+  },
+  "/var/lib/pam/auth": {
+    "sha256": "8fab66cba683dc3f99fe33f2b9c86363c2d327018690618417d07b1d3a8ac6f8",
+    "mode": 420,
+    "uid": 0,
+    "gid": 0
+  },
+  "/var/lib/pam/password": {
+    "sha256": "801dabc5fcbd4415cac78fb35cbf7934a4dfb36a984e0e255e629a5ded164386",
+    "mode": 420,
+    "uid": 0,
+    "gid": 0
+  },
+  "/var/lib/pam/seen": {
+    "sha256": "a5f9ec671a3c00f9f657eb5051cc2cf62c3fb5e98ad7ed05cd59c7e5f75cb131",
+    "mode": 420,
+    "uid": 0,
+    "gid": 0
+  },
+  "/var/lib/pam/session": {
+    "sha256": "4a0e1452e4462ee2c1337989554acb3fe7a2473086870ec5b16e46aceb48e0e1",
+    "mode": 420,
+    "uid": 0,
+    "gid": 0
+  },
+  "/var/lib/pam/session-noninteractive": {
+    "sha256": "4a0e1452e4462ee2c1337989554acb3fe7a2473086870ec5b16e46aceb48e0e1",
+    "mode": 420,
+    "uid": 0,
+    "gid": 0
+  }
+}

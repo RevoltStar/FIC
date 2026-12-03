@@ -1597,9 +1597,12 @@ RollbackExecutorDeps productionRollbackDeps(
     // Debian 13 mandatory system MFA release/absence hooks. The transaction
     // owns the single pam-auth-update generation; the journal record id is
     // the ownership proof required by the disable path.
-    if (platform.id=="debian-13") deps.releaseFaillockMfaGuard=[](std::string& detail) {
+    if (platform.id=="debian-13") deps.releaseFaillockMfaGuard=[platform](std::string& detail) {
         auto* journal=DaemonMutationJournal::instance().tryGet(detail);
-        return journal && fic::identity::pam::checkMfaFaillockCompatibility(*journal,std::nullopt,detail);
+        return journal && fic::identity::pam::checkMfaFaillockCompatibility(*journal,std::nullopt,detail,
+            [platform](const auto& record,auto requested,auto& error) {
+                return fic::identity::pam::proveSystemMfaFaillockCompatibility(platform,record,requested,error);
+            });
     };
     deps.disableMfa = [platform, &executables](std::string& detail, bool& saved, bool& applied) {
         std::string error;

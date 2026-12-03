@@ -228,6 +228,15 @@ contract: disable MFA first, change lockout, then enable MFA again. Reapply of
 the unchanged strategy and ordinary parameter updates remain allowed. The
 identity -> SSH -> PAM lock order is shared with the coordinator. Pending
 SSH ownership is RecoveryRequired rather than authority to change faillock.
+The guard also covers System-only partial DISABLE: a saved DISABLE and a
+released SSH owner do not release an active System owner. Presence/strategy
+changes are refused before journal prepare or physical mutation. Unchanged
+reapply requires Applied System ownership, its existing domain proof, the full
+active topology proof and a match with the actual current faillock strategy.
+Ordinary parameters retain composite verification. After both owners are
+released, normal strategy changes resume. Native regression evidence:
+[System-only faillock guard](native-mfa-d13/system-only-faillock/README.md).
+
 
 Dedicated password-stage pam_sss uses
 `[success=N auth_err=ignore user_unknown=ignore default=die]`: unavailable/error

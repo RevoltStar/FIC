@@ -1,0 +1,10 @@
+{
+  "Id": "54e3b5404aaf23f3b349c2a1f9f71f28666956d555fd5abc69b83ee2c2afd749",
+  "Created": "2026-12-03T08:39:53.70715299Z",
+  "Image": "sha256:a311f1433026ec2de0632205896aad9ef4a804649339347a80920d5bd11d6c5c",
+  "Mounts": [],
+  "host_binds": null,
+  "network": "none",
+  "privileged": true,
+  "userns": ""
+}

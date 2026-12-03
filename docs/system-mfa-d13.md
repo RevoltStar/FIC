@@ -71,6 +71,15 @@ presence/strategy сначала требуется DISABLE MFA; неизмен�
 для structural proof неизменённого lockout reapply при System PAM ownership.
 Старый общий verifier lockout не применяется к изменённому MFA auth graph.
 
+Это ограничение действует и после успешного SSH release/ACK, если release System
+PAM ещё не завершён: DISABLE в конфигурации не отменяет private System owner.
+Смена presence/strategy запрещена до prepareMutation и изменений PAM. Reapply
+разрешается лишь при доказанном Applied ownership, полном structural proof и
+совпадении запрошенной стратегии с фактической topology; обычные параметры
+сохраняют composite verification. После полного release ограничение снимается.
+[Native System-only partial DISABLE regression](native-mfa-d13/system-only-faillock/README.md).
+
+
 SSSD provider errors в dedicated SSH password stage теперь завершаются
 fail-fast без authfail/tally. Это не меняет success jumps, OTP stage или
 stock sss profile. Проверены реальные online LDAP/SSSD и provider outage.

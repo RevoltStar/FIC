@@ -3,6 +3,7 @@
 #include "modules/identity_access/pam/PamProviderManagedLock.h"
 #include "modules/identity_access/pam/PamSystemMfaTopology.h"
 #include "rollback/MutationJournal.h"
+#include "modules/identity_access/pam/PamConfiguration.h"
 #include "rollback/MutationRecord.h"
 
 #include <fic/core/fs/AtomicFileWriter.h>
@@ -311,6 +312,29 @@ bool preflightSystemMfaRelease(const fic::platform::PlatformProfile& platform,
     if (verifySystemMfaReleased(platform, kDefaultProfileDirectory, kDefaultStateDirectory,
                                undo->activationIdentifiers, error)) return true;
     return fail(error, "system MFA release is unprovable: " + state.detail + "; " + error);
+}
+
+bool proveSystemMfaFaillockCompatibility(const fic::platform::PlatformProfile& platform,
+    const MutationRecord& record, std::optional<fic::platform::PamFaillockStrategy> requested,
+    std::string& error) {
+    if (!preflightSystemMfaRelease(platform,record,error)) return false;
+    const auto state=inspectSystemMfa(platform,kDefaultProfileDirectory,kDefaultStateDirectory);
+    if (state.state!=PamSystemMfaState::Present)
+        return fail(error,"active System MFA topology is unproven: "+state.detail);
+    PamConfiguration configuration(platform.pam);
+    PamEffectiveStack stack;
+    if (!configuration.buildEffectiveStack("common-auth",PamManagementGroup::Auth,stack,error)) return false;
+    const auto hasFaillock=[](const auto& self,const auto& entries)->bool {
+        for (const auto& entry:entries)
+            if (entry.rule.module=="pam_faillock.so" || self(self,entry.substack)) return true;
+        return false;
+    };
+    std::optional<fic::platform::PamFaillockStrategy> current;
+    if (hasFaillock(hasFaillock,stack.entries)) {
+        current=detectPamFaillockStrategy(stack,error);
+        if (!current) return false;
+    }
+    return current==requested || fail(error,"requested faillock differs from proven active System MFA topology");
 }
 
 bool applySystemMfa(const fic::platform::PlatformProfile& platform,
