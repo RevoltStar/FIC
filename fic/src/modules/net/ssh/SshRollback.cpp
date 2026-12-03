@@ -412,6 +412,11 @@ SshRollbackResult undoSshManagedPolicyMutation(
 bool acknowledgeSshPolicyDisable(const PolicyRef& policy,const PolicyRegistry& registry,std::string& error) {
     using namespace fic::rollback;
     if(policy.moduleName!="NET"||policy.submoduleName!="SshEdit")return true;
+    // This technical owner is acknowledged only by the unified lifecycle using
+    // IDENTITY_ACCESS authority, never through an obsolete NET status lookup.
+    if(policy.policyName==sshMfaPolicy) {
+        error="technical MFA owner requires the unified disable coordinator";return false;
+    }
     const std::lock_guard<std::mutex> lock(sshResourceMutex());
     auto* journal=DaemonMutationJournal::instance().tryGet(error);if(!journal)return false;
     const auto active=journal->activeRecords(policy);if(active.empty())return true;
@@ -430,10 +435,6 @@ bool acknowledgeSshPolicyDisable(const PolicyRef& policy,const PolicyRegistry& r
     }
     const auto main=fic::platform::makeBuildPlatformProfile().ssh.configPath;
     for(const auto& record:active) {
-        if (policy.policyName == sshMfaPolicy) {
-            if (!fic::ssh::acknowledgeSshMfaDisable(*journal, record, error)) return false;
-            continue;
-        }
         const auto* p=std::get_if<UndoRemoveSshManagedPolicy>(&record.undo.payload);
         if(!p||!sshReleaseAwaitingDisable(*p)||record.status!=MutationStatus::Prepared||
            record.resource!="ssh:"+main.string()+":"+p->directive||!p->transition->publication||!record.error.empty()) {

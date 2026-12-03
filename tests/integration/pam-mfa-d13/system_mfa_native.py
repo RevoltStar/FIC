@@ -25,7 +25,7 @@ PACKAGING = os.environ["FIC_MFA_PACKAGING"]
 EVIDENCE = Path(os.environ.get("FIC_MFA_EVIDENCE", "/evidence"))
 USER = "mfauser"
 EMPTY_USER = "mfaempty"
-PASSWORD = "Native-Mfa-Pass-2026"
+PASSWORD = secrets.token_urlsafe(24)
 STRATEGY = os.environ.get("FIC_MFA_STRATEGY", "preauth_required")
 
 results = []
@@ -34,6 +34,9 @@ SKIPS = []
 
 
 def log(message):
+    for credential in (PASSWORD, os.environ.get("FIC_MFA_SECRET", "")):
+        if credential:
+            message = message.replace(credential, "<redacted>")
     print(message)
     log_lines.append(message)
 
@@ -48,7 +51,7 @@ def run(command, input_text=None, check=False):
     if completed.stderr.strip():
         log("stderr: " + completed.stderr.strip()[:2000])
     if check and completed.returncode != 0:
-        raise RuntimeError(f"command failed ({completed.returncode}): {command}")
+        raise RuntimeError(f"command failed ({completed.returncode}); see sanitized log")
     return completed
 
 

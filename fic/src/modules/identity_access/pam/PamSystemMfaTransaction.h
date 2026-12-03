@@ -14,6 +14,7 @@
 
 namespace fic::rollback {
 class MutationJournal;
+struct MutationRecord;
 }
 
 namespace fic::identity::pam {
@@ -34,6 +35,10 @@ struct PamSystemMfaTransactionOptions {
 // derivative replaces the stock `sss` selection in the same invocation.
 std::vector<std::string> systemMfaEnableArguments(bool sssd);
 std::vector<std::string> systemMfaDisableArguments(bool sssd);
+
+// Read-only ownership/release admission, sharing the backend domain validator.
+bool preflightSystemMfaRelease(const fic::platform::PlatformProfile&,
+    const fic::rollback::MutationRecord&, std::string&);
 
 // Publish the mandatory MFA topology. The journal record is the ownership
 // proof; a failed publication restores the exact pre-mutation snapshot.

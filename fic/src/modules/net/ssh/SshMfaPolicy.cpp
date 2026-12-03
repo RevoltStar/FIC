@@ -9,6 +9,7 @@
 #include "service/ssh/SshVerifiedInputClosure.h"
 
 #include <fic/core/config/ConfigAuthority.h>
+#include <fic/core/config/ConfigFileHandler.h>
 #include <fic/core/integrity/ContentDigest.h>
 #include <fic/core/runtime/FicRuntimePaths.h>
 #include <algorithm>
@@ -38,68 +39,59 @@ std::string digest(const std::string& bytes) {
     return fic::core::ContentDigest::sha256Hex(bytes);
 }
 
-struct ConfiguredMfa {
-    bool enabled = false;
-    std::map<std::string, std::string> ordinary;
-};
-
-ConfiguredMfa configuredMfa(const std::string& path, const AtomicTargetState& generation,
-                            bool hasOwnership = false) {
-    std::string error;
-    FileHandlerOptions options;
-    options.writeOptions.rejectSymlink = true;
-    ConfigFileHandler config(path, "=", options);
-    require(config.loadConfig() && AtomicFileWriter::targetStateMatches(path, generation, &error),
-            "trusted SSH configuration generation lost: " + error);
-    const std::string statusKey = std::string(sshMfaPolicy) + ".status";
-    std::istringstream lines(generation.content);
-    std::string line;
-    unsigned statuses = 0;
-    while (std::getline(lines, line)) {
-        if (line.find('#') != std::string::npos) continue;
-        auto key = line.substr(0, line.find('='));
-        key.erase(std::remove_if(key.begin(), key.end(),
-            [](unsigned char c) { return std::isspace(c); }), key.end());
-        if (key == statusKey) {
-            require(line.find('=') != std::string::npos && ++statuses == 1,
-                    "SSH MFA status declaration is ambiguous or malformed");
-        }
-    }
-    // The installed default is DISABLE. Old NET.conf files may omit the new key.
-    if (!config.isParameterExists(statusKey)) {
-        require(!hasOwnership, "RecoveryRequired: SSH MFA status missing for active ownership");
-        return {};
-    }
+MfaConfiguration captureConfiguration() {
+    MfaConfiguration result;
+    const auto directory = fic::core::FicRuntimePaths::get().configDir;
     fic::core::ConfigAuthorityIdentity authority;
-    require(path == (fic::core::FicRuntimePaths::get().configDir / "NET.conf").string() &&
-            fic::core::productionConfigAuthority(authority, error) &&
-            fic::core::proveConfigDirectory(std::filesystem::path(path).parent_path(), authority, error),
-            "SSH MFA policy configuration is not authoritative: " + error);
-    const auto trusted = fic::core::readSecureFileBounded(path, fic::core::configAuthorityExpectation(authority),
-                                                        fic::core::MAX_WORKING_CONFIG_BYTES);
-    require(trusted.status == fic::core::SecureStateReadStatus::Proven &&
-            AtomicFileWriter::targetStateMatches(path, generation, &error) &&
-            trusted.targetState.identity.inode == generation.identity.inode &&
-            trusted.targetState.identity.device == generation.identity.device &&
-            trusted.content == generation.content, "SSH MFA policy configuration changed or is untrusted");
-    const auto status = config.getValue(statusKey);
-    require(status == "ENABLE" || status == "DISABLE", "invalid SSH MFA policy status");
-    ConfiguredMfa result;
-    result.enabled = status == "ENABLE";
-    if (result.enabled) {
-        for (const auto* id : {"ssh_root_login", "ssh_pubkey_auth", "ssh_use_pam", "ssh_max_auth_tries", "ssh_port"}) {
-            const auto ordinary = config.getValue(std::string(id) + ".status");
-            require(ordinary.empty() || ordinary == "DISABLE" || ordinary == "ENABLE",
-                    std::string("invalid SSH policy status: ") + id);
-            if (ordinary == "ENABLE") result.ordinary.emplace(id, config.getValue(std::string(id) + ".value"));
-        }
-        service::ssh::detail::validatePolicies(result.ordinary, SshActivationIntent::ConfigurationRelease);
-        for (const auto* id : {"ssh_pubkey_auth", "ssh_use_pam"}) {
-            const auto selected = result.ordinary.find(id);
-            require(selected == result.ordinary.end() || selected->second == "yes",
-                    std::string("enabled SSH policy conflicts with required MFA: ") + id);
-        }
+    std::string error;
+    require(fic::core::productionConfigAuthority(authority, error) &&
+            fic::core::proveConfigDirectory(directory, authority, error), error);
+    const auto read = [&](const char* name, std::string& path, AtomicTargetState& state) {
+        path = (directory / name).string();
+        const auto trusted = fic::core::readSecureFileBounded(path,
+            fic::core::configAuthorityExpectation(authority), fic::core::MAX_WORKING_CONFIG_BYTES);
+        require(trusted.status == fic::core::SecureStateReadStatus::Proven,
+                "MFA authoritative configuration is absent or untrusted: " + path);
+        state = trusted.targetState;
+    };
+    read("IDENTITY_ACCESS.conf", result.identityPath, result.identity);
+    read("NET.conf", result.netPath, result.net);
+    // Parse the sole desired-state declaration without normalizing missing/unknown
+    // values to DISABLE. No legacy NET key or migration/adoption path.
+    unsigned statuses = 0;
+    std::istringstream lines(result.identity.content);
+    for (std::string line; std::getline(lines, line);) {
+        line.resize(std::min(line.size(), line.find('#')));
+        const auto equals = line.find('=');
+        if (equals == std::string::npos) continue;
+        auto key = line.substr(0, equals);
+        auto value = line.substr(equals + 1);
+        const auto trim = [](std::string& text) {
+            const auto first = text.find_first_not_of(" \t\r");
+            text = first == std::string::npos ? "" : text.substr(first, text.find_last_not_of(" \t\r") - first + 1);
+        };
+        trim(key); trim(value);
+        if (key != "mfa_required.status") continue;
+        require(++statuses == 1 && (value == "ENABLE" || value == "DISABLE"),
+                "MFA status declaration is ambiguous or invalid");
+        result.enabled = value == "ENABLE";
     }
+    require(statuses == 1, "MFA status declaration is missing");
+    ConfigFileHandler net(result.netPath, "=");
+    require(net.loadConfig() && AtomicFileWriter::targetStateMatches(result.netPath, result.net, &error), error);
+    for (const auto* id : {"ssh_root_login", "ssh_pubkey_auth", "ssh_use_pam", "ssh_max_auth_tries", "ssh_port"}) {
+        const auto status = net.getValue(std::string(id) + ".status");
+        require(status.empty() || status == "DISABLE" || status == "ENABLE",
+                std::string("invalid SSH policy status: ") + id);
+        if (status == "ENABLE") result.ordinary.emplace(id, net.getValue(std::string(id) + ".value"));
+    }
+    service::ssh::detail::validatePolicies(result.ordinary, SshActivationIntent::ConfigurationRelease);
+    if (result.enabled) for (const auto* id : {"ssh_pubkey_auth", "ssh_use_pam"}) {
+        const auto selected = result.ordinary.find(id);
+        require(selected == result.ordinary.end() || selected->second == "yes",
+                std::string("enabled SSH policy conflicts with required MFA: ") + id);
+    }
+    require(mfaConfigurationMatches(result, error), error);
     return result;
 }
 
@@ -162,16 +154,31 @@ SshMfaReference ownedMfaReference(const UndoReleaseSshMfa& owned) {
 
 }
 
+MfaConfiguration captureMfaConfiguration() { return captureConfiguration(); }
+bool mfaConfigurationMatches(const MfaConfiguration& configuration, std::string& error) {
+    return AtomicFileWriter::targetStateMatches(configuration.identityPath, configuration.identity, &error) &&
+           AtomicFileWriter::targetStateMatches(configuration.netPath, configuration.net, &error);
+}
+
 std::optional<fic::service::ssh::SshMfaReference> requiredMfaForOperation(
     const fic::rollback::MutationJournal& journal, const std::string& path,
-    const AtomicTargetState& generation) {
+    const AtomicTargetState& generation,
+    std::optional<AtomicTargetState>* identityGeneration) {
     const auto platform = fic::platform::makeBuildPlatformProfile();
     if (platform.id != "debian-13") return {};
     require(journal.usable(), "SSH MFA policy requires healthy journal");
     const auto active = journal.activeRecords(policy);
-    const auto desired = configuredMfa(path, generation, !active.empty());
-    if (active.empty() && !desired.enabled) return {};
     std::string error;
+    const auto desired = captureMfaConfiguration();
+    require(path == desired.netPath && AtomicFileWriter::targetStateMatches(path, generation, &error),
+            "ordinary SSH configuration generation changed: " + error);
+    if (identityGeneration) {
+        if (*identityGeneration)
+            require(AtomicFileWriter::targetStateMatches(desired.identityPath, **identityGeneration, &error),
+                    "MFA desired generation changed: " + error);
+        else *identityGeneration = desired.identity;
+    }
+    if (active.empty() && !desired.enabled) return {};
     require(journal.proveCurrentSshMfaAuthority(error), "RecoveryRequired: SSH MFA journal is unproven: " + error);
     require(active.size() == 1 && desired.enabled,
             "RecoveryRequired: SSH MFA desired state and journal ownership disagree");
@@ -208,17 +215,11 @@ void proveSshMfaUninstallReleased(const MutationJournal& journal,
                 first.owner == 0 && (first.mode & 0022) == 0, "trusted NET.conf unavailable: " + error);
         generation = std::move(first);
     }
-    configuredMfa(path, *generation);
+    const auto desired = captureMfaConfiguration();
+    require(path == desired.netPath && AtomicFileWriter::targetStateMatches(path, *generation, &error), error);
 }
 
-SshMfaPolicy::SshMfaPolicy() {
-    submoduleName = "SshEdit";
-    policyName = sshMfaPolicy;
-    policyTypeValue = std::make_unique<FixedPolicyTypeValue>("ENABLE");
-}
-
-bool SshMfaPolicy::apply() {
-    const std::lock_guard<std::mutex> lock(sshResourceMutex());
+bool applySshMfa(MutationJournal& ownership, const MfaConfiguration& desired, std::string& diagnostic) {
     MutationId id = 0;
     bool offeredPublication = false;
     MutationJournal* journal = nullptr;
@@ -227,13 +228,13 @@ bool SshMfaPolicy::apply() {
         require(platform.id == "debian-13", "SSH MFA is unsupported on this platform");
         std::string error, path;
         AtomicTargetState generation;
-        require(this->isEnabled() && captureConfigurationVersion(path, generation, error), error);
-        const auto desired = configuredMfa(path, generation);
-        require(desired.enabled, "SSH MFA is no longer enabled in the authoritative configuration");
-        journal = DaemonMutationJournal::instance().tryGet(error);
-        require(journal, error);
+        path = desired.netPath;
+        generation = desired.net;
+        require(desired.enabled && mfaConfigurationMatches(desired, error),
+                "MFA is no longer enabled in the authoritative configuration: " + error);
+        journal = &ownership;
         const auto recheck = [&] {
-            require(AtomicFileWriter::targetStateMatches(path, generation, &error) &&
+            require(mfaConfigurationMatches(desired, error) &&
                     journal->proveCurrentSshMfaAuthority(error),
                     "SSH MFA policy configuration or journal changed: " + error);
         };
@@ -296,7 +297,7 @@ bool SshMfaPolicy::apply() {
             options.beforePublish = [&](const AtomicTargetState& staged, std::string& detail) {
                 offeredPublication = true;
                 return journal->noteSshMfaPamReceipt(id, service, staged, false, detail) &&
-                       AtomicFileWriter::targetStateMatches(path, generation, &detail) &&
+                       mfaConfigurationMatches(desired, detail) &&
                        journal->proveCurrentSshMfaAuthority(detail);
             };
             AtomicWriteResult result;
@@ -324,7 +325,7 @@ bool SshMfaPolicy::apply() {
         recheck();
         const auto written = restoreSshConfigContentIfCurrentState(main, planned, before, error,
             [&](const AtomicTargetState&, std::string& detail) {
-                return AtomicFileWriter::targetStateMatches(path, generation, &detail) &&
+                return mfaConfigurationMatches(desired, detail) &&
                        journal->proveCurrentSshMfaAuthority(detail);
             });
         if (written.installed && written.installedState)
@@ -349,7 +350,7 @@ bool SshMfaPolicy::apply() {
     } catch (const std::exception& failure) {
         std::string error;
         if (id && journal && !offeredPublication && journal->abortSshMfaNoEffect(id, error)) id = 0;
-        log((id ? "RecoveryRequired: " : "") + std::string(failure.what()), logLevel::ERROR);
+        diagnostic = (id ? "RecoveryRequired: " : "") + std::string(failure.what());
         return false;
     }
 }
@@ -412,7 +413,7 @@ void proveNoForeignPamReferences(const fic::platform::PamPlatformConfig& pam) {
     }
 }
 
-void proveReleasedImage(const UndoReleaseSshMfa& owned, const std::string& main) {
+void proveReleasedImage(const UndoReleaseSshMfa& owned, const std::string& main, bool pamAbsent = true) {
     std::string error;
     AtomicTargetState installed;
     require(owned.sshPublication && AtomicFileWriter::captureTargetState(main, installed, &error), error);
@@ -422,7 +423,7 @@ void proveReleasedImage(const UndoReleaseSshMfa& owned, const std::string& main)
             installed.mode == receipt.mode && installed.owner == receipt.owner && installed.group == receipt.group &&
             digest(installed.content) == receipt.sha256,
             "RecoveryRequired: released SSH configuration changed");
-    require(AtomicFileWriter::ensureTargetAbsentDurableIfCurrentState(servicePath, &error) &&
+    if (pamAbsent) require(AtomicFileWriter::ensureTargetAbsentDurableIfCurrentState(servicePath, &error) &&
             AtomicFileWriter::ensureTargetAbsentDurableIfCurrentState(slotPath, &error), error);
 }
 
@@ -443,7 +444,11 @@ SshRollbackResult releaseSshMfa(MutationJournal& journal, const SshMfaReleaseInt
             return !uninstall || (intent.uninstallFence && intent.uninstallFence(detail));
         };
         require(proveFence(error), "SSH MFA uninstall fence unavailable: " + error);
-        configuredMfa(intent.path, intent.generation, !active.empty());
+        const auto desired = captureMfaConfiguration();
+        require(intent.path == desired.netPath &&
+                AtomicFileWriter::targetStateMatches(intent.path, intent.generation, &error), error);
+        require(uninstall || intent.previewOnly || !desired.enabled,
+                "SSH MFA release requires durable unified DISABLE");
         require(sshConfig.loadConfig() && sshConfig.loadSnapshot(), "SSH main configuration unavailable");
         if (active.empty()) {
             require(planSshMfaManagedBlock(sshConfig.lines(), false, false, error), error);
@@ -459,7 +464,7 @@ SshRollbackResult releaseSshMfa(MutationJournal& journal, const SshMfaReleaseInt
         require(owned && record.error.empty(), "SSH MFA journal provenance unavailable");
         require(journal.proveCurrentSshMfaAuthority(error), "RecoveryRequired: SSH MFA journal is unproven: " + error);
         const auto recheck = [&] {
-            require(proveFence(error) &&
+            require(proveFence(error) && mfaConfigurationMatches(desired, error) &&
                     AtomicFileWriter::targetStateMatches(intent.path, intent.generation, &error),
                     "SSH MFA release authority changed: " + error);
             require(journal.proveCurrentSshMfaAuthority(error), "SSH MFA journal is unproven: " + error);
@@ -479,9 +484,22 @@ SshRollbackResult releaseSshMfa(MutationJournal& journal, const SshMfaReleaseInt
                         "unproven surviving SSH block: " + block.name);
                 survivingPolicies.emplace(block.name, joinSshArguments(parsed.directive.arguments));
             }
-            if (owned->phase == SshMfaPhase::SshReleased) {
+        }
+        if (owned->phase == SshMfaPhase::SshReleased) {
                 pending = true;
-                proveReleasedImage(*owned, main);
+                proveReleasedImage(*owned, main, false);
+                const auto checkRemaining = [&](const char* path, const SshMfaPamFile& file, bool remove) {
+                    if (std::filesystem::exists(path)) {
+                        const auto state = proveOwnedPam(path, file);
+                        if (remove) {
+                            AtomicRemoveResult removed;
+                            require(AtomicFileWriter::removeIfCurrentState(path, state, &error, &removed) &&
+                                    removed.removed && removed.durabilityConfirmed, error);
+                        }
+                    } else require(AtomicFileWriter::ensureTargetAbsentDurableIfCurrentState(path, &error), error);
+                };
+                checkRemaining(servicePath, owned->service, false);
+                checkRemaining(slotPath, owned->authSlot, false);
                 auto source = Adapter::captureReference(survivingPolicies, owned->targetSshSha256,
                                                                SshActivationIntent::ConfigurationRelease);
                 const auto admission = Adapter::admitMfaPlan(source);
@@ -490,17 +508,20 @@ SshRollbackResult releaseSshMfa(MutationJournal& journal, const SshMfaReleaseInt
                 proveSshChildrenDrained(admission.service);
                 proveNoForeignPamReferences(platform.pam);
                 recheck();
+                if (intent.previewOnly) { result.ok = true; return result; }
                 const auto activated = Adapter::releaseConfiguration(source, admission);
                 require(activated.success(), activated.diagnostic);
                 proveSshChildrenDrained(activated.runtimeEvidence);
                 recheck();
                 proveNoForeignPamReferences(platform.pam);
+                checkRemaining(servicePath, owned->service, true);
+                checkRemaining(slotPath, owned->authSlot, true);
                 proveReleasedImage(*owned, main);
-                require(journal.commitSshMfaUninstallRelease(record.id, error), error);
+                require(intent.previewOnly || (uninstall ? journal.commitSshMfaUninstallRelease(record.id, error)
+                    : journal.finishSshMfaRelease(record.id, error)), error);
                 result.ok = true;
                 result.message = "verified SSH MFA package release acknowledged";
                 return result;
-            }
         }
         if (!uninstall && owned->phase == SshMfaPhase::AwaitingDisable) {
             proveReleasedImage(*owned, main);
@@ -529,6 +550,10 @@ SshRollbackResult releaseSshMfa(MutationJournal& journal, const SshMfaReleaseInt
         auto fresh = Adapter::captureReference(survivingPolicies, digest(before.content),
             SshActivationIntent::ConfigurationRelease, &mfa);
         require(Adapter::sameInputGeneration(baseline, fresh, false), "SSH MFA release sources changed before publication");
+        if (intent.previewOnly) {
+            result.ok = true;
+            return result;
+        }
         require(journal.beginSshMfaRelease(record.id, digest(before.content), digest(planned), error), error);
         pending = true;
         const auto written = restoreSshConfigContentIfCurrentState(main, planned, before, error,
@@ -593,8 +618,24 @@ SshRollbackResult releaseSshMfa(MutationJournal& journal, const SshMfaReleaseInt
     return result;
 }
 
+bool proveSshMfaReleased(MutationJournal& journal, std::string& error) {
+    try {
+        require(journal.proveCurrentSshMfaAuthority(error), error);
+        SshConfigFileHandler config(fic::platform::makeBuildPlatformProfile().ssh.configPath.string());
+        require(config.loadConfig() && planSshMfaManagedBlock(config.lines(), false, false, error), error);
+        for (const auto* path : {servicePath, slotPath})
+            require(AtomicFileWriter::ensureTargetAbsentDurableIfCurrentState(path, &error), error);
+        return true;
+    } catch (const std::exception& failure) { error = failure.what(); return false; }
+}
+
 bool acknowledgeSshMfaDisable(MutationJournal& journal, const MutationRecord& record, std::string& error) {
     try {
+        const auto configuration = captureMfaConfiguration();
+        std::string durable;
+        require(!configuration.enabled && mfaConfigurationMatches(configuration, durable) &&
+                AtomicFileWriter::ensureTargetDurableIfCurrentState(configuration.identityPath, configuration.identity, &durable),
+                "durable unified DISABLE is unproven: " + durable);
         const auto* owned = std::get_if<UndoReleaseSshMfa>(&record.undo.payload);
         require(owned && owned->phase == SshMfaPhase::AwaitingDisable, "SSH MFA release has no acknowledgement proof");
         require(journal.proveCurrentSshMfaAuthority(error), "SSH MFA journal is unproven: " + error);

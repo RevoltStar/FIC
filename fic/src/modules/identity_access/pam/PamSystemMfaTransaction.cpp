@@ -297,6 +297,22 @@ std::vector<std::string> systemMfaDisableArguments(bool sssd) {
 }
 
 
+bool preflightSystemMfaRelease(const fic::platform::PlatformProfile& platform,
+    const MutationRecord& record, std::string& error) {
+    const auto* undo = std::get_if<UndoDisablePamCapability>(&record.undo.payload);
+    const bool sssd = undo && std::find(undo->activationIdentifiers.begin(),
+        undo->activationIdentifiers.end(), systemMfaSssdProfile) != undo->activationIdentifiers.end();
+    if (!recordMatchesDomain(record, sssd, error)) return false;
+    const auto state = inspectSystemMfa(platform, kDefaultProfileDirectory, kDefaultStateDirectory);
+    if (state.state == PamSystemMfaState::Present) return state.sssdDerivative == sssd ||
+        fail(error, "system MFA journal domain differs from the active provider");
+    if (sssd && state.mfaSelectionCount == 0 && !state.sssdDerivative &&
+        state.state != PamSystemMfaState::Unprovable) return true;
+    if (verifySystemMfaReleased(platform, kDefaultProfileDirectory, kDefaultStateDirectory,
+                               undo->activationIdentifiers, error)) return true;
+    return fail(error, "system MFA release is unprovable: " + state.detail + "; " + error);
+}
+
 bool applySystemMfa(const fic::platform::PlatformProfile& platform,
                     const fic::platform::PlatformExecutableResolver& executables,
                     MutationJournal& journal, PamSystemMfaTransactionOptions options,

@@ -3,9 +3,9 @@
 > **Status (2026-12-02)**: the authoritative PAM-core status, transaction,
 > compensation, rollback, faillock proof and native Debian 13 results are in
 > [`system-mfa-d13.md`](system-mfa-d13.md). `IDENTITY_ACCESS/PAM/mfa_required`
-> is **not registered** in the production policy registry yet: SSH integration,
-> privileged unlock bridge, grace window and alternative-route control are not
-> implemented, so user-facing activation is intentionally unavailable.
+> is **not registered** in the production policy registry yet. SSH integration
+> is implemented internally; privileged unlock bridge, Grace B and remaining
+> alternative-route control still block user-facing activation.
 
 > **Production system-wide MFA (`mfa_required`)**: the current implemented
 > contract, its verified PAM topology, publication unit, SSSD derivative and
@@ -225,44 +225,45 @@ PAM module directory. First-activation preflight can validate the rendered
 file is published. It uses the trusted stock `sshd` PAM service as the
 source of the inherited account, password and session routes.
 
-### Production SSH policy
+### Unified internal MFA lifecycle
 
-`NET/SshEdit/ssh_mfa_required` is registered on Debian 13 and starts in
-`DISABLE`. Its enabled status comes from the trusted working `NET.conf`.
-Apply requires an active stock `ssh.service` admitted by the verified
-adapter and the PAM modules and identity sources listed above. Provision
-`libpam-google-authenticator` and the root-private TOTP store before
-enabling the policy. Users without an approved registration lose access
-to new SSH sessions when MFA is active. FIC does not install prerequisites
-or enroll users.
+The sole desired-state authority is `IDENTITY_ACCESS/PAM/mfa_required` in the
+trusted `IDENTITY_ACCESS.conf`. It remains **unregistered** until privileged
+unlock, Grace B and alternative-route gates are complete. There is no separate
+user SSH MFA policy, NET status, migration or dual-read. `NET.conf` remains the
+source of ordinary SSH settings. The historical SSH journal owner identity is
+retained only as an internal backend identity.
 
-Use the normal `fic-cli policy enable NET ssh_mfa_required` and
-`fic-cli policy apply NET ssh_mfa_required` operations. The first apply
-proves the complete target and prepares the journal before writing. It
-installs the dedicated auth slot and service in that order, then updates
-`sshd_config` and activates the verified runtime.
+`PamMfaCoordinator` drives the existing SSH transaction and the existing system
+PAM transaction. Enable runs SSH first, System PAM second, then captures a fresh
+SSH input closure and repeats verified runtime proof. System PAM publication
+changes common-auth, so the first SSH snapshot cannot be reused. Dedicated SSH
+auth replaces common-auth; inherited account/session routes stay intact. The
+stage selector and exact PAM topology prevent a second TOTP prompt.
 
-Explicit `fic-cli policy disable NET ssh_mfa_required` requires the
-controlled SSH listener and its authentication children to be drained
-of existing sessions. It verifies the active configuration after removing
-the owned SSH blocks and then conditionally removes the two owned PAM
-files. Other SSH policy blocks survive. The journal finalizes release
-after a durable DISABLE and registry reload.
+Disable performs read-only ownership/release preflight, durably saves unified
+DISABLE with CAS, releases SSH, proves physical absence and acknowledges its
+AwaitingDisable record, then releases system PAM via RollbackExecutor. Save
+failure never releases a backend. SSH release or ACK failure preserves its
+journal and stops before PAM release. A subsequent DISABLE continues the saved
+intent even if the status is already DISABLE. No cross-backend compensation
+removes successful protection while ENABLE remains desired.
 
-Package upgrade keeps the desired status, dedicated PAM files and journal
-ownership. The new daemon confirms the existing MFA contract through normal
-startup apply. Fresh installation ships the selector with MFA disabled and
-creates dedicated PAM files only when the policy applies.
+The adapter, managed renderer, two journal payloads and local compensation stay
+specialized. No third journal record or new universal transaction engine exists.
+Unknown ownership and unresolved publication refuse mutation; they are not
+adopted or silently cleared. Ordinary SSH policies consult the same current
+unified obligation and retain SshMfaReference through apply/release. There is no
+registry dependency on the not-yet-registered public policy.
 
-Standard package remove can release active MFA directly. Close SSH sessions
-and drain authentication children first. The release requires a supported
-active `ssh.service` and an administrative route that survives the package
-operation. Package removal releases MFA before ordinary SSH ownership and
-the PAM/SSSD inputs it depends on. It preserves policy selections and TOTP
-registrations. Reinstall applies the preserved `ENABLE` through startup
-apply when the prerequisites are available. Purge also preserves administrator
-TOTP registrations. See the [package lifecycle](package-lifecycle.md#debian-13-ssh-mfa).
+Lock order for composite operations is identity configuration mutex, SSH resource
+mutex, then the existing interprocess PAM provider domain. Nested PAM backend
+calls retain the same domain; an in-process recursive guard also excludes other
+threads. Both authoritative config generations are pinned until final proof.
 
-An interrupted publication or mismatched ownership can require manual
-recovery. The daemon retains journal receipts. A changed PAM file or a
-manually saved DISABLE cannot establish release.
+Package uninstall is separate from administrative DISABLE: fixed internal SSH
+and system MFA release nodes exist even without public policy registrations.
+SSH detaches before system MFA, ordinary SSH owners and its PAM/SSSD inputs;
+system MFA releases before shared providers. Port remains last among ordinary
+SSH owners. UNINSTALLING, writer and physical-absence fences remain required;
+policy selections are preserved. No legacy installation conversion is supported.

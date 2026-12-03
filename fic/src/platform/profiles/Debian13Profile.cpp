@@ -131,12 +131,6 @@ PlatformProfile makeBuildPlatformProfile() {
         {"su", "pam_rootok.so",
          PamTrustedAuthenticationBypassReason::AlreadyPrivilegedCaller},
         {"su-l", "pam_rootok.so",
-         PamTrustedAuthenticationBypassReason::AlreadyPrivilegedCaller},
-        // chfn/chsh are setuid tools with the same pam_rootok exemption for an
-        // already privileged caller (research setuid probe, 6/6).
-        {"chfn", "pam_rootok.so",
-         PamTrustedAuthenticationBypassReason::AlreadyPrivilegedCaller},
-        {"chsh", "pam_rootok.so",
          PamTrustedAuthenticationBypassReason::AlreadyPrivilegedCaller}
     };
     profile.pam.trustedAuthenticationExclusions = {

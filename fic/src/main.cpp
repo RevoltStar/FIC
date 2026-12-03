@@ -52,6 +52,7 @@
 #include "daemon/UninstallRollback.h"
 #include "modules/net/ssh/SshRollback.h"
 #include "modules/net/ssh/SshMfaPolicy.h"
+#include "modules/identity_access/pam/PamMfaCoordinator.h"
 #include "daemon/PackageWritersQuiescence.h"
 #include <fic/core/process/ExclusivePidLock.h>
 #include "daemon/MaintenanceAdmission.h"
@@ -1057,7 +1058,7 @@ json handle_request(json request,
         if (command == "disable_policy") {
             fic::daemon::PolicyMutationResult mutation = disable(
                 policyRegistry, platform, executables, module, policy);
-            if (mutation.ok) {
+            if (mutation.ok || mutation.saved.value_or(false)) {
                 const auto reloadError = reloadRegistryAndGlobalConfig();
                 if (recoveryStatusMutation) return recoveryMutationResponse(reloadError);
                 if (reloadError) {
@@ -1497,9 +1498,10 @@ std::string handle_client_packet(
             if (!peer.available || peer.uid != 0)
                 return finish(fic::ipc::make_error_response("prepare-uninstall requires root"));
             if (platform.id == "debian-13" && lifecycle.state == fic::core::PackageState::Installed) {
-                const auto* journal = fic::rollback::DaemonMutationJournal::instance().tryGet(error);
+                auto* journal = fic::rollback::DaemonMutationJournal::instance().tryGet(error);
                 if (!journal) return finish(fic::ipc::make_error_response(error));
-                if (!fic::ssh::proveSshMfaPrepareUninstall(*journal,error))
+                if (!fic::ssh::proveSshMfaPrepareUninstall(*journal,error) ||
+                    !fic::identity::pam::preflightMfaUninstall(platform,*journal,error))
                     return finish(fic::ipc::make_error_response(error));
             }
             // Drain trust-sync under its existing resource lock. Once the state

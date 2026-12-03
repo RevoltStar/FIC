@@ -1,0 +1,173 @@
+#include "modules/identity_access/pam/PamMfaCoordinator.h"
+#include "modules/identity_access/IdentityAccessPolicy.h"
+#include "modules/identity_access/pam/PamProviderManagedLock.h"
+#include "modules/identity_access/pam/PamSystemMfaTopology.h"
+#include "modules/identity_access/pam/PamSystemMfaTransaction.h"
+#include "modules/net/ssh/SshMfaPolicy.h"
+#include "modules/net/ssh/SshResourceLock.h"
+#include "rollback/RollbackExecutor.h"
+#include <fic/core/config/ModuleConfigFileHandler.h>
+#include <stdexcept>
+
+namespace fic::identity::pam {
+#ifdef FIC_ACTIVATOR_TESTING
+static std::function<bool(const char*,std::string&)> testStepHook;
+void setMfaCoordinatorStepHookForTests(std::function<bool(const char*,std::string&)> hook) { testStepHook=std::move(hook); }
+#endif
+namespace {
+MfaLifecycleOperations::Step nativeStep(const char* name, MfaLifecycleOperations::Step step) {
+    return [name,step=std::move(step)](std::string& error) {
+#ifdef FIC_ACTIVATOR_TESTING
+        if (testStepHook && !testStepHook(name,error)) return false;
+#else
+        (void)name;
+#endif
+        return step(error);
+    };
+}
+} // namespace
+namespace {
+using namespace fic::rollback;
+using Result = MfaLifecycleResult;
+const PolicyRef pamOwner{"IDENTITY_ACCESS", "PAM", systemMfaPolicy};
+const PolicyRef sshOwner{"NET", "SshEdit", sshMfaPolicy};
+
+struct Locks {
+    std::unique_lock<std::mutex> identity{IdentityAccessPolicy::configurationMutex()};
+    std::unique_lock<std::mutex> ssh{sshResourceMutex()};
+    PamProviderManagedLock::Handle pam;
+    explicit Locks(std::string& error) {
+        if (!PamProviderManagedLock::acquire(pam, error)) throw std::runtime_error(error);
+    }
+};
+
+bool provePamOwnership(const fic::platform::PlatformProfile& platform, MutationJournal& journal,
+                       std::string& error) {
+    if (!journal.proveCurrentSshMfaAuthority(error)) return false;
+    const auto records = journal.activeRecords(pamOwner);
+    const auto state = inspectSystemMfa(platform, "/usr/share/pam-configs", "/var/lib/pam");
+    if (state.state == PamSystemMfaState::Unprovable) { error = state.detail; return false; }
+    if (records.empty()) {
+        if (state.state == PamSystemMfaState::Absent) return true;
+        error = "System MFA has no journal ownership"; return false;
+    }
+    if (records.size() != 1) { error = "System MFA ownership is ambiguous"; return false; }
+    return preflightSystemMfaRelease(platform, records.front(), error);
+}
+fic::ssh::SshMfaReleaseIntent releaseIntent(const fic::ssh::MfaConfiguration& configuration) {
+    fic::ssh::SshMfaReleaseIntent intent;
+    intent.path = configuration.netPath; intent.generation = configuration.net;
+    intent.survivingPolicies = configuration.ordinary;
+    return intent;
+}
+Result failure(const std::exception& exception) {
+    Result result; result.detail = exception.what(); result.applied = false; return result;
+}
+}
+
+Result applyMfa(const fic::platform::PlatformProfile& platform,
+                const fic::platform::PlatformExecutableResolver& executables, MutationJournal& journal) {
+    try {
+        if (platform.id != "debian-13") throw std::runtime_error("MFA coordinator is Debian 13 only");
+        std::string error; Locks locks(error);
+        const auto configuration = fic::ssh::captureMfaConfiguration();
+        if (!configuration.enabled) throw std::runtime_error("MFA requires authoritative ENABLE");
+        MfaLifecycleOperations operations;
+        operations.checkAuthority = [&](auto& detail) { return fic::ssh::mfaConfigurationMatches(configuration, detail); };
+        operations.ensureSsh = [&](auto& detail) { return fic::ssh::applySshMfa(journal, configuration, detail); };
+        operations.ensurePam = [&](auto& detail) { return applySystemMfa(platform, executables, journal, {}, detail); };
+        operations.verifyPam = [&](auto& detail) { return verifyDebian13SystemMfa(platform, "/usr/share/pam-configs", "/var/lib/pam", detail); };
+        operations.verifySsh = operations.ensureSsh; // existing-owned path: fresh proof, no configuration publication
+        operations.ensureSsh=nativeStep("ssh",operations.ensureSsh);
+        operations.ensurePam=nativeStep("pam",operations.ensurePam);
+        operations.verifySsh=nativeStep("final-ssh",operations.verifySsh);
+        return runMfaEnable(operations);
+    } catch (const std::exception& exception) { return failure(exception); }
+}
+
+Result disableMfa(const fic::platform::PlatformProfile& platform,
+                  const fic::platform::PlatformExecutableResolver& executables, MutationJournal& journal) {
+    bool disableInstalled = false;
+    try {
+        if (platform.id != "debian-13") throw std::runtime_error("MFA coordinator is Debian 13 only");
+        std::string error; Locks locks(error);
+        auto configuration = fic::ssh::captureMfaConfiguration();
+        MfaLifecycleOperations operations;
+        operations.checkAuthority = [&](auto& detail) { return fic::ssh::mfaConfigurationMatches(configuration, detail); };
+        operations.prepareRelease = [&](auto& detail) {
+            if (!provePamOwnership(platform, journal, detail)) return false;
+            auto intent = releaseIntent(configuration); intent.previewOnly = true;
+            const auto result = fic::ssh::releaseSshMfa(journal, intent);
+            detail = result.message; return result.ok || result.nothingToDo;
+        };
+        operations.saveDisable = [&](auto& detail) {
+            if (configuration.enabled) {
+                FileHandlerOptions options;
+                options.writeOptions.createIfMissing = false;
+                options.writeOptions.rejectSymlink = true;
+                options.writeOptions.expectedTargetState = configuration.identity;
+                ModuleConfigFileHandler config("IDENTITY_ACCESS", options);
+                if (!config.loadConfig() || !config.hasPolicyStatus(systemMfaPolicy) ||
+                    config.getPolicyStatus(systemMfaPolicy) != "ENABLE" ||
+                    !fic::ssh::mfaConfigurationMatches(configuration, detail) ||
+                    !config.disablePolicy(systemMfaPolicy)) {
+                    detail = "authoritative MFA configuration load/plan failed"; return false;
+                }
+                AtomicWriteResult written;
+                const bool published = AtomicFileWriter::writeWithResult(
+                    configuration.identityPath, config.pendingContent(), options.writeOptions, &detail, &written);
+                disableInstalled = written.installed;
+                if (!published || !written.installed || !written.durabilityConfirmed || !written.installedTargetState) return false;
+                // Pin the writer-issued identity, never adopt a fresh capture of
+                // a possibly substituted file after the save.
+                configuration.identity = *written.installedTargetState;
+                configuration.enabled = false;
+                if (!fic::ssh::mfaConfigurationMatches(configuration, detail)) return false;
+            }
+            return !configuration.enabled && AtomicFileWriter::ensureTargetDurableIfCurrentState(
+                configuration.identityPath, configuration.identity, &detail);
+        };
+        operations.releaseSsh = [&](auto& detail) {
+            const auto result = fic::ssh::releaseSshMfa(journal, releaseIntent(configuration));
+            detail = result.message;
+            return (result.ok || result.nothingToDo) && fic::ssh::proveSshMfaReleased(journal, detail);
+        };
+        operations.acknowledgeSsh = [&](auto& detail) {
+            const auto records = journal.activeRecords(sshOwner);
+            if (records.empty()) return fic::ssh::proveSshMfaReleased(journal, detail);
+            return records.size() == 1 && fic::ssh::acknowledgeSshMfaDisable(journal, records.front(), detail);
+        };
+        operations.releasePam = [&](auto& detail) {
+            const auto deps = productionRollbackDeps(platform, executables);
+            const auto report = rollbackPolicyBeforeDisable(pamOwner, {}, deps);
+            detail = report.message;
+            return report.rollbackCompleted() && verifyDebian13SystemMfaAbsent(
+                platform, "/usr/share/pam-configs", "/var/lib/pam", detail);
+        };
+        operations.saveDisable=nativeStep("save",operations.saveDisable);
+        operations.releaseSsh=nativeStep("release-ssh",operations.releaseSsh);
+        operations.acknowledgeSsh=nativeStep("ack",operations.acknowledgeSsh);
+        operations.releasePam=nativeStep("release-pam",operations.releasePam);
+        auto result = runMfaDisable(operations);
+        result.saved = result.saved || disableInstalled;
+        return result;
+    } catch (const std::exception& exception) {
+        auto result = failure(exception); result.saved = disableInstalled; return result;
+    }
+}
+
+bool preflightMfaUninstall(const fic::platform::PlatformProfile& platform, MutationJournal& journal, std::string& error) {
+    try {
+        Locks locks(error);
+        if (!journal.proveCurrentSshMfaAuthority(error) || !provePamOwnership(platform, journal, error)) return false;
+        if (journal.activeRecords(sshOwner).empty()) return true; // final no-owner artifact inspection is mandatory in RollbackExecutor
+        const auto configuration = fic::ssh::captureMfaConfiguration();
+        auto intent = releaseIntent(configuration);
+        intent.previewOnly = true; intent.context = SshReleaseContext::Uninstall;
+        // Preflight only: outer daemon proves the real uninstall fence before mutation.
+        intent.uninstallFence = [](auto&) { return true; };
+        const auto result = fic::ssh::releaseSshMfa(journal, intent);
+        error = result.message; return result.ok || result.nothingToDo;
+    } catch (const std::exception& exception) { error = exception.what(); return false; }
+}
+}

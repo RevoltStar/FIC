@@ -64,3 +64,13 @@ target_compile_definitions(ssh_verified_activation_tests PRIVATE FIC_ACTIVATOR_T
 target_include_directories(ssh_verified_activation_tests PRIVATE ${FIC_ROOT}/fic/src)
 target_link_libraries(ssh_verified_activation_tests PRIVATE fic-core fic-platform PkgConfig::OPENSSH_SYSTEMD)
 add_test(NAME ssh_verified_activation_tests COMMAND ssh_verified_activation_tests)
+
+target_sources(openssh_native_driver PRIVATE ${FIC_ROOT}/fic/src/daemon/DaemonInstanceLock.cpp)
+# Current shared rollback dispatcher also owns suppression and ALT groups.
+# Link the production routes even though this fixture exercises Debian only.
+target_sources(openssh_native_driver PRIVATE
+    ${FIC_ROOT}/fic/src/modules/identity_access/pam/PamNopasswdloginTransaction.cpp
+    ${FIC_ROOT}/fic/src/modules/identity_access/pam/PamNopasswdloginFragment.cpp
+    ${FIC_ROOT}/fic/src/modules/identity_access/alt_groups/AltGroupTransaction.cpp)
+target_sources(openssh_native_driver PRIVATE
+    ${FIC_ROOT}/fic/src/modules/identity_access/pam/PamNopasswdloginPackageProof.cpp)

@@ -772,7 +772,7 @@ checks as the SSH files. The production caller supplies the obligation
 and establishes ownership before deriving the references.
 
 The Debian 13 daemon captures the MFA obligation from the trusted
-`NET.conf` generation and checks the corresponding journal ownership.
+`IDENTITY_ACCESS.conf` MFA generation and checks the corresponding technical journal ownership. Ordinary SSH settings still come from a separately pinned `NET.conf` generation.
 The requirement flows through ordinary and periodic apply, Port graph
 publication, ordinary rollback and release. Runtime re-verification for
 MFA accounts for starts in the adapter's bounded systemd restart budget.

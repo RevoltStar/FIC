@@ -90,12 +90,22 @@ methods, target incident PAM decisions, pinned input drift and a
 stopped service. The separate runtime logs include the verified
 generation and reference digest without credentials.
 
-Set `FIC_D13_SSH_CUTOVER_PRODUCTION=1` with DEBs built from D13-3C to
-exercise the same listener through the production daemon and `fic-cli`.
-This gate covers policy registration, independent SSH policies, daemon
-restart, ownership drift, guarded uninstall admission and explicit
-release. The local account run also waits for a scheduled periodic
-apply. The LDAP/SSSD run pins all three stock host-key pairs.
+For the combined production backends, use the same command with
+`FIC_D13_MFA_PACKAGE_LIFECYCLE=unified`. The public MFA policies remain
+unregistered: the guarded native driver invokes the internal coordinator
+under the daemon lock while the daemon is stopped. Ordinary SSH policies
+are exercised through the real daemon and CLI. This scenario checks actual
+SSH password/key plus TOTP, single-factor refusal, prompt count, local PAM,
+partial apply/release and ACK retries, repeated DISABLE, and real package
+removal with both hidden owners. Passwords and TOTP seeds stay in the
+container; exported `unified-results.json` contains sanitized outcomes and
+owner IDs/phases only.
+
+The former standalone public SSH policy scenario is removed. Reproduction
+and current evidence are in
+[the unified gate report](../../../docs/native-mfa-d13/unified/README.md).
+The separate SSSD topology gate uses `system_mfa_native.py` with
+`FIC_MFA_SCENARIO=sssd`; it does not claim a combined LDAP/SSH login.
 
 To exercise tally accounting and lockout with the existing owned PAM
 slots, omit the cutover driver and set `FIC_D13_SSH_FAILLOCK` to

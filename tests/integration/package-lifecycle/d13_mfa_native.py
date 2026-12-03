@@ -332,8 +332,8 @@ def exercise_minimal_package():
     foreign = pam / "mfa-lifecycle-foreign"
     for emergency in (None, "IGNORE_ERROR", "SKIP"):
         run("dpkg", "-i", *archives, timeout=180)
-        assert "ssh_mfa_required.status=DISABLE" in config.read_text()
-        run(cli, "policy", "isdisable", "NET", "ssh_mfa_required")
+        assert "ssh_mfa_required.status" not in config.read_text()
+        run(cli, "policy", "enable", "NET", "ssh_mfa_required", expected=False)
         assert not any(installed(package) for package in optional)
         assert not Path("/etc/ssh/sshd_config").exists()
         assert not (pam / "fic-sshd-mfa").exists() and not (pam / "fic-mfa-ssh-auth").exists()
@@ -364,6 +364,7 @@ def main():
     run("mount", "-o", "remount,bind,ro", "/sys")
     assert os.statvfs("/sys").f_flag & os.ST_RDONLY
     scenario = os.environ.get("FIC_D13_MFA_PACKAGE_LIFECYCLE")
+    assert scenario in (None, "", "minimal", "unified"), "unsupported native scenario"
     if scenario == "minimal":
         exercise_minimal_package()
         return
@@ -372,7 +373,7 @@ def main():
     run("gcc", "-Wall", "-Wextra", "-Werror", "-shared", "-fPIC", "/var/tmp/ssh_observer.c",
         "-ldl", "-lpam", "-o", "/var/tmp/d13-ssh-observer.so")
     module_dir = next(Path("/usr/lib").glob("*/security/pam_google_authenticator.so")).parent
-    if scenario != "active":
+    if scenario != "unified":
         run("install", "-m", "0644", "/var/tmp/pam_fic_ssh_stage.so", module_dir)
     Path("/run/sshd").mkdir(exist_ok=True)
     run("ssh-keygen", "-A")
@@ -382,7 +383,7 @@ def main():
     run("dpkg", "-i", *(str(next(packages.glob(name + "_*.deb")))
                        for name in ("fic-dick", "fic", "fic-cli")), timeout=180)
     cutover = os.environ.get("FIC_D13_SSH_CUTOVER")
-    if cutover and scenario != "active":
+    if cutover and scenario != "unified":
         run("install", "-m", "0644", "/var/tmp/pam_fic_access-cutover.so", module_dir / "pam_fic_access.so")
     assert not slot.exists() and not Path("/usr/share/pam-configs/fic-mfa-hook").exists()
     run("pam-auth-update", "--disable", "sss")
@@ -399,6 +400,10 @@ def main():
     store.mkdir(mode=0o700)
     key, registration = prepare_secret(user)
     empty_key, _ = prepare_secret(empty)
+    if scenario == "unified":
+        from unified_cases import exercise_unified
+        exercise_unified(run, user, password, lambda: totp(key), lambda: wrong_totp(key), authenticate)
+        return
     (Path("/usr/share/pam-configs") / "fic-mfa-hook").write_text(run(proof, "profile").stdout)
     neutral = run(proof, "neutral").stdout
     required = run(proof, "required").stdout
@@ -430,12 +435,6 @@ def main():
     for name in (lockout, deny_empty):
         policy("enable", name)
         policy("apply", name)
-    if scenario == "active":
-        # Drop the D13-2 research-only PAM fixture before exercising the
-        # production package detach proofs.
-        run("pam-auth-update", "--remove", "fic-mfa-hook")
-        (Path("/usr/share/pam-configs") / "fic-mfa-hook").unlink()
-        slot.unlink()
     if cutover == "sssd":
         run_sssd_fixture(nss_file)
         return

@@ -1,0 +1,110 @@
+PASS: enrollment matrix
+PASS: system MFA release routing
+PASS: DE joint owner release
+PASS: DM joint release and enrollment
+PASS: FSTAB non-reverting lifecycle
+PASS: passwdqc contextual enrollment
+PASS: USER_CREATION executor ownership release
+PASS: USER_CREATION Prepared previous-side rollback retry
+PASS: USER_CREATION Prepared target-side rollback retry
+PASS: USER_CREATION Prepared third-state conflict
+PASS: USER_CREATION crash after rollback normalization
+PASS: contextual managed provider enrollment
+PASS: nopasswdlogin executor release
+PASS: nopasswdlogin executor release durability
+PASS: PAM ownership release
+PASS: PAM executor journal lifecycle
+PASS: managed provider option without record/marker is nothing to do
+PASS: managed provider orphan entry is conflict
+PASS: managed provider orphan wrapper is conflict
+PASS: legacy capability policy stays with capability inspector
+PASS: sssd executor retains legacy ownership without fallback
+PASS: sssd executor refuses legacy drift without writes
+PASS: kerberos executor rollback restores exact line
+PASS: kerberos executor drift conflict refuses disable
+PASS: not enrolled policy keeps legacy disable
+Rollback выполнен: Policy не участвует в системе rollback
+Параметр password_aging_apply_to_existing_accounts отключен
+Политика была успешно дезактивирована
+Rollback выполнен: Policy не участвует в системе rollback
+Параметр password_aging_enforce_for_root отключен
+Политика была успешно дезактивирована
+PASS: operational password aging policies are not enrolled
+Error: File does not exist: /tmp/fic-rollback-runtime-5lYayE/config/AUDIT.conf
+Error: File does not exist: /tmp/fic-rollback-runtime-5lYayE/config/AUDIT.conf
+Error: File does not exist: /tmp/fic-rollback-runtime-5lYayE/config/AUDIT.conf
+Error: File does not exist: /tmp/fic-rollback-runtime-5lYayE/config/AUDIT.conf
+Error: File does not exist: /tmp/fic-rollback-runtime-5lYayE/config/AUDIT.conf
+Error: File does not exist: /tmp/fic-rollback-runtime-5lYayE/config/AUDIT.conf
+Error: File does not exist: /tmp/fic-rollback-runtime-5lYayE/config/AUDIT.conf
+Error: File does not exist: /tmp/fic-rollback-runtime-5lYayE/config/AUDIT.conf
+Error: File does not exist: /tmp/fic-rollback-runtime-5lYayE/config/AUDIT.conf
+Error: File does not exist: /tmp/fic-rollback-runtime-5lYayE/config/AUDIT.conf
+Rollback выполнен: Policy не участвует в системе rollback
+Параметр mode_and_owner_profiles отключен
+Политика была успешно дезактивирована
+PASS: mode-and-owner production disable is release-only
+PASS: authentication production disable and requested-state guard
+PASS: unsupported policy refuses disable
+Error: File does not exist: /tmp/fic-rollback-runtime-5lYayE/config/AUDIT.conf
+PASS: final SYSCTL artifact proof
+Error: File does not exist: /tmp/fic-rollback-runtime-5lYayE/config/AUDIT.conf
+PASS: final mixed SYSCTL ownership
+PASS: final mixed SSH ownership
+PASS: final mixed SUDO ownership
+PASS: optional resources require physical absence proof
+PASS: SSH MFA independently proves physical absence
+PASS: SYSCTL unresolved release survives executor failure
+Error: File does not exist: /tmp/fic-rollback-runtime-5lYayE/config/AUDIT.conf
+PASS: sysctl rollback removes managed key and moves runtime
+PASS: sysctl rollback conflict on drift
+Error: File does not exist: /tmp/fic-rollback-runtime-5lYayE/config/AUDIT.conf
+PASS: sysctl rollback removes shadowed managed entry
+PASS: sysctl provenance unavailable without journal
+PASS: sysctl legacy provenance refused when shadowed
+PASS: sysctl no records and not owned is nothing to do
+PASS: sudo rollback removes managed default
+PASS: sudo rollback conflict on drift
+PASS: sudo rollback missing managed entry is nothing to do
+PASS: sudo rollback removes shadowed managed entry
+PASS: sudo legacy provenance refused when shadowed
+PASS: sudo rollback visudo failure fails closed
+PASS: sudo repeated disable is idempotent
+Error: File does not exist: /tmp/fic-rollback-runtime-5lYayE/config/AUDIT.conf
+PASS: sysctl rollback keeps other policy setting
+Error: File does not exist: /tmp/fic-rollback-runtime-5lYayE/config/AUDIT.conf
+PASS: sysctl rollback retry is idempotent
+Error: File does not exist: /tmp/fic-rollback-runtime-5lYayE/config/AUDIT.conf
+PASS: sysctl repeated apply repairs drift then rollback
+Error: File does not exist: /tmp/fic-rollback-runtime-5lYayE/config/AUDIT.conf
+PASS: executor resolves prepared record after failed commit
+PASS: sudo rollback keeps other managed default
+PASS: firewall undo invokes backend
+PASS: firewall undo failure fails closed
+PASS: ssh rollback removes managed block and restores disabled lines
+PASS: ssh rollback removes scalar managed block
+PASS: ssh rollback conflict on managed block drift
+PASS: ssh rollback conflict on unknown disabled id
+PASS: ssh rollback keeps other policy state
+Error: invalid FIC markers in sshd_config: FIC-маркер внутри Match-секции sshd_config (строка 3)
+PASS: ssh rollback malformed markers fail closed
+PASS: ssh rollback validation failure restores pre-rollback state
+PASS: ssh rollback reload failure restores pre-rollback state
+PASS: ssh rollback nothing to do after crash
+PASS: ssh rollback nothing-to-do reload failure refuses disable
+PASS: ssh prepared shared resource blocks disable
+PASS: ssh Include physical absence
+PASS: ssh repeated disable is idempotent
+PASS: ssh provenance refused when markers present without records
+PASS: ssh no records and no markers is nothing to do
+PASS: ssh rollback compensation race preserves external edit
+PASS: ssh rollback refused on concurrent modification
+PASS: SessionOnly timeout disable without global ownership
+PASS: SessionOnly media disable does not rollback
+PASS: device categories intentionally not enrolled
+PASS: mode-and-owner profiles is not rollback enrolled
+PASS: journal update failure fails closed
+PASS: empty journal with sysctl hint and no managed ownership
+PASS: indeterminate journal fails rollback closed
+PASS: indeterminate missing journal fails rollback closed
+PASS: provenance loss after restart fails rollback closed

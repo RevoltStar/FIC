@@ -1,0 +1,13 @@
+Internal ctest changing into directory: /build
+Test project /build
+    Start 121: rollback_executor_tests
+1/2 Test #121: rollback_executor_tests ..........   Passed    1.89 sec
+    Start 172: ssh_runtime_tests
+2/2 Test #172: ssh_runtime_tests ................   Passed    0.11 sec
+
+100% tests passed, 0 tests failed out of 2
+
+Label Time Summary:
+unit    =   2.00 sec*proc (2 tests)
+
+Total Test time (real) =   2.02 sec

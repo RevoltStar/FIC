@@ -1,28 +1,37 @@
 #pragma once
 
-#include "modules/net/NET.h"
+#include <fic/core/fs/AtomicFileWriter.h>
 #include "modules/net/ssh/SshRollback.h"
 #include "service/ssh/SshVerifiedActivationAdapter.h"
 #include "rollback/MutationJournal.h"
 
 namespace fic::ssh {
 
-class SshMfaPolicy final : public Net {
-public:
-    SshMfaPolicy();
-    bool apply() override;
+// Internal backend identity remains in MutationJournal; there is no NET MFA policy.
+struct MfaConfiguration {
+    bool enabled = false;
+    std::string identityPath, netPath;
+    AtomicTargetState identity, net;
+    std::map<std::string, std::string> ordinary;
 };
+MfaConfiguration captureMfaConfiguration();
+bool mfaConfigurationMatches(const MfaConfiguration&, std::string&);
+// Caller holds sshResourceMutex, and for composite operations the identity/PAM locks.
+bool applySshMfa(fic::rollback::MutationJournal&, const MfaConfiguration&, std::string&);
+bool proveSshMfaReleased(fic::rollback::MutationJournal&, std::string&);
 
 // Call while holding sshResourceMutex. The generation belongs to the current
 // PolicyRegistry in apply and to the current trusted release intent in rollback.
 std::optional<fic::service::ssh::SshMfaReference> requiredMfaForOperation(
     const fic::rollback::MutationJournal&, const std::string& configPath,
-    const AtomicTargetState& generation);
+    const AtomicTargetState& generation,
+    std::optional<AtomicTargetState>* identityGeneration = nullptr);
 bool proveSshMfaPrepareUninstall(const fic::rollback::MutationJournal&, std::string& error);
 // Called only by the authorized rollback-all path, with sshResourceMutex held.
 void proveSshMfaUninstallReleased(const fic::rollback::MutationJournal&,
                                  std::optional<AtomicTargetState>& configGeneration);
 struct SshMfaReleaseIntent {
+    bool previewOnly = false;
     SshReleaseContext context = SshReleaseContext::PolicyDisable;
     std::function<bool(std::string&)> uninstallFence;
     std::string path;

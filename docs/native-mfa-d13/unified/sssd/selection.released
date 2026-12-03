@@ -1,0 +1,12 @@
+Module: fic-faillock-hook-preauth
+include                     fic-faillock-preauth
+Module: unix
+[success=end default=ignore]	pam_unix.so nullok try_first_pass
+Module: sss
+[success=end default=ignore]	pam_sss.so use_first_pass
+Module: fic-faillock-hook-authfail
+include                     fic-faillock-authfail
+Module: fic-faillock-hook-authsucc
+include                     fic-faillock-authsucc
+Module: fic-empty-password-hook
+substack fic-empty-password

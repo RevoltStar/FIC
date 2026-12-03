@@ -371,36 +371,29 @@ Compact observed results and hashes of raw receipts:
 Startup scenarios, ACTIVE/PreLogin scope and full CTest limitations:
 [startup-readiness-validation.md](startup-readiness-validation.md).
 
-## Debian 13 SSH MFA package lifecycle
+## Debian 13 unified MFA package lifecycle
 
-Use two real Debian 13 DEB sets with increasing package versions. The first
-set must already support active SSH MFA ownership. Build the second with the
-changes under test using `tests/integration/package-lifecycle/build-deb.sh`.
-The Debian 13 fixture image supplies systemd and the test providers. Runtime
-containers use an isolated PID/mount namespace and no network except loopback.
+Current desired state is only `IDENTITY_ACCESS/PAM/mfa_required`, with two
+internal backend owners. Both public MFA policies remain unregistered.
+Use `FIC_D13_MFA_PACKAGE_LIFECYCLE=unified`, a fresh real DEB set and
+`FIC_D13_SSH_CUTOVER_SCOPE=local` with the existing isolated package runner,
+D13 probes and OpenSSH native driver. This gate invokes the internal
+coordinator under daemon.lock, checks both actual factor combinations,
+single-factor refusal, local PAM, ordinary SSH apply, partial release and
+ACK retry, then removes real FIC with both hidden owners active. It preserves
+configuration bytes and verifies final journal ownership and physical detach.
+Reproduction and results: [unified evidence](native-mfa-d13/unified/README.md).
 
-Run `tests/integration/package-lifecycle/run-deb.sh IMAGE OLD_DEBS d13_mfa_native.py`
-with `FIC_D13_MFA_PACKAGE_LIFECYCLE=active`,
-`FIC_D13_MFA_UPGRADE_PACKAGES=NEW_DEBS`, and the existing D13 MFA probe,
-selector, and OpenSSH driver paths. Set `FIC_D13_SSH_CUTOVER_PRODUCTION=1` and
-run once with `FIC_D13_SSH_CUTOVER_SCOPE=local` and once with `sssd`.
-The driver exercises actual apt/dpkg scriptlets, verifies both two-factor SSH
-routes and single-factor refusal across upgrade, then verifies protected and
-successful removals, reinstall through startup apply, and late purge. Drift
-and unresolved authority assertions require a preserved journal and payload.
-The test compares the registration in memory.
+The `minimal` scenario retains the optional-provider/emergency removal checks;
+it asserts the old NET toggle is absent, rather than expecting a registered
+standalone SSH policy. The release graph covers SSH -> System MFA -> shared
+PAM/SSSD, including System-only partial ownership and last-Port ordering.
+The ordinary SSH suite verifies there is no dependency on either absent public
+MFA policy. The former public SSH activation/upgrade fixture was removed;
+legacy installations and migrations are outside the current contract.
 
-Run the same wrapper on the new DEBs with
-`FIC_D13_MFA_PACKAGE_LIFECYCLE=minimal` and no cutover variables. The fixture
-removes optional providers before install, checks the default DISABLE and
-the packaged selector, and exercises STANDARD, IGNORE_ERROR and SKIP.
-In both emergency cases a foreign reference keeps the selector installed
-until the fixture removes the reference and retries.
-
-The typed journal suite covers failed terminal persistence and no-effect
-abort. The release graph suite covers Port ordering and conditional SSSD/PAM
-failure propagation. The ordinary SSH dependency suite exercises both real
-Debian profiles and verifies the Recommended-only contract.
+The following results are historical D13-3D evidence, not revalidated as a
+compatibility promise for unified MFA:
 
 Native Debian 13 results for the D13-3C `0.1.2` to D13-3D `0.1.3` archives
 passed on local UNIX and LDAP/SSSD. The same tests refused an edited owned PAM

@@ -1,0 +1,3 @@
+Native evidence: /home/MFC.LOCAL/poroshinmi/Projects/FIC/build-package-lifecycle/native-fic-d13-mfa-nss-runtime:local-20261202T135232Z-952330
+unified local PAM pam=0 password_prompts=1 otp_prompts=1
+PASS: joint production PAM/OpenSSH MFA, prompt counts, reapply, disable, hidden-owner package uninstall

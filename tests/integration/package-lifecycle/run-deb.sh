@@ -61,6 +61,7 @@ if [[ "$driver" == d13_mfa_native.py ]]; then
     [[ -f "${FIC_D13_MFA_SSH_MODULE:-}" ]] || { echo 'FIC_D13_MFA_SSH_MODULE required' >&2; exit 2; }
     docker cp "$FIC_D13_MFA_SSH_MODULE" "$name:/var/tmp/pam_fic_ssh_stage.so"
     docker cp "$repo/tests/integration/pam-mfa-d13/ssh_gate.py" "$name:/usr/local/bin/ssh_gate.py"
+    docker cp "$repo/tests/integration/pam-mfa-d13/unified_cases.py" "$name:/usr/local/bin/unified_cases.py"
     for fixture in auth.c outcome.c ssh_observer.c; do
         docker cp "$repo/tests/integration/pam-mfa-d13/$fixture" "$name:/var/tmp/$fixture"
     done
@@ -84,7 +85,6 @@ if [[ -n "${FIC_D13_SSH_CUTOVER_DRIVER:-}" ]]; then
     docker cp "$FIC_D13_INCIDENT_PAM_MODULE" "$name:/var/tmp/pam_fic_access-cutover.so"
     docker cp "$repo/tests/integration/verified_config_service/openssh_native/mfa_cases.py" "$name:/usr/local/bin/mfa_cases.py"
     docker exec -e FIC_D13_SSH_CUTOVER="$cutover_scope" -e FIC_OPENSSH_DISPOSABLE="$token" \
-        -e FIC_D13_SSH_CUTOVER_PRODUCTION="${FIC_D13_SSH_CUTOVER_PRODUCTION:-}" \
         -e FIC_D13_MFA_PACKAGE_LIFECYCLE="${FIC_D13_MFA_PACKAGE_LIFECYCLE:-}" \
         -e FIC_OPENSSH_HOST_MNT="$(stat -Lc '%d:%i' /proc/self/ns/mnt)" \
         -e FIC_OPENSSH_HOST_ROOT="$(stat -Lc '%d:%i' /)" \

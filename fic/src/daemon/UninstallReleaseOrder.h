@@ -17,6 +17,15 @@ inline void addSshReleaseOrdering(std::map<std::string,std::set<std::string>>& d
                (mfaUsesSssd&&name.rfind("IDENTITY_ACCESS:SSSD:",0)==0))
                 edges.insert(mfa);
     }
+    const std::string system="IDENTITY_ACCESS:PAM:mfa_required";
+    if(dependents.count(system)) {
+        if(dependents.count(mfa)) dependents.at(system).insert(mfa);
+        for(auto& [name,edges]:dependents)
+            // System MFA may survive after SSH ACK, so SSH records cannot
+            // decide whether its SSSD inputs must remain available.
+            if(name=="PAM" || name.rfind("IDENTITY_ACCESS:SSSD:",0)==0)
+                edges.insert(system);
+    }
     const std::string port="NET:SshEdit:ssh_port",prefix="NET:SshEdit:";
     if(!dependents.count(port))return;
     for(const auto& [name,_]:dependents)if(name!=port&&name.rfind(prefix,0)==0)dependents.at(port).insert(name);

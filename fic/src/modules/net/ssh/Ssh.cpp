@@ -8,6 +8,7 @@
 #include "modules/net/ssh/SshRuntime.h"
 #include "modules/net/ssh/SshResourceLock.h"
 #include "modules/net/ssh/SshMfaPolicy.h"
+#include <fic/core/runtime/FicRuntimePaths.h>
 #include "service/ssh/SshVerifiedActivationAdapter.h"
 #include <fic/core/integrity/ContentDigest.h>
 
@@ -110,24 +111,6 @@ bool verifyEffectiveValue(SshRuntime& runtime,
 
 Ssh::~Ssh() = default;
 
-bool Ssh::supportsDependencyCapability(const std::string& capability) const {
-    return capability == "ssh_mfa";
-}
-
-bool Ssh::requiresDependencyCapability(const std::string& capability) const {
-    if (capability != "ssh_mfa") {
-        return true;
-    }
-    // Только буквальное значение DISABLE пропускает зависимость. Истина
-    // означает "зависимость ещё обязательна": getPolicyStatus() нормализует
-    // любое значение, отличное от ENABLE, в DISABLE, поэтому недоказанное
-    // состояние MFA (отсутствующий ключ, пустое значение, неизвестный
-    // токен) читается напрямую из ключа .status и оставляет зависимость
-    // активной (fail closed).
-    return moduleConf->ConfigFileHandler::getValue(
-        "ssh_mfa_required.status") != "DISABLE";
-}
-
 Ssh::Ssh(fic::platform::SshPlatformConfig platformConfig,
          const fic::platform::PlatformExecutableResolver& executables)
     : Net(),
@@ -141,18 +124,9 @@ Ssh::Ssh(fic::platform::SshPlatformConfig platformConfig,
       sshConfig_(std::make_unique<SshConfigFileHandler>(
           platformConfig_.configPath.string())) {
     this->submoduleName = "SshEdit";
-    // SSH MFA (ssh_mfa_required) применяется до обычных SSH-политик только
-    // на Debian 13, где политика ssh_mfa_required действительно зарегистрирована.
-    // Recommended (не Required): не блокирует зависимую при неудаче MFA и
-    // не попадает в enabledRequiredDependents(), поэтому отключение MFA при
-    // включённых обычных SSH-политиках остаётся возможным.
-    // Условие BackendRequiresCapability("ssh_mfa") отключает зависимость,
-    // когда MFA явно отключена в конфигурации, устраняя ложные предупреждения.
-    if (platformConfig_.sshMfaRequiredSupported) {
-        addRecommendedDependency(
-            {"NET", "SshEdit", "ssh_mfa_required"},
-            whenBackendRequiresCapability("ssh_mfa"));
-    }
+    // Unified MFA is an internal backend obligation, not a dependency on an
+    // absent public PolicyRegistry entry. Its authority is checked below.
+
 }
 
 SshRollbackOptions Ssh::makeRollbackOptions() const {
@@ -184,6 +158,7 @@ bool Ssh::apply() {
     const bool verified = platformConfig_.applyContract != fic::platform::SshApplyContract::Legacy;
     std::optional<AtomicTargetState> configuredGeneration;
     fic::rollback::MutationJournal* mfaJournal = nullptr;
+    std::optional<AtomicTargetState> mfaGeneration;
     std::string configuredPath;
     if(verified) {
         AtomicTargetState state;std::string error;
@@ -195,7 +170,9 @@ bool Ssh::apply() {
     }
     const auto currentConfiguredIntent=[&](std::string& error) {
         return !verified || (AtomicFileWriter::targetStateMatches(configuredPath,*configuredGeneration,&error) &&
-            (!mfaJournal || mfaJournal->proveCurrentSshMfaAuthority(error)));
+            (!mfaJournal || mfaJournal->proveCurrentSshMfaAuthority(error)) &&
+            (!mfaGeneration || AtomicFileWriter::targetStateMatches(
+                (fic::core::FicRuntimePaths::get().configDir / "IDENTITY_ACCESS.conf").string(), *mfaGeneration, &error)));
     };
 
     const std::optional valueOpt = this->getValue();
@@ -261,7 +238,7 @@ bool Ssh::apply() {
     activeRecords = journal->activeRecords(this->policyRef());
     std::optional<fic::service::ssh::SshMfaReference> mfa;
     if (verified) {
-        try { mfa = fic::ssh::requiredMfaForOperation(*journal, configuredPath, *configuredGeneration); }
+        try { mfa = fic::ssh::requiredMfaForOperation(*journal, configuredPath, *configuredGeneration, &mfaGeneration); }
         catch (const std::exception& error) { log(error.what(), logLevel::ERROR); return false; }
     }
     const auto* mfaReference = mfa ? &*mfa : nullptr;

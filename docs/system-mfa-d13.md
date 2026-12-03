@@ -2,7 +2,7 @@
 
 > Статус: **внутренний PAM core завершён и проверен на native Debian 13**.
 > Пользовательская политика `IDENTITY_ACCESS/PAM/mfa_required` **временно не
-> зарегистрирована** в production registry: SSH-интеграция, privileged unlock
+> зарегистрирована** в production registry: privileged unlock
 > bridge, grace window и контроль альтернативных маршрутов ещё не реализованы.
 > Активировать незавершённую MFA через штатный пользовательский интерфейс
 > нельзя.
@@ -16,10 +16,40 @@
   `fic/src/daemon/main_function.cpp`);
 * `mfa_unlock_grace_period` (Grace B) не реализован;
 * внутренние компоненты (`PamSystemMfaTopology`, `PamSystemMfaTransaction`,
-  backend) компилируются и используются native/transaction тестами напрямую.
+  backend) компилируются; `PamMfaCoordinator` объединяет их с SSH backend для внутренних/native вызовов.
 
 Внутренний PAM core и пакетные профили — готовы. Пользовательская
 общесистемная MFA — нет.
+
+## Единое внутреннее управление
+
+Пользовательский owner — только `IDENTITY_ACCESS/PAM/mfa_required`, пока без
+production регистрации. `PamMfaCoordinator` последовательно управляет двумя
+существующими backend: SSH MFA и `PamSystemMfaTransaction`. SSH backend больше
+не читает desired state из NET.conf; ordinary SSH values по-прежнему читаются
+оттуда. Оба поколения конфигурации проверяются на границах операции.
+
+ENABLE: SSH activation → System PAM publication → полный PAM proof → новая SSH
+closure и повторный verified runtime proof. Успешная SSH защита не снимается при
+ошибке PAM; итог — partial failure с сохранёнными owners. Повторный apply
+проверяет активную часть без повторной публикации и включает отсутствующую.
+
+DISABLE: read-only preflight обоих backend → atomic/durable DISABLE → SSH
+release/absence/ACK → System PAM release и штатная journal finalization.
+При failed save нет release; failed SSH release/ACK блокирует PAM release;
+failed PAM release сохраняет PAM owner и не восстанавливает SSH. Повторный
+DISABLE завершает незакрытые phases независимо от уже сохранённого статуса.
+Неизвестный Prepared не считается Applied и не очищается по совпадению байтов.
+
+Нет общей атомарной ОС-публикации и третьей MutationJournal-записи. Внутренние
+owners остаются раздельными; техническое историческое имя SSH record не является
+публичной политикой. Миграций и compatibility fallback нет.
+
+Composite lock order: identity configuration mutex → SSH resource mutex → PAM
+provider lock; nested backend calls сохраняют внешний lease. Uninstall использует
+собственный UNINSTALLING fence и fixed backend nodes, а не сохранение DISABLE.
+SSH → System MFA → shared PAM/SSSD providers; ordinary SSH Port ordering сохранён.
+Подробный SSH lifecycle: [pam-mfa-d13.md](pam-mfa-d13.md#unified-internal-mfa-lifecycle).
 
 ## Допустимая PAM topology
 
@@ -277,8 +307,7 @@ bash tests/integration/pam-mfa-d13/run-system-mfa-native.sh
 
 * Grace B / `mfa_unlock_grace_period`;
 * privileged unlock bridge KDE/XFCE и GDM reauth;
-* миграция `ssh_mfa_required` → `mfa_required`, SSH adapter и dedicated SSH
-  renderer fix;
+* миграция старых установок (намеренно не поддерживается);
 * service-specific адаптеры RDP/VNC/DM и контроль альтернативных маршрутов;
 * GUI/CLI editors и пользовательская активация политики;
 * реальный LDAP/SSSD authentication E2E и GUI/RDP/VNC сессии;

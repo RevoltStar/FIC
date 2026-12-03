@@ -3,6 +3,7 @@
 #include "modules/identity_access/pam/PamSystemMfaTransaction.h"
 #include "modules/net/ssh/SshResourceLock.h"
 #include "modules/net/ssh/SshMfaPolicy.h"
+#include "modules/identity_access/pam/PamMfaCoordinator.h"
 #include "modules/dac/sudo/SudoersAuthenticationTransaction.h"
 #include "rollback/UnrecordedResourceInspection.h"
 #include "rollback/RollbackExecutor.h"
@@ -1360,13 +1361,14 @@ RollbackReport rollbackPolicyBeforeDisable(
         fic::ssh::SshMfaReleaseIntent intent;
         intent.context = deps.sshReleaseContext;
         intent.uninstallFence = deps.sshUninstallFence;
-        const auto* configured = deps.sshRegistry->findPolicy(policy);
-        if (!configured ||
-            !configured->captureConfigurationVersion(intent.path, intent.generation, report.message) ||
-            !deps.sshRequestedState(sshMfaPolicy, intent.survivingPolicies, report.message) ||
-            !AtomicFileWriter::targetStateMatches(intent.path, intent.generation, &report.message)) {
-            report.status = RollbackStatus::Failed;
-            return report;
+        try {
+            const auto configuration = fic::ssh::captureMfaConfiguration();
+            intent.path = configuration.netPath; intent.generation = configuration.net;
+            if (!deps.sshRequestedState(sshMfaPolicy, intent.survivingPolicies, report.message)) {
+                report.status = RollbackStatus::Failed; return report;
+            }
+        } catch (const std::exception& failure) {
+            report.status = RollbackStatus::Failed; report.message = failure.what(); return report;
         }
         const auto result = fic::ssh::releaseSshMfa(*journal, intent);
         report.status = result.ok ? RollbackStatus::Success :
@@ -1581,6 +1583,14 @@ RollbackExecutorDeps productionRollbackDeps(
     // Debian 13 mandatory system MFA release/absence hooks. The transaction
     // owns the single pam-auth-update generation; the journal record id is
     // the ownership proof required by the disable path.
+    deps.disableMfa = [platform, &executables](std::string& detail, bool& saved, bool& applied) {
+        std::string error;
+        auto* journal = DaemonMutationJournal::instance().tryGet(error);
+        if (!journal) { detail = error; return false; }
+        const auto result = fic::identity::pam::disableMfa(platform, executables, *journal);
+        detail = result.detail; saved = result.saved; applied = result.applied;
+        return result.ok;
+    };
     deps.systemMfaPresent = [platform](bool& present, std::string& error) {
         const auto inspection = fic::identity::pam::inspectSystemMfa(
             platform, "/usr/share/pam-configs", "/var/lib/pam");
@@ -1649,7 +1659,7 @@ RollbackExecutorDeps productionRollbackDeps(
         options.serviceUnits = sshConfig.serviceUnits;
         options.executables = &executables;
         if (platformId == "debian-13") {
-            options.requiredMfa = [generation=std::optional<AtomicTargetState>{}]() mutable {
+            options.requiredMfa = [generation=std::optional<AtomicTargetState>{}, identity=std::optional<AtomicTargetState>{}]() mutable {
                 std::string error;
                 const auto path = (fic::core::FicRuntimePaths::get().configDir / "NET.conf").string();
                 if (!generation) {
@@ -1660,7 +1670,7 @@ RollbackExecutorDeps productionRollbackDeps(
                 }
                 auto* journal = DaemonMutationJournal::instance().tryGet(error);
                 if (!journal) throw std::runtime_error(error);
-                return fic::ssh::requiredMfaForOperation(*journal, path, *generation);
+                return fic::ssh::requiredMfaForOperation(*journal, path, *generation, &identity);
             };
         }
         return options;

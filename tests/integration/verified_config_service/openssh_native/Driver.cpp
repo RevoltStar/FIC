@@ -10,6 +10,9 @@
 #include "modules/net/ssh/SshConfigTransaction.h"
 #include "modules/net/ssh/SshResourceLock.h"
 #include "modules/identity_access/pam/PamMfaTopology.h"
+#include "modules/identity_access/pam/PamMfaCoordinator.h"
+#include "modules/net/ssh/SshMfaPolicy.h"
+#include "daemon/DaemonInstanceLock.h"
 #include <fic/core/config/ModuleConfigFileHandler.h>
 #include <fic/core/logging/Logger.h>
 #include "service/ssh/SshVerifiedActivationTestAccess.h"
@@ -85,10 +88,16 @@ int main(int argc, char** argv) {
     try {
         guard(); guarded = true; check(argc >= 3, "action and request required");
         std::string error;
+        const std::string action = argv[1];
+        const bool unified = action.rfind("unified-mfa-",0)==0;
         auto paths = fic::core::FicProductPaths::production();
-        paths.configDir = work + "/config"; paths.logDir = work + "/logs";
-        paths.dataDir = work + "/state"; paths.commandHashFile = work + "/hashes";
-        paths.runtimeDir = "/run/fic"; paths.lockDebugLogFile = work + "/logs/locks";
+        if (!unified) {
+            paths.configDir = work + "/config"; paths.logDir = work + "/logs";
+            paths.dataDir = work + "/state"; paths.commandHashFile = work + "/hashes";
+            paths.runtimeDir = "/run/fic"; paths.lockDebugLogFile = work + "/logs/locks";
+        }
+        fic::daemon::DaemonInstanceLock daemonLock;
+        if (unified) check(daemonLock.tryAcquire(paths.runtimeDir,error),error);
         fs::create_directories(paths.configDir); fs::create_directories(paths.logDir); fs::create_directories(paths.dataDir);
         check(fic::core::FicRuntimePaths::initialize(paths, error), error);
         auto profile = fic::platform::makeBuildPlatformProfile();
@@ -118,8 +127,39 @@ int main(int argc, char** argv) {
             if (p.contains("directories")) c.directories = p.at("directories").get<std::set<std::string>>();
             r.paths.push_back(c);
         }
-        const std::string action = argv[1];
-        if (action == "mfa-reference") {
+        if (unified) {
+            fs::path pamUpdate;
+            check(resolver.resolve(fic::platform::ExecutableId::PamAuthUpdate,pamUpdate,error),error);
+            check(CommandHashStore::saveHash(pamUpdate,error),error);
+            auto* journal=fic::rollback::DaemonMutationJournal::instance().tryGet(error);
+            check(journal,error);
+            if(action=="unified-mfa-enable") {
+                const auto before=fic::ssh::captureMfaConfiguration();
+                FileHandlerOptions options;options.writeOptions.expectedTargetState=before.identity;
+                options.writeOptions.rejectSymlink=true;options.writeOptions.createIfMissing=false;
+                ModuleConfigFileHandler config("IDENTITY_ACCESS",options);
+                check(config.loadConfig()&&config.enablePolicy("mfa_required")&&config.saveConfig(),"fixture ENABLE save failed");
+            }
+            const auto injected = input.value("fault", "");
+            fic::identity::pam::setMfaCoordinatorStepHookForTests([&](const char* step,std::string& detail) {
+                if(injected!=step)return true;
+                detail="native injected "+injected;return false;
+            });
+            const auto outcome=action=="unified-mfa-disable"
+                ? fic::identity::pam::disableMfa(profile,resolver,*journal)
+                : fic::identity::pam::applyMfa(profile,resolver,*journal);
+            output={{"success",outcome.ok},{"saved",outcome.saved},{"applied",outcome.applied},{"detail",outcome.detail}};
+            output["owners"]=J::array();
+            for(const auto& record:journal->records()) {
+                if(record.policy==PolicyRef{"NET","SshEdit",fic::rollback::sshMfaPolicy} ||
+                   record.policy==PolicyRef{"IDENTITY_ACCESS","PAM","mfa_required"})
+                    output["owners"].push_back({{"id",record.id},{"policy",formatPolicyRef(record.policy)},
+                                               {"active",record.isActive()},
+                                               {"status",fic::rollback::mutationStatusToString(record.status)},
+                                               {"ssh_phase",std::holds_alternative<fic::rollback::UndoReleaseSshMfa>(record.undo.payload)
+                                                   ? static_cast<int>(std::get<fic::rollback::UndoReleaseSshMfa>(record.undo.payload).phase) : -1}});
+            }
+        } else if (action == "mfa-reference") {
             namespace ssh = fic::service::ssh;
             ssh::SshMfaReference mfa{{input.value("sssd", false),
                 fic::platform::PamFaillockStrategy::PreauthRequired}, {}};

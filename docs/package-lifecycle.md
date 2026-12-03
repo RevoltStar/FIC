@@ -127,45 +127,37 @@ is retained as a `PAM_PASSWORD` / `FAILED` JSON result. Only the resolved native
 ALT p11 passwdqc/static + pwhistory/TCB pair makes the C2 domain
 `NOT_APPLICABLE`; its native release backends still run.
 
-### Debian 13 SSH MFA
+### Debian 13 unified internal MFA
 
-The Debian 13 DEB ships `pam_fic_ssh_stage.so`. Fresh configuration defaults
-`ssh_mfa_required` to DISABLE. The dedicated PAM service and auth slot are
-created by policy apply. OpenSSH, Google Authenticator and SSSD remain optional
-package prerequisites, required only by the applicable MFA backend paths.
+The D13 package ships the SSH stage selector and disabled system MFA profiles.
+The sole user-state key is `IDENTITY_ACCESS/PAM/mfa_required`; the policy is still
+unregistered pending unlock, Grace B and alternative-route readiness. There is
+no separate NET MFA policy, legacy-state migration or dual-read. Ordinary SSH
+configuration remains in NET.conf. Optional OpenSSH/Google/SSSD prerequisites
+remain mandatory for the applicable admitted backend path.
 
-Compatible upgrade retains the dedicated PAM files, the SSH blocks, the saved
-policy selections and the journal/witness under the existing INSTALLING fence.
-The new daemon repeats MFA verification through startup apply. Failed upgrade
-retains the fence and follows the existing abort behavior.
+The two current backend journal owners remain distinct. The SSH historical
+owner ID is technical only. Uninstall creates fixed SSH MFA and System MFA
+release nodes even when neither has a public registry entry. All graph edges
+and unknown ownership are checked before mutation. Read-only MFA ownership and
+release preflight runs before physical release.
 
-For standard remove, root `prepare-uninstall` admits a proven active MFA owner.
-The daemon-owned `rollback all` checks the durable UNINSTALLING generation and
-releases SSH MFA first. Its verified SSH transaction preserves ordinary managed
-blocks, confirms the new listener and safely detaches the two exact owned PAM
-files. The typed journal release commits with saved ENABLE/DISABLE intact.
-Ordinary SSH release then proves terminal or absent MFA ownership and
-physical absence. Port is last among SSH owners. The grouped PAM release waits
-for MFA because it can change common auth/account routes, faillock and the
-empty-password slot. The managed SSSD releases wait when the MFA record names
-the SSSD route, whose proof captures the SSSD configuration and drop-ins.
-A failed MFA release blocks those dependents and permits independent groups
-to proceed under the normal partial rollback contract.
+The daemon releases SSH MFA first using current verified inputs, drained SSH
+sessions/authentication children, safe conditional PAM detach and the existing
+typed uninstall commit. System MFA follows, using its journal activation domain
+and RollbackExecutor finalization. Shared PAM providers and needed SSSD inputs
+wait for both; ordinary SSH blocks survive the MFA release and Port is last
+among ordinary SSH owners. A failed MFA node blocks dependent providers.
 
-No-owner MFA release checks the main/verified Include and historical SSH paths,
-the dedicated PAM filenames, and references to the topology or selector.
-An absent OpenSSH setup can yield `NOTHING_TO_RELEASE`. Orphans or invalid
-ownership require administrator resolution. Active MFA requires a verified
-live listener with existing SSH sessions and authentication children drained.
-UNINSTALLING survives failed release. The infrastructure helper rechecks the
-actual writers and PAM references after daemon rollback, including under
-IGNORE_ERROR and SKIP. A remaining reference to a FIC PAM module or dedicated
-include prevents package payload removal.
-
-Remove retains the selected status and value, along with the journal/witness.
-Compatible reinstall can apply the retained ENABLE from a clean ownership state
-through normal startup. Remove and late purge preserve the administrator's
-TOTP store and registrations.
+UNINSTALLING, daemon.lock and writer proofs remain required. This is not the
+administrative disable path: uninstall never flips policy values. No-owner
+physical inspection still rejects orphan blocks/files/references. Emergency
+infrastructure detach retains its no-PAM-references proof. Remove preserves
+configuration/journal/witness; administrator TOTP registrations are preserved.
+No automatic conversion of old configurations is supported. Since the unified
+policy is deliberately unregistered, this stage does not promise public startup
+activation of a saved ENABLE; internal/native entrypoints exercise the complete
+coordinator until the remaining registration gates are closed.
 
 ### Debian 13 upgrade with a locally managed common-auth
 

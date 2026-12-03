@@ -1,0 +1,3 @@
+# Verbatim generated PAM snapshots and sanitized native logs.
+*.log -whitespace
+sssd/common-auth.* -whitespace

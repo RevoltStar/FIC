@@ -9,6 +9,7 @@
 #include "modules/dac/sudo/Sudo.h"
 #include "modules/net/ssh/Ssh.h"
 #include "modules/net/ssh/SshMfaPolicy.h"
+#include "modules/identity_access/pam/PamMfaCoordinator.h"
 #include "modules/firewall/FirewallBackend.h"
 #include "modules/identity_access/pam/PamTopologyManagerFactory.h"
 #include <fic/core/runtime/PackageState.h>
@@ -18,6 +19,7 @@ namespace fic::daemon {
 namespace {
 using namespace fic::rollback;
 std::string group(const PolicyRef& ref) {
+    if(ref==PolicyRef{"IDENTITY_ACCESS","PAM","mfa_required"}) return formatPolicyRef(ref);
     if(ref.moduleName=="IDENTITY_ACCESS"&&(ref.submoduleName=="PAM"||ref.submoduleName=="PAM_CONTAINER"))return "PAM";
     if(ref.moduleName=="OSS"&&ref.submoduleName=="DesktopEnvironment")return "DE";
     if(ref.moduleName=="OSS"&&ref.submoduleName=="DisplayManager")return "DM";
@@ -75,6 +77,12 @@ nlohmann::json rollbackAllForUninstall(PolicyRegistry& registry,const DaemonInst
     if(registry.policyRefs().empty()){auto result=failure("PolicyRegistry unavailable; no rollback attempted");result["error_code"]="ROLLBACK_STATE_UNPROVEN";return result;}
     std::map<std::string,Node> nodes;
     for(const auto& ref:registry.policyRefs())nodes[group(ref)].policies.push_back(ref);
+    // Fixed internal backend owners: absence of a public descriptor must never
+    // erase their release path. They are NOT registered user policies.
+    if(platform.id=="debian-13") for(const auto& ref: {
+        PolicyRef{"NET","SshEdit",sshMfaPolicy},
+        PolicyRef{"IDENTITY_ACCESS","PAM","mfa_required"}})
+        nodes[group(ref)].policies.push_back(ref);
     for(const auto& ref:registry.policyRefs()) {
         for(const auto& dependency:registry.findPolicy(ref)->dependencies()) {
             // Conservative for every configured/disabled owner: recorded
@@ -135,6 +143,9 @@ nlohmann::json rollbackAllForUninstall(PolicyRegistry& registry,const DaemonInst
     bool unknown=false;
     for(const auto& record:journal->records()) {
         if(!record.isActive()||registry.findPolicy(record.policy))continue;
+        if(platform.id=="debian-13" &&
+           (record.policy==PolicyRef{"NET","SshEdit",sshMfaPolicy} ||
+            record.policy==PolicyRef{"IDENTITY_ACCESS","PAM","mfa_required"}))continue;
         if(record.policy.moduleName=="IDENTITY_ACCESS"&&record.policy.submoduleName=="PAM_CONTAINER"&&
            record.undo.backend==MutationBackend::Pam)continue;
         results.push_back({{"policy",formatPolicyRef(record.policy)},{"status","UNSUPPORTED"},
@@ -143,6 +154,9 @@ nlohmann::json rollbackAllForUninstall(PolicyRegistry& registry,const DaemonInst
     }
     // Without a known owner/resource relation, independence cannot be proved.
     if(unknown)return json{{"ok",false},{"error_code","ROLLBACK_STATE_UNPROVEN"},{"message","Unknown active ownership; no rollback attempted"},{"results",results}};
+    if(platform.id=="debian-13" &&
+       !fic::identity::pam::preflightMfaUninstall(platform,*journal,error))
+        return failure("MFA release preflight: "+error);
     PackageReleaseResources resources(platform,fic::core::FicRuntimePaths::get());
     const auto releaseDomain=[&](PackageReleaseDomain domain) {
         PackageResourceReleaseReport report;
@@ -235,7 +249,7 @@ nlohmann::json rollbackAllForUninstall(PolicyRegistry& registry,const DaemonInst
                             node.ok&=absent;continue;
                         }
                     }
-                    const auto report=rollbackPolicyBeforeDisable(ref,resourceHint(*registry.findPolicy(ref)),deps);
+                    const auto report=rollbackPolicyBeforeDisable(ref,(registry.findPolicy(ref)?resourceHint(*registry.findPolicy(ref)):std::string{}),deps);
                     const bool optionalResource=ref.moduleName=="SYSCTL"||
                         (ref.moduleName=="DAC"&&ref.submoduleName=="SudoEdit")||
                         (ref.moduleName=="NET"&&ref.submoduleName=="SshEdit");

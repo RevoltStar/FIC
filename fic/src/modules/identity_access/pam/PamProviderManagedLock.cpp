@@ -7,6 +7,11 @@ namespace fic::identity::pam {
 
 namespace {
 
+// ExclusivePidLock shares its file lease within a process. Serialize threads
+// as well; recursive acquisition lets the MFA coordinator retain the existing
+// interprocess lease across calls to the unchanged PAM transaction backend.
+std::recursive_mutex processMutex;
+
 std::mutex& overrideMutex() {
     static std::mutex mutex;
     return mutex;
@@ -52,21 +57,22 @@ std::filesystem::path PamProviderManagedLock::lockFilePath() {
 }
 
 PamProviderManagedLock::Handle::Handle(
-    std::unique_ptr<class ExclusivePidLock> lock)
-    : lock_(std::move(lock)) {}
+    std::unique_ptr<class ExclusivePidLock> lock, std::unique_lock<std::recursive_mutex> local)
+    : lock_(std::move(lock)), local_(std::move(local)) {}
 
 PamProviderManagedLock::Handle::~Handle() {
     release();
 }
 
 PamProviderManagedLock::Handle::Handle(Handle&& other) noexcept
-    : lock_(std::move(other.lock_)) {}
+    : lock_(std::move(other.lock_)), local_(std::move(other.local_)) {}
 
 PamProviderManagedLock::Handle& PamProviderManagedLock::Handle::operator=(
     Handle&& other) noexcept {
     if (this != &other) {
         release();
         lock_ = std::move(other.lock_);
+        local_ = std::move(other.local_);
     }
     return *this;
 }
@@ -76,14 +82,18 @@ void PamProviderManagedLock::Handle::release() {
         lock_->release();
         lock_.reset();
     }
+    if (local_.owns_lock()) local_.unlock();
 }
 
 bool PamProviderManagedLock::tryAcquire(Handle& handle, std::string& error) {
     handle = Handle();
+    std::unique_lock<std::recursive_mutex> local(processMutex, std::defer_lock);
+    if (!local.try_lock()) { error = "PAM mutation is busy in this process"; return false; }
     const std::filesystem::path path = lockFilePath();
     if (path.empty()) {
-        // No runtime paths (hermetic unit-test environment): the lock is a
-        // documented no-op here. Production always has runtime paths.
+        // Hermetic tests omit the interprocess lease; local exclusion remains.
+        // Production always has runtime paths.
+        handle = Handle({}, std::move(local));
         return true;
     }
     std::unique_ptr<ExclusivePidLock> lock =
@@ -94,14 +104,16 @@ bool PamProviderManagedLock::tryAcquire(Handle& handle, std::string& error) {
             path.string();
         return false;
     }
-    handle = Handle(std::move(lock));
+    handle = Handle(std::move(lock), std::move(local));
     return true;
 }
 
 bool PamProviderManagedLock::acquire(Handle& handle, std::string& error) {
     handle = Handle();
+    std::unique_lock<std::recursive_mutex> local(processMutex);
     const std::filesystem::path path = lockFilePath();
     if (path.empty()) {
+        handle = Handle({}, std::move(local));
         return true;
     }
     std::unique_ptr<ExclusivePidLock> lock =
@@ -112,7 +124,7 @@ bool PamProviderManagedLock::acquire(Handle& handle, std::string& error) {
             path.string();
         return false;
     }
-    handle = Handle(std::move(lock));
+    handle = Handle(std::move(lock), std::move(local));
     return true;
 }
 

@@ -49,6 +49,22 @@ int main(){try{
         result[name]=!blocked&&name!=mfa;}
     require(attempted==std::set<std::string>{krb,mfa,"unrelated"},
             "failed MFA changed its required inputs or blocked unrelated resources");
+    const char* system="IDENTITY_ACCESS:PAM:mfa_required";
+    ssh.emplace(system,std::set<std::string>{});
+    fic::daemon::addSshReleaseOrdering(ssh,true);
+    require(fic::daemon::uninstallReleaseOrder(ssh,order,error),"internal unified MFA graph rejected");
+    require(pos(mfa)<pos(system)&&pos(system)<pos("PAM")&&pos(system)<pos(sssd),
+            "system MFA released after its PAM/SSSD providers");
+    result.clear();attempted.clear();
+    for(const auto& name:order){bool blocked=false;for(const auto& dependent:ssh.at(name))blocked|=!result.at(dependent);
+        if(!blocked)attempted.insert(name);
+        result[name]=!blocked&&name!=system;}
+    require(!attempted.count("PAM")&&!attempted.count(sssd)&&attempted.count(mfa),
+            "failed system MFA released its required providers");
+    Graph pamOnly{{system,{}},{"PAM",{}},{sssd,{}}};
+    fic::daemon::addSshReleaseOrdering(pamOnly,false);
+    require(fic::daemon::uninstallReleaseOrder(pamOnly,order,error)&&pos(system)<pos(sssd),
+            "PAM-only partial state released SSSD before system MFA");
     ssh.at("NET:SshEdit:ssh_root_login").insert("NET:SshEdit:ssh_port");
     require(!fic::daemon::uninstallReleaseOrder(ssh,order,error),"SSH resource ordering overrode a conflicting dependency");
     const auto preserved=order;

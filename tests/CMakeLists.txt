@@ -3942,3 +3942,23 @@ if(FIC_TARGET_PLATFORM STREQUAL "debian-13")
     set_tests_properties(d13_mfa_topology_tests d13_mfa_ssh_stage_tests PROPERTIES LABELS unit)
 
 endif()
+
+# Unified MFA dispatcher is shared with production, including native drivers.
+get_property(mfa_consumers DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
+foreach(consumer IN LISTS mfa_consumers)
+    get_target_property(consumer_sources ${consumer} SOURCES)
+    if("${CMAKE_SOURCE_DIR}/fic/src/rollback/RollbackExecutor.cpp" IN_LIST consumer_sources)
+        foreach(source IN ITEMS PamMfaCoordinator.cpp PamMfaLifecycle.cpp PamSystemMfaTopology.cpp PamSystemMfaTransaction.cpp)
+            if(NOT "${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/${source}" IN_LIST consumer_sources)
+                target_sources(${consumer} PRIVATE "${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/${source}")
+            endif()
+        endforeach()
+    endif()
+endforeach()
+add_executable(pam_mfa_coordinator_tests
+    fic/modules/identity_access/pam/PamMfaCoordinatorTests.cpp
+    ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PamMfaLifecycle.cpp
+    ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PamProviderManagedLock.cpp)
+target_include_directories(pam_mfa_coordinator_tests PRIVATE ${CMAKE_SOURCE_DIR}/fic/src)
+target_link_libraries(pam_mfa_coordinator_tests PRIVATE fic-core fic-platform fic-policy Threads::Threads)
+add_test(NAME pam_mfa_coordinator_tests COMMAND pam_mfa_coordinator_tests)

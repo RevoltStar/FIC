@@ -1,0 +1,11 @@
+{
+  "image": "localhost/fic-d13-mfa-nss-runtime:local",
+  "image_id": "sha256:a311f1433026ec2de0632205896aad9ef4a804649339347a80920d5bd11d6c5c",
+  "network": "none",
+  "pid_mode": "",
+  "ipc_mode": "private",
+  "cgroupns": "private",
+  "binds": null,
+  "ports": {},
+  "mounts": []
+}
