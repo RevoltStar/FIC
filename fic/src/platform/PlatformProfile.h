@@ -377,6 +377,13 @@ struct PamPlatformConfig {
     // joint runtime topology domain: the flag is domain-level, not
     // per-capability.
     bool passwordTopologyRuntimeMutable = false;
+    // The composition carries a private System MFA owner: authentication
+    // lockout activation must prove the owned MFA/faillock topology (journal
+    // ownership, scope and strategy) before it mutates anything. This is a
+    // property of the platform composition, never a distribution-name branch
+    // inside the generic PAM activation policy, and it is set only by a
+    // profile whose System MFA backend exists on the host contract.
+    bool systemMfaFaillockCompatibilityGuard = false;
     // Native loader aliases, basename -> exact same-directory target.
     // Used only for module identity/absence proofs, not authentication bypass.
     std::map<std::string,std::string> trustedModuleAliases;

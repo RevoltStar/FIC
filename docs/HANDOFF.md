@@ -1,55 +1,64 @@
-# Debian 13 MFA — System-only partial DISABLE guard
+# PAM activation policy — System MFA guard moved into platform composition
 
 ### Current base
 
-* branch main; task base 3c3b737754b961adacd179a88e56152ea9cb332b.
-* One local commit requested; no push.
+* branch main; base commit `47e8287e4bc53aface39e9a26a9239b6bdcf9406`.
+* One local commit for this task; no push.
 
-### Current task / accepted invariants
+### Current task
 
-* Protect faillock presence/strategy while either private MFA owner remains.
-  Saved DISABLE and terminal SSH owner do not release an active System owner.
-* Preserve two backends/two owners, coordinator ordering, identity -> SSH -> PAM
-  locks, uninstall graph, SSH/SSSD topology and supported MFA strategies.
-* System reapply requires singleton Applied/error-free ownership, existing
-  journal domain proof, full Present topology proof and actual current faillock
-  strategy matching request. Pending/unproven state fails closed.
-* Ordinary faillock parameters retain existing composite checks. No registration,
-  migrations, authsucc support or universal recovery.
+`platform_profile_static_checks` failed on all five platforms because the generic
+`PamCapabilityActivationPolicy` branched on `makeBuildPlatformProfile().id ==
+"debian-13"`.
+
+### Accepted architecture / invariants
+
+* The applicability of the MFA/faillock compatibility guard is a platform
+  composition property: `PamPlatformConfig::systemMfaFaillockCompatibilityGuard`,
+  set only by `Debian13Profile.cpp` (the composition that owns the System MFA
+  backend).
+* The guard proofs are supplied through
+  `PamCapabilityActivationPolicyOptions::systemMfaProofs` by the registry
+  (`initPolicyRegistry`) from the same `PlatformProfile` used for registration.
+  The generic policy never reads the global build profile.
+* Missing proofs on a composition that declares the guard fail closed with an
+  explicit diagnostic; a composition without the guard performs no gating and
+  keeps the previous behaviour.
+* Lock order stays identity -> SSH -> PAM; the guard still runs before
+  `prepareMutation`, and apply/rollback consistency is unchanged.
 
 ### Completed
 
-* Baseline real DEB 0.1.5: release-pam fault leaves System Applied and DISABLE;
-  authsucc apply rc1 nevertheless changes four PAM slots and journal.
-* Expanded existing compatibility guard before prepare/mutation and rollback
-  release. Existing System transaction proofs reused; no new transaction engine.
-* New native real DEB 0.1.6 scenario PASS: all three refusals have byte-hash and
-  metadata-identical PAM profiles/selection/generated files/SSH/journal;
-  real password+OTP succeeds, wrong OTP denied after each refusal.
-* Same-strategy reapply, deny=4, repeated DISABLE, subsequent public strategy
-  change and real apt remove PASS. Stock profiles preserved.
-* New registered journal unit covers System-only ownership phases, no/mismatched
-  proof, absent faillock and terminal release.
+* `PamCapabilityActivationPolicy` no longer contains any platform identifier or
+  `makeBuildPlatformProfile` use; the SSH/PAM provider locks, journal ownership
+  and `checkMfaFaillockCompatibility` are unchanged.
+* Composite scope proof (`verifySystemMfaLockoutScope`) now comes from the
+  composition proofs instead of the build profile and fails closed when absent.
+* `PamCapabilityActivationPolicyTests` supplies the production-equivalent proofs
+  and asserts the guard selection per profile; `PlatformProfileTests` asserts the
+  flag for the built profile; `static_checks.py` forbids the build-profile
+  dependency and enforces single ownership of the flag.
 
 ### Changed areas
 
-* PamMfaCompatibility, read-only PamSystemMfaTransaction compatibility proof;
-  activation/rollback callers, focused CMake/test and unified_cases.py.
-* MFA docs and docs/native-mfa-d13/system-only-faillock report/evidence.
+* `fic/src/platform/PlatformProfile.h`, `fic/src/platform/profiles/Debian13Profile.cpp`
+* `fic/src/modules/identity_access/pam/policies/PamCapabilityActivationPolicy.{h,cpp}`
+* `fic/src/daemon/main_function.cpp`
+* `tests/fic/modules/identity_access/pam/PamCapabilityActivationPolicyTests.cpp`,
+  `tests/fic/platform/PlatformProfileTests.cpp`, `tests/fic/platform/static_checks.py`
 
 ### Validation
 
-* Full `cmake --build build-mfa-check -j2` PASS.
-* Related host CTest 20/20 PASS; journal test explicitly reports new case PASS.
-* Baseline observational and fixed System-only native Debian 13 runs completed.
-* Final artifact hashes and file manifests are saved with evidence.
-* Six prior native guard regressions 6/6 PASS on final packages, including
-  SSH-only partial ENABLE; both SSH chains/local PAM/reapply/disable/remove
-  and post-disable strategy change/reenable retained.
-* Python compilation and git diff --check PASS.
+* `platform_profile_static_checks`, `platform_profile_tests`,
+  `pam_capability_activation_policy_tests`, `pam_dependency_contract_tests` PASS on
+  debian-13 and on a second ubuntu-24.04 build.
+* Journal/MFA coordinator/apply/rollback subset 14/14 PASS.
+* Full local CTest 247/248; the single failure is
+  `display_manager_transaction_tests`, which aborts on its own
+  `geteuid()==0` disposable-root-container guard (environment, unrelated).
 
 ### Remaining / limits
 
-* Changes packaged as one local commit; no push.
-* Host PAM/SSH/security untouched; no other distro matrix, unrelated environment
-  failures, fresh real domain SSSD gate or phase-by-phase native crash recovery.
+* Debian 13 native DEB regressions (SSH-only and System-only partial ownership)
+  were not re-run locally: they need real FIC DEBs plus a Debian 13 runtime
+  container; CI covers them after push.

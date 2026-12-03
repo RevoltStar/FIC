@@ -2,12 +2,14 @@
 #define FIC_PAM_CAPABILITY_ACTIVATION_POLICY_H
 
 #include "modules/identity_access/pam/PamCapabilityVerifier.h"
+#include "modules/identity_access/pam/PamMfaCompatibility.h"
 #include "modules/identity_access/pam/PamPasswordTopologyCoordinator.h"
 #include "modules/identity_access/pam/PamPolicy.h"
 #include "modules/identity_access/pam/PamTopologyManager.h"
 
 #include <functional>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 
 inline const char* pamCapabilityActivationPolicyName(
@@ -24,6 +26,21 @@ inline const char* pamCapabilityActivationPolicyName(
     }
     throw std::logic_error("unsupported PAM capability activation policy");
 }
+
+// Proofs that let the generic activation policy cooperate with a private
+// System MFA owner without knowing which platform that owner belongs to.
+// Supplied by the platform composition that declares
+// PamPlatformConfig::systemMfaFaillockCompatibilityGuard; a composition
+// without a System MFA owner leaves them empty and performs no gating.
+struct PamSystemMfaCompatibilityProofs {
+    using Scope = std::function<bool(
+        const std::vector<std::string>&, std::string&)>;
+
+    // Journal-owned faillock presence/strategy proof for the requested value.
+    fic::identity::pam::SystemMfaFaillockProof faillock;
+    // Post-apply proof of the requested lockout scope while MFA is owned.
+    Scope scope;
+};
 
 struct PamCapabilityActivationPolicyOptions {
     using ManagerFactory = std::function<std::unique_ptr<
@@ -49,6 +66,11 @@ struct PamCapabilityActivationPolicyOptions {
     std::function<std::unique_ptr<
         fic::identity::pam::PamPasswordTopologyCoordinator>()>
         passwordCoordinatorFactory;
+
+    // Platform-composition-supplied System MFA interaction. Present only when
+    // the composition declares a private System MFA owner; the generic policy
+    // never inspects the platform identity to decide whether to use it.
+    std::optional<PamSystemMfaCompatibilityProofs> systemMfaProofs;
 };
 
 class PamCapabilityActivationPolicy final : public PamPolicy {

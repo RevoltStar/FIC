@@ -186,6 +186,11 @@ PlatformProfile makeBuildPlatformProfile() {
     // /etc/security/pwhistory.conf and the option policies use the classic
     // path, so NO module-argument evidence is claimed.
     profile.pam.passwordTopologyRuntimeMutable = true;
+    // System-wide MFA is a private owner of the authentication stack on this
+    // profile: the mandatory MFA backend pins faillock presence and strategy.
+    // The generic lockout activation policy therefore has to prove MFA /
+    // faillock compatibility through the composition-supplied proofs below.
+    profile.pam.systemMfaFaillockCompatibilityGuard = true;
     profile.executables.entries.push_back({ExecutableId::PackageQuery, profile.packageManager.queryCandidates, false});
     // Optional managed software/tools: trust-sync verifies installed programs,
     // never installs them or makes them unconditional FIC dependencies.

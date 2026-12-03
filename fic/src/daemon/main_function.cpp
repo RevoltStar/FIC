@@ -12,6 +12,8 @@
 #include "modules/identity_access/kerberos/policies/KerberosTicketLifetimePolicy.h"
 #include "modules/identity_access/pam/PamTopologyManagerFactory.h"
 #include "modules/identity_access/pam/PamPasswordTopologyCoordinator.h"
+#include "modules/identity_access/pam/PamSystemMfaTopology.h"
+#include "modules/identity_access/pam/PamSystemMfaTransaction.h"
 #include "modules/identity_access/sssd/policies/SssdOfflineCredentialsExpirationPolicy.h"
 #include "modules/identity_access/sssd/policies/SssdCacheCredentialsPolicy.h"
 #include "modules/identity_access/sssd/policies/SssdAccountCacheExpirationPolicy.h"
@@ -399,6 +401,22 @@ bool initPolicyRegistry(
         return fic::identity::pam::PamPasswordTopologyCoordinator::
             makeProduction(executables, platform, coordinatorError);
     };
+    // System MFA compatibility guard. Only a composition that declares a
+    // private System MFA owner supplies these proofs; the generic activation
+    // policy consumes them and never inspects the platform identity itself.
+    // The profile reference is the registry's own long-lived profile, exactly
+    // like the coordinator factory above.
+    if (platform.pam.systemMfaFaillockCompatibilityGuard) {
+        activationOptions.systemMfaProofs = PamSystemMfaCompatibilityProofs{
+            [&platform](const auto& record, auto requested, auto& proofError) {
+                return fic::identity::pam::proveSystemMfaFaillockCompatibility(
+                    platform, record, requested, proofError);
+            },
+            [&platform](const auto& scope, auto& proofError) {
+                return fic::identity::pam::verifySystemMfaLockoutScope(
+                    platform, scope, proofError);
+            }};
+    }
     registerPamPolicy(fic::platform::PamPolicyFeature::PasswordMinLength,
         std::make_unique<PamPasswordMinLengthPolicy>(platform.pam));
     registerPamPolicy(fic::platform::PamPolicyFeature::PasswordMinClasses,

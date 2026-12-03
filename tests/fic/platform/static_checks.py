@@ -550,6 +550,49 @@ def main():
             forbidden not in activation_policy.lower(),
             f"generic PAM activation policy branches on platform detail: {forbidden}",
         )
+    # The System MFA compatibility guard is a platform-composition property.
+    # The generic policy must consume the composition flag and the proofs the
+    # registry supplies for that composition; it must never recover a platform
+    # from the global build profile.
+    require(
+        "makeBuildPlatformProfile" not in activation_policy,
+        "generic PAM activation policy depends on the global build platform "
+        "instead of the supplied platform composition",
+    )
+    require(
+        "platformConfig_.systemMfaFaillockCompatibilityGuard" in activation_policy
+        and "options_.systemMfaProofs" in activation_policy,
+        "PAM activation policy does not take the System MFA guard from the "
+        "platform composition",
+    )
+    require(
+        re.search(
+            r"bool\s+systemMfaFaillockCompatibilityGuard\s*=\s*false\s*;",
+            platform_profile,
+        )
+        is not None,
+        "PamPlatformConfig does not declare the System MFA faillock "
+        "compatibility guard",
+    )
+    guard_owners = {
+        path.name
+        for path in (root / "fic/src/platform/profiles").glob("*.cpp")
+        if re.search(
+            r"systemMfaFaillockCompatibilityGuard\s*=\s*true",
+            path.read_text(encoding="utf-8"),
+        )
+    }
+    require(
+        guard_owners == {"Debian13Profile.cpp"},
+        "the System MFA faillock compatibility guard must be owned by exactly "
+        f"the composition that carries the System MFA backend, got: {sorted(guard_owners)}",
+    )
+    require(
+        "platform.pam.systemMfaFaillockCompatibilityGuard" in registry
+        and "activationOptions.systemMfaProofs" in registry,
+        "PAM registry does not supply the System MFA guard proofs from the "
+        "platform composition",
+    )
     # PAM control-flow is a generic concept, not an ALT command invocation.
     require(
         not re.search(r"[\"']control[\"']", activation_policy)

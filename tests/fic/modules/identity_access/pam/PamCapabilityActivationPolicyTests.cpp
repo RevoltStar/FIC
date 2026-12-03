@@ -5,6 +5,8 @@
 #include "modules/identity_access/pam/PamPlatformComposition.h"
 #include "modules/identity_access/pam/PamProviderCatalog.h"
 #include "modules/identity_access/pam/PamTopologyManagerFactory.h"
+#include "modules/identity_access/pam/PamSystemMfaTopology.h"
+#include "modules/identity_access/pam/PamSystemMfaTransaction.h"
 #include "rollback/DaemonMutationJournal.h"
 #include "modules/identity_access/pam/policies/PamDisableRootSddmLoginPolicy.h"
 #include "../../../platform/SddmTestProfiles.h"
@@ -652,6 +654,26 @@ void testJournalBoundPreparedPartialRecovery(
 
 // Actual slot manager + journal + Structural verifier; only the native
 // pam-auth-update process is replaced by the existing selection-state fixture.
+//
+// Mirrors the production registry wiring: the guard proofs are supplied by the
+// platform composition that declares a System MFA owner. A composition without
+// one (for example debian-12) needs no MFA proofs at all, so the generic policy
+// keeps its previous behaviour there.
+void addSystemMfaGuardProofs(
+    const fic::platform::PlatformProfile& platform,
+    PamCapabilityActivationPolicyOptions& options) {
+    if (!platform.pam.systemMfaFaillockCompatibilityGuard) return;
+    options.systemMfaProofs = PamSystemMfaCompatibilityProofs{
+        [&platform](const auto& record, auto requested, auto& error) {
+            return fic::identity::pam::proveSystemMfaFaillockCompatibility(
+                platform, record, requested, error);
+        },
+        [&platform](const auto& scope, auto& error) {
+            return fic::identity::pam::verifySystemMfaLockoutScope(
+                platform, scope, error);
+        }};
+}
+
 void testNativeSddmPreparedRecovery(const std::filesystem::path& root) {
     using namespace fic::identity::pam;
     using namespace fic::platform;
@@ -662,6 +684,8 @@ void testNativeSddmPreparedRecovery(const std::filesystem::path& root) {
         platform.moduleDirectories={tree/"security"};
         platform.scopes={{PamScope::EffectiveAuthenticationStack,{"sddm"}}};
         require(platform.trustedAuthenticationExclusions.size()==1,profile.id+": missing contract");
+        require(platform.systemMfaFaillockCompatibilityGuard==(profile.id=="debian-13"),
+            profile.id+": System MFA guard selection must follow the composition");
         platform.trustedAuthenticationExclusions.front().source=tree/"pam.d/sddm";
         auto& capability=*std::find_if(platform.capabilities.begin(),platform.capabilities.end(),
             [](const auto& value){return value.capability==PamCapability::AuthenticationLockout;});
@@ -736,6 +760,9 @@ void testNativeSddmPreparedRecovery(const std::filesystem::path& root) {
         options.managerFactory=[&](const auto& config,const auto& services,std::string&) {
             return std::make_unique<PamAuthUpdateTopologyManager>(platform,config,services,resolver,managerOptions);
         };
+        fic::platform::PlatformProfile guardPlatform=profile;
+        guardPlatform.pam=platform;
+        addSystemMfaGuardProofs(guardPlatform,options);
         PamCapabilityActivationPolicy policy(platform,PamCapability::AuthenticationLockout,options);
         PamConfiguration before(platform);PamCapabilityVerification proof;
         const bool verified=PamCapabilityVerifier::verify(before,platform,{"sddm"},PamCapability::AuthenticationLockout,

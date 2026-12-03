@@ -218,6 +218,14 @@ void testSelectedProfile() {
         fic::platform::makeBuildPlatformProfile();
     std::string error;
     require(fic::platform::validatePlatformProfile(profile, error), error);
+    // The System MFA faillock compatibility guard is a platform composition
+    // property, not a distribution branch in the generic activation policy:
+    // exactly the composition that owns the System MFA backend declares it.
+    require(profile.pam.systemMfaFaillockCompatibilityGuard ==
+                (profile.id == "debian-13"),
+            "System MFA faillock compatibility guard must be declared by the "
+            "platform composition that owns the System MFA backend, and only "
+            "by it");
     const auto* sysctl=fic::platform::findExecutableSpec(profile.executables,fic::platform::ExecutableId::SystemdSysctl);
     require(sysctl&&!sysctl->required&&!sysctl->candidates.empty(),"native SYSCTL helper must be explicit and optional");
     require(std::count(supported.begin(),supported.end(),fic::platform::ExecutableId::SystemdSysctl)==1,"SYSCTL helper enumerated exactly once");

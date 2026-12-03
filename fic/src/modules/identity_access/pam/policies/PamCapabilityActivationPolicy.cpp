@@ -5,7 +5,6 @@
 #include "modules/identity_access/pam/PamPlatformComposition.h"
 #include "rollback/DaemonMutationJournal.h"
 #include "modules/identity_access/pam/PamMfaCompatibility.h"
-#include "modules/identity_access/pam/PamSystemMfaTransaction.h"
 #include "modules/identity_access/pam/PamSystemMfaTopology.h"
 #include "modules/identity_access/pam/PamProviderManagedLock.h"
 #include "modules/net/ssh/SshResourceLock.h"
@@ -144,19 +143,27 @@ bool PamCapabilityActivationPolicy::applyPam(
         return false;
     }
 
+    // The composition, not the generic policy, decides whether a private
+    // System MFA owner exists here. Lock order is unchanged: identity (already
+    // held by PamPolicy) -> SSH -> PAM for the whole guarded mutation.
+    const bool systemMfaGuard =
+        capability_ == fic::platform::PamCapability::AuthenticationLockout &&
+        platformConfig_.systemMfaFaillockCompatibilityGuard;
     std::unique_lock<std::mutex> sshLock(sshResourceMutex(), std::defer_lock);
     fic::identity::pam::PamProviderManagedLock::Handle pamLock;
-    if (capability_ == fic::platform::PamCapability::AuthenticationLockout &&
-        fic::platform::makeBuildPlatformProfile().id == "debian-13") {
+    if (systemMfaGuard) {
+        if (!options_.systemMfaProofs || !options_.systemMfaProofs->faillock) {
+            log("System MFA faillock compatibility proof is unavailable for "
+                "this platform composition (fail closed)",
+                logLevel::ERROR);
+            return false;
+        }
         sshLock.lock(); // PamPolicy already holds the identity configuration mutex.
         std::string detail;
         auto* ownership = fic::rollback::DaemonMutationJournal::instance().tryGet(detail);
         if (!fic::identity::pam::PamProviderManagedLock::acquire(pamLock,detail) || !ownership ||
             !fic::identity::pam::checkMfaFaillockCompatibility(*ownership,strategy,detail,
-                [this](const auto& record,auto requested,auto& error) {
-                    auto platform=fic::platform::makeBuildPlatformProfile(); platform.pam=platformConfig_;
-                    return fic::identity::pam::proveSystemMfaFaillockCompatibility(platform,record,requested,error);
-                })) {
+                options_.systemMfaProofs->faillock)) {
             log(detail,logLevel::ERROR); return false;
         }
     }
@@ -409,9 +416,18 @@ bool PamCapabilityActivationPolicy::applyPam(
             !journal->activeRecords({"IDENTITY_ACCESS","PAM",fic::identity::pam::systemMfaPolicy}).empty();
         fic::identity::pam::PamCapabilityVerifier::StructuralProof composite;
         if (systemMfaOwned) {
-            auto platform=fic::platform::makeBuildPlatformProfile(); platform.pam=platformConfig_;
-            composite=[platform](const auto&,const auto& scope,auto& result) {
-                return fic::identity::pam::verifySystemMfaLockoutScope(platform,scope,result.detail);
+            // The active System MFA owner pins the lockout scope. The proof
+            // itself is supplied by the platform composition (never derived
+            // from the build platform here); a composition that cannot prove
+            // it fails closed instead of skipping the check.
+            if (!options_.systemMfaProofs || !options_.systemMfaProofs->scope) {
+                error = "System MFA lockout scope proof is unavailable for this "
+                        "platform composition";
+                return false;
+            }
+            const auto scopeProof = options_.systemMfaProofs->scope;
+            composite=[scopeProof](const auto&,const auto& scope,auto& result) {
+                return scopeProof(scope,result.detail);
             };
         }
         if (!verifyFresh(*capability, *services, verification,composite)) {
