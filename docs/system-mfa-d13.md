@@ -38,7 +38,10 @@ DISABLE: read-only preflight обоих backend → atomic/durable DISABLE → S
 release/absence/ACK → System PAM release и штатная journal finalization.
 При failed save нет release; failed SSH release/ACK блокирует PAM release;
 failed PAM release сохраняет PAM owner и не восстанавливает SSH. Повторный
-DISABLE завершает незакрытые phases независимо от уже сохранённого статуса.
+DISABLE может завершить доказанные SshReleased/AwaitingDisable phases независимо
+от уже сохранённого статуса. Для PreparingEnable/PreparingRelease, unknown
+publication effects и недоказанного ownership автоматический recovery не
+обещается: остаётся RecoveryRequired с сохранением provenance.
 Неизвестный Prepared не считается Applied и не очищается по совпадению байтов.
 
 Нет общей атомарной ОС-публикации и третьей MutationJournal-записи. Внутренние
@@ -50,6 +53,29 @@ provider lock; nested backend calls сохраняют внешний lease. Uni
 собственный UNINSTALLING fence и fixed backend nodes, а не сохранение DISABLE.
 SSH → System MFA → shared PAM/SSSD providers; ordinary SSH Port ordering сохранён.
 Подробный SSH lifecycle: [pam-mfa-d13.md](pam-mfa-d13.md#unified-internal-mfa-lifecycle).
+
+## Совместимость с faillock после SSH integration
+
+Объединённая MFA поддерживает отсутствие faillock, preauth_required и
+preauth_requisite. Authsucc явно отклоняется до изменений PAM/SSH/journal;
+пользовательское значение не преобразуется. Возможности самого System PAM
+core не означают готовую совместимость authsucc со staged SSH и standalone
+late guards. Причина ограничения, эксперимент и матрицы:
+[compatibility follow-up](native-mfa-d13/compatibility-followup/README.md).
+
+Private SSH Applied owner фиксирует presence/strategy faillock, включая
+частичный ENABLE без System PAM. Штатные activation/release lockout paths
+проверяют owner под identity -> SSH -> PAM locks до мутаций. Для смены
+presence/strategy сначала требуется DISABLE MFA; неизменённый reapply и
+обычные параметры не запрещаются. Полный System MFA verifier используется
+для structural proof неизменённого lockout reapply при System PAM ownership.
+Старый общий verifier lockout не применяется к изменённому MFA auth graph.
+
+SSSD provider errors в dedicated SSH password stage теперь завершаются
+fail-fast без authfail/tally. Это не меняет success jumps, OTP stage или
+stock sss profile. Проверены реальные online LDAP/SSSD и provider outage.
+`cache_credentials=true` исследован отдельно как unsupported configuration:
+существующий verified contract требует false; эта граница не ослаблялась.
 
 ## Допустимая PAM topology
 

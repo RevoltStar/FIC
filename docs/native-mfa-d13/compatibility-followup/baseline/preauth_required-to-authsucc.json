@@ -1,0 +1,112 @@
+[
+  {
+    "action": "enable",
+    "fault": "",
+    "result": {
+      "applied": true,
+      "detail": "",
+      "owners": [
+        {
+          "active": true,
+          "id": 4,
+          "policy": "NET:SshEdit:ssh_mfa_required",
+          "ssh_phase": 1,
+          "status": "applied"
+        },
+        {
+          "active": true,
+          "id": 5,
+          "policy": "IDENTITY_ACCESS:PAM:mfa_required",
+          "ssh_phase": -1,
+          "status": "applied"
+        }
+      ],
+      "saved": false,
+      "success": true
+    }
+  },
+  {
+    "transition": "preauth_required:authsucc",
+    "returncode": 1,
+    "stdout": "\u041d\u0435 \u0443\u0434\u0430\u043b\u043e\u0441\u044c \u043f\u0440\u0438\u043c\u0435\u043d\u0438\u0442\u044c \u043f\u043e\u043b\u0438\u0442\u0438\u043a\u0443\nsummary: total=1, applied=0, failed=1, disabled=0, not_found=0\nIDENTITY_ACCESS:PAM:enable_authentication_lockout failed - \u041d\u0435 \u0443\u0434\u0430\u043b\u043e\u0441\u044c \u043f\u0440\u0438\u043c\u0435\u043d\u0438\u0442\u044c \u043f\u043e\u043b\u0438\u0442\u0438\u043a\u0443\n  [2026-12-03 06:37:45.644 +0000] [ERROR] [daemon] PAM postcondition failed: PAM structural proof failed: state=ineffective: provider_unreachable for PAM service login (auth): credential provider pam_unix.so follows the pam_faillock authfail accounting rule and can never be reached; authentication failure would be accounted even though it is still recoverable by this provider\n  /etc/pam.d/common-auth:31 pam_unix.so -> PAM_UNREACHABLE control=[success=ok default=die] action=unreachable\n",
+    "stderr": "",
+    "unchanged": {
+      "/etc/pam.d/common-auth": true,
+      "/etc/pam.d/fic-mfa-ssh-auth": true
+    }
+  },
+  {
+    "ssh": "password,keyboard-interactive",
+    "accepted": true,
+    "prompts": [
+      "password",
+      "otp"
+    ]
+  },
+  {
+    "ssh": "publickey,keyboard-interactive",
+    "accepted": true,
+    "prompts": [
+      "otp"
+    ]
+  },
+  {
+    "local_pam": 0,
+    "output": "pam=0 password_prompts=1 otp_prompts=1\n"
+  },
+  {
+    "action": "apply",
+    "fault": "",
+    "result": {
+      "applied": false,
+      "detail": "SSH MFA: SSH MFA and existing sshd require the same faillock strategy",
+      "owners": [
+        {
+          "active": true,
+          "id": 4,
+          "policy": "NET:SshEdit:ssh_mfa_required",
+          "ssh_phase": 1,
+          "status": "applied"
+        },
+        {
+          "active": true,
+          "id": 5,
+          "policy": "IDENTITY_ACCESS:PAM:mfa_required",
+          "ssh_phase": -1,
+          "status": "applied"
+        }
+      ],
+      "saved": false,
+      "success": false
+    }
+  },
+  {
+    "action": "disable",
+    "fault": "",
+    "result": {
+      "applied": false,
+      "detail": "MFA release preflight: system MFA release is unprovable: system MFA verification failed for common-auth: pam_faillock authsucc resets the tally on a path that finally fails authentication; system MFA resources remain: system MFA verification failed for common-auth: pam_faillock authsucc resets the tally on a path that finally fails authentication",
+      "owners": [
+        {
+          "active": true,
+          "id": 4,
+          "policy": "NET:SshEdit:ssh_mfa_required",
+          "ssh_phase": 1,
+          "status": "applied"
+        },
+        {
+          "active": true,
+          "id": 5,
+          "policy": "IDENTITY_ACCESS:PAM:mfa_required",
+          "ssh_phase": -1,
+          "status": "applied"
+        }
+      ],
+      "saved": false,
+      "success": false
+    }
+  },
+  {
+    "uninstall": 100
+  }
+]

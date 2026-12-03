@@ -1,0 +1,3 @@
+# Verbatim native output and PAM fixtures.
+*.log -whitespace
+*.pam -whitespace

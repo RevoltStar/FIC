@@ -217,7 +217,25 @@ failure leaves the password tally intact, and a password-stage success
 does not clear the tally while OTP is outstanding. The existing account
 slot retains its handling after final authentication. The SSH proof
 requires the legacy and dedicated account/session routes and the incident
-account gate on the target. `authsucc` remains unsupported.
+account gate on the target. `authsucc` remains unsupported by unified MFA:
+there is an explicit refusal before adapter admission or journal prepare, with
+no automatic strategy conversion. System PAM core support for authsucc does
+not imply support for every composition with standalone empty-password guards.
+
+An Applied private SSH owner pins faillock presence and strategy, even while
+System PAM is not yet active. Ordinary lockout apply/release cannot change that
+contract: disable MFA first, change lockout, then enable MFA again. Reapply of
+the unchanged strategy and ordinary parameter updates remain allowed. The
+identity -> SSH -> PAM lock order is shared with the coordinator. Pending
+SSH ownership is RecoveryRequired rather than authority to change faillock.
+
+Dedicated password-stage pam_sss uses
+`[success=N auth_err=ignore user_unknown=ignore default=die]`: unavailable/error
+providers do not reach password-failure accounting; unsuccessful password
+providers still do. The OTP stage does not invoke pam_sss authentication.
+Stock sss profile bytes remain unchanged. Real LDAP/SSSD outage and cache
+semantics, compatibility and native evidence:
+[compatibility follow-up](native-mfa-d13/compatibility-followup/README.md).
 
 The Debian 13 FIC package includes `pam_fic_ssh_stage.so` in the platform
 PAM module directory. First-activation preflight can validate the rendered
@@ -245,8 +263,10 @@ Disable performs read-only ownership/release preflight, durably saves unified
 DISABLE with CAS, releases SSH, proves physical absence and acknowledges its
 AwaitingDisable record, then releases system PAM via RollbackExecutor. Save
 failure never releases a backend. SSH release or ACK failure preserves its
-journal and stops before PAM release. A subsequent DISABLE continues the saved
-intent even if the status is already DISABLE. No cross-backend compensation
+journal and stops before PAM release. A subsequent DISABLE can finish proven SshReleased/AwaitingDisable phases,
+even if status is already DISABLE. This does not imply automatic recovery of
+PreparingEnable/PreparingRelease, unknown effects, failed runtime admission or
+unproven ownership: those remain RecoveryRequired with provenance retained. No cross-backend compensation
 removes successful protection while ENABLE remains desired.
 
 The adapter, managed renderer, two journal payloads and local compensation stay

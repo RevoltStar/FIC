@@ -13,6 +13,7 @@
 #include "modules/identity_access/pam/PamProviderSemanticVerifier.h"
 #include "modules/identity_access/pam/policies/PamCapabilityActivationPolicy.h"
 #include "rollback/DaemonMutationJournal.h"
+#include "modules/identity_access/pam/PamSystemMfaTopology.h"
 
 #include <utility>
 
@@ -36,6 +37,29 @@ PamOptionPolicy::PamOptionPolicy(
         addRecommendedDependency(
             {"IDENTITY_ACCESS", "PAM", "disable_nopasswdlogin"});
     }
+}
+
+bool PamOptionPolicy::verifyCapability(
+    fic::identity::pam::PamConfiguration& configuration, const std::vector<std::string>& services,
+    fic::platform::PamCapability capability, fic::platform::PamProviderKind provider,
+    fic::identity::pam::PamCapabilityVerification& verification,
+    fic::identity::pam::PamCapabilityVerificationMode mode) const {
+    using namespace fic::identity::pam;
+    PamCapabilityVerifier::StructuralProof graph;
+    auto platform=fic::platform::makeBuildPlatformProfile();
+    if (platform.id=="debian-13" && capability==fic::platform::PamCapability::AuthenticationLockout) {
+        std::string detail;
+        auto* journal=fic::rollback::DaemonMutationJournal::instance().tryGet(detail);
+        if (!journal) { verification.detail=detail; return false; }
+        if (!journal->activeRecords({"IDENTITY_ACCESS","PAM",systemMfaPolicy}).empty()) {
+            platform.pam=platformConfig_;
+            graph=[platform](const auto&,const auto& scope,auto& result) {
+                return verifySystemMfaLockoutScope(platform,scope,result.detail);
+            };
+        }
+    }
+    return PamCapabilityVerifier::verify(configuration,platformConfig_,services,capability,provider,
+                                          verification,mode,graph);
 }
 
 bool PamOptionPolicy::applyPam(const std::string& expectedValue) {
@@ -103,9 +127,8 @@ bool PamOptionPolicy::applyPam(const std::string& expectedValue) {
 
     fic::identity::pam::PamConfiguration configuration(platformConfig_);
     fic::identity::pam::PamCapabilityVerification capabilityVerification;
-    if (!fic::identity::pam::PamCapabilityVerifier::verify(
+    if (!verifyCapability(
             configuration,
-            platformConfig_,
             *services,
             capability->capability,
             capability->provider,
@@ -169,8 +192,8 @@ bool PamOptionPolicy::applyPam(const std::string& expectedValue) {
         }
         fic::identity::pam::PamConfiguration current(platformConfig_);
         fic::identity::pam::PamCapabilityVerification currentVerification;
-        if (!fic::identity::pam::PamCapabilityVerifier::verify(
-                current, platformConfig_, *services, capability->capability,
+        if (!verifyCapability(
+                current, *services, capability->capability,
                 capability->provider, currentVerification,
                 fic::identity::pam::PamCapabilityVerificationMode::Structural)) {
             stateError = fic::identity::pam::formatPamCapabilityVerification(
@@ -278,8 +301,8 @@ bool PamOptionPolicy::applyManagedProviderEntry(
     std::string error;
     fic::identity::pam::PamConfiguration configuration(platformConfig_);
     fic::identity::pam::PamCapabilityVerification preflight;
-    if (!fic::identity::pam::PamCapabilityVerifier::verify(
-            configuration, platformConfig_, services, capability.capability,
+    if (!verifyCapability(
+            configuration, services, capability.capability,
             capability.provider, preflight,
             fic::identity::pam::PamCapabilityVerificationMode::Structural)) {
         this->log(
@@ -396,8 +419,8 @@ bool PamOptionPolicy::applyManagedProviderFlag(
     std::string error;
     fic::identity::pam::PamConfiguration configuration(platformConfig_);
     fic::identity::pam::PamCapabilityVerification preflight;
-    if (!fic::identity::pam::PamCapabilityVerifier::verify(
-            configuration, platformConfig_, services, capability.capability,
+    if (!verifyCapability(
+            configuration, services, capability.capability,
             capability.provider, preflight,
             fic::identity::pam::PamCapabilityVerificationMode::Structural)) {
         this->log(
@@ -516,8 +539,8 @@ bool PamOptionPolicy::verifyPostMutationPamState(
 {
     fic::identity::pam::PamConfiguration verification(platformConfig_);
     fic::identity::pam::PamCapabilityVerification verifiedCapability;
-    if (!fic::identity::pam::PamCapabilityVerifier::verify(
-            verification, platformConfig_, services, capability.capability,
+    if (!verifyCapability(
+            verification, services, capability.capability,
             capability.provider, verifiedCapability)) {
         error = fic::identity::pam::formatPamCapabilityVerification(
             verifiedCapability);

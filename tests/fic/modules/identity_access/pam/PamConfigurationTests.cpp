@@ -253,6 +253,32 @@ fic::identity::pam::PamCapabilityVerification verifyCapability(
     return verification;
 }
 
+void testCompositeProofPreservesProviderTrust() {
+    using namespace fic::identity::pam;
+    TempDirectory temp; const auto platform=makePlatform(temp); createFaillockGraph(temp);
+    writeFile(platform.faillockConfigPath,"deny = 3\n");
+    unsigned calls=0;
+    const PamCapabilityVerifier::StructuralProof composite=[&](const auto&,const auto& scope,auto& result) {
+        ++calls;
+        require(scope==platform.authenticationServices && !result.inspection.providerRules.empty(),
+                "composite proof did not receive inspected full scope");
+        return true;
+    };
+    const auto check=[&](const auto& proof) {
+        PamConfiguration configuration(platform); PamCapabilityVerification result;
+        return PamCapabilityVerifier::verify(configuration,platform,platform.authenticationServices,
+            PamCapability::AuthenticationLockout,PamProviderKind::PamFaillock,result,
+            PamCapabilityVerificationMode::Structural,proof);
+    };
+    require(check(composite)&&calls==1,"composite full-scope proof was not used");
+    const PamCapabilityVerifier::StructuralProof rejected=[](const auto&,const auto&,auto& result) {
+        result.detail="composite topology rejected"; return false;
+    };
+    require(!check(rejected),"failed composite proof accepted");
+    require(::chmod((temp.path()/"security/pam_faillock.so").c_str(),0777)==0,"chmod provider");
+    require(!check(composite)&&calls==1,"composite proof bypassed provider trust");
+}
+
 void testIncludeGraphAndProviderInspection() {
     TempDirectory temp;
     const auto platform = makePlatform(temp);
@@ -3750,6 +3776,7 @@ int main(int argc, char** argv) {
             return 0;
         }
         require(argc == 1, "unknown pam_configuration_tests arguments");
+        testCompositeProofPreservesProviderTrust();
         testIncludeGraphAndProviderInspection();
         testIncludeCycleFailsClosed();
         testNonRegularHigherPriorityServiceFails();

@@ -78,7 +78,8 @@ private:
     bool verifyFresh(
         const fic::platform::PamCapabilityConfig& capability,
         const std::vector<std::string>& services,
-        fic::identity::pam::PamCapabilityVerification& verification) const;
+        fic::identity::pam::PamCapabilityVerification& verification,
+        const fic::identity::pam::PamCapabilityVerifier::StructuralProof& composite = {}) const;
 };
 
 #endif

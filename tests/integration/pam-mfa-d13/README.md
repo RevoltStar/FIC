@@ -111,3 +111,16 @@ To exercise tally accounting and lockout with the existing owned PAM
 slots, omit the cutover driver and set `FIC_D13_SSH_FAILLOCK` to
 `preauth-required` or `preauth-requisite`. Those PAM/SSH tests can
 also run under rootless Podman.
+
+
+For the faillock/SSSD compatibility follow-up, set
+`FIC_MFA_FAILLOCK_STRATEGY=none|preauth_required|preauth_requisite|authsucc`.
+The last value tests pre-mutation refusal, not authentication support.
+`FIC_MFA_FOLLOWUP_CASE=FROM:TO` checks refusal while MFA owns the topology;
+`partial:FROM:TO` checks SSH-only ownership. Required-to-requisite also checks
+DISABLE, successful strategy change, re-enable and both real SSH chains.
+Use `FIC_D13_MFA_PACKAGE_LIFECYCLE=unified-sssd` and
+`FIC_D13_SSH_CUTOVER_SCOPE=sssd` for the existing real LDAP/SSSD fixture.
+Accounting probes distinguish provider errors from wrong passwords;
+cache=true is an experiment outside the verified contract and is restored
+to false before reapply/removal. See the [compatibility report and evidence](../../../docs/native-mfa-d13/compatibility-followup/README.md).

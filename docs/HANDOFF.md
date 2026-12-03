@@ -1,78 +1,79 @@
-# Debian 13 unified internal MFA
+# Debian 13 unified MFA — faillock/SSSD compatibility follow-up
 
 ### Current base
 
-* branch `main`; task base `0a7b4abc8e9911d7feb3db20b661ed63d0941107`;
-* this task is one local implementation commit on the task base; no push.
+* branch main; task base f5d8adfc2251f17d25a2ca386db0ae3bef5b5763;
+* one local commit required; no push.
 
-### Current task
+### Current task / accepted contract
 
-Unify internal SSH and System PAM MFA lifecycle under
-`IDENTITY_ACCESS/PAM/mfa_required`, preserving both specialized backends.
+* Keep two backends/two MFA journal owners, sole IDENTITY_ACCESS desired state,
+  ENABLE SSH -> System -> fresh proof, durable DISABLE -> SSH release/ACK ->
+  System release, and existing uninstall graph. No migrations/public registration.
+* Unified MFA supports none/preauth_required/preauth_requisite. Authsucc now
+  explicitly refuses before adapter admission/journal prepare, no conversion.
+  A real post-OTP authsucc prototype worked, but joint production System proof
+  with standalone late empty-password guard failed; broader composition not
+  included. System PAM core's own accounting semantics are unchanged.
+* Applied private SSH ownership pins faillock presence/strategy, including
+  SSH-only partial enable. Change it only after MFA disable. Pending owner =>
+  RecoveryRequired. Unchanged reapply and ordinary parameters remain allowed.
+* Identity -> SSH -> existing PAM provider lock order for activation/release.
+* Dedicated SSH pam_sss is fail-fast for provider errors; auth_err/user_unknown
+  retain ordinary wrong-password handling. Stock sss and forward-pass unchanged.
+* Recovery is phase-specific; no universal automatic recovery. See report table.
 
-### Accepted architecture / invariants
+### Completed / findings
 
-* Sole desired state: trusted `IDENTITY_ACCESS.conf` mfa_required.status.
-  Ordinary SSH values stay in NET.conf. No migration or dual-read.
-* Neither MFA policy is registered publicly. The old NET toggle/default and
-  translations are removed. Historical SSH journal owner is internal only.
-* Two existing journal owners, no coordinator journal record.
-* ENABLE: SSH -> System PAM -> PAM proof -> freshly captured SSH closure and
-  verified runtime. Partial failure retains established SSH ownership.
-* DISABLE: read-only preflight -> atomic durable DISABLE -> SSH release and
-  physical absence -> AwaitingDisable ACK -> RollbackExecutor System PAM
-  release/absence proof. Failed save releases nothing; partial release returns
-  saved=true/applied=false. Repeated DISABLE continues release/ACK.
-* Lock order: identity configuration mutex -> sshResourceMutex -> existing PAM
-  managed-provider domain. Local recursive exclusion complements its existing
-  process lease; no new lock domain. Both config generations are pinned.
-* Uninstall keeps ENABLE values, uses UNINSTALLING fence and fixed hidden
-  owner nodes: SSH -> System MFA -> shared PAM/SSSD. System-only partial
-  ownership also retains SSSD. Ordinary SSH/last-Port ordering is preserved.
-* Existing PAM core, SSSD/authfail P1 proofs, SSH adapter/renderer and backend
-  compensation semantics are retained.
-
-### Completed
-
-* Internal coordinator, ordinary SSH obligation, guarded disable dispatch,
-  truthful saved-state reload, hidden-owner uninstall graph/preflight.
-* Coordinator order/fault/retry/thread exclusion tests and graph regressions;
-  obsolete public SSH lifecycle fixture replaced by unified native gate.
-* Real joint PAM/OpenSSH gate passed, including one OTP, local PAM, tally,
-  partial apply/disable/ACK retries and real apt remove with active hidden
-  owners; final repeat also proved terminal journal states and REMOVED.
-* Real SSSD PAM topology gate: 56 PASS / 0 FAIL / 0 SKIP.
-* Native packaging exposed a pre-existing Debian 13 profile inconsistency:
-  orphan chfn/chsh trusted-bypass declarations failed profile validation.
-  Removed only those declarations; effective auth scope/routes unchanged.
+* All five original production transitions reproduced on baseline packages:
+  disable returned success, other applies failed AFTER slot mutation; SSH and
+  local PAM still worked, but MFA reapply/disable/uninstall failed. Owners retained.
+* Private-owner guard added before activation/release mutation. Six native
+  guard cases (five transitions plus SSH-only partial) passed, files/journal
+  unchanged on refusal; login, MFA reapply/disable and uninstall passed.
+* Final immutable DEB matrix none/preauth_required/preauth_requisite PASS;
+  authsucc preflight refusal with unchanged files/journal + remove PASS.
+  Real LDAP/SSSD full gate PASS: online, outage PAM9 tally unchanged, local Unix,
+  offline cache experiment, cache=false restore/reapply and actual uninstall.
+  Real unknown-user pam_sss use_first_pass returned PAM10 (separate probe).
+* Parameter test exposed an existing generic-verifier incompatibility with
+  MFA guard. Existing PamCapabilityVerifier now accepts an optional existing
+  StructuralProof AFTER provider trust/config/semantic checks. Activation and
+  option paths use full MFA + per-requested-service canonical auth/account
+  proofs. No client route catalog expansion (legacy sshd envelope also checked).
+* Typed journal test covers all supported strategy roundtrips, authsucc refusal,
+  pending-owner guard, SshReleased/AwaitingDisable restart, actual failed ACK
+  persistence and terminal retry. Provider-proof unit checks trust cannot bypass.
 
 ### Changed areas
 
-* identity_access/pam coordinator, policy wrapper, provider lock and narrow
-  read-only System PAM release preflight;
-* net/ssh backend, ordinary policies and rollback; daemon disable/uninstall;
-* tests/CMake/native drivers, MFA/package docs and evidence.
-* Detailed file responsibilities and reproduction:
-  `docs/native-mfa-d13/unified/README.md`.
+* PamMfaCompatibility, PamCapabilityActivationPolicy, PamOptionPolicy,
+  PamCapabilityVerifier, read-only PamSystemMfaTopology scope helper;
+* SSH strategy/error-control and analyzer; rollback guard;
+* focused tests/CMake, unified native fixture, existing LDAP fixture timeout;
+* docs/native-mfa-d13/compatibility-followup report/evidence and MFA docs.
 
 ### Validation
 
-* Production fic and real Debian 13 DEBs built in isolated container.
-* Full Debian 13 profile host build (fic/CLI/GUI/tests) PASS. Focused CTest
-  12/12 PASS; SSH runtime/verified adapter outside sandbox 2/2 PASS.
-* Final host rollback test PASS; final Debian rollback/SSH runtime 2/2 PASS.
-  An earlier host NSS lookup failure did not recur; no host identity changes.
-* Full host CTest: 222 PASS / 9 FAIL / 17 SKIP; two SSH failures passed outside
-  sandbox. Remaining socket/broker, udev trust and root-DM fixture limitations
-  documented in unified report; not a fully green full suite.
-* ssh_verified_activation_tests: 1/1 PASS in Debian build container.
-* Python compilation, bash -n runner and git diff --check passed.
+* `cmake --build build-mfa-check -j2` full host build PASS.
+* Final affected CTest 20/20 PASS; SSH runtime/verified activation outside
+  sandbox 2/2 PASS. Commands and logs in compatibility-followup report.
+* Final native gates use immutable DEB/ELF copies from
+  /tmp/fic-mfa-compat-final; artifact hashes committed in report evidence.
+* Five baseline transitions, six guarded cases, three supported complete
+  joint MFA configurations, authsucc refusal and real SSSD gate passed.
+* Python compilation, runner bash -n, git diff --check PASS.
+* Baseline/prototype/guard/final acceptance results are separated under
+  docs/native-mfa-d13/compatibility-followup; no secrets exported.
 
-### Remaining
+### Remaining / limits
 
-* SSH integration is implemented internally; mfa_required MUST remain
-  unregistered until privileged unlock bridge, Grace B and remaining
-  alternative-route gates close. These are outside this task.
-* No real LDAP-backed combined SSH login, GUI/RDP/VNC or five-distro matrix
-  claimed. Separate SSSD gate uses real PAM provider-failure modeling.
-* No host PAM/SSH/security mutations or host package install. No push.
+* Admin sequence disable MFA -> public strategy apply required->requisite ->
+  re-enable -> real password/key+OTP -> disable -> apt remove PASS.
+* No host PAM/SSH/security mutations. Seven prior host environment failures
+  and five-distribution matrix not rerun. No AD/IPA/all-domain proof.
+* Authsucc unsupported for unified MFA; cache_credentials=true unsupported
+  by verified contract; no universal automatic recovery. Recovery table
+  distinguishes durable phases and pre-install ACK failure from uncertain
+  post-rename persistence. No unlock/Grace B/new client routes/registration.
+* Follow-up is packaged as one local logical commit; no push.

@@ -1202,6 +1202,7 @@ int main() {
         paths.logDir = root / "log";
         paths.dataDir = root / "data";
         paths.runtimeDir = root / "run";
+        std::filesystem::create_directories(paths.runtimeDir);
         paths.commandHashFile = root / "data/commandhash.txt";
         std::string error;
         require(fic::core::FicRuntimePaths::initialize(paths, error), error);

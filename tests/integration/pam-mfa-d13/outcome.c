@@ -21,6 +21,9 @@ int pam_sm_authenticate(pam_handle_t *pamh, int flags, int n, const char **args)
     if (!strcmp(args[0], "success")) return PAM_SUCCESS;
     if (!strcmp(args[0], "ignore")) return PAM_IGNORE;
     if (!strcmp(args[0], "auth_err")) return PAM_AUTH_ERR;
+    if (!strcmp(args[0], "user_unknown")) return PAM_USER_UNKNOWN;
+    if (!strcmp(args[0], "authinfo_unavail")) return PAM_AUTHINFO_UNAVAIL;
+    if (!strcmp(args[0], "cred_insufficient")) return PAM_CRED_INSUFFICIENT;
     return PAM_SYSTEM_ERR;
 }
 

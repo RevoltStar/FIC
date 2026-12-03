@@ -1,0 +1,112 @@
+[
+  {
+    "action": "enable",
+    "fault": "",
+    "result": {
+      "applied": true,
+      "detail": "",
+      "owners": [
+        {
+          "active": true,
+          "id": 4,
+          "policy": "NET:SshEdit:ssh_mfa_required",
+          "ssh_phase": 1,
+          "status": "applied"
+        },
+        {
+          "active": true,
+          "id": 5,
+          "policy": "IDENTITY_ACCESS:PAM:mfa_required",
+          "ssh_phase": -1,
+          "status": "applied"
+        }
+      ],
+      "saved": false,
+      "success": true
+    }
+  },
+  {
+    "transition": "preauth_required:none",
+    "returncode": 0,
+    "stdout": "policy disabled\n",
+    "stderr": "",
+    "unchanged": {
+      "/etc/pam.d/common-auth": true,
+      "/etc/pam.d/fic-mfa-ssh-auth": true
+    }
+  },
+  {
+    "ssh": "password,keyboard-interactive",
+    "accepted": true,
+    "prompts": [
+      "password",
+      "otp"
+    ]
+  },
+  {
+    "ssh": "publickey,keyboard-interactive",
+    "accepted": true,
+    "prompts": [
+      "otp"
+    ]
+  },
+  {
+    "local_pam": 0,
+    "output": "pam=0 password_prompts=1 otp_prompts=1\n"
+  },
+  {
+    "action": "apply",
+    "fault": "",
+    "result": {
+      "applied": false,
+      "detail": "SSH MFA: SSH MFA faillock reference disagrees with the existing sshd authentication stack",
+      "owners": [
+        {
+          "active": true,
+          "id": 4,
+          "policy": "NET:SshEdit:ssh_mfa_required",
+          "ssh_phase": 1,
+          "status": "applied"
+        },
+        {
+          "active": true,
+          "id": 5,
+          "policy": "IDENTITY_ACCESS:PAM:mfa_required",
+          "ssh_phase": -1,
+          "status": "applied"
+        }
+      ],
+      "saved": false,
+      "success": false
+    }
+  },
+  {
+    "action": "disable",
+    "fault": "",
+    "result": {
+      "applied": false,
+      "detail": "MFA release preflight: SSH MFA faillock reference disagrees with the existing sshd authentication stack",
+      "owners": [
+        {
+          "active": true,
+          "id": 4,
+          "policy": "NET:SshEdit:ssh_mfa_required",
+          "ssh_phase": 1,
+          "status": "applied"
+        },
+        {
+          "active": true,
+          "id": 5,
+          "policy": "IDENTITY_ACCESS:PAM:mfa_required",
+          "ssh_phase": -1,
+          "status": "applied"
+        }
+      ],
+      "saved": false,
+      "success": false
+    }
+  },
+  {
+    "uninstall": 100
+  }
+]

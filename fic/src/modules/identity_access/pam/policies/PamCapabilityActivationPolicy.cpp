@@ -4,6 +4,10 @@
 #include "modules/identity_access/pam/PamManagedPasswordSlots.h"
 #include "modules/identity_access/pam/PamPlatformComposition.h"
 #include "rollback/DaemonMutationJournal.h"
+#include "modules/identity_access/pam/PamMfaCompatibility.h"
+#include "modules/identity_access/pam/PamSystemMfaTopology.h"
+#include "modules/identity_access/pam/PamProviderManagedLock.h"
+#include "modules/net/ssh/SshResourceLock.h"
 
 #include <fic/policy/PolicyTypeValue.h>
 
@@ -96,15 +100,17 @@ PamCapabilityActivationPolicy::strategyForValue(
 bool PamCapabilityActivationPolicy::verifyFresh(
     const fic::platform::PamCapabilityConfig& capability,
     const std::vector<std::string>& services,
-    fic::identity::pam::PamCapabilityVerification& verification) const {
+    fic::identity::pam::PamCapabilityVerification& verification,
+    const fic::identity::pam::PamCapabilityVerifier::StructuralProof& composite) const {
     if (options_.verifier) {
-        return options_.verifier(capability, services, verification);
+        return options_.verifier(capability, services, verification) &&
+            (!composite || composite(capability,services,verification));
     }
     fic::identity::pam::PamConfiguration configuration(platformConfig_);
     return fic::identity::pam::PamCapabilityVerifier::verify(
         configuration, platformConfig_, services, capability.capability,
         capability.provider, verification,
-        fic::identity::pam::PamCapabilityVerificationMode::Structural);
+        fic::identity::pam::PamCapabilityVerificationMode::Structural,composite);
 }
 
 bool PamCapabilityActivationPolicy::applyPam(
@@ -135,6 +141,19 @@ bool PamCapabilityActivationPolicy::applyPam(
                 "profile: no pam_faillock strategy is declared",
             logLevel::ERROR);
         return false;
+    }
+
+    std::unique_lock<std::mutex> sshLock(sshResourceMutex(), std::defer_lock);
+    fic::identity::pam::PamProviderManagedLock::Handle pamLock;
+    if (capability_ == fic::platform::PamCapability::AuthenticationLockout &&
+        fic::platform::makeBuildPlatformProfile().id == "debian-13") {
+        sshLock.lock(); // PamPolicy already holds the identity configuration mutex.
+        std::string detail;
+        auto* ownership = fic::rollback::DaemonMutationJournal::instance().tryGet(detail);
+        if (!fic::identity::pam::PamProviderManagedLock::acquire(pamLock,detail) || !ownership ||
+            !fic::identity::pam::checkMfaFaillockCompatibility(*ownership,strategy,detail)) {
+            log(detail,logLevel::ERROR); return false;
+        }
     }
 
     const fic::platform::PamCapabilityConfig* capability = nullptr;
@@ -381,7 +400,16 @@ bool PamCapabilityActivationPolicy::applyPam(
             return false;
         }
         fic::identity::pam::PamCapabilityVerification verification;
-        if (!verifyFresh(*capability, *services, verification)) {
+        const bool systemMfaOwned = capability_ == fic::platform::PamCapability::AuthenticationLockout &&
+            !journal->activeRecords({"IDENTITY_ACCESS","PAM",fic::identity::pam::systemMfaPolicy}).empty();
+        fic::identity::pam::PamCapabilityVerifier::StructuralProof composite;
+        if (systemMfaOwned) {
+            auto platform=fic::platform::makeBuildPlatformProfile(); platform.pam=platformConfig_;
+            composite=[platform](const auto&,const auto& scope,auto& result) {
+                return fic::identity::pam::verifySystemMfaLockoutScope(platform,scope,result.detail);
+            };
+        }
+        if (!verifyFresh(*capability, *services, verification,composite)) {
             error = "PAM structural proof failed: " +
                 fic::identity::pam::formatPamCapabilityVerification(
                     verification);

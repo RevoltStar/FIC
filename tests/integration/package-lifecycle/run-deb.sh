@@ -86,6 +86,8 @@ if [[ -n "${FIC_D13_SSH_CUTOVER_DRIVER:-}" ]]; then
     docker cp "$repo/tests/integration/verified_config_service/openssh_native/mfa_cases.py" "$name:/usr/local/bin/mfa_cases.py"
     docker exec -e FIC_D13_SSH_CUTOVER="$cutover_scope" -e FIC_OPENSSH_DISPOSABLE="$token" \
         -e FIC_D13_MFA_PACKAGE_LIFECYCLE="${FIC_D13_MFA_PACKAGE_LIFECYCLE:-}" \
+        -e FIC_MFA_FOLLOWUP_CASE="${FIC_MFA_FOLLOWUP_CASE:-}" \
+        -e FIC_MFA_FAILLOCK_STRATEGY="${FIC_MFA_FAILLOCK_STRATEGY:-preauth_required}" \
         -e FIC_OPENSSH_HOST_MNT="$(stat -Lc '%d:%i' /proc/self/ns/mnt)" \
         -e FIC_OPENSSH_HOST_ROOT="$(stat -Lc '%d:%i' /)" \
         "$name" python3 /usr/local/bin/deb-native.py
@@ -93,4 +95,6 @@ if [[ -n "${FIC_D13_SSH_CUTOVER_DRIVER:-}" ]]; then
 fi
 docker exec -e FIC_A2_TEST_GROUP="${FIC_STARTUP_TEST_GROUP:-all}" \
     -e FIC_D13_MFA_PACKAGE_LIFECYCLE="${FIC_D13_MFA_PACKAGE_LIFECYCLE:-}" \
+        -e FIC_MFA_FOLLOWUP_CASE="${FIC_MFA_FOLLOWUP_CASE:-}" \
+        -e FIC_MFA_FAILLOCK_STRATEGY="${FIC_MFA_FAILLOCK_STRATEGY:-preauth_required}" \
     -e FIC_D13_SSH_FAILLOCK="${FIC_D13_SSH_FAILLOCK:-}" "$name" python3 /usr/local/bin/deb-native.py "${extra[@]}"

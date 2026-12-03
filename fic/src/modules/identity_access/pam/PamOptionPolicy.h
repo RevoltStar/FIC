@@ -2,6 +2,7 @@
 #define FIC_IDENTITY_ACCESS_PAM_OPTION_POLICY_H
 
 #include "modules/identity_access/pam/PamPolicy.h"
+#include "modules/identity_access/pam/PamCapabilityVerifier.h"
 #include "modules/identity_access/pam/PamProviderCatalog.h"
 #include "platform/PlatformProfile.h"
 
@@ -45,6 +46,13 @@ protected:
         const std::vector<std::string>& services,
         const fic::identity::pam::PamProviderPolicyBinding& binding,
         bool expectedFlagEnabled);
+
+    bool verifyCapability(
+        fic::identity::pam::PamConfiguration&, const std::vector<std::string>&,
+        fic::platform::PamCapability, fic::platform::PamProviderKind,
+        fic::identity::pam::PamCapabilityVerification&,
+        fic::identity::pam::PamCapabilityVerificationMode =
+            fic::identity::pam::PamCapabilityVerificationMode::SecurityEffective) const;
 
     virtual bool verifyPostMutationPamState(
         const fic::platform::PamCapabilityConfig& capability,

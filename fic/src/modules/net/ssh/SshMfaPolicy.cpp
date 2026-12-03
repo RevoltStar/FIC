@@ -116,8 +116,13 @@ Requirement discoverRequirement(const fic::platform::PlatformProfile& platform) 
 
 std::string strategy(const Requirement& requirement) {
     if (!requirement.faillock) return {};
-    return *requirement.faillock == fic::platform::PamFaillockStrategy::PreauthRequired
-        ? "preauth_required" : "preauth_requisite";
+    switch (*requirement.faillock) {
+    case fic::platform::PamFaillockStrategy::PreauthRequired: return "preauth_required";
+    case fic::platform::PamFaillockStrategy::PreauthRequisite: return "preauth_requisite";
+    case fic::platform::PamFaillockStrategy::Authsucc:
+        throw std::runtime_error("SSH MFA is incompatible with authsucc; select preauth_required or preauth_requisite before enabling MFA; strategy was not changed");
+    }
+    throw std::runtime_error("unsupported SSH MFA faillock strategy");
 }
 
 AtomicTargetState proveOwnedPam(const char* path, const SshMfaPamFile& file) {
@@ -141,10 +146,12 @@ SshMfaReference ownedMfaReference(const UndoReleaseSshMfa& owned) {
     const auto service = proveOwnedPam(servicePath, owned.service);
     const auto slot = proveOwnedPam(slotPath, owned.authSlot);
     Requirement requirement{owned.sssd, std::nullopt};
-    if (!owned.faillock.empty())
-        requirement.faillock = owned.faillock == "preauth_required"
-            ? fic::platform::PamFaillockStrategy::PreauthRequired
-            : fic::platform::PamFaillockStrategy::PreauthRequisite;
+    if (!owned.faillock.empty()) {
+        requirement.faillock = fic::platform::parsePamFaillockStrategy(owned.faillock);
+        require(requirement.faillock.has_value() &&
+                *requirement.faillock != fic::platform::PamFaillockStrategy::Authsucc,
+                "RecoveryRequired: invalid SSH MFA faillock strategy");
+    }
     auto sources = Adapter::captureMfaPamSources(requirement);
     std::string error;
     require(AtomicFileWriter::targetStateMatches(servicePath, service, &error) &&
@@ -266,6 +273,7 @@ bool applySshMfa(MutationJournal& ownership, const MfaConfiguration& desired, st
         require(planSshMfaManagedBlock(config.lines(), false, true, error), error);
         const auto planned = config.pendingContent();
         const auto requirement = discoverRequirement(platform);
+        (void)strategy(requirement); // compatibility gate before adapter admission or journal prepare
         const auto pam = Adapter::captureMfaPamSources(requirement);
         auto baseline = Adapter::captureFirstMfaReference({}, digest(before.content), pam);
         const auto admission = Adapter::admitMfaPlan(baseline);

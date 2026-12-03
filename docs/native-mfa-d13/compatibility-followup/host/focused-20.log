@@ -1,0 +1,50 @@
+Internal ctest changing into directory: /home/MFC.LOCAL/poroshinmi/Projects/FIC/build-mfa-check
+Test project /home/MFC.LOCAL/poroshinmi/Projects/FIC/build-mfa-check
+      Start  10: ssh_policy_static_checks
+ 1/20 Test  #10: ssh_policy_static_checks ....................   Passed    0.14 sec
+      Start  12: pam_packaging_static_checks
+ 2/20 Test  #12: pam_packaging_static_checks .................   Passed    0.06 sec
+      Start  97: pam_provider_rollback_tests
+ 3/20 Test  #97: pam_provider_rollback_tests .................   Passed    0.05 sec
+      Start 118: pam_provider_managed_entry_executor_tests
+ 4/20 Test #118: pam_provider_managed_entry_executor_tests ...   Passed    0.08 sec
+      Start 119: pam_provider_managed_flag_executor_tests
+ 5/20 Test #119: pam_provider_managed_flag_executor_tests ....   Passed    0.04 sec
+      Start 120: mutation_journal_tests
+ 6/20 Test #120: mutation_journal_tests ......................   Passed    0.08 sec
+      Start 121: rollback_executor_tests
+ 7/20 Test #121: rollback_executor_tests .....................   Passed    0.11 sec
+      Start 145: pam_configuration_tests
+ 8/20 Test #145: pam_configuration_tests .....................   Passed    0.11 sec
+      Start 146: pam_control_flow_analyzer_tests
+ 9/20 Test #146: pam_control_flow_analyzer_tests .............   Passed    0.15 sec
+      Start 147: pam_system_mfa_topology_tests
+10/20 Test #147: pam_system_mfa_topology_tests ...............   Passed    0.04 sec
+      Start 148: pam_auth_update_topology_tests
+11/20 Test #148: pam_auth_update_topology_tests ..............   Passed    0.05 sec
+      Start 157: pam_password_wiring_tests
+12/20 Test #157: pam_password_wiring_tests ...................   Passed    0.12 sec
+      Start 161: pam_capability_activation_policy_tests
+13/20 Test #161: pam_capability_activation_policy_tests ......   Passed    0.24 sec
+      Start 166: identity_policy_hierarchy_tests
+14/20 Test #166: identity_policy_hierarchy_tests .............   Passed    0.14 sec
+      Start 173: ssh_apply_rollback_tests
+15/20 Test #173: ssh_apply_rollback_tests ....................   Passed    0.14 sec
+      Start 174: ssh_mfa_dependency_tests
+16/20 Test #174: ssh_mfa_dependency_tests ....................   Passed    0.02 sec
+      Start 223: uninstall_release_order_tests
+17/20 Test #223: uninstall_release_order_tests ...............   Passed    0.00 sec
+      Start 246: d13_mfa_topology_tests
+18/20 Test #246: d13_mfa_topology_tests ......................   Passed    0.05 sec
+      Start 247: d13_mfa_ssh_stage_tests
+19/20 Test #247: d13_mfa_ssh_stage_tests .....................   Passed    0.01 sec
+      Start 248: pam_mfa_coordinator_tests
+20/20 Test #248: pam_mfa_coordinator_tests ...................   Passed    0.00 sec
+
+100% tests passed, 0 tests failed out of 20
+
+Label Time Summary:
+static    =   0.20 sec*proc (2 tests)
+unit      =   0.90 sec*proc (11 tests)
+
+Total Test time (real) =   1.65 sec

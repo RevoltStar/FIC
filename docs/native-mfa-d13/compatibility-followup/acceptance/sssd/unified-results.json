@@ -1,0 +1,691 @@
+[
+  {
+    "action": "enable",
+    "fault": "",
+    "result": {
+      "applied": false,
+      "detail": "SSH MFA: first SSH MFA reference has an existing PAM target",
+      "owners": [],
+      "saved": false,
+      "success": false
+    }
+  },
+  {
+    "action": "apply",
+    "fault": "ssh",
+    "result": {
+      "applied": false,
+      "detail": "SSH MFA: native injected ssh",
+      "owners": [],
+      "saved": false,
+      "success": false
+    }
+  },
+  {
+    "action": "apply",
+    "fault": "pam",
+    "result": {
+      "applied": false,
+      "detail": "System PAM MFA; SSH ownership retained: native injected pam",
+      "owners": [
+        {
+          "active": true,
+          "id": 4,
+          "policy": "NET:SshEdit:ssh_mfa_required",
+          "ssh_phase": 1,
+          "status": "applied"
+        }
+      ],
+      "saved": false,
+      "success": false
+    }
+  },
+  {
+    "action": "apply",
+    "fault": "final-ssh",
+    "result": {
+      "applied": false,
+      "detail": "final SSH proof; MFA is partially applied: native injected final-ssh",
+      "owners": [
+        {
+          "active": true,
+          "id": 4,
+          "policy": "NET:SshEdit:ssh_mfa_required",
+          "ssh_phase": 1,
+          "status": "applied"
+        },
+        {
+          "active": true,
+          "id": 5,
+          "policy": "IDENTITY_ACCESS:PAM:mfa_required",
+          "ssh_phase": -1,
+          "status": "applied"
+        }
+      ],
+      "saved": false,
+      "success": false
+    }
+  },
+  {
+    "action": "apply",
+    "fault": "",
+    "result": {
+      "applied": true,
+      "detail": "",
+      "owners": [
+        {
+          "active": true,
+          "id": 4,
+          "policy": "NET:SshEdit:ssh_mfa_required",
+          "ssh_phase": 1,
+          "status": "applied"
+        },
+        {
+          "active": true,
+          "id": 5,
+          "policy": "IDENTITY_ACCESS:PAM:mfa_required",
+          "ssh_phase": -1,
+          "status": "applied"
+        }
+      ],
+      "saved": false,
+      "success": true
+    }
+  },
+  {
+    "ssh": "password,keyboard-interactive",
+    "accepted": true,
+    "prompts": [
+      "password",
+      "otp"
+    ]
+  },
+  {
+    "ssh": "publickey,keyboard-interactive",
+    "accepted": true,
+    "prompts": [
+      "otp"
+    ]
+  },
+  {
+    "ssh": "password,keyboard-interactive",
+    "accepted": false,
+    "prompts": [
+      "password"
+    ]
+  },
+  {
+    "ssh": "password,keyboard-interactive",
+    "accepted": false,
+    "prompts": [
+      "password"
+    ]
+  },
+  {
+    "sssd_outage": "PAM_AUTHINFO_UNAVAIL",
+    "tally_before": 1,
+    "tally_after": 1,
+    "local_unix": "PASS",
+    "cache_credentials": false
+  },
+  {
+    "ssh": "password,keyboard-interactive",
+    "accepted": true,
+    "prompts": [
+      "password",
+      "otp"
+    ]
+  },
+  {
+    "ssh": "password,keyboard-interactive",
+    "accepted": true,
+    "prompts": [
+      "password",
+      "otp"
+    ]
+  },
+  {
+    "ssh": "password,keyboard-interactive",
+    "accepted": true,
+    "prompts": [
+      "password",
+      "otp"
+    ]
+  },
+  {
+    "ssh": "password,keyboard-interactive",
+    "accepted": false,
+    "prompts": [
+      "password"
+    ]
+  },
+  {
+    "ssh": "publickey,keyboard-interactive",
+    "accepted": true,
+    "prompts": [
+      "otp"
+    ]
+  },
+  {
+    "action": "apply",
+    "fault": "",
+    "result": {
+      "applied": false,
+      "detail": "SSH MFA: SSSD password route requires domain/test/cache_credentials=false",
+      "owners": [
+        {
+          "active": true,
+          "id": 4,
+          "policy": "NET:SshEdit:ssh_mfa_required",
+          "ssh_phase": 1,
+          "status": "applied"
+        },
+        {
+          "active": true,
+          "id": 5,
+          "policy": "IDENTITY_ACCESS:PAM:mfa_required",
+          "ssh_phase": -1,
+          "status": "applied"
+        }
+      ],
+      "saved": false,
+      "success": false
+    }
+  },
+  {
+    "sssd_offline_cache": "PAM/SSH semantics PASS; outside supported verified MFA contract",
+    "verified_reapply": "refused"
+  },
+  {
+    "action": "apply",
+    "fault": "",
+    "result": {
+      "applied": true,
+      "detail": "",
+      "owners": [
+        {
+          "active": true,
+          "id": 4,
+          "policy": "NET:SshEdit:ssh_mfa_required",
+          "ssh_phase": 1,
+          "status": "applied"
+        },
+        {
+          "active": true,
+          "id": 5,
+          "policy": "IDENTITY_ACCESS:PAM:mfa_required",
+          "ssh_phase": -1,
+          "status": "applied"
+        }
+      ],
+      "saved": false,
+      "success": true
+    }
+  },
+  {
+    "ssh": "password",
+    "accepted": false,
+    "prompts": [
+      "password"
+    ]
+  },
+  {
+    "ssh": "publickey",
+    "accepted": false,
+    "prompts": []
+  },
+  {
+    "ssh": "publickey,keyboard-interactive",
+    "accepted": false,
+    "prompts": [
+      "otp"
+    ]
+  },
+  {
+    "ssh": "password,keyboard-interactive",
+    "accepted": false,
+    "prompts": [
+      "password"
+    ]
+  },
+  {
+    "ssh": "password,keyboard-interactive",
+    "accepted": false,
+    "prompts": [
+      "password",
+      "otp"
+    ]
+  },
+  {
+    "ssh": "publickey,keyboard-interactive",
+    "accepted": false,
+    "prompts": [
+      "otp"
+    ]
+  },
+  {
+    "ssh": "publickey,keyboard-interactive",
+    "accepted": true,
+    "prompts": [
+      "otp"
+    ]
+  },
+  {
+    "ssh": "password,keyboard-interactive",
+    "accepted": false,
+    "prompts": [
+      "password"
+    ]
+  },
+  {
+    "ssh": "password,keyboard-interactive",
+    "accepted": false,
+    "prompts": [
+      "password"
+    ]
+  },
+  {
+    "ssh": "password,keyboard-interactive",
+    "accepted": false,
+    "prompts": [
+      "password"
+    ]
+  },
+  {
+    "ssh": "publickey,keyboard-interactive",
+    "accepted": false,
+    "prompts": []
+  },
+  {
+    "ssh": "password,keyboard-interactive",
+    "accepted": false,
+    "prompts": [
+      "password"
+    ]
+  },
+  {
+    "ssh": "password,keyboard-interactive",
+    "accepted": false,
+    "prompts": [
+      "password",
+      "otp"
+    ]
+  },
+  {
+    "ssh": "publickey,keyboard-interactive",
+    "accepted": false,
+    "prompts": [
+      "otp"
+    ]
+  },
+  {
+    "faillock_strategy": "preauth_required",
+    "accounting": "PASS",
+    "blocked_account": "PASS",
+    "missing_registration": "denied"
+  },
+  {
+    "ssh": "publickey,keyboard-interactive",
+    "accepted": true,
+    "prompts": [
+      "otp"
+    ]
+  },
+  {
+    "action": "apply",
+    "fault": "",
+    "result": {
+      "applied": true,
+      "detail": "",
+      "owners": [
+        {
+          "active": true,
+          "id": 4,
+          "policy": "NET:SshEdit:ssh_mfa_required",
+          "ssh_phase": 1,
+          "status": "applied"
+        },
+        {
+          "active": true,
+          "id": 5,
+          "policy": "IDENTITY_ACCESS:PAM:mfa_required",
+          "ssh_phase": -1,
+          "status": "applied"
+        }
+      ],
+      "saved": false,
+      "success": true
+    }
+  },
+  {
+    "action": "apply",
+    "fault": "",
+    "result": {
+      "applied": true,
+      "detail": "",
+      "owners": [
+        {
+          "active": true,
+          "id": 4,
+          "policy": "NET:SshEdit:ssh_mfa_required",
+          "ssh_phase": 1,
+          "status": "applied"
+        },
+        {
+          "active": true,
+          "id": 5,
+          "policy": "IDENTITY_ACCESS:PAM:mfa_required",
+          "ssh_phase": -1,
+          "status": "applied"
+        }
+      ],
+      "saved": false,
+      "success": true
+    }
+  },
+  {
+    "ssh": "publickey,keyboard-interactive",
+    "accepted": true,
+    "prompts": [
+      "otp"
+    ]
+  },
+  {
+    "action": "disable",
+    "fault": "",
+    "result": {
+      "applied": false,
+      "detail": "MFA release preflight: RecoveryRequired: SSH MFA ownership or content changed at /etc/pam.d/fic-mfa-ssh-auth",
+      "owners": [
+        {
+          "active": true,
+          "id": 4,
+          "policy": "NET:SshEdit:ssh_mfa_required",
+          "ssh_phase": 1,
+          "status": "applied"
+        },
+        {
+          "active": true,
+          "id": 5,
+          "policy": "IDENTITY_ACCESS:PAM:mfa_required",
+          "ssh_phase": -1,
+          "status": "applied"
+        }
+      ],
+      "saved": false,
+      "success": false
+    }
+  },
+  {
+    "action": "disable",
+    "fault": "",
+    "result": {
+      "applied": false,
+      "detail": "DISABLE save/durability unproven; no backend released: authoritative MFA configuration load/plan failed",
+      "owners": [
+        {
+          "active": true,
+          "id": 4,
+          "policy": "NET:SshEdit:ssh_mfa_required",
+          "ssh_phase": 1,
+          "status": "applied"
+        },
+        {
+          "active": true,
+          "id": 5,
+          "policy": "IDENTITY_ACCESS:PAM:mfa_required",
+          "ssh_phase": -1,
+          "status": "applied"
+        }
+      ],
+      "saved": false,
+      "success": false
+    }
+  },
+  {
+    "action": "disable",
+    "fault": "save",
+    "result": {
+      "applied": false,
+      "detail": "DISABLE save/durability unproven; no backend released: native injected save",
+      "owners": [
+        {
+          "active": true,
+          "id": 4,
+          "policy": "NET:SshEdit:ssh_mfa_required",
+          "ssh_phase": 1,
+          "status": "applied"
+        },
+        {
+          "active": true,
+          "id": 5,
+          "policy": "IDENTITY_ACCESS:PAM:mfa_required",
+          "ssh_phase": -1,
+          "status": "applied"
+        }
+      ],
+      "saved": false,
+      "success": false
+    }
+  },
+  {
+    "action": "disable",
+    "fault": "release-ssh",
+    "result": {
+      "applied": false,
+      "detail": "DISABLE saved; SSH release: native injected release-ssh",
+      "owners": [
+        {
+          "active": true,
+          "id": 4,
+          "policy": "NET:SshEdit:ssh_mfa_required",
+          "ssh_phase": 1,
+          "status": "applied"
+        },
+        {
+          "active": true,
+          "id": 5,
+          "policy": "IDENTITY_ACCESS:PAM:mfa_required",
+          "ssh_phase": -1,
+          "status": "applied"
+        }
+      ],
+      "saved": true,
+      "success": false
+    }
+  },
+  {
+    "action": "disable",
+    "fault": "ack",
+    "result": {
+      "applied": false,
+      "detail": "DISABLE saved; SSH disable acknowledgement: native injected ack",
+      "owners": [
+        {
+          "active": true,
+          "id": 4,
+          "policy": "NET:SshEdit:ssh_mfa_required",
+          "ssh_phase": 4,
+          "status": "prepared"
+        },
+        {
+          "active": true,
+          "id": 5,
+          "policy": "IDENTITY_ACCESS:PAM:mfa_required",
+          "ssh_phase": -1,
+          "status": "applied"
+        }
+      ],
+      "saved": true,
+      "success": false
+    }
+  },
+  {
+    "action": "disable",
+    "fault": "release-pam",
+    "result": {
+      "applied": false,
+      "detail": "DISABLE saved; System PAM release: native injected release-pam",
+      "owners": [
+        {
+          "active": false,
+          "id": 4,
+          "policy": "NET:SshEdit:ssh_mfa_required",
+          "ssh_phase": 5,
+          "status": "rolled_back"
+        },
+        {
+          "active": true,
+          "id": 5,
+          "policy": "IDENTITY_ACCESS:PAM:mfa_required",
+          "ssh_phase": -1,
+          "status": "applied"
+        }
+      ],
+      "saved": true,
+      "success": false
+    }
+  },
+  {
+    "action": "disable",
+    "fault": "",
+    "result": {
+      "applied": true,
+      "detail": "",
+      "owners": [
+        {
+          "active": false,
+          "id": 4,
+          "policy": "NET:SshEdit:ssh_mfa_required",
+          "ssh_phase": 5,
+          "status": "rolled_back"
+        },
+        {
+          "active": false,
+          "id": 5,
+          "policy": "IDENTITY_ACCESS:PAM:mfa_required",
+          "ssh_phase": -1,
+          "status": "rolled_back"
+        }
+      ],
+      "saved": true,
+      "success": true
+    }
+  },
+  {
+    "action": "disable",
+    "fault": "",
+    "result": {
+      "applied": true,
+      "detail": "",
+      "owners": [
+        {
+          "active": false,
+          "id": 4,
+          "policy": "NET:SshEdit:ssh_mfa_required",
+          "ssh_phase": 5,
+          "status": "rolled_back"
+        },
+        {
+          "active": false,
+          "id": 5,
+          "policy": "IDENTITY_ACCESS:PAM:mfa_required",
+          "ssh_phase": -1,
+          "status": "rolled_back"
+        }
+      ],
+      "saved": true,
+      "success": true
+    }
+  },
+  {
+    "action": "enable",
+    "fault": "",
+    "result": {
+      "applied": true,
+      "detail": "",
+      "owners": [
+        {
+          "active": false,
+          "id": 4,
+          "policy": "NET:SshEdit:ssh_mfa_required",
+          "ssh_phase": 5,
+          "status": "rolled_back"
+        },
+        {
+          "active": false,
+          "id": 5,
+          "policy": "IDENTITY_ACCESS:PAM:mfa_required",
+          "ssh_phase": -1,
+          "status": "rolled_back"
+        },
+        {
+          "active": true,
+          "id": 7,
+          "policy": "NET:SshEdit:ssh_mfa_required",
+          "ssh_phase": 1,
+          "status": "applied"
+        },
+        {
+          "active": true,
+          "id": 8,
+          "policy": "IDENTITY_ACCESS:PAM:mfa_required",
+          "ssh_phase": -1,
+          "status": "applied"
+        }
+      ],
+      "saved": false,
+      "success": true
+    }
+  },
+  {
+    "ssh": "password,keyboard-interactive",
+    "accepted": true,
+    "prompts": [
+      "password",
+      "otp"
+    ]
+  },
+  {
+    "package_uninstall": "PASS",
+    "owners": [
+      {
+        "id": 4,
+        "policy": {
+          "module": "NET",
+          "policy": "ssh_mfa_required",
+          "submodule": "SshEdit"
+        },
+        "status": "rolled_back"
+      },
+      {
+        "id": 5,
+        "policy": {
+          "module": "IDENTITY_ACCESS",
+          "policy": "mfa_required",
+          "submodule": "PAM"
+        },
+        "status": "rolled_back"
+      },
+      {
+        "id": 7,
+        "policy": {
+          "module": "NET",
+          "policy": "ssh_mfa_required",
+          "submodule": "SshEdit"
+        },
+        "status": "rolled_back"
+      },
+      {
+        "id": 8,
+        "policy": {
+          "module": "IDENTITY_ACCESS",
+          "policy": "mfa_required",
+          "submodule": "PAM"
+        },
+        "status": "rolled_back"
+      }
+    ],
+    "configuration_preserved": true
+  }
+]

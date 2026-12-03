@@ -1,3 +1,4 @@
+#include "modules/identity_access/pam/PamMfaCompatibility.h"
 #include "rollback/DaemonMutationJournal.h"
 #include "rollback/MutationJournal.h"
 #include "rollback/MutationRecord.h"
@@ -3245,6 +3246,7 @@ void testSshReleaseRequiresDisableAcknowledgement() {
 }
 
 void testSshMfaPublicationAndReleaseOrder() {
+    for (const bool uninstall : {false,true}) {
     TempFile file;
     MutationJournal journal(file.path);
     std::string error;
@@ -3255,13 +3257,31 @@ void testSshMfaPublicationAndReleaseOrder() {
     AtomicTargetState installed{{1, 13}, "SSH with MFA", 0644, 0, 0};
     AtomicTargetState released{{1, 14}, "SSH without MFA", 0644, 0, 0};
     UndoReleaseSshMfa intent;
+    intent.faillock="preauth_required";
     intent.service.targetSha256 = sha(service.content);
     intent.authSlot.targetSha256 = sha(slot.content);
     intent.beforeSshSha256 = sha(released.content);
     intent.targetSshSha256 = sha(installed.content);
     MutationId id = 0;
-    require(journal.prepareSshMfa(intent, id, error) && journal.abortSshMfaNoEffect(id, error), error);
+    for (const auto* strategy : {"","preauth_required","preauth_requisite"}) {
+        intent.faillock=strategy;
+        require(journal.prepareSshMfa(intent,id,error),error);
+        MutationJournal roundtrip(file.path);
+        require(roundtrip.initializeOrLoad(error) &&
+            std::get<UndoReleaseSshMfa>(roundtrip.records().front().undo.payload).faillock==strategy,
+            "SSH faillock strategy changed across journal restart");
+        require(journal.abortSshMfaNoEffect(id,error),error);
+    }
+    intent.faillock="authsucc";
+    const auto unsupportedBefore=file.read();
+    require(!journal.prepareSshMfa(intent,id,error) && file.read()==unsupportedBefore && journal.records().empty(),
+            "unsupported authsucc mutated SSH journal");
+    intent.faillock="preauth_required";
     require(journal.prepareSshMfa(intent, id, error), error);
+    using fic::identity::pam::checkMfaFaillockCompatibility;
+    using fic::platform::PamFaillockStrategy;
+    require(!checkMfaFaillockCompatibility(journal,PamFaillockStrategy::PreauthRequired,error) &&
+            error.find("RecoveryRequired")!=std::string::npos,"partial enable accepted faillock mutation");
     require(!journal.noteSshMfaPublication(id, installed, true, error), "SSH published before PAM");
     require(!journal.noteSshMfaPamReceipt(id, true, service, false, error), "service prepared before slot");
     require(journal.noteSshMfaPamReceipt(id, false, slot, false, error), error);
@@ -3296,6 +3316,12 @@ void testSshMfaPublicationAndReleaseOrder() {
             "journal finalization failure lost durable work");
     require(!journal.commitSshMfaEnable(id, {}, error) && journal.commitSshMfaEnable(id, facts, error), error);
     require(journal.proveCurrentSshMfaAuthority(error), error);
+    require(checkMfaFaillockCompatibility(journal,PamFaillockStrategy::PreauthRequired,error),
+            "unchanged strategy blocked under active private ownership");
+    require(!checkMfaFaillockCompatibility(journal,std::nullopt,error) &&
+            !checkMfaFaillockCompatibility(journal,PamFaillockStrategy::Authsucc,error) &&
+            !checkMfaFaillockCompatibility(journal,PamFaillockStrategy::PreauthRequisite,error),
+            "active private SSH owner did not pin faillock contract");
     const auto applied = file.read();
     auto modified = nlohmann::json::parse(applied);
     modified["records"] = nlohmann::json::array();
@@ -3315,7 +3341,29 @@ void testSshMfaPublicationAndReleaseOrder() {
     require(!journal.noteSshMfaRuntimeReleased(id, facts, error), "accepted MFA runtime as released");
     facts.erase("mfa_reference");
     require(journal.noteSshMfaRuntimeReleased(id, facts, error), error);
+    require(!checkMfaFaillockCompatibility(journal,PamFaillockStrategy::PreauthRequired,error),
+            "SshReleased allowed faillock mutation before ACK");
     const auto sshReleased = file.read();
+    if (!uninstall) {
+        MutationJournal resumed(file.path);
+        require(resumed.initializeOrLoad(error) && resumed.finishSshMfaRelease(id,error),error);
+        MutationJournal awaiting(file.path);
+        require(awaiting.initializeOrLoad(error) &&
+            std::get<UndoReleaseSshMfa>(awaiting.records().front().undo.payload).phase==SshMfaPhase::AwaitingDisable,
+            "AwaitingDisable was lost on process restart");
+        require(!checkMfaFaillockCompatibility(awaiting,PamFaillockStrategy::PreauthRequired,error),
+                "pending ACK permitted a faillock transition");
+        const auto pendingAck=file.read();
+        breakPersist(file);
+        require(!awaiting.acknowledgeSshMfaDisable(id,error),"failed ACK publication reported success");
+        restorePersist(file);
+        require(file.read()==pendingAck && awaiting.records().front().isActive(),"failed ACK lost ownership");
+        require(awaiting.acknowledgeSshMfaDisable(id,error),error);
+        MutationJournal done(file.path);
+        require(done.initializeOrLoad(error) && !done.records().front().isActive() &&
+            checkMfaFaillockCompatibility(done,std::nullopt,error),"terminal release still pins faillock");
+        continue;
+    }
     breakPersist(file);
     require(!journal.commitSshMfaUninstallRelease(id, error), "failed uninstall commit was reported successful");
     restorePersist(file);
@@ -3327,7 +3375,9 @@ void testSshMfaPublicationAndReleaseOrder() {
     MutationJournal finished(file.path);
     require(finished.initializeOrLoad(error) && finished.records().front().status == MutationStatus::RolledBack,
             "verified release did not persist");
+    }
 }
+
 void testSshReleaseOfflineAndNoEffectAbort() {
     TempFile file;MutationJournal j(file.path);std::string e;require(j.initializeOrLoad(e),e);
     auto r=preparedSshRecord();MutationId id=0;require(j.prepareMutation(r,id,e)&&j.setStatusWithMessage(id,MutationStatus::RollbackFailed,"older failure",e),e);

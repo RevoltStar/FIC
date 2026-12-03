@@ -419,10 +419,12 @@ bool buildDebian13MfaTopology(PamMfaForm form, bool hasSssdPasswordRoute,
         if (form == PamMfaForm::SingleInputForwardPass)
             topology.requiredSlot += " use_first_pass";
         topology.requiredSlot += '\n';
-        if (hasSssdPasswordRoute)
-            topology.requiredSlot += sshFaillock
-                ? "auth [success=2 default=ignore] pam_sss.so use_first_pass\n"
-                : "auth [success=1 default=ignore] pam_sss.so use_first_pass\n";
+        if (hasSssdPasswordRoute) {
+            topology.requiredSlot += std::string("auth [success=") + (sshFaillock ? "2" : "1") +
+                (form == PamMfaForm::SshStagedAuthentication
+                    ? " auth_err=ignore user_unknown=ignore default=die]" : " default=ignore]") +
+                " pam_sss.so use_first_pass\n";
+        }
         if (sshFaillock) topology.requiredSlot += "auth include fic-faillock-authfail\n";
         topology.requiredSlot += "auth requisite pam_deny.so\nauth required pam_permit.so\n";
     }

@@ -1,0 +1,7 @@
+8cb931acbb44deaaf78954bc5304b8c85cbb5aa0f8c050cd7797954a0180340f  /tmp/fic-mfa-compat-final/packages/fic-cli_0.1.5_debian13_amd64.deb
+01fa36a9e0149550e40f8fb7a64ea7769ea0b39c1f6abdaf04982c00116058c6  /tmp/fic-mfa-compat-final/packages/fic-dick_0.1.5_debian13_amd64.deb
+c6ddd0fa7c839eaffa0913b6feb9be6fc176c2e2c1c40016c922163acb71c6f9  /tmp/fic-mfa-compat-final/packages/fic_0.1.5_debian13_amd64.deb
+ca9e8007108ed623c5050d5b7764b246c28cd69685a33817d8ad365b4d748153  /tmp/fic-mfa-compat-final/bin/d13_mfa_probe
+f4e4062014438ee3b00fd9112afe2d82c1a19be32c2cb8bf225f6d52d27da799  /tmp/fic-mfa-compat-final/bin/openssh_native_driver
+6cf3c760e583c28a8c63e49dc3af7e2a4430e2b1b44db76a17e18c2c24717016  /tmp/fic-mfa-compat-final/bin/pam_fic_access.so
+8043474dc84a23ae1c9f7e90c01dd836c71937bdc6500d7e8cbea504460d6d19  /tmp/fic-mfa-compat-final/bin/pam_fic_ssh_stage.so

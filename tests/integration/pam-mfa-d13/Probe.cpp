@@ -64,6 +64,11 @@ bool selfTest() {
         if (!replaceOnce(graph, "auth include fic-faillock-authfail\n",
                          "auth [default=die] pam_faillock.so authfail\n") ||
             !proveRenderedGraph(form, sssd, graph, true)) return false;
+        if (sssd) {
+            auto outage=graph;
+            if (!replaceOnce(outage,"auth_err=ignore user_unknown=ignore default=die] pam_sss.so","default=ignore] pam_sss.so") ||
+                proveRenderedGraph(form,sssd,outage,true)) return false;
+        }
         const std::string preauth = "[success=ok default=die] pam_faillock.so preauth";
         for (const auto* replacement : {"required pam_permit.so", "required pam_faillock.so preauth",
                                        "[success=ok default=bad ignore=ignore] pam_faillock.so preauth"}) {

@@ -1109,5 +1109,27 @@ bool verifySystemMfaReleased(const fic::platform::PlatformProfile& platform,
     return true;
 }
 
+bool verifySystemMfaLockoutScope(const fic::platform::PlatformProfile& platform,
+    const std::vector<std::string>& scope,std::string& error) {
+    const auto active=inspectSystemMfa(platform,"/usr/share/pam-configs","/var/lib/pam");
+    if (active.state!=PamSystemMfaState::Present) return fail(error,active.detail);
+    PamConfiguration configuration(platform.pam);
+    const auto primary=platform.pam.configDirectories.front()/"common-auth";
+    for (const auto& service:scope) {
+        PamEffectiveStack auth,account;
+        if (!configuration.buildEffectiveStack(service,PamManagementGroup::Auth,auth,error) ||
+            !proveSystemMfaAuthGraph(auth,service,platform.pam,primary,active.sssdDerivative,error)) return false;
+        const auto strategy=detectPamFaillockStrategy(auth,error);
+        if (!strategy) return fail(error,"lockout strategy is unproven for "+service+": "+error);
+        if (!configuration.buildEffectiveStack(service,PamManagementGroup::Account,account,error)) return false;
+        if (*strategy!=fic::platform::PamFaillockStrategy::Authsucc) {
+            if (!proveAccountLockoutReachability(account,platform.pam,error)) return false;
+        } else if (std::any_of(account.entries.begin(),account.entries.end(),[](const auto& entry) {
+            return entry.rule.module=="pam_faillock.so";
+        })) return fail(error,"authsucc scope has unexpected account accounting: "+service);
+    }
+    return true;
+}
+
 } // namespace fic::identity::pam
 

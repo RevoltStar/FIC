@@ -1,0 +1,7 @@
+{
+  "provider": "real pam_sss / LDAP",
+  "subject": "unknown qualified user",
+  "accepted": false,
+  "raw": "pam=10 password_prompts=0 otp_prompts=0",
+  "token_source": "test module; SSSD use_first_pass as production"
+}

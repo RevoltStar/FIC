@@ -120,6 +120,12 @@ bool verifyDebian13SystemMfa(const fic::platform::PlatformProfile& platform,
                              const std::string& stateDirectory,
                              std::string& error);
 
+// Capability proof for an existing lockout scope under active System MFA.
+// This does not add client routes: it checks each requested PAM envelope with
+// the existing canonical MFA/auth/account proofs, retaining the caller's scope.
+bool verifySystemMfaLockoutScope(const fic::platform::PlatformProfile&,
+                                 const std::vector<std::string>&, std::string&);
+
 enum class PamSystemMfaState {
     // Proven absence of every MFA-core resource.
     Absent,

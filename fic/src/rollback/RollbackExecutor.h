@@ -62,6 +62,7 @@ RollbackEnrollment rollbackEnrollment(const PolicyRef& policy);
 
 struct RollbackExecutorDeps {
     std::function<bool(std::string&, bool& saved, bool& applied)> disableMfa;
+    std::function<bool(std::string&)> releaseFaillockMfaGuard;
     fic::platform::UserCreationPlatformConfig userCreationPlatform;
     // Shared /etc/login.defs backend (PASSWORD_AGING scalars): the missing
     // PASS_* key semantics come from the current platform profile.

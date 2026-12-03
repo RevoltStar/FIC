@@ -969,7 +969,8 @@ bool executeStack(const std::vector<PamStackEntry>& entries,
                     }
                 }
                 recordEvidence(state, entry.rule, result, provider,
-                               budget.mfaForm == PamMfaForm::SystemTwoBranch);
+                               budget.mfaForm == PamMfaForm::SystemTwoBranch ||
+                               budget.sshStage != SshMfaStage::None);
                 const auto found = control.actions.find(result);
                 const ControlAction action = found == control.actions.end()
                     ? control.defaultAction
@@ -1956,6 +1957,10 @@ bool proveMfaAuthenticationPaths(
                           stack.service, platformConfig, states, error, budget)) return false;
         bool successfulPath = false;
         for (const auto& state : states) {
+            if (stage == SshMfaStage::Password && state.evidence.primaryProviderUnavailable &&
+                state.evidence.authfailExecutions) {
+                error="SSH provider outage reaches wrong-password accounting"; return false;
+            }
             if (!stackSucceeded(state)) continue;
             const auto& e = state.evidence;
             bool verified = false;

@@ -1,0 +1,91 @@
+0 mount --rbind /sys /sys  
+0 mount -o remount,bind,ro /sys  
+0 gcc -Wall -Wextra /var/tmp/auth.c -lpam -o /var/tmp/d13-pam-auth  
+0 gcc -Wall -Wextra -shared -fPIC /var/tmp/outcome.c -lpam -o /var/tmp/d13-pam-outcome.so  
+0 gcc -Wall -Wextra -Werror -shared -fPIC /var/tmp/ssh_observer.c -ldl -lpam -o /var/tmp/d13-ssh-observer.so  
+0 ssh-keygen -A  
+0 dpkg-query -W openssh-server openssh-client libpam0g libpam-runtime libpam-google-authenticator libpam-sss libnss-systemd libnss-systemd:amd64	257.13-1~deb13u1
+libpam-google-authenticator	20191231-2.1
+libpam-runtime	1.7.0-5
+libpam-sss:amd64	2.10.1-2+b1
+libpam0g:amd64	1.7.0-5
+openssh-client	1:10.0p1-7+deb13u4
+openssh-server	1:10.0p1-7+deb13u4
+ 
+0 dpkg -i /var/tmp/fic-packages/fic-dick_0.1.5_debian13_amd64.deb /var/tmp/fic-packages/fic_0.1.5_debian13_amd64.deb /var/tmp/fic-packages/fic-cli_0.1.5_debian13_amd64.deb Selecting previously unselected package fic-dick.
+(Reading database ... 31720 files and directories currently installed.)
+Preparing to unpack .../fic-dick_0.1.5_debian13_amd64.deb ...
+Unpacking fic-dick (0.1.5) ...
+Selecting previously unselected package fic.
+Preparing to unpack .../fic_0.1.5_debian13_amd64.deb ...
+INSTALLING: writers stopped; normal startup denied until infrastructure proofs
+Unpacking fic (0.1.5) ...
+Selecting previously unselected package fic-cli.
+Preparing to unpack .../fic-cli_0.1.5_debian13_amd64.deb ...
+Unpacking fic-cli (0.1.5) ...
+Setting up fic-dick (0.1.5) ...
+Setting up fic (0.1.5) ...
+INSTALLING: writers stopped; normal startup denied until infrastructure proofs
+working configuration is present
+FIC incident state proven UNLOCKED
+device database schema is initialized: 2
+package trust sync completed: updated=16, unavailable=8
+managed password slots are provisioned
+safe to attach
+FIC: installation infrastructure verified; policy apply results are available in the daemon journal
+Setting up fic-cli (0.1.5) ...
+ Created symlink '/etc/systemd/system/multi-user.target.wants/fic.service' → '/usr/lib/systemd/system/fic.service'.
+Created symlink '/etc/systemd/system/multi-user.target.wants/fic-device.service' → '/usr/lib/systemd/system/fic-device.service'.
+Created symlink '/etc/systemd/system/multi-user.target.wants/fic-notify.service' → '/usr/lib/systemd/system/fic-notify.service'.
+Created symlink '/etc/systemd/system/multi-user.target.wants/fic_get_device_info.service' → '/usr/lib/systemd/system/fic_get_device_info.service'.
+
+0 pam-auth-update --disable sss  
+0 useradd fic-mfa-test  
+0 chpasswd  /var/cache/cracklib/cracklib_dict.pwd: No such file or directory
+BAD PASSWORD: The password fails the dictionary check - error loading dictionary
+
+0 useradd fic-mfa-empty  
+0 passwd -d fic-mfa-empty passwd: password changed.
+ 
+0 systemctl enable --now ssh.service  Synchronizing state of ssh.service with SysV service script with /usr/lib/systemd/systemd-sysv-install.
+Executing: /usr/lib/systemd/systemd-sysv-install enable ssh
+
+0 /opt/fic/bin/fic-cli policy set IDENTITY_ACCESS enable_authentication_lockout preauth_required policy value updated
+ 
+0 /opt/fic/bin/fic-cli policy enable IDENTITY_ACCESS enable_authentication_lockout policy enabled
+ 
+0 /opt/fic/bin/fic-cli policy apply IDENTITY_ACCESS enable_authentication_lockout policy applied
+summary: total=1, applied=1, failed=0, disabled=0, not_found=0
+IDENTITY_ACCESS:PAM:enable_authentication_lockout applied - Политика успешно применена
+ 
+0 /opt/fic/bin/fic-cli policy enable IDENTITY_ACCESS deny_empty_password_login policy enabled
+ 
+0 /opt/fic/bin/fic-cli policy apply IDENTITY_ACCESS deny_empty_password_login policy applied
+summary: total=1, applied=1, failed=0, disabled=0, not_found=0
+IDENTITY_ACCESS:PAM:deny_empty_password_login applied - Политика успешно применена
+ 
+1 /opt/fic/bin/fic-cli policy enable NET ssh_mfa_required failed to enable policy
+ 
+1 /opt/fic/bin/fic-cli policy enable IDENTITY_ACCESS mfa_required failed to enable policy
+ 
+0 ssh-keygen -t ed25519 -N  -q -f /run/fic-openssh-work/unified-key-624aaf5f  
+0 systemctl stop fic.service  
+0 /usr/local/bin/fic-openssh-driver unified-mfa-enable /run/fic-openssh-work/unified-request.json {"applied":true,"detail":"","owners":[{"active":true,"id":4,"policy":"NET:SshEdit:ssh_mfa_required","ssh_phase":1,"status":"applied"},{"active":true,"id":5,"policy":"IDENTITY_ACCESS:PAM:mfa_required","ssh_phase":-1,"status":"applied"}],"saved":false,"success":true}
+ 
+0 systemctl start fic.service  
+0 systemctl stop fic.service  
+0 /usr/local/bin/fic-openssh-driver unified-mfa-apply /run/fic-openssh-work/unified-request.json {"applied":true,"detail":"","owners":[{"active":true,"id":4,"policy":"NET:SshEdit:ssh_mfa_required","ssh_phase":1,"status":"applied"},{"active":true,"id":5,"policy":"IDENTITY_ACCESS:PAM:mfa_required","ssh_phase":-1,"status":"applied"}],"saved":false,"success":true}
+ 
+0 systemctl start fic.service  
+0 systemctl stop fic.service  
+0 /usr/local/bin/fic-openssh-driver unified-mfa-disable /run/fic-openssh-work/unified-request.json {"applied":true,"detail":"","owners":[{"active":false,"id":4,"policy":"NET:SshEdit:ssh_mfa_required","ssh_phase":5,"status":"rolled_back"},{"active":false,"id":5,"policy":"IDENTITY_ACCESS:PAM:mfa_required","ssh_phase":-1,"status":"rolled_back"}],"saved":true,"success":true}
+ 
+0 systemctl start fic.service  
+0 systemctl stop fic.service  
+0 /usr/local/bin/fic-openssh-driver unified-mfa-enable /run/fic-openssh-work/unified-request.json {"applied":true,"detail":"","owners":[{"active":false,"id":4,"policy":"NET:SshEdit:ssh_mfa_required","ssh_phase":5,"status":"rolled_back"},{"active":false,"id":5,"policy":"IDENTITY_ACCESS:PAM:mfa_required","ssh_phase":-1,"status":"rolled_back"},{"active":true,"id":6,"policy":"NET:SshEdit:ssh_mfa_required","ssh_phase":1,"status":"applied"},{"active":true,"id":7,"policy":"IDENTITY_ACCESS:PAM:mfa_required","ssh_phase":-1,"status":"applied"}],"saved":false,"success":true}
+ 
+0 systemctl start fic.service  
+0 systemctl stop fic.service  
+0 /usr/local/bin/fic-openssh-driver unified-mfa-disable /run/fic-openssh-work/unified-request.json {"applied":true,"detail":"","owners":[{"active":false,"id":4,"policy":"NET:SshEdit:ssh_mfa_required","ssh_phase":5,"status":"rolled_back"},{"active":false,"id":5,"policy":"IDENTITY_ACCESS:PAM:mfa_required","ssh_phase":-1,"status":"rolled_back"},{"active":false,"id":6,"policy":"NET:SshEdit:ssh_mfa_required","ssh_phase":5,"status":"rolled_back"},{"active":false,"id":7,"policy":"IDENTITY_ACCESS:PAM:mfa_required","ssh_phase":-1,"status":"rolled_back"}],"saved":true,"success":true}
+ 
+0 systemctl start fic.service  

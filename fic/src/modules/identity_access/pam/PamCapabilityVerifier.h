@@ -51,7 +51,8 @@ public:
         PamProviderKind provider,
         PamCapabilityVerification& verification,
         PamCapabilityVerificationMode mode =
-            PamCapabilityVerificationMode::SecurityEffective);
+            PamCapabilityVerificationMode::SecurityEffective,
+        const StructuralProof& fullScopeProof = {});
 };
 
 std::string pamEnforcementStateName(PamEnforcementState state);

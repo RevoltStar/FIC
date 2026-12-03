@@ -8,6 +8,27 @@ import subprocess
 from pathlib import Path
 
 
+def probe_unknown_sssd(out):
+    # Match the production pam_sss use_first_pass invocation. A token-seeding
+    # test module isolates provider semantics; it is not an MFA topology proof.
+    service=Path('/etc/pam.d/fic-followup-unknown')
+    service.write_text('auth required /var/tmp/d13-pam-outcome.so seed-token\n'
+                       'auth required pam_sss.so use_first_pass\n')
+    try:
+        ready=subprocess.run(['ldapsearch','-x','-H','ldap://127.0.0.1:1389','-s','base','-b','','namingContexts'],
+                             capture_output=True,text=True,timeout=5)
+        assert ready.returncode==0
+        result=subprocess.run(['/var/tmp/d13-pam-auth',service.name,'fic-unknown@test'],input='-\n-\n',
+                              env=dict(os.environ,FIC_FIXTURE_PASSWORD='invalid-native-password'),
+                              capture_output=True,text=True,timeout=30)
+        value={'provider':'real pam_sss / LDAP','subject':'unknown qualified user',
+               'accepted':result.returncode==0,'raw':result.stdout.strip(),
+               'token_source':'test module; SSSD use_first_pass as production'}
+        (out/'sssd-unknown.json').write_text(json.dumps(value,indent=2)+'\n')
+        assert result.returncode!=0 and 'pam=10 ' in result.stdout,value
+    finally:service.unlink(missing_ok=True)
+
+
 def exercise_unified(run, user, password, otp, wrong_otp, authenticate):
     out = Path('/var/tmp/fic-package-results')
     work = Path('/run/fic-openssh-work')
@@ -19,7 +40,11 @@ def exercise_unified(run, user, password, otp, wrong_otp, authenticate):
     main.write_bytes(b'PasswordAuthentication yes\nHostKey /etc/ssh/ssh_host_ed25519_key\n' + original_ssh)
     Path('/etc/default/ssh').write_text('SSHD_OPTS=\n')
     run('systemctl', 'enable', '--now', 'ssh.service')
+    configured_strategy=os.environ.get('FIC_MFA_FAILLOCK_STRATEGY','preauth_required')
     for name in ('enable_authentication_lockout', 'deny_empty_password_login'):
+        if name=='enable_authentication_lockout':
+            if configured_strategy=='none': continue
+            run(cli,'policy','set','IDENTITY_ACCESS',name,configured_strategy)
         run(cli, 'policy', 'enable', 'IDENTITY_ACCESS', name)
         run(cli, 'policy', 'apply', 'IDENTITY_ACCESS', name)
     # The hidden policy must not become reachable through the product CLI.
@@ -34,7 +59,7 @@ def exercise_unified(run, user, password, otp, wrong_otp, authenticate):
         request.write_text(json.dumps({"paths":[], "fault":fault}))
         result = run(driver, 'unified-mfa-' + action, str(request))
         data = json.loads(result.stdout)
-        assert data.get('success') is expected, data
+        assert expected is None or data.get('success') is expected, data
         assert 'harness_error' not in data, data
         evidence.append({'action': action, 'fault':fault, 'result': data})
         run('systemctl', 'start', 'fic.service')
@@ -80,11 +105,111 @@ esac
             command += ['-o', 'IdentitiesOnly=yes', '-i', str(key)]
         completed = subprocess.run(command+['-l', user, '127.0.0.1', 'printf UNIFIED_MFA_OK'],
             capture_output=True, text=True, stdin=subprocess.DEVNULL, env=environment, timeout=30)
-        assert (completed.returncode==0 and completed.stdout=='UNIFIED_MFA_OK') is success, (method, completed.returncode, completed.stderr)
+        accepted = completed.returncode==0 and completed.stdout=='UNIFIED_MFA_OK'
+        assert success is None or accepted is success, (method, completed.returncode, completed.stderr)
         prompts = (work/'prompts').read_text().splitlines()
         if expected_prompts is not None:
             assert prompts == expected_prompts, (method, prompts)
-        evidence.append({'ssh': method, 'accepted': success, 'prompts': prompts})
+        evidence.append({'ssh': method, 'accepted': accepted, 'prompts': prompts})
+
+    if configured_strategy=='authsucc' and not os.environ.get('FIC_MFA_FOLLOWUP_CASE'):
+        resources=[Path('/etc/ssh/sshd_config'),Path('/opt/fic/db/mutation-journal.json')]
+        resources += list(Path('/etc/pam.d').iterdir())
+        before={str(p):p.read_bytes() for p in resources if p.is_file()}
+        try:
+            rejected=invoke('enable',False)
+            assert 'incompatible with authsucc' in rejected['detail'],rejected
+            assert not any(row['active'] for row in rejected['owners'])
+            assert all(Path(p).read_bytes()==v for p,v in before.items())
+            assert not Path('/etc/pam.d/fic-mfa-ssh-auth').exists()
+            assert not Path('/etc/pam.d/fic-sshd-mfa').exists()
+            run('apt-get','-y','remove','fic',timeout=240)
+            evidence.append({'authsucc':'refused before PAM/SSH/journal mutation','uninstall':'PASS'})
+        finally:
+            (out/'unified-results.json').write_text(json.dumps(evidence,indent=2))
+        return
+
+    audit = os.environ.get('FIC_MFA_FOLLOWUP_CASE')
+    if audit:
+        observational=audit.startswith('audit:')
+        audit=audit.removeprefix('audit:')
+        partial=audit.startswith('partial:')
+        audit=audit.removeprefix('partial:')
+        initial, target = audit.split(':')
+        lockout = 'enable_authentication_lockout'
+        def policy(*args):
+            return subprocess.run([cli,'policy',*args],capture_output=True,text=True,timeout=120)
+        try:
+            if initial=='none':
+                assert policy('disable','IDENTITY_ACCESS',lockout).returncode==0
+            else:
+                assert policy('set','IDENTITY_ACCESS',lockout,initial).returncode==0
+                assert policy('apply','IDENTITY_ACCESS',lockout).returncode==0
+            invoke('enable',not partial,'pam' if partial else '')
+            resources=['/etc/pam.d/common-auth','/etc/pam.d/fic-mfa-ssh-auth']
+            resources += [str(p) for p in Path('/etc/pam.d').glob('fic-faillock-*')]
+            resources += ['/opt/fic/db/mutation-journal.json']
+            before={p:Path(p).read_bytes() for p in resources}
+            for i,(p,data) in enumerate(before.items()): (out/f'contract-before-{i}.pam').write_bytes(data) if not p.endswith('.json') else None
+            if target=='none':
+                changed=policy('disable','IDENTITY_ACCESS',lockout)
+            else:
+                assert policy('set','IDENTITY_ACCESS',lockout,target).returncode==0
+                assert policy('enable','IDENTITY_ACCESS',lockout).returncode==0
+                changed=policy('apply','IDENTITY_ACCESS',lockout)
+            evidence.append({'transition':audit,'returncode':changed.returncode,'stdout':changed.stdout,'stderr':changed.stderr,
+                             'unchanged':{p:Path(p).read_bytes()==v for p,v in before.items()}})
+            if not observational:
+                assert changed.returncode!=0 and all(Path(p).read_bytes()==v for p,v in before.items())
+            login('password,keyboard-interactive',None if observational else True)
+            login('publickey,keyboard-interactive',None if observational else True,key_auth=True)
+            local=subprocess.run(['/var/tmp/d13-pam-auth','login',user],input=password+'\n'+otp()+'\n',capture_output=True,text=True,timeout=30)
+            evidence.append({'local_pam':local.returncode,'output':local.stdout})
+            if not observational: assert local.returncode==0,local.stdout
+            invoke('apply',None if observational else True)
+            invoke('disable',None if observational else True)
+            if not observational and not partial and initial=='preauth_required' and target=='preauth_requisite':
+                assert policy('apply','IDENTITY_ACCESS',lockout).returncode==0
+                invoke('enable')
+                login('password,keyboard-interactive',True,expected_prompts=['password','otp'])
+                login('publickey,keyboard-interactive',True,key_auth=True,expected_prompts=['otp'])
+                invoke('disable')
+                evidence.append({'change_after_mfa_disable':'PASS','new_strategy':target,'reenable':'PASS'})
+            if observational and target=='authsucc':
+                slot=Path('/etc/pam.d/fic-mfa-ssh-auth')
+                original=slot.read_bytes()
+                try:
+                    candidate=original.replace(b'[success=4 auth_err=',b'[success=5 auth_err=')
+                    candidate=candidate.replace(b'auth [success=done default=die] pam_google_authenticator.so',
+                                                b'auth [success=ok default=die] pam_google_authenticator.so')
+                    body=candidate.decode().splitlines(True)
+                    index=next(i for i,line in enumerate(body) if 'pam_google_authenticator.so' in line)
+                    body.insert(index+1,'auth [success=done default=die] pam_faillock.so authsucc\n')
+                    slot.write_text(''.join(body))
+                    def tally():
+                        text=run('faillock','--user',user).stdout
+                        return sum(text.count(' '+kind+' ') for kind in ('RHOST','TTY','SVC'))
+                    run('faillock','--user',user,'--reset')
+                    login('password,keyboard-interactive',False,bad_password=True)
+                    assert tally()==1
+                    login('password,keyboard-interactive',False,bad_otp=True)
+                    assert tally()==1
+                    login('publickey,keyboard-interactive',False,key_auth=True,bad_otp=True)
+                    assert tally()==1
+                    login('publickey,keyboard-interactive',True,key_auth=True,expected_prompts=['otp'])
+                    assert tally()==0
+                    for _ in range(3):login('password,keyboard-interactive',False,bad_password=True)
+                    login('publickey,keyboard-interactive',False,key_auth=True)
+                    run('faillock','--user',user,'--reset')
+                    login('password,keyboard-interactive',True,expected_prompts=['password','otp'])
+                    evidence.append({'authsucc_post_otp_prototype':'PASS'})
+                finally: slot.write_bytes(original)
+            removed=subprocess.run(['apt-get','-y','remove','fic'],capture_output=True,text=True,timeout=240)
+            evidence.append({'uninstall':removed.returncode})
+            if not observational: assert removed.returncode==0
+        finally:
+            (out/'followup-results.json').write_text(json.dumps(evidence,indent=2))
+        return
 
     try:
         # Failure before SSH publication: an unowned slot must not be adopted.
@@ -111,16 +236,122 @@ esac
         run('/usr/sbin/sshd','-t')
         login('password,keyboard-interactive', True, expected_prompts=['password','otp'])
         login('publickey,keyboard-interactive', True, key_auth=True, expected_prompts=['otp'])
+        if '@' in user:
+            # Real loopback LDAP/SSSD supplied by r2_auth.py, not a mock provider.
+            import signal,base64
+            from __main__ import totp as native_totp
+            ldap_pid=int(Path('/run/sssd-ldap/slapd.pid').read_text())
+            def count_tally():
+                text=run('faillock','--user',user).stdout
+                return sum(text.count(' '+kind+' ') for kind in ('RHOST','TTY','SVC'))
+            run('faillock','--user',user,'--reset')
+            login('password,keyboard-interactive',False,bad_password=True)
+            before_outage=count_tally(); assert before_outage==1
+            os.kill(ldap_pid,signal.SIGSTOP)
+            try:
+                login('password,keyboard-interactive',False)
+                failed=subprocess.run(['/var/tmp/d13-pam-auth','login',user],input=password+'\n'+otp()+'\n',
+                                      text=True,capture_output=True,timeout=45)
+                assert failed.returncode!=0 and 'pam=9 ' in failed.stdout,failed.stdout
+                assert count_tally()==before_outage
+                local='fic-mfa-test'
+                local_key=base64.b32decode((Path('/etc/security/fic-mfa')/('totp-'+local)).read_bytes().splitlines()[0])
+                authenticate('local Unix during LDAP outage',local,os.environ['FIC_FIXTURE_LOCAL_PASSWORD'],native_totp(local_key),True)
+                evidence.append({'sssd_outage':'PAM_AUTHINFO_UNAVAIL','tally_before':before_outage,'tally_after':count_tally(),
+                                 'local_unix':'PASS','cache_credentials':False})
+            finally:
+                os.kill(ldap_pid,signal.SIGCONT)
+                run('systemctl','restart','sssd.service')
+            login('password,keyboard-interactive',True,expected_prompts=['password','otp'])
+            assert count_tally()==0
+            # Cache credentials online, then prove a real offline password login.
+            sssd_conf=Path('/etc/sssd/sssd.conf')
+            text=sssd_conf.read_text(); assert 'cache_credentials = false' in text
+            sssd_conf.write_text(text.replace('cache_credentials = false','cache_credentials = true'))
+            run('systemctl','restart','sssd.service')
+            login('password,keyboard-interactive',True,expected_prompts=['password','otp'])
+            os.kill(ldap_pid,signal.SIGSTOP)
+            try:
+                login('password,keyboard-interactive',True,expected_prompts=['password','otp'])
+                login('password,keyboard-interactive',False,bad_password=True)
+                assert count_tally()==1
+                login('publickey,keyboard-interactive',True,key_auth=True,expected_prompts=['otp'])
+                assert count_tally()==0
+                rejected=invoke('apply',False)
+                assert 'cache_credentials=false' in rejected['detail'],rejected
+                evidence.append({'sssd_offline_cache':'PAM/SSH semantics PASS; outside supported verified MFA contract',
+                                 'verified_reapply':'refused'})
+            finally:
+                os.kill(ldap_pid,signal.SIGCONT)
+                sssd_conf.write_text(text)
+                run('systemctl','restart','sssd.service')
+            probe_unknown_sssd(out)
+            invoke('apply')
         login('password', False)
         login('publickey', False, key_auth=True)
         login('publickey,keyboard-interactive', False, key_auth=True, bad_otp=True)
+        def tally():
+            text=run('faillock','--user',user).stdout
+            return sum(text.count(' '+kind+' ') for kind in ('RHOST','TTY','SVC'))
         run('faillock','--user',user,'--reset')
         login('password,keyboard-interactive',False,bad_password=True)
-        failed_tally=run('faillock','--user',user).stdout
-        assert failed_tally.count(' RHOST ')+failed_tally.count(' TTY ')+failed_tally.count(' SVC ')>=1, failed_tally
+        assert tally()==(0 if configured_strategy=='none' else 1)
+        login('password,keyboard-interactive',False,bad_otp=True)
         login('publickey,keyboard-interactive',False,key_auth=True,bad_otp=True)
-        assert run('faillock','--user',user).stdout==failed_tally
+        assert tally()==(0 if configured_strategy=='none' else 1)
         login('publickey,keyboard-interactive',True,key_auth=True,expected_prompts=['otp'])
+        assert tally()==0
+        if configured_strategy!='none':
+            for _ in range(3):login('password,keyboard-interactive',False,bad_password=True)
+            assert tally()==3
+            login('publickey,keyboard-interactive',False,key_auth=True)
+            login('password,keyboard-interactive',False)
+            run('faillock','--user',user,'--reset')
+            run(cli,'policy','apply','IDENTITY_ACCESS','enable_authentication_lockout')
+        registration=Path('/etc/security/fic-mfa')/('totp-'+user)
+        held=registration.with_suffix('.held')
+        registration.rename(held)
+        try:
+            login('password,keyboard-interactive',False)
+            login('publickey,keyboard-interactive',False,key_auth=True)
+            assert tally()==0
+        finally:held.rename(registration)
+        evidence.append({'faillock_strategy':configured_strategy,'accounting':'PASS',
+                         'blocked_account':'not configured' if configured_strategy=='none' else 'PASS',
+                         'missing_registration':'denied'})
+        if '@' not in user and configured_strategy=='preauth_required':
+            # Dispatcher semantics probe only, not a substitute for FIC topology
+            # verification or a domain-login claim. Production paths ran above.
+            service=Path('/etc/pam.d/fic-followup-provider-control')
+            try:
+                for legacy in (True,False):
+                    for outcome in ('auth_err','user_unknown','authinfo_unavail','system_err','cred_insufficient'):
+                        control='default=ignore' if legacy else 'auth_err=ignore user_unknown=ignore default=die'
+                        service.write_text('auth [success=3 default=ignore] pam_unix.so\n'
+                            +'auth [success=2 '+control+'] /var/tmp/d13-pam-outcome.so '+outcome+'\n'
+                            +'auth [default=die] pam_faillock.so authfail\nauth requisite pam_deny.so\nauth required pam_permit.so\n')
+                        run('faillock','--user',user,'--reset')
+                        probe=subprocess.run(['/var/tmp/d13-pam-auth',service.name,user],input='invalid-native-password\n-\n',
+                                             capture_output=True,text=True,timeout=30)
+                        expected_count=int(legacy or outcome in ('auth_err','user_unknown'))
+                        assert probe.returncode!=0 and tally()==expected_count,(legacy,outcome,probe.stdout,tally())
+                        if not legacy and outcome=='authinfo_unavail':assert 'pam=9 ' in probe.stdout
+                        evidence.append({'sssd_control_semantics':outcome,'legacy_ignore':legacy,
+                                         'raw':probe.stdout.strip(),'tally':tally()})
+            finally:
+                service.unlink(missing_ok=True)
+                run('faillock','--user',user,'--reset')
+        if configured_strategy=='preauth_required' and '@' not in user:
+            # Parameters do not change the pinned presence/strategy contract.
+            parameter='failed_authentication_attempts'
+            run(cli,'policy','set','IDENTITY_ACCESS',parameter,'4')
+            run(cli,'policy','enable','IDENTITY_ACCESS',parameter)
+            run(cli,'policy','apply','IDENTITY_ACCESS',parameter)
+            import re
+            assert re.search(r'(?m)^\s*deny\s*=\s*4\s*$',Path('/etc/security/faillock.conf').read_text())
+            run(cli,'policy','set','IDENTITY_ACCESS',parameter,'3')
+            run(cli,'policy','apply','IDENTITY_ACCESS',parameter)
+            evidence.append({'faillock_parameter_change':'PASS','presence_and_strategy':'unchanged'})
         authenticate('unified local PAM', user, password, otp(), True)
         # Real ordinary policy path must preserve the active MFA obligation.
         run(cli,'policy','set','NET','ssh_root_login','no')

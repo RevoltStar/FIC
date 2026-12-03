@@ -1,0 +1,62 @@
+[
+  {
+    "action": "enable",
+    "fault": "",
+    "result": {
+      "applied": false,
+      "detail": "SSH MFA: first SSH MFA reference has an existing PAM target",
+      "owners": [],
+      "saved": false,
+      "success": false
+    }
+  },
+  {
+    "action": "apply",
+    "fault": "ssh",
+    "result": {
+      "applied": false,
+      "detail": "SSH MFA: native injected ssh",
+      "owners": [],
+      "saved": false,
+      "success": false
+    }
+  },
+  {
+    "action": "apply",
+    "fault": "pam",
+    "result": {
+      "applied": false,
+      "detail": "System PAM MFA; SSH ownership retained: native injected pam",
+      "owners": [
+        {
+          "active": true,
+          "id": 4,
+          "policy": "NET:SshEdit:ssh_mfa_required",
+          "ssh_phase": 1,
+          "status": "applied"
+        }
+      ],
+      "saved": false,
+      "success": false
+    }
+  },
+  {
+    "action": "apply",
+    "fault": "final-ssh",
+    "result": {
+      "applied": false,
+      "detail": "System PAM MFA; SSH ownership retained: system MFA verification failed for common-auth: pam_faillock authsucc resets the tally on a path that finally fails authentication ()",
+      "owners": [
+        {
+          "active": true,
+          "id": 4,
+          "policy": "NET:SshEdit:ssh_mfa_required",
+          "ssh_phase": 1,
+          "status": "applied"
+        }
+      ],
+      "saved": false,
+      "success": false
+    }
+  }
+]

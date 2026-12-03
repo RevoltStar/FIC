@@ -74,3 +74,5 @@ target_sources(openssh_native_driver PRIVATE
     ${FIC_ROOT}/fic/src/modules/identity_access/alt_groups/AltGroupTransaction.cpp)
 target_sources(openssh_native_driver PRIVATE
     ${FIC_ROOT}/fic/src/modules/identity_access/pam/PamNopasswdloginPackageProof.cpp)
+
+target_sources(openssh_native_driver PRIVATE ${FIC_ROOT}/fic/src/modules/identity_access/pam/PamMfaCompatibility.cpp)

@@ -3962,3 +3962,43 @@ add_executable(pam_mfa_coordinator_tests
 target_include_directories(pam_mfa_coordinator_tests PRIVATE ${CMAKE_SOURCE_DIR}/fic/src)
 target_link_libraries(pam_mfa_coordinator_tests PRIVATE fic-core fic-platform fic-policy Threads::Threads)
 add_test(NAME pam_mfa_coordinator_tests COMMAND pam_mfa_coordinator_tests)
+
+get_property(mfa_compatibility_consumers DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
+foreach(consumer IN LISTS mfa_compatibility_consumers)
+    get_target_property(compat_sources ${consumer} SOURCES)
+    if("${CMAKE_SOURCE_DIR}/fic/src/rollback/RollbackExecutor.cpp" IN_LIST compat_sources OR
+       "${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/policies/PamCapabilityActivationPolicy.cpp" IN_LIST compat_sources OR
+       consumer STREQUAL "mutation_journal_tests")
+        target_sources(${consumer} PRIVATE ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PamMfaCompatibility.cpp)
+    endif()
+endforeach()
+
+target_link_libraries(mutation_journal_tests PRIVATE fic-platform)
+
+get_target_property(pam_activation_sources pam_capability_activation_policy_tests SOURCES)
+foreach(source IN ITEMS PamProviderManagedLock.cpp PamSystemMfaTopology.cpp)
+    if(NOT "${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/${source}" IN_LIST pam_activation_sources)
+        target_sources(pam_capability_activation_policy_tests PRIVATE ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/${source})
+    endif()
+endforeach()
+# The production lockout reapply verifies the existing complete MFA graph.
+# Reuse that graph's exact dependency closure in the focused policy fixture.
+get_target_property(system_mfa_test_sources pam_system_mfa_topology_tests SOURCES)
+get_target_property(activation_test_sources pam_capability_activation_policy_tests SOURCES)
+foreach(source IN LISTS system_mfa_test_sources)
+    if(source MATCHES "/fic/src/" AND NOT source IN_LIST activation_test_sources)
+        target_sources(pam_capability_activation_policy_tests PRIVATE ${source})
+    endif()
+endforeach()
+
+get_property(mfa_option_consumers DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
+foreach(consumer IN LISTS mfa_option_consumers)
+    get_target_property(option_sources ${consumer} SOURCES)
+    if("${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PamOptionPolicy.cpp" IN_LIST option_sources)
+        foreach(source IN LISTS system_mfa_test_sources)
+            if(source MATCHES "/fic/src/" AND NOT source IN_LIST option_sources)
+                target_sources(${consumer} PRIVATE ${source})
+            endif()
+        endforeach()
+    endif()
+endforeach()

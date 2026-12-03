@@ -83,7 +83,7 @@ bool PamCapabilityVerifier::verify(
     PamCapability capability,
     PamProviderKind provider,
     PamCapabilityVerification& verification,
-    PamCapabilityVerificationMode mode) {
+    PamCapabilityVerificationMode mode, const StructuralProof& fullScopeProof) {
     verification = PamCapabilityVerification{};
     PamProviderInspectionFailure inspectionFailure =
         PamProviderInspectionFailure::None;
@@ -166,7 +166,12 @@ bool PamCapabilityVerifier::verify(
         return false;
     }
 
-    for (const auto& service : verification.inspection.services) {
+    // Provider trust/configuration/semantic checks above are never bypassed.
+    // A caller owning a composite topology may supply its existing full-scope
+    // graph proof instead of the standalone capability control-flow model.
+    if (fullScopeProof && !fullScopeProof(*configuredCapability,verification.inspection.services,verification))
+        return false;
+    if (!fullScopeProof) for (const auto& service : verification.inspection.services) {
         PamControlFlowAnalysis analysis;
         if (!PamControlFlowAnalyzer::analyze(
                 configuration,

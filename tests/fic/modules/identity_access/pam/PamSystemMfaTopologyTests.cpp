@@ -529,6 +529,9 @@ void testAccountLockout() {
 void testFaillock() {
     using fic::platform::PamFaillockStrategy;
     require(proves(preauthStack(), "login"), "PreauthRequired topology must prove");
+    require(proves(preauthStack(),"sshd"),"legacy SSH PAM envelope must retain the full MFA accounting proof");
+    auto sshBypass=preauthStack(); sshBypass.insert(sshBypass.begin(),"sufficient pam_permit.so");
+    require(!proves(sshBypass,"sshd"),"composite capability proof admitted a legacy SSH envelope bypass");
     require(proves(authsuccStack(), "login"), "Authsucc topology must prove");
 
     auto noPreauth = preauthStack();

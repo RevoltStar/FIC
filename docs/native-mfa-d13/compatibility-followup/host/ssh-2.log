@@ -1,0 +1,13 @@
+Internal ctest changing into directory: /home/MFC.LOCAL/poroshinmi/Projects/FIC/build-mfa-check
+Test project /home/MFC.LOCAL/poroshinmi/Projects/FIC/build-mfa-check
+    Start 172: ssh_runtime_tests
+1/2 Test #172: ssh_runtime_tests ................   Passed    0.07 sec
+    Start 209: ssh_verified_activation_tests
+2/2 Test #209: ssh_verified_activation_tests ....   Passed    0.08 sec
+
+100% tests passed, 0 tests failed out of 2
+
+Label Time Summary:
+unit    =   0.15 sec*proc (2 tests)
+
+Total Test time (real) =   0.16 sec

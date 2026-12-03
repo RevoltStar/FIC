@@ -71,7 +71,7 @@ memberUid: research
   assert run(['getent','passwd','research@test'])['exit_code']==0
   assert not any(line.startswith(('research@test:','research:')) for line in Path('/etc/shadow').read_text().splitlines())
   env=dict(os.environ,FIC_FIXTURE_DOMAIN_PASSWORD=password)
-  subprocess.run(['python3','/usr/local/bin/d13-mfa-native.py','--sssd'],env=env,check=True,timeout=360)
+  subprocess.run(['python3','/usr/local/bin/d13-mfa-native.py','--sssd'],env=env,check=True,timeout=900)
   sys.exit(0)
  online_only=sys.argv[2:] == ['--online-only']
  configure(config(cached=0 if online_only else 3600))

@@ -1,0 +1,17 @@
+[
+  {
+    "action": "enable",
+    "fault": "",
+    "result": {
+      "applied": false,
+      "detail": "SSH MFA: SSH MFA is incompatible with authsucc; select preauth_required or preauth_requisite before enabling MFA; strategy was not changed",
+      "owners": [],
+      "saved": false,
+      "success": false
+    }
+  },
+  {
+    "authsucc": "refused before PAM/SSH/journal mutation",
+    "uninstall": "PASS"
+  }
+]

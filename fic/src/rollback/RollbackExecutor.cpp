@@ -4,6 +4,8 @@
 #include "modules/net/ssh/SshResourceLock.h"
 #include "modules/net/ssh/SshMfaPolicy.h"
 #include "modules/identity_access/pam/PamMfaCoordinator.h"
+#include "modules/identity_access/pam/PamMfaCompatibility.h"
+#include "modules/identity_access/pam/PamProviderManagedLock.h"
 #include "modules/dac/sudo/SudoersAuthenticationTransaction.h"
 #include "rollback/UnrecordedResourceInspection.h"
 #include "rollback/RollbackExecutor.h"
@@ -1310,9 +1312,21 @@ RollbackReport rollbackPolicyBeforeDisable(
     std::unique_lock<std::mutex> sysctlLock(SysctlConfiguration::mutationMutex(),std::defer_lock);
     if(policy.moduleName=="SYSCTL")sysctlLock.lock();
 
+    const bool guardedFaillock = policy == PolicyRef{"IDENTITY_ACCESS","PAM","enable_authentication_lockout"} &&
+        static_cast<bool>(deps.releaseFaillockMfaGuard);
+    std::unique_lock<std::mutex> identityLock(IdentityAccessPolicy::configurationMutex(),std::defer_lock);
+    if (guardedFaillock) identityLock.lock();
     std::unique_lock<std::mutex> sshLock(sshResourceMutex(), std::defer_lock);
     const bool sshResource = policy.moduleName == "NET" && policy.submoduleName == "SshEdit";
-    if (sshResource) sshLock.lock();
+    if (sshResource || guardedFaillock) sshLock.lock();
+    fic::identity::pam::PamProviderManagedLock::Handle pamLock;
+    if (guardedFaillock) {
+        std::string detail;
+        if (!fic::identity::pam::PamProviderManagedLock::acquire(pamLock,detail) ||
+            !deps.releaseFaillockMfaGuard(detail)) {
+            RollbackReport report; report.status=RollbackStatus::Conflict; report.message=detail; return report;
+        }
+    }
     const RollbackEnrollment enrollment =
         effectiveRollbackEnrollment(policy, deps);
     if (enrollment == RollbackEnrollment::NotEnrolled) {
@@ -1583,6 +1597,10 @@ RollbackExecutorDeps productionRollbackDeps(
     // Debian 13 mandatory system MFA release/absence hooks. The transaction
     // owns the single pam-auth-update generation; the journal record id is
     // the ownership proof required by the disable path.
+    if (platform.id=="debian-13") deps.releaseFaillockMfaGuard=[](std::string& detail) {
+        auto* journal=DaemonMutationJournal::instance().tryGet(detail);
+        return journal && fic::identity::pam::checkMfaFaillockCompatibility(*journal,std::nullopt,detail);
+    };
     deps.disableMfa = [platform, &executables](std::string& detail, bool& saved, bool& applied) {
         std::string error;
         auto* journal = DaemonMutationJournal::instance().tryGet(error);

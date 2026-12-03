@@ -1,0 +1,1670 @@
+0 mount --rbind /sys /sys  
+0 mount -o remount,bind,ro /sys  
+0 gcc -Wall -Wextra /var/tmp/auth.c -lpam -o /var/tmp/d13-pam-auth  
+0 gcc -Wall -Wextra -shared -fPIC /var/tmp/outcome.c -lpam -o /var/tmp/d13-pam-outcome.so  
+0 gcc -Wall -Wextra -Werror -shared -fPIC /var/tmp/ssh_observer.c -ldl -lpam -o /var/tmp/d13-ssh-observer.so  
+0 ssh-keygen -A  
+0 dpkg-query -W openssh-server openssh-client libpam0g libpam-runtime libpam-google-authenticator libpam-sss libnss-systemd libnss-systemd:amd64	257.13-1~deb13u1
+libpam-google-authenticator	20191231-2.1
+libpam-runtime	1.7.0-5
+libpam-sss:amd64	2.10.1-2+b1
+libpam0g:amd64	1.7.0-5
+openssh-client	1:10.0p1-7+deb13u4
+openssh-server	1:10.0p1-7+deb13u4
+ 
+0 dpkg -i /var/tmp/fic-packages/fic-dick_0.1.5_debian13_amd64.deb /var/tmp/fic-packages/fic_0.1.5_debian13_amd64.deb /var/tmp/fic-packages/fic-cli_0.1.5_debian13_amd64.deb Selecting previously unselected package fic-dick.
+(Reading database ... 31720 files and directories currently installed.)
+Preparing to unpack .../fic-dick_0.1.5_debian13_amd64.deb ...
+Unpacking fic-dick (0.1.5) ...
+Selecting previously unselected package fic.
+Preparing to unpack .../fic_0.1.5_debian13_amd64.deb ...
+INSTALLING: writers stopped; normal startup denied until infrastructure proofs
+Unpacking fic (0.1.5) ...
+Selecting previously unselected package fic-cli.
+Preparing to unpack .../fic-cli_0.1.5_debian13_amd64.deb ...
+Unpacking fic-cli (0.1.5) ...
+Setting up fic-dick (0.1.5) ...
+Setting up fic (0.1.5) ...
+INSTALLING: writers stopped; normal startup denied until infrastructure proofs
+working configuration is present
+FIC incident state proven UNLOCKED
+device database schema is initialized: 2
+package trust sync completed: updated=16, unavailable=8
+managed password slots are provisioned
+safe to attach
+FIC: installation infrastructure verified; policy apply results are available in the daemon journal
+Setting up fic-cli (0.1.5) ...
+ Created symlink '/etc/systemd/system/multi-user.target.wants/fic.service' → '/usr/lib/systemd/system/fic.service'.
+Created symlink '/etc/systemd/system/multi-user.target.wants/fic-device.service' → '/usr/lib/systemd/system/fic-device.service'.
+Created symlink '/etc/systemd/system/multi-user.target.wants/fic-notify.service' → '/usr/lib/systemd/system/fic-notify.service'.
+Created symlink '/etc/systemd/system/multi-user.target.wants/fic_get_device_info.service' → '/usr/lib/systemd/system/fic_get_device_info.service'.
+
+0 pam-auth-update --disable sss  
+0 useradd fic-mfa-test  
+0 chpasswd  /var/cache/cracklib/cracklib_dict.pwd: No such file or directory
+BAD PASSWORD: The password fails the dictionary check - error loading dictionary
+
+0 useradd fic-mfa-empty  
+0 passwd -d fic-mfa-empty passwd: password changed.
+ 
+0 systemctl enable --now ssh.service  Synchronizing state of ssh.service with SysV service script with /usr/lib/systemd/systemd-sysv-install.
+Executing: /usr/lib/systemd/systemd-sysv-install enable ssh
+
+0 /opt/fic/bin/fic-cli policy enable IDENTITY_ACCESS deny_empty_password_login policy enabled
+ 
+0 /opt/fic/bin/fic-cli policy apply IDENTITY_ACCESS deny_empty_password_login policy applied
+summary: total=1, applied=1, failed=0, disabled=0, not_found=0
+IDENTITY_ACCESS:PAM:deny_empty_password_login applied - Политика успешно применена
+ 
+1 /opt/fic/bin/fic-cli policy enable NET ssh_mfa_required failed to enable policy
+ 
+1 /opt/fic/bin/fic-cli policy enable IDENTITY_ACCESS mfa_required failed to enable policy
+ 
+0 ssh-keygen -t ed25519 -N  -q -f /run/fic-openssh-work/unified-key-cc383538  
+0 systemctl stop fic.service  
+0 /usr/local/bin/fic-openssh-driver unified-mfa-enable /run/fic-openssh-work/unified-request.json {"applied":false,"detail":"SSH MFA: first SSH MFA reference has an existing PAM target","owners":[],"saved":false,"success":false}
+ 
+0 systemctl start fic.service  
+0 systemctl stop fic.service  
+0 /usr/local/bin/fic-openssh-driver unified-mfa-apply /run/fic-openssh-work/unified-request.json {"applied":false,"detail":"SSH MFA: native injected ssh","owners":[],"saved":false,"success":false}
+ 
+0 systemctl start fic.service  
+0 systemctl stop fic.service  
+0 /usr/local/bin/fic-openssh-driver unified-mfa-apply /run/fic-openssh-work/unified-request.json {"applied":false,"detail":"System PAM MFA; SSH ownership retained: native injected pam","owners":[{"active":true,"id":3,"policy":"NET:SshEdit:ssh_mfa_required","ssh_phase":1,"status":"applied"}],"saved":false,"success":false}
+ 
+0 systemctl start fic.service  
+0 systemctl stop fic.service  
+0 /usr/local/bin/fic-openssh-driver unified-mfa-apply /run/fic-openssh-work/unified-request.json {"applied":false,"detail":"final SSH proof; MFA is partially applied: native injected final-ssh","owners":[{"active":true,"id":3,"policy":"NET:SshEdit:ssh_mfa_required","ssh_phase":1,"status":"applied"},{"active":true,"id":4,"policy":"IDENTITY_ACCESS:PAM:mfa_required","ssh_phase":-1,"status":"applied"}],"saved":false,"success":false}
+ 
+0 systemctl start fic.service  
+0 systemctl stop fic.service  
+0 /usr/local/bin/fic-openssh-driver unified-mfa-apply /run/fic-openssh-work/unified-request.json {"applied":true,"detail":"","owners":[{"active":true,"id":3,"policy":"NET:SshEdit:ssh_mfa_required","ssh_phase":1,"status":"applied"},{"active":true,"id":4,"policy":"IDENTITY_ACCESS:PAM:mfa_required","ssh_phase":-1,"status":"applied"}],"saved":false,"success":true}
+ 
+0 systemctl start fic.service  
+0 /usr/sbin/sshd -T port 22
+addressfamily any
+listenaddress [::]:22
+listenaddress 0.0.0.0:22
+usepam yes
+pamservicename fic-sshd-mfa
+logingracetime 120
+x11displayoffset 10
+maxauthtries 6
+maxsessions 10
+clientaliveinterval 0
+clientalivecountmax 3
+requiredrsasize 1024
+streamlocalbindmask 0177
+unusedconnectiontimeout none
+permitrootlogin without-password
+ignorerhosts yes
+ignoreuserknownhosts no
+hostbasedauthentication no
+hostbasedusesnamefrompacketonly no
+pubkeyauthentication yes
+kerberosauthentication no
+kerberosorlocalpasswd yes
+kerberosticketcleanup yes
+gssapiauthentication no
+gssapicleanupcredentials yes
+gssapikeyexchange no
+gssapistrictacceptorcheck yes
+gssapistorecredentialsonrekey no
+gssapikexalgorithms gss-group14-sha256-,gss-group16-sha512-,gss-nistp256-sha256-,gss-curve25519-sha256-,gss-group14-sha1-,gss-gex-sha1-
+passwordauthentication yes
+kbdinteractiveauthentication yes
+printmotd no
+printlastlog yes
+x11forwarding yes
+x11uselocalhost yes
+permittty yes
+permituserrc yes
+strictmodes yes
+tcpkeepalive yes
+permitemptypasswords no
+compression yes
+gatewayports no
+usedns no
+allowtcpforwarding yes
+allowagentforwarding yes
+disableforwarding no
+allowstreamlocalforwarding yes
+streamlocalbindunlink no
+fingerprinthash SHA256
+exposeauthinfo no
+refuseconnection no
+debianbanner yes
+pidfile /run/sshd.pid
+modulifile /etc/ssh/moduli
+xauthlocation /usr/bin/xauth
+ciphers chacha20-poly1305@openssh.com,aes128-gcm@openssh.com,aes256-gcm@openssh.com,aes128-ctr,aes192-ctr,aes256-ctr
+macs umac-64-etm@openssh.com,umac-128-etm@openssh.com,hmac-sha2-256-etm@openssh.com,hmac-sha2-512-etm@openssh.com,hmac-sha1-etm@openssh.com,umac-64@openssh.com,umac-128@openssh.com,hmac-sha2-256,hmac-sha2-512,hmac-sha1
+banner none
+forcecommand none
+chrootdirectory none
+trustedusercakeys none
+revokedkeys none
+securitykeyprovider internal
+authorizedprincipalsfile none
+versionaddendum none
+authorizedkeyscommand none
+authorizedkeyscommanduser none
+authorizedprincipalscommand none
+authorizedprincipalscommanduser none
+hostkeyagent none
+kexalgorithms mlkem768x25519-sha256,sntrup761x25519-sha512,sntrup761x25519-sha512@openssh.com,curve25519-sha256,curve25519-sha256@libssh.org,ecdh-sha2-nistp256,ecdh-sha2-nistp384,ecdh-sha2-nistp521
+casignaturealgorithms ssh-ed25519,ecdsa-sha2-nistp256,ecdsa-sha2-nistp384,ecdsa-sha2-nistp521,sk-ssh-ed25519@openssh.com,sk-ecdsa-sha2-nistp256@openssh.com,rsa-sha2-512,rsa-sha2-256
+hostbasedacceptedalgorithms ssh-ed25519-cert-v01@openssh.com,ecdsa-sha2-nistp256-cert-v01@openssh.com,ecdsa-sha2-nistp384-cert-v01@openssh.com,ecdsa-sha2-nistp521-cert-v01@openssh.com,sk-ssh-ed25519-cert-v01@openssh.com,sk-ecdsa-sha2-nistp256-cert-v01@openssh.com,rsa-sha2-512-cert-v01@openssh.com,rsa-sha2-256-cert-v01@openssh.com,ssh-ed25519,ecdsa-sha2-nistp256,ecdsa-sha2-nistp384,ecdsa-sha2-nistp521,sk-ssh-ed25519@openssh.com,sk-ecdsa-sha2-nistp256@openssh.com,rsa-sha2-512,rsa-sha2-256
+hostkeyalgorithms ssh-ed25519-cert-v01@openssh.com,ecdsa-sha2-nistp256-cert-v01@openssh.com,ecdsa-sha2-nistp384-cert-v01@openssh.com,ecdsa-sha2-nistp521-cert-v01@openssh.com,sk-ssh-ed25519-cert-v01@openssh.com,sk-ecdsa-sha2-nistp256-cert-v01@openssh.com,rsa-sha2-512-cert-v01@openssh.com,rsa-sha2-256-cert-v01@openssh.com,ssh-ed25519,ecdsa-sha2-nistp256,ecdsa-sha2-nistp384,ecdsa-sha2-nistp521,sk-ssh-ed25519@openssh.com,sk-ecdsa-sha2-nistp256@openssh.com,rsa-sha2-512,rsa-sha2-256
+pubkeyacceptedalgorithms ssh-ed25519-cert-v01@openssh.com,ecdsa-sha2-nistp256-cert-v01@openssh.com,ecdsa-sha2-nistp384-cert-v01@openssh.com,ecdsa-sha2-nistp521-cert-v01@openssh.com,sk-ssh-ed25519-cert-v01@openssh.com,sk-ecdsa-sha2-nistp256-cert-v01@openssh.com,rsa-sha2-512-cert-v01@openssh.com,rsa-sha2-256-cert-v01@openssh.com,ssh-ed25519,ecdsa-sha2-nistp256,ecdsa-sha2-nistp384,ecdsa-sha2-nistp521,sk-ssh-ed25519@openssh.com,sk-ecdsa-sha2-nistp256@openssh.com,rsa-sha2-512,rsa-sha2-256
+sshdsessionpath /usr/lib/openssh/sshd-session
+sshdauthpath /usr/lib/openssh/sshd-auth
+persourcepenaltyexemptlist none
+loglevel INFO
+syslogfacility AUTH
+authorizedkeysfile .ssh/authorized_keys .ssh/authorized_keys2
+hostkey /etc/ssh/ssh_host_ed25519_key
+acceptenv LANG
+acceptenv LC_*
+acceptenv COLORTERM
+acceptenv NO_COLOR
+authenticationmethods publickey,keyboard-interactive:pam password,keyboard-interactive:pam
+channeltimeout none
+subsystem sftp /usr/lib/openssh/sftp-server
+maxstartups 10:30:100
+persourcemaxstartups none
+persourcenetblocksize 32:128
+permittunnel no
+ipqos ef cs1
+rekeylimit 0 0
+permitopen any
+permitlisten any
+permituserenvironment no
+pubkeyauthoptions none
+persourcepenalties crash:90 authfail:5 noauth:1 grace-exceeded:10 refuseconnection:10 max:600 min:15 max-sources4:65536 max-sources6:65536 overflow:permissive overflow6:permissive
+ 
+0 /usr/sbin/sshd -T -C user=root,host=localhost,addr=127.0.0.1 port 22
+addressfamily any
+listenaddress [::]:22
+listenaddress 0.0.0.0:22
+usepam yes
+pamservicename fic-sshd-mfa
+logingracetime 120
+x11displayoffset 10
+maxauthtries 6
+maxsessions 10
+clientaliveinterval 0
+clientalivecountmax 3
+requiredrsasize 1024
+streamlocalbindmask 0177
+unusedconnectiontimeout none
+permitrootlogin without-password
+ignorerhosts yes
+ignoreuserknownhosts no
+hostbasedauthentication no
+hostbasedusesnamefrompacketonly no
+pubkeyauthentication yes
+kerberosauthentication no
+kerberosorlocalpasswd yes
+kerberosticketcleanup yes
+gssapiauthentication no
+gssapicleanupcredentials yes
+gssapikeyexchange no
+gssapistrictacceptorcheck yes
+gssapistorecredentialsonrekey no
+gssapikexalgorithms gss-group14-sha256-,gss-group16-sha512-,gss-nistp256-sha256-,gss-curve25519-sha256-,gss-group14-sha1-,gss-gex-sha1-
+passwordauthentication yes
+kbdinteractiveauthentication yes
+printmotd no
+printlastlog yes
+x11forwarding yes
+x11uselocalhost yes
+permittty yes
+permituserrc yes
+strictmodes yes
+tcpkeepalive yes
+permitemptypasswords no
+compression yes
+gatewayports no
+usedns no
+allowtcpforwarding yes
+allowagentforwarding yes
+disableforwarding no
+allowstreamlocalforwarding yes
+streamlocalbindunlink no
+fingerprinthash SHA256
+exposeauthinfo no
+refuseconnection no
+debianbanner yes
+pidfile /run/sshd.pid
+modulifile /etc/ssh/moduli
+xauthlocation /usr/bin/xauth
+ciphers chacha20-poly1305@openssh.com,aes128-gcm@openssh.com,aes256-gcm@openssh.com,aes128-ctr,aes192-ctr,aes256-ctr
+macs umac-64-etm@openssh.com,umac-128-etm@openssh.com,hmac-sha2-256-etm@openssh.com,hmac-sha2-512-etm@openssh.com,hmac-sha1-etm@openssh.com,umac-64@openssh.com,umac-128@openssh.com,hmac-sha2-256,hmac-sha2-512,hmac-sha1
+banner none
+forcecommand none
+chrootdirectory none
+trustedusercakeys none
+revokedkeys none
+securitykeyprovider internal
+authorizedprincipalsfile none
+versionaddendum none
+authorizedkeyscommand none
+authorizedkeyscommanduser none
+authorizedprincipalscommand none
+authorizedprincipalscommanduser none
+hostkeyagent none
+kexalgorithms mlkem768x25519-sha256,sntrup761x25519-sha512,sntrup761x25519-sha512@openssh.com,curve25519-sha256,curve25519-sha256@libssh.org,ecdh-sha2-nistp256,ecdh-sha2-nistp384,ecdh-sha2-nistp521
+casignaturealgorithms ssh-ed25519,ecdsa-sha2-nistp256,ecdsa-sha2-nistp384,ecdsa-sha2-nistp521,sk-ssh-ed25519@openssh.com,sk-ecdsa-sha2-nistp256@openssh.com,rsa-sha2-512,rsa-sha2-256
+hostbasedacceptedalgorithms ssh-ed25519-cert-v01@openssh.com,ecdsa-sha2-nistp256-cert-v01@openssh.com,ecdsa-sha2-nistp384-cert-v01@openssh.com,ecdsa-sha2-nistp521-cert-v01@openssh.com,sk-ssh-ed25519-cert-v01@openssh.com,sk-ecdsa-sha2-nistp256-cert-v01@openssh.com,rsa-sha2-512-cert-v01@openssh.com,rsa-sha2-256-cert-v01@openssh.com,ssh-ed25519,ecdsa-sha2-nistp256,ecdsa-sha2-nistp384,ecdsa-sha2-nistp521,sk-ssh-ed25519@openssh.com,sk-ecdsa-sha2-nistp256@openssh.com,rsa-sha2-512,rsa-sha2-256
+hostkeyalgorithms ssh-ed25519-cert-v01@openssh.com,ecdsa-sha2-nistp256-cert-v01@openssh.com,ecdsa-sha2-nistp384-cert-v01@openssh.com,ecdsa-sha2-nistp521-cert-v01@openssh.com,sk-ssh-ed25519-cert-v01@openssh.com,sk-ecdsa-sha2-nistp256-cert-v01@openssh.com,rsa-sha2-512-cert-v01@openssh.com,rsa-sha2-256-cert-v01@openssh.com,ssh-ed25519,ecdsa-sha2-nistp256,ecdsa-sha2-nistp384,ecdsa-sha2-nistp521,sk-ssh-ed25519@openssh.com,sk-ecdsa-sha2-nistp256@openssh.com,rsa-sha2-512,rsa-sha2-256
+pubkeyacceptedalgorithms ssh-ed25519-cert-v01@openssh.com,ecdsa-sha2-nistp256-cert-v01@openssh.com,ecdsa-sha2-nistp384-cert-v01@openssh.com,ecdsa-sha2-nistp521-cert-v01@openssh.com,sk-ssh-ed25519-cert-v01@openssh.com,sk-ecdsa-sha2-nistp256-cert-v01@openssh.com,rsa-sha2-512-cert-v01@openssh.com,rsa-sha2-256-cert-v01@openssh.com,ssh-ed25519,ecdsa-sha2-nistp256,ecdsa-sha2-nistp384,ecdsa-sha2-nistp521,sk-ssh-ed25519@openssh.com,sk-ecdsa-sha2-nistp256@openssh.com,rsa-sha2-512,rsa-sha2-256
+sshdsessionpath /usr/lib/openssh/sshd-session
+sshdauthpath /usr/lib/openssh/sshd-auth
+persourcepenaltyexemptlist none
+loglevel INFO
+syslogfacility AUTH
+authorizedkeysfile .ssh/authorized_keys .ssh/authorized_keys2
+hostkey /etc/ssh/ssh_host_ed25519_key
+acceptenv LANG
+acceptenv LC_*
+acceptenv COLORTERM
+acceptenv NO_COLOR
+authenticationmethods publickey,keyboard-interactive:pam password,keyboard-interactive:pam
+channeltimeout none
+subsystem sftp /usr/lib/openssh/sftp-server
+maxstartups 10:30:100
+persourcemaxstartups none
+persourcenetblocksize 32:128
+permittunnel no
+ipqos ef cs1
+rekeylimit 0 0
+permitopen any
+permitlisten any
+permituserenvironment no
+pubkeyauthoptions none
+persourcepenalties crash:90 authfail:5 noauth:1 grace-exceeded:10 refuseconnection:10 max:600 min:15 max-sources4:65536 max-sources6:65536 overflow:permissive overflow6:permissive
+ 
+0 /usr/sbin/sshd -T -C user=fic-mfa-probe,host=localhost,addr=::1 port 22
+addressfamily any
+listenaddress [::]:22
+listenaddress 0.0.0.0:22
+usepam yes
+pamservicename fic-sshd-mfa
+logingracetime 120
+x11displayoffset 10
+maxauthtries 6
+maxsessions 10
+clientaliveinterval 0
+clientalivecountmax 3
+requiredrsasize 1024
+streamlocalbindmask 0177
+unusedconnectiontimeout none
+permitrootlogin without-password
+ignorerhosts yes
+ignoreuserknownhosts no
+hostbasedauthentication no
+hostbasedusesnamefrompacketonly no
+pubkeyauthentication yes
+kerberosauthentication no
+kerberosorlocalpasswd yes
+kerberosticketcleanup yes
+gssapiauthentication no
+gssapicleanupcredentials yes
+gssapikeyexchange no
+gssapistrictacceptorcheck yes
+gssapistorecredentialsonrekey no
+gssapikexalgorithms gss-group14-sha256-,gss-group16-sha512-,gss-nistp256-sha256-,gss-curve25519-sha256-,gss-group14-sha1-,gss-gex-sha1-
+passwordauthentication yes
+kbdinteractiveauthentication yes
+printmotd no
+printlastlog yes
+x11forwarding yes
+x11uselocalhost yes
+permittty yes
+permituserrc yes
+strictmodes yes
+tcpkeepalive yes
+permitemptypasswords no
+compression yes
+gatewayports no
+usedns no
+allowtcpforwarding yes
+allowagentforwarding yes
+disableforwarding no
+allowstreamlocalforwarding yes
+streamlocalbindunlink no
+fingerprinthash SHA256
+exposeauthinfo no
+refuseconnection no
+debianbanner yes
+pidfile /run/sshd.pid
+modulifile /etc/ssh/moduli
+xauthlocation /usr/bin/xauth
+ciphers chacha20-poly1305@openssh.com,aes128-gcm@openssh.com,aes256-gcm@openssh.com,aes128-ctr,aes192-ctr,aes256-ctr
+macs umac-64-etm@openssh.com,umac-128-etm@openssh.com,hmac-sha2-256-etm@openssh.com,hmac-sha2-512-etm@openssh.com,hmac-sha1-etm@openssh.com,umac-64@openssh.com,umac-128@openssh.com,hmac-sha2-256,hmac-sha2-512,hmac-sha1
+banner none
+forcecommand none
+chrootdirectory none
+trustedusercakeys none
+revokedkeys none
+securitykeyprovider internal
+authorizedprincipalsfile none
+versionaddendum none
+authorizedkeyscommand none
+authorizedkeyscommanduser none
+authorizedprincipalscommand none
+authorizedprincipalscommanduser none
+hostkeyagent none
+kexalgorithms mlkem768x25519-sha256,sntrup761x25519-sha512,sntrup761x25519-sha512@openssh.com,curve25519-sha256,curve25519-sha256@libssh.org,ecdh-sha2-nistp256,ecdh-sha2-nistp384,ecdh-sha2-nistp521
+casignaturealgorithms ssh-ed25519,ecdsa-sha2-nistp256,ecdsa-sha2-nistp384,ecdsa-sha2-nistp521,sk-ssh-ed25519@openssh.com,sk-ecdsa-sha2-nistp256@openssh.com,rsa-sha2-512,rsa-sha2-256
+hostbasedacceptedalgorithms ssh-ed25519-cert-v01@openssh.com,ecdsa-sha2-nistp256-cert-v01@openssh.com,ecdsa-sha2-nistp384-cert-v01@openssh.com,ecdsa-sha2-nistp521-cert-v01@openssh.com,sk-ssh-ed25519-cert-v01@openssh.com,sk-ecdsa-sha2-nistp256-cert-v01@openssh.com,rsa-sha2-512-cert-v01@openssh.com,rsa-sha2-256-cert-v01@openssh.com,ssh-ed25519,ecdsa-sha2-nistp256,ecdsa-sha2-nistp384,ecdsa-sha2-nistp521,sk-ssh-ed25519@openssh.com,sk-ecdsa-sha2-nistp256@openssh.com,rsa-sha2-512,rsa-sha2-256
+hostkeyalgorithms ssh-ed25519-cert-v01@openssh.com,ecdsa-sha2-nistp256-cert-v01@openssh.com,ecdsa-sha2-nistp384-cert-v01@openssh.com,ecdsa-sha2-nistp521-cert-v01@openssh.com,sk-ssh-ed25519-cert-v01@openssh.com,sk-ecdsa-sha2-nistp256-cert-v01@openssh.com,rsa-sha2-512-cert-v01@openssh.com,rsa-sha2-256-cert-v01@openssh.com,ssh-ed25519,ecdsa-sha2-nistp256,ecdsa-sha2-nistp384,ecdsa-sha2-nistp521,sk-ssh-ed25519@openssh.com,sk-ecdsa-sha2-nistp256@openssh.com,rsa-sha2-512,rsa-sha2-256
+pubkeyacceptedalgorithms ssh-ed25519-cert-v01@openssh.com,ecdsa-sha2-nistp256-cert-v01@openssh.com,ecdsa-sha2-nistp384-cert-v01@openssh.com,ecdsa-sha2-nistp521-cert-v01@openssh.com,sk-ssh-ed25519-cert-v01@openssh.com,sk-ecdsa-sha2-nistp256-cert-v01@openssh.com,rsa-sha2-512-cert-v01@openssh.com,rsa-sha2-256-cert-v01@openssh.com,ssh-ed25519,ecdsa-sha2-nistp256,ecdsa-sha2-nistp384,ecdsa-sha2-nistp521,sk-ssh-ed25519@openssh.com,sk-ecdsa-sha2-nistp256@openssh.com,rsa-sha2-512,rsa-sha2-256
+sshdsessionpath /usr/lib/openssh/sshd-session
+sshdauthpath /usr/lib/openssh/sshd-auth
+persourcepenaltyexemptlist none
+loglevel INFO
+syslogfacility AUTH
+authorizedkeysfile .ssh/authorized_keys .ssh/authorized_keys2
+hostkey /etc/ssh/ssh_host_ed25519_key
+acceptenv LANG
+acceptenv LC_*
+acceptenv COLORTERM
+acceptenv NO_COLOR
+authenticationmethods publickey,keyboard-interactive:pam password,keyboard-interactive:pam
+channeltimeout none
+subsystem sftp /usr/lib/openssh/sftp-server
+maxstartups 10:30:100
+persourcemaxstartups none
+persourcenetblocksize 32:128
+permittunnel no
+ipqos ef cs1
+rekeylimit 0 0
+permitopen any
+permitlisten any
+permituserenvironment no
+pubkeyauthoptions none
+persourcepenalties crash:90 authfail:5 noauth:1 grace-exceeded:10 refuseconnection:10 max:600 min:15 max-sources4:65536 max-sources6:65536 overflow:permissive overflow6:permissive
+ 
+0 /usr/sbin/sshd -t  
+0 faillock --user fic-mfa-test --reset  
+0 faillock --user fic-mfa-test fic-mfa-test:
+When                Type  Source                                           Valid
+ 
+0 faillock --user fic-mfa-test fic-mfa-test:
+When                Type  Source                                           Valid
+ 
+0 faillock --user fic-mfa-test fic-mfa-test:
+When                Type  Source                                           Valid
+ 
+0 faillock --user fic-mfa-test fic-mfa-test:
+When                Type  Source                                           Valid
+ 
+0 /var/tmp/d13-pam-auth login fic-mfa-test pam=0 password_prompts=1 otp_prompts=1
+ 
+0 /opt/fic/bin/fic-cli policy set NET ssh_root_login no policy value updated
+ 
+0 /opt/fic/bin/fic-cli policy enable NET ssh_root_login policy enabled
+ 
+0 /opt/fic/bin/fic-cli policy apply NET ssh_root_login policy applied
+summary: total=1, applied=1, failed=0, disabled=0, not_found=0
+NET:SshEdit:ssh_root_login applied - Политика успешно применена
+ 
+0 systemctl stop fic.service  
+0 /usr/local/bin/fic-openssh-driver unified-mfa-apply /run/fic-openssh-work/unified-request.json {"applied":true,"detail":"","owners":[{"active":true,"id":3,"policy":"NET:SshEdit:ssh_mfa_required","ssh_phase":1,"status":"applied"},{"active":true,"id":4,"policy":"IDENTITY_ACCESS:PAM:mfa_required","ssh_phase":-1,"status":"applied"}],"saved":false,"success":true}
+ 
+0 systemctl start fic.service  
+0 systemctl stop fic.service  
+0 /usr/local/bin/fic-openssh-driver unified-mfa-apply /run/fic-openssh-work/unified-request.json {"applied":true,"detail":"","owners":[{"active":true,"id":3,"policy":"NET:SshEdit:ssh_mfa_required","ssh_phase":1,"status":"applied"},{"active":true,"id":4,"policy":"IDENTITY_ACCESS:PAM:mfa_required","ssh_phase":-1,"status":"applied"}],"saved":false,"success":true}
+ 
+0 systemctl start fic.service  
+0 systemctl stop fic.service  
+0 /usr/local/bin/fic-openssh-driver unified-mfa-disable /run/fic-openssh-work/unified-request.json {"applied":false,"detail":"MFA release preflight: RecoveryRequired: SSH MFA ownership or content changed at /etc/pam.d/fic-mfa-ssh-auth","owners":[{"active":true,"id":3,"policy":"NET:SshEdit:ssh_mfa_required","ssh_phase":1,"status":"applied"},{"active":true,"id":4,"policy":"IDENTITY_ACCESS:PAM:mfa_required","ssh_phase":-1,"status":"applied"}],"saved":false,"success":false}
+ 
+0 systemctl start fic.service  
+0 systemctl stop fic.service  
+0 /usr/local/bin/fic-openssh-driver unified-mfa-disable /run/fic-openssh-work/unified-request.json {"applied":false,"detail":"DISABLE save/durability unproven; no backend released: authoritative MFA configuration load/plan failed","owners":[{"active":true,"id":3,"policy":"NET:SshEdit:ssh_mfa_required","ssh_phase":1,"status":"applied"},{"active":true,"id":4,"policy":"IDENTITY_ACCESS:PAM:mfa_required","ssh_phase":-1,"status":"applied"}],"saved":false,"success":false}
+ 
+0 systemctl start fic.service  
+0 systemctl stop fic.service  
+0 /usr/local/bin/fic-openssh-driver unified-mfa-disable /run/fic-openssh-work/unified-request.json {"applied":false,"detail":"DISABLE save/durability unproven; no backend released: native injected save","owners":[{"active":true,"id":3,"policy":"NET:SshEdit:ssh_mfa_required","ssh_phase":1,"status":"applied"},{"active":true,"id":4,"policy":"IDENTITY_ACCESS:PAM:mfa_required","ssh_phase":-1,"status":"applied"}],"saved":false,"success":false}
+ 
+0 systemctl start fic.service  
+0 systemctl stop fic.service  
+0 /usr/local/bin/fic-openssh-driver unified-mfa-disable /run/fic-openssh-work/unified-request.json {"applied":false,"detail":"DISABLE saved; SSH release: native injected release-ssh","owners":[{"active":true,"id":3,"policy":"NET:SshEdit:ssh_mfa_required","ssh_phase":1,"status":"applied"},{"active":true,"id":4,"policy":"IDENTITY_ACCESS:PAM:mfa_required","ssh_phase":-1,"status":"applied"}],"saved":true,"success":false}
+ 
+0 systemctl start fic.service  
+0 systemctl stop fic.service  
+0 /usr/local/bin/fic-openssh-driver unified-mfa-disable /run/fic-openssh-work/unified-request.json {"applied":false,"detail":"DISABLE saved; SSH disable acknowledgement: native injected ack","owners":[{"active":true,"id":3,"policy":"NET:SshEdit:ssh_mfa_required","ssh_phase":4,"status":"prepared"},{"active":true,"id":4,"policy":"IDENTITY_ACCESS:PAM:mfa_required","ssh_phase":-1,"status":"applied"}],"saved":true,"success":false}
+ 
+0 systemctl start fic.service  
+0 systemctl stop fic.service  
+0 /usr/local/bin/fic-openssh-driver unified-mfa-disable /run/fic-openssh-work/unified-request.json {"applied":false,"detail":"DISABLE saved; System PAM release: native injected release-pam","owners":[{"active":false,"id":3,"policy":"NET:SshEdit:ssh_mfa_required","ssh_phase":5,"status":"rolled_back"},{"active":true,"id":4,"policy":"IDENTITY_ACCESS:PAM:mfa_required","ssh_phase":-1,"status":"applied"}],"saved":true,"success":false}
+ 
+0 systemctl start fic.service  
+0 systemctl stop fic.service  
+0 /usr/local/bin/fic-openssh-driver unified-mfa-disable /run/fic-openssh-work/unified-request.json {"applied":true,"detail":"","owners":[{"active":false,"id":3,"policy":"NET:SshEdit:ssh_mfa_required","ssh_phase":5,"status":"rolled_back"},{"active":false,"id":4,"policy":"IDENTITY_ACCESS:PAM:mfa_required","ssh_phase":-1,"status":"rolled_back"}],"saved":true,"success":true}
+ 
+0 systemctl start fic.service  
+0 systemctl stop fic.service  
+0 /usr/local/bin/fic-openssh-driver unified-mfa-disable /run/fic-openssh-work/unified-request.json {"applied":true,"detail":"","owners":[{"active":false,"id":3,"policy":"NET:SshEdit:ssh_mfa_required","ssh_phase":5,"status":"rolled_back"},{"active":false,"id":4,"policy":"IDENTITY_ACCESS:PAM:mfa_required","ssh_phase":-1,"status":"rolled_back"}],"saved":true,"success":true}
+ 
+0 systemctl start fic.service  
+0 systemctl stop fic.service  
+0 /usr/local/bin/fic-openssh-driver unified-mfa-enable /run/fic-openssh-work/unified-request.json {"applied":true,"detail":"","owners":[{"active":false,"id":3,"policy":"NET:SshEdit:ssh_mfa_required","ssh_phase":5,"status":"rolled_back"},{"active":false,"id":4,"policy":"IDENTITY_ACCESS:PAM:mfa_required","ssh_phase":-1,"status":"rolled_back"},{"active":true,"id":6,"policy":"NET:SshEdit:ssh_mfa_required","ssh_phase":1,"status":"applied"},{"active":true,"id":7,"policy":"IDENTITY_ACCESS:PAM:mfa_required","ssh_phase":-1,"status":"applied"}],"saved":false,"success":true}
+ 
+0 systemctl start fic.service  
+0 apt-get -y remove fic Reading package lists...
+Building dependency tree...
+Reading state information...
+The following packages will be REMOVED:
+  fic fic-cli
+0 upgraded, 0 newly installed, 2 to remove and 0 not upgraded.
+After this operation, 31.6 MB disk space will be freed.
+(Reading database ... 
+(Reading database ... 5%
+(Reading database ... 10%
+(Reading database ... 15%
+(Reading database ... 20%
+(Reading database ... 25%
+(Reading database ... 30%
+(Reading database ... 35%
+(Reading database ... 40%
+(Reading database ... 45%
+(Reading database ... 50%
+(Reading database ... 55%
+(Reading database ... 60%
+(Reading database ... 65%
+(Reading database ... 70%
+(Reading database ... 75%
+(Reading database ... 80%
+(Reading database ... 85%
+(Reading database ... 90%
+(Reading database ... 95%
+(Reading database ... 100%
+(Reading database ... 31813 files and directories currently installed.)
+Removing fic-cli (0.1.5) ...
+Removing fic (0.1.5) ...
+{
+  "api_version": 1,
+  "message": "FIC ownership release completed",
+  "ok": true,
+  "results": [
+    {
+      "policy": "AUDIT:logging:log_level",
+      "status": "NOT_ENROLLED"
+    },
+    {
+      "message": "",
+      "resource_group": "AUDIT:logging:log_level",
+      "status": "RELEASED"
+    },
+    {
+      "policy": "DAC:Mode_and_Owner:mode_and_owner_profiles",
+      "status": "NOT_ENROLLED"
+    },
+    {
+      "message": "",
+      "resource_group": "DAC:Mode_and_Owner:mode_and_owner_profiles",
+      "status": "RELEASED"
+    },
+    {
+      "message": "No active domain ownership; physical FIC artifacts and staging are proven absent",
+      "policy": "DAC:SudoEdit:sudo_disable_scoped_defaults",
+      "status": "NOTHING_TO_RELEASE"
+    },
+    {
+      "message": "",
+      "resource_group": "DAC:SudoEdit:sudo_disable_scoped_defaults",
+      "status": "RELEASED"
+    },
+    {
+      "message": "No active domain ownership; physical FIC artifacts and staging are proven absent",
+      "policy": "DAC:SudoEdit:sudo_env_reset",
+      "status": "NOTHING_TO_RELEASE"
+    },
+    {
+      "message": "",
+      "resource_group": "DAC:SudoEdit:sudo_env_reset",
+      "status": "RELEASED"
+    },
+    {
+      "message": "No active domain ownership; physical FIC artifacts and staging are proven absent",
+      "policy": "DAC:SudoEdit:sudo_passwd_tries",
+      "status": "NOTHING_TO_RELEASE"
+    },
+    {
+      "message": "",
+      "resource_group": "DAC:SudoEdit:sudo_passwd_tries",
+      "status": "RELEASED"
+    },
+    {
+      "message": "No active domain ownership; physical FIC artifacts and staging are proven absent",
+      "policy": "DAC:SudoEdit:sudo_require_authentication",
+      "status": "NOTHING_TO_RELEASE"
+    },
+    {
+      "message": "",
+      "resource_group": "DAC:SudoEdit:sudo_require_authentication",
+      "status": "RELEASED"
+    },
+    {
+      "message": "No active domain ownership; physical FIC artifacts and staging are proven absent",
+      "policy": "DAC:SudoEdit:sudo_securepath",
+      "status": "NOTHING_TO_RELEASE"
+    },
+    {
+      "message": "",
+      "resource_group": "DAC:SudoEdit:sudo_securepath",
+      "status": "RELEASED"
+    },
+    {
+      "message": "No active domain ownership; physical FIC artifacts and staging are proven absent",
+      "policy": "DAC:SudoEdit:sudo_timeout",
+      "status": "NOTHING_TO_RELEASE"
+    },
+    {
+      "message": "",
+      "resource_group": "DAC:SudoEdit:sudo_timeout",
+      "status": "RELEASED"
+    },
+    {
+      "policy": "DC:DeviceControl:block_optical_drives",
+      "status": "NOT_ENROLLED"
+    },
+    {
+      "message": "",
+      "resource_group": "DC:DeviceControl:block_optical_drives",
+      "status": "RELEASED"
+    },
+    {
+      "policy": "DC:DeviceControl:block_printers_scanners",
+      "status": "NOT_ENROLLED"
+    },
+    {
+      "message": "",
+      "resource_group": "DC:DeviceControl:block_printers_scanners",
+      "status": "RELEASED"
+    },
+    {
+      "policy": "DC:DeviceControl:block_usb_storage",
+      "status": "NOT_ENROLLED"
+    },
+    {
+      "message": "",
+      "resource_group": "DC:DeviceControl:block_usb_storage",
+      "status": "RELEASED"
+    },
+    {
+      "policy": "DC:DeviceControl:device_block_failed_severity",
+      "status": "NOTHING_TO_RELEASE"
+    },
+    {
+      "message": "",
+      "resource_group": "DC:DeviceControl:device_block_failed_severity",
+      "status": "RELEASED"
+    },
+    {
+      "policy": "DC:DeviceControl:permanent_device_missing_severity",
+      "status": "NOTHING_TO_RELEASE"
+    },
+    {
+      "message": "",
+      "resource_group": "DC:DeviceControl:permanent_device_missing_severity",
+      "status": "RELEASED"
+    },
+    {
+      "policy": "DC:DeviceControl:static_device_present_severity",
+      "status": "NOTHING_TO_RELEASE"
+    },
+    {
+      "message": "",
+      "resource_group": "DC:DeviceControl:static_device_present_severity",
+      "status": "RELEASED"
+    },
+    {
+      "domain": "DE",
+      "message": "",
+      "password": {
+        "changed_system_state": false,
+        "compensated": false,
+        "compensated_state_proven": false,
+        "detached_identities": [],
+        "recovered_crash_leftovers": []
+      },
+      "provider": {
+        "changed_system_state": false,
+        "containers_deleted": [],
+        "containers_detached": [],
+        "containers_retained": [],
+        "released_records": []
+      },
+      "status": "RELEASED"
+    },
+    {
+      "message": "",
+      "resource_group": "DE",
+      "status": "RELEASED"
+    },
+    {
+      "domain": "DM",
+      "message": "",
+      "password": {
+        "changed_system_state": false,
+        "compensated": false,
+        "compensated_state_proven": false,
+        "detached_identities": [],
+        "recovered_crash_leftovers": []
+      },
+      "provider": {
+        "changed_system_state": false,
+        "containers_deleted": [],
+        "containers_detached": [],
+        "containers_retained": [],
+        "released_records": []
+      },
+      "status": "RELEASED"
+    },
+    {
+      "message": "",
+      "resource_group": "DM",
+      "status": "RELEASED"
+    },
+    {
+      "message": "",
+      "policy": "FIREWALL:HostFiltering:block_ftp",
+      "status": "NOTHING_TO_RELEASE"
+    },
+    {
+      "message": "",
+      "resource_group": "FIREWALL:HostFiltering:block_ftp",
+      "status": "RELEASED"
+    },
+    {
+      "message": "",
+      "policy": "FIREWALL:HostFiltering:block_rdp",
+      "status": "NOTHING_TO_RELEASE"
+    },
+    {
+      "message": "",
+      "resource_group": "FIREWALL:HostFiltering:block_rdp",
+      "status": "RELEASED"
+    },
+    {
+      "message": "",
+      "policy": "FIREWALL:HostFiltering:custom_rules",
+      "status": "NOTHING_TO_RELEASE"
+    },
+    {
+      "message": "",
+      "resource_group": "FIREWALL:HostFiltering:custom_rules",
+      "status": "RELEASED"
+    },
+    {
+      "policy": "FIREWALL:HostFiltering:exclusive_firewall_control",
+      "status": "NOTHING_TO_RELEASE"
+    },
+    {
+      "message": "",
+      "resource_group": "FIREWALL:HostFiltering:exclusive_firewall_control",
+      "status": "RELEASED"
+    },
+    {
+      "policy": "FIREWALL:HostFiltering:incident_quarantine",
+      "status": "NOT_ENROLLED"
+    },
+    {
+      "message": "",
+      "resource_group": "FIREWALL:HostFiltering:incident_quarantine",
+      "status": "RELEASED"
+    },
+    {
+      "policy": "GLOBAL:lock_settings:incident_response_mode",
+      "status": "NOT_ENROLLED"
+    },
+    {
+      "message": "",
+      "resource_group": "GLOBAL:lock_settings:incident_response_mode",
+      "status": "RELEASED"
+    },
+    {
+      "policy": "GLOBAL:lock_settings:lock_exempt_fic_members",
+      "status": "NOT_ENROLLED"
+    },
+    {
+      "message": "",
+      "resource_group": "GLOBAL:lock_settings:lock_exempt_fic_members",
+      "status": "RELEASED"
+    },
+    {
+      "policy": "GLOBAL:system_settings:check_interval",
+      "status": "NOT_ENROLLED"
+    },
+    {
+      "message": "",
+      "resource_group": "GLOBAL:system_settings:check_interval",
+      "status": "RELEASED"
+    },
+    {
+      "policy": "GLOBAL:system_settings:lang",
+      "status": "NOT_ENROLLED"
+    },
+    {
+      "message": "",
+      "resource_group": "GLOBAL:system_settings:lang",
+      "status": "RELEASED"
+    },
+    {
+      "policy": "GLOBAL:system_settings:periodic_apply_min_pause",
+      "status": "NOT_ENROLLED"
+    },
+    {
+      "message": "",
+      "resource_group": "GLOBAL:system_settings:periodic_apply_min_pause",
+      "status": "RELEASED"
+    },
+    {
+      "message": "Active mutation records отсутствуют; без активной записи journal FIC не владеет изменениями Kerberos (foreign relation не является provenance FIC)",
+      "policy": "IDENTITY_ACCESS:KERBEROS:kerberos_ticket_lifetime",
+      "status": "nothing_to_do"
+    },
+    {
+      "message": "",
+      "resource_group": "IDENTITY_ACCESS:KERBEROS:kerberos_ticket_lifetime",
+      "status": "RELEASED"
+    },
+    {
+      "policy": "IDENTITY_ACCESS:PASSWORD_AGING:password_aging_apply_to_existing_accounts",
+      "status": "NOT_ENROLLED"
+    },
+    {
+      "message": "",
+      "resource_group": "IDENTITY_ACCESS:PASSWORD_AGING:password_aging_apply_to_existing_accounts",
+      "status": "RELEASED"
+    },
+    {
+      "policy": "IDENTITY_ACCESS:PASSWORD_AGING:password_aging_enforce_for_root",
+      "status": "NOT_ENROLLED"
+    },
+    {
+      "message": "",
+      "resource_group": "IDENTITY_ACCESS:PASSWORD_AGING:password_aging_enforce_for_root",
+      "status": "RELEASED"
+    },
+    {
+      "message": "Active mutation records отсутствуют; FIC-owned sub-block в login.defs отсутствует",
+      "policy": "IDENTITY_ACCESS:PASSWORD_AGING:password_expiration_warning_days",
+      "status": "nothing_to_do"
+    },
+    {
+      "message": "",
+      "resource_group": "IDENTITY_ACCESS:PASSWORD_AGING:password_expiration_warning_days",
+      "status": "RELEASED"
+    },
+    {
+      "message": "Active mutation records отсутствуют; FIC-owned sub-block в login.defs отсутствует",
+      "policy": "IDENTITY_ACCESS:PASSWORD_AGING:password_max_age_days",
+      "status": "nothing_to_do"
+    },
+    {
+      "message": "",
+      "resource_group": "IDENTITY_ACCESS:PASSWORD_AGING:password_max_age_days",
+      "status": "RELEASED"
+    },
+    {
+      "message": "Active mutation records отсутствуют; FIC-owned sub-block в login.defs отсутствует",
+      "policy": "IDENTITY_ACCESS:PASSWORD_AGING:password_min_age_days",
+      "status": "nothing_to_do"
+    },
+    {
+      "message": "",
+      "resource_group": "IDENTITY_ACCESS:PASSWORD_AGING:password_min_age_days",
+      "status": "RELEASED"
+    },
+    {
+      "message": "Active mutation records отсутствуют; FIC-owned sub-block в login.defs отсутствует",
+      "policy": "IDENTITY_ACCESS:PASSWORD_AGING:regular_user_uid_max",
+      "status": "nothing_to_do"
+    },
+    {
+      "message": "",
+      "resource_group": "IDENTITY_ACCESS:PASSWORD_AGING:regular_user_uid_max",
+      "status": "RELEASED"
+    },
+    {
+      "message": "Active mutation records отсутствуют; FIC-owned sub-block в login.defs отсутствует",
+      "policy": "IDENTITY_ACCESS:PASSWORD_AGING:regular_user_uid_min",
+      "status": "nothing_to_do"
+    },
+    {
+      "message": "",
+      "resource_group": "IDENTITY_ACCESS:PASSWORD_AGING:regular_user_uid_min",
+      "status": "RELEASED"
+    },
+    {
+      "message": "Active mutation records отсутствуют; FIC-owned sub-block в login.defs отсутствует",
+      "policy": "IDENTITY_ACCESS:USER_CREATION:user_create_home",
+      "status": "nothing_to_do"
+    },
+    {
+      "message": "",
+      "resource_group": "IDENTITY_ACCESS:USER_CREATION:user_create_home",
+      "status": "RELEASED"
+    },
+    {
+      "message": "Active mutation records отсутствуют; FIC-owned sub-block в login.defs отсутствует",
+      "policy": "IDENTITY_ACCESS:USER_CREATION:user_create_private_group",
+      "status": "nothing_to_do"
+    },
+    {
+      "message": "",
+      "resource_group": "IDENTITY_ACCESS:USER_CREATION:user_create_private_group",
+      "status": "RELEASED"
+    },
+    {
+      "message": "Active mutation records отсутствуют; FIC не владеет изменениями этой политики",
+      "policy": "IDENTITY_ACCESS:USER_CREATION:user_default_primary_group",
+      "status": "nothing_to_do"
+    },
+    {
+      "message": "",
+      "resource_group": "IDENTITY_ACCESS:USER_CREATION:user_default_primary_group",
+      "status": "RELEASED"
+    },
+    {
+      "message": "Active mutation records отсутствуют; FIC не владеет изменениями этой политики",
+      "policy": "IDENTITY_ACCESS:USER_CREATION:user_default_shell",
+      "status": "nothing_to_do"
+    },
+    {
+      "message": "",
+      "resource_group": "IDENTITY_ACCESS:USER_CREATION:user_default_shell",
+      "status": "RELEASED"
+    },
+    {
+      "message": "Active mutation records отсутствуют; FIC не владеет изменениями этой политики",
+      "policy": "IDENTITY_ACCESS:USER_CREATION:user_default_supplementary_groups",
+      "status": "nothing_to_do"
+    },
+    {
+      "message": "",
+      "resource_group": "IDENTITY_ACCESS:USER_CREATION:user_default_supplementary_groups",
+      "status": "RELEASED"
+    },
+    {
+      "message": "Active mutation records отсутствуют; FIC не владеет изменениями этой политики",
+      "policy": "IDENTITY_ACCESS:USER_CREATION:user_home_base_directory",
+      "status": "nothing_to_do"
+    },
+    {
+      "message": "",
+      "resource_group": "IDENTITY_ACCESS:USER_CREATION:user_home_base_directory",
+      "status": "RELEASED"
+    },
+    {
+      "message": "Active mutation records отсутствуют; FIC не владеет изменениями этой политики",
+      "policy": "IDENTITY_ACCESS:USER_CREATION:user_skeleton_directory",
+      "status": "nothing_to_do"
+    },
+    {
+      "message": "",
+      "resource_group": "IDENTITY_ACCESS:USER_CREATION:user_skeleton_directory",
+      "status": "RELEASED"
+    },
+    {
+      "message": "verified SSH MFA package release acknowledged",
+      "policy": "NET:SshEdit:ssh_mfa_required",
+      "status": "success"
+    },
+    {
+      "message": "",
+      "resource_group": "NET:SshEdit:ssh_mfa_required",
+      "status": "RELEASED"
+    },
+    {
+      "message": "Active mutation records отсутствуют; FIC-маркеры политики в sshd_config отсутствуют",
+      "policy": "NET:SshEdit:ssh_pubkey_auth",
+      "status": "NOTHING_TO_RELEASE"
+    },
+    {
+      "message": "",
+      "resource_group": "NET:SshEdit:ssh_pubkey_auth",
+      "status": "RELEASED"
+    },
+    {
+      "message": "Rollback выполнен для 1 mutation",
+      "policy": "NET:SshEdit:ssh_root_login",
+      "status": "success"
+    },
+    {
+      "message": "RuntimeVerified; released SSH configuration active",
+      "mutation_id": 5,
+      "policy": "NET:SshEdit:ssh_root_login",
+      "resource": "ssh:/etc/ssh/sshd_config:PermitRootLogin",
+      "status": "success"
+    },
+    {
+      "message": "",
+      "resource_group": "NET:SshEdit:ssh_root_login",
+      "status": "RELEASED"
+    },
+    {
+      "message": "Rollback выполнен для 1 mutation",
+      "policy": "NET:SshEdit:ssh_use_pam",
+      "status": "success"
+    },
+    {
+      "message": "RuntimeVerified; released SSH configuration active",
+      "mutation_id": 1,
+      "policy": "NET:SshEdit:ssh_use_pam",
+      "resource": "ssh:/etc/ssh/sshd_config:UsePAM",
+      "status": "success"
+    },
+    {
+      "message": "",
+      "resource_group": "NET:SshEdit:ssh_use_pam",
+      "status": "RELEASED"
+    },
+    {
+      "policy": "OSS:Fstab:fstab_boot_efi_profile",
+      "status": "NOT_ENROLLED"
+    },
+    {
+      "message": "",
+      "resource_group": "OSS:Fstab:fstab_boot_efi_profile",
+      "status": "RELEASED"
+    },
+    {
+      "policy": "OSS:Fstab:fstab_boot_profile",
+      "status": "NOT_ENROLLED"
+    },
+    {
+      "message": "",
+      "resource_group": "OSS:Fstab:fstab_boot_profile",
+      "status": "RELEASED"
+    },
+    {
+      "policy": "OSS:Fstab:fstab_dev_shm_profile",
+      "status": "NOT_ENROLLED"
+    },
+    {
+      "message": "",
+      "resource_group": "OSS:Fstab:fstab_dev_shm_profile",
+      "status": "RELEASED"
+    },
+    {
+      "policy": "OSS:Fstab:fstab_home_profile",
+      "status": "NOT_ENROLLED"
+    },
+    {
+      "message": "",
+      "resource_group": "OSS:Fstab:fstab_home_profile",
+      "status": "RELEASED"
+    },
+    {
+      "policy": "OSS:Fstab:fstab_opt_profile",
+      "status": "NOT_ENROLLED"
+    },
+    {
+      "message": "",
+      "resource_group": "OSS:Fstab:fstab_opt_profile",
+      "status": "RELEASED"
+    },
+    {
+      "policy": "OSS:Fstab:fstab_removable_media_profile",
+      "status": "NOT_ENROLLED"
+    },
+    {
+      "message": "",
+      "resource_group": "OSS:Fstab:fstab_removable_media_profile",
+      "status": "RELEASED"
+    },
+    {
+      "policy": "OSS:Fstab:fstab_srv_profile",
+      "status": "NOT_ENROLLED"
+    },
+    {
+      "message": "",
+      "resource_group": "OSS:Fstab:fstab_srv_profile",
+      "status": "RELEASED"
+    },
+    {
+      "policy": "OSS:Fstab:fstab_tmp_profile",
+      "status": "NOT_ENROLLED"
+    },
+    {
+      "message": "",
+      "resource_group": "OSS:Fstab:fstab_tmp_profile",
+      "status": "RELEASED"
+    },
+    {
+      "policy": "OSS:Fstab:fstab_var_log_audit_secure_options",
+      "status": "NOT_ENROLLED"
+    },
+    {
+      "message": "",
+      "resource_group": "OSS:Fstab:fstab_var_log_audit_secure_options",
+      "status": "RELEASED"
+    },
+    {
+      "policy": "OSS:Fstab:fstab_var_log_secure_options",
+      "status": "NOT_ENROLLED"
+    },
+    {
+      "message": "",
+      "resource_group": "OSS:Fstab:fstab_var_log_secure_options",
+      "status": "RELEASED"
+    },
+    {
+      "policy": "OSS:Fstab:fstab_var_tmp_profile",
+      "status": "NOT_ENROLLED"
+    },
+    {
+      "message": "",
+      "resource_group": "OSS:Fstab:fstab_var_tmp_profile",
+      "status": "RELEASED"
+    },
+    {
+      "message": "Active mutation records отсутствуют; FIC managed GRUB значение 'GRUB_CMDLINE_LINUX' отсутствует",
+      "policy": "OSS:Grub:grub_cmdline_linux",
+      "status": "nothing_to_do"
+    },
+    {
+      "message": "",
+      "resource_group": "OSS:Grub:grub_cmdline_linux",
+      "status": "RELEASED"
+    },
+    {
+      "message": "Active mutation records отсутствуют; FIC managed GRUB значение 'GRUB_DISABLE_RECOVERY' отсутствует",
+      "policy": "OSS:Grub:grub_disable_recovery",
+      "status": "nothing_to_do"
+    },
+    {
+      "message": "",
+      "resource_group": "OSS:Grub:grub_disable_recovery",
+      "status": "RELEASED"
+    },
+    {
+      "message": "Active mutation records отсутствуют; FIC managed GRUB значение 'GRUB_TIMEOUT' отсутствует",
+      "policy": "OSS:Grub:grub_timeout",
+      "status": "nothing_to_do"
+    },
+    {
+      "message": "",
+      "resource_group": "OSS:Grub:grub_timeout",
+      "status": "RELEASED"
+    },
+    {
+      "policy": "OSS:SessionManagement:lock_on_tty_switch",
+      "status": "NOT_ENROLLED"
+    },
+    {
+      "message": "",
+      "resource_group": "OSS:SessionManagement:lock_on_tty_switch",
+      "status": "RELEASED"
+    },
+    {
+      "message": "",
+      "policy": "SYSCTL:fs_kernel_protection:fs_file_max_limit",
+      "status": "NOTHING_TO_RELEASE"
+    },
+    {
+      "message": "",
+      "resource_group": "SYSCTL:fs_kernel_protection:fs_file_max_limit",
+      "status": "RELEASED"
+    },
+    {
+      "message": "",
+      "policy": "SYSCTL:fs_kernel_protection:fs_nr_open_limit",
+      "status": "NOTHING_TO_RELEASE"
+    },
+    {
+      "message": "",
+      "resource_group": "SYSCTL:fs_kernel_protection:fs_nr_open_limit",
+      "status": "RELEASED"
+    },
+    {
+      "message": "",
+      "policy": "SYSCTL:fs_kernel_protection:fs_protected_hardlinks",
+      "status": "NOTHING_TO_RELEASE"
+    },
+    {
+      "message": "",
+      "resource_group": "SYSCTL:fs_kernel_protection:fs_protected_hardlinks",
+      "status": "RELEASED"
+    },
+    {
+      "message": "",
+      "policy": "SYSCTL:fs_kernel_protection:fs_protected_symlinks",
+      "status": "NOTHING_TO_RELEASE"
+    },
+    {
+      "message": "",
+      "resource_group": "SYSCTL:fs_kernel_protection:fs_protected_symlinks",
+      "status": "RELEASED"
+    },
+    {
+      "message": "",
+      "policy": "SYSCTL:fs_kernel_protection:fs_suid_dump_disable",
+      "status": "NOTHING_TO_RELEASE"
+    },
+    {
+      "message": "",
+      "resource_group": "SYSCTL:fs_kernel_protection:fs_suid_dump_disable",
+      "status": "RELEASED"
+    },
+    {
+      "message": "",
+      "policy": "SYSCTL:global_kernel_protection:kernel_dmesg_restrict",
+      "status": "NOTHING_TO_RELEASE"
+    },
+    {
+      "message": "",
+      "resource_group": "SYSCTL:global_kernel_protection:kernel_dmesg_restrict",
+      "status": "RELEASED"
+    },
+    {
+      "message": "",
+      "policy": "SYSCTL:global_kernel_protection:kernel_kptr_restrict",
+      "status": "NOTHING_TO_RELEASE"
+    },
+    {
+      "message": "",
+      "resource_group": "SYSCTL:global_kernel_protection:kernel_kptr_restrict",
+      "status": "RELEASED"
+    },
+    {
+      "message": "",
+      "policy": "SYSCTL:global_kernel_protection:kernel_perf_event_paranoid",
+      "status": "NOTHING_TO_RELEASE"
+    },
+    {
+      "message": "",
+      "resource_group": "SYSCTL:global_kernel_protection:kernel_perf_event_paranoid",
+      "status": "RELEASED"
+    },
+    {
+      "message": "",
+      "policy": "SYSCTL:global_kernel_protection:kernel_pid_max_limit",
+      "status": "NOTHING_TO_RELEASE"
+    },
+    {
+      "message": "",
+      "resource_group": "SYSCTL:global_kernel_protection:kernel_pid_max_limit",
+      "status": "RELEASED"
+    },
+    {
+      "message": "",
+      "policy": "SYSCTL:global_kernel_protection:kernel_randomize_va_space",
+      "status": "NOTHING_TO_RELEASE"
+    },
+    {
+      "message": "",
+      "resource_group": "SYSCTL:global_kernel_protection:kernel_randomize_va_space",
+      "status": "RELEASED"
+    },
+    {
+      "message": "",
+      "policy": "SYSCTL:global_kernel_protection:kernel_sysrq_disable",
+      "status": "NOTHING_TO_RELEASE"
+    },
+    {
+      "message": "",
+      "resource_group": "SYSCTL:global_kernel_protection:kernel_sysrq_disable",
+      "status": "RELEASED"
+    },
+    {
+      "message": "",
+      "policy": "SYSCTL:global_kernel_protection:kernel_threads_max_limit",
+      "status": "NOTHING_TO_RELEASE"
+    },
+    {
+      "message": "",
+      "resource_group": "SYSCTL:global_kernel_protection:kernel_threads_max_limit",
+      "status": "RELEASED"
+    },
+    {
+      "message": "",
+      "policy": "SYSCTL:global_kernel_protection:ptrace_proc_restriction",
+      "status": "NOTHING_TO_RELEASE"
+    },
+    {
+      "message": "",
+      "resource_group": "SYSCTL:global_kernel_protection:ptrace_proc_restriction",
+      "status": "RELEASED"
+    },
+    {
+      "message": "",
+      "policy": "SYSCTL:global_kernel_protection:user_namespace_restriction",
+      "status": "NOTHING_TO_RELEASE"
+    },
+    {
+      "message": "",
+      "resource_group": "SYSCTL:global_kernel_protection:user_namespace_restriction",
+      "status": "RELEASED"
+    },
+    {
+      "message": "",
+      "policy": "SYSCTL:network_kernel_protection:ipv4_all_accept_redirects_disable",
+      "status": "NOTHING_TO_RELEASE"
+    },
+    {
+      "message": "",
+      "resource_group": "SYSCTL:network_kernel_protection:ipv4_all_accept_redirects_disable",
+      "status": "RELEASED"
+    },
+    {
+      "message": "",
+      "policy": "SYSCTL:network_kernel_protection:ipv4_all_rp_filter_enable",
+      "status": "NOTHING_TO_RELEASE"
+    },
+    {
+      "message": "",
+      "resource_group": "SYSCTL:network_kernel_protection:ipv4_all_rp_filter_enable",
+      "status": "RELEASED"
+    },
+    {
+      "message": "",
+      "policy": "SYSCTL:network_kernel_protection:ipv4_all_send_redirects_disable",
+      "status": "NOTHING_TO_RELEASE"
+    },
+    {
+      "message": "",
+      "resource_group": "SYSCTL:network_kernel_protection:ipv4_all_send_redirects_disable",
+      "status": "RELEASED"
+    },
+    {
+      "message": "",
+      "policy": "SYSCTL:network_kernel_protection:ipv4_default_accept_redirects_disable",
+      "status": "NOTHING_TO_RELEASE"
+    },
+    {
+      "message": "",
+      "resource_group": "SYSCTL:network_kernel_protection:ipv4_default_accept_redirects_disable",
+      "status": "RELEASED"
+    },
+    {
+      "message": "",
+      "policy": "SYSCTL:network_kernel_protection:ipv4_default_rp_filter_enable",
+      "status": "NOTHING_TO_RELEASE"
+    },
+    {
+      "message": "",
+      "resource_group": "SYSCTL:network_kernel_protection:ipv4_default_rp_filter_enable",
+      "status": "RELEASED"
+    },
+    {
+      "message": "",
+      "policy": "SYSCTL:network_kernel_protection:ipv4_default_send_redirects_disable",
+      "status": "NOTHING_TO_RELEASE"
+    },
+    {
+      "message": "",
+      "resource_group": "SYSCTL:network_kernel_protection:ipv4_default_send_redirects_disable",
+      "status": "RELEASED"
+    },
+    {
+      "message": "",
+      "policy": "SYSCTL:network_kernel_protection:ipv4_packet_forwarding_disable",
+      "status": "NOTHING_TO_RELEASE"
+    },
+    {
+      "message": "",
+      "resource_group": "SYSCTL:network_kernel_protection:ipv4_packet_forwarding_disable",
+      "status": "RELEASED"
+    },
+    {
+      "message": "",
+      "policy": "SYSCTL:network_kernel_protection:ipv6_all_accept_redirects_disable",
+      "status": "NOTHING_TO_RELEASE"
+    },
+    {
+      "message": "",
+      "resource_group": "SYSCTL:network_kernel_protection:ipv6_all_accept_redirects_disable",
+      "status": "RELEASED"
+    },
+    {
+      "message": "",
+      "policy": "SYSCTL:network_kernel_protection:ipv6_default_accept_redirects_disable",
+      "status": "NOTHING_TO_RELEASE"
+    },
+    {
+      "message": "",
+      "resource_group": "SYSCTL:network_kernel_protection:ipv6_default_accept_redirects_disable",
+      "status": "RELEASED"
+    },
+    {
+      "message": "",
+      "policy": "SYSCTL:network_kernel_protection:ipv6_packet_forwarding_disable",
+      "status": "NOTHING_TO_RELEASE"
+    },
+    {
+      "message": "",
+      "resource_group": "SYSCTL:network_kernel_protection:ipv6_packet_forwarding_disable",
+      "status": "RELEASED"
+    },
+    {
+      "message": "",
+      "policy": "SYSCTL:network_kernel_protection:tcp_fin_timeout",
+      "status": "NOTHING_TO_RELEASE"
+    },
+    {
+      "message": "",
+      "resource_group": "SYSCTL:network_kernel_protection:tcp_fin_timeout",
+      "status": "RELEASED"
+    },
+    {
+      "message": "",
+      "policy": "SYSCTL:network_kernel_protection:tcp_keepalive_time",
+      "status": "NOTHING_TO_RELEASE"
+    },
+    {
+      "message": "",
+      "resource_group": "SYSCTL:network_kernel_protection:tcp_keepalive_time",
+      "status": "RELEASED"
+    },
+    {
+      "message": "",
+      "policy": "SYSCTL:network_kernel_protection:tcp_max_syn_backlog",
+      "status": "NOTHING_TO_RELEASE"
+    },
+    {
+      "message": "",
+      "resource_group": "SYSCTL:network_kernel_protection:tcp_max_syn_backlog",
+      "status": "RELEASED"
+    },
+    {
+      "message": "",
+      "policy": "SYSCTL:network_kernel_protection:tcp_synack_retries",
+      "status": "NOTHING_TO_RELEASE"
+    },
+    {
+      "message": "",
+      "resource_group": "SYSCTL:network_kernel_protection:tcp_synack_retries",
+      "status": "RELEASED"
+    },
+    {
+      "message": "",
+      "policy": "SYSCTL:network_kernel_protection:tcp_syncookies_enable",
+      "status": "NOTHING_TO_RELEASE"
+    },
+    {
+      "message": "",
+      "resource_group": "SYSCTL:network_kernel_protection:tcp_syncookies_enable",
+      "status": "RELEASED"
+    },
+    {
+      "message": "No active domain ownership; physical FIC artifacts and staging are proven absent",
+      "policy": "DAC:SudoEdit:sudo_exempt_group_disable",
+      "status": "NOTHING_TO_RELEASE"
+    },
+    {
+      "message": "",
+      "resource_group": "DAC:SudoEdit:sudo_exempt_group_disable",
+      "status": "RELEASED"
+    },
+    {
+      "message": "Rollback выполнен для 1 mutation",
+      "policy": "IDENTITY_ACCESS:PAM:mfa_required",
+      "status": "success"
+    },
+    {
+      "message": "system MFA PAM topology released",
+      "mutation_id": 7,
+      "policy": "IDENTITY_ACCESS:PAM:mfa_required",
+      "resource": "capability/mfa_required",
+      "status": "success"
+    },
+    {
+      "message": "",
+      "resource_group": "IDENTITY_ACCESS:PAM:mfa_required",
+      "status": "RELEASED"
+    },
+    {
+      "message": "",
+      "policy": "IDENTITY_ACCESS:SSSD:sssd_account_cache_expiration",
+      "status": "nothing_to_do"
+    },
+    {
+      "message": "",
+      "resource_group": "IDENTITY_ACCESS:SSSD:sssd_account_cache_expiration",
+      "status": "RELEASED"
+    },
+    {
+      "message": "",
+      "policy": "IDENTITY_ACCESS:SSSD:sssd_cache_credentials",
+      "status": "nothing_to_do"
+    },
+    {
+      "message": "",
+      "resource_group": "IDENTITY_ACCESS:SSSD:sssd_cache_credentials",
+      "status": "RELEASED"
+    },
+    {
+      "message": "",
+      "policy": "IDENTITY_ACCESS:SSSD:sssd_offline_credentials_expiration",
+      "status": "nothing_to_do"
+    },
+    {
+      "message": "",
+      "resource_group": "IDENTITY_ACCESS:SSSD:sssd_offline_credentials_expiration",
+      "status": "RELEASED"
+    },
+    {
+      "message": "No active domain ownership; physical FIC artifacts and staging are proven absent",
+      "policy": "NET:SshEdit:ssh_max_auth_tries",
+      "status": "NOTHING_TO_RELEASE"
+    },
+    {
+      "message": "",
+      "resource_group": "NET:SshEdit:ssh_max_auth_tries",
+      "status": "RELEASED"
+    },
+    {
+      "message": "No active domain ownership; physical FIC artifacts and staging are proven absent",
+      "policy": "NET:SshEdit:ssh_port",
+      "status": "NOTHING_TO_RELEASE"
+    },
+    {
+      "message": "",
+      "resource_group": "NET:SshEdit:ssh_port",
+      "status": "RELEASED"
+    },
+    {
+      "domain": "PAM_PROVIDER",
+      "message": "",
+      "password": {
+        "changed_system_state": false,
+        "compensated": false,
+        "compensated_state_proven": false,
+        "detached_identities": [],
+        "recovered_crash_leftovers": []
+      },
+      "provider": {
+        "changed_system_state": false,
+        "containers_deleted": [],
+        "containers_detached": [],
+        "containers_retained": [],
+        "released_records": []
+      },
+      "status": "RELEASED"
+    },
+    {
+      "domain": "PAM_PASSWORD",
+      "message": "",
+      "password": {
+        "changed_system_state": false,
+        "compensated": false,
+        "compensated_state_proven": false,
+        "detached_identities": [],
+        "recovered_crash_leftovers": []
+      },
+      "provider": {
+        "changed_system_state": false,
+        "containers_deleted": [],
+        "containers_detached": [],
+        "containers_retained": [],
+        "released_records": []
+      },
+      "status": "RELEASED"
+    },
+    {
+      "message": "Rollback выполнен для 1 mutation",
+      "policy": "IDENTITY_ACCESS:PAM:deny_empty_password_login",
+      "status": "success"
+    },
+    {
+      "message": "empty-password PAM slot is neutral",
+      "mutation_id": 2,
+      "policy": "IDENTITY_ACCESS:PAM:deny_empty_password_login",
+      "resource": "capability/deny_empty_password_login",
+      "status": "success"
+    },
+    {
+      "message": "No active domain ownership; physical FIC artifacts and staging are proven absent",
+      "policy": "IDENTITY_ACCESS:PAM:disable_nopasswdlogin",
+      "status": "nothing_to_do"
+    },
+    {
+      "policy": "IDENTITY_ACCESS:PAM:disable_root_sddm_login",
+      "status": "NOTHING_TO_RELEASE"
+    },
+    {
+      "message": "No journal-backed FIC PAM topology to release",
+      "policy": "IDENTITY_ACCESS:PAM:enable_authentication_lockout",
+      "status": "nothing_to_do"
+    },
+    {
+      "message": "No journal-backed FIC PAM topology to release",
+      "policy": "IDENTITY_ACCESS:PAM:enable_password_history",
+      "status": "nothing_to_do"
+    },
+    {
+      "message": "No journal-backed FIC PAM topology to release",
+      "policy": "IDENTITY_ACCESS:PAM:enable_password_quality",
+      "status": "nothing_to_do"
+    },
+    {
+      "message": "no record и no physical FIC state: disable разрешен",
+      "policy": "IDENTITY_ACCESS:PAM:failed_authentication_attempts",
+      "status": "nothing_to_do"
+    },
+    {
+      "message": "no record и no physical FIC state: disable разрешен",
+      "policy": "IDENTITY_ACCESS:PAM:failed_authentication_counting_period",
+      "status": "nothing_to_do"
+    },
+    {
+      "message": "no record и no physical FIC state: disable разрешен",
+      "policy": "IDENTITY_ACCESS:PAM:failed_authentication_enforce_for_root",
+      "status": "nothing_to_do"
+    },
+    {
+      "message": "no record и no physical FIC state: disable разрешен",
+      "policy": "IDENTITY_ACCESS:PAM:failed_authentication_unlock_time",
+      "status": "nothing_to_do"
+    },
+    {
+      "message": "no record и no physical FIC state: disable разрешен",
+      "policy": "IDENTITY_ACCESS:PAM:password_check_gecos",
+      "status": "nothing_to_do"
+    },
+    {
+      "message": "no record и no physical FIC state: disable разрешен",
+      "policy": "IDENTITY_ACCESS:PAM:password_check_username",
+      "status": "nothing_to_do"
+    },
+    {
+      "message": "no record и no physical FIC state: disable разрешен",
+      "policy": "IDENTITY_ACCESS:PAM:password_history_depth",
+      "status": "nothing_to_do"
+    },
+    {
+      "message": "no record и no physical FIC state: disable разрешен",
+      "policy": "IDENTITY_ACCESS:PAM:password_history_enforce_for_root",
+      "status": "nothing_to_do"
+    },
+    {
+      "message": "no record и no physical FIC state: disable разрешен",
+      "policy": "IDENTITY_ACCESS:PAM:password_min_changed_characters",
+      "status": "nothing_to_do"
+    },
+    {
+      "message": "no record и no physical FIC state: disable разрешен",
+      "policy": "IDENTITY_ACCESS:PAM:password_min_classes",
+      "status": "nothing_to_do"
+    },
+    {
+      "message": "no record и no physical FIC state: disable разрешен",
+      "policy": "IDENTITY_ACCESS:PAM:password_min_digits",
+      "status": "nothing_to_do"
+    },
+    {
+      "message": "no record и no physical FIC state: disable разрешен",
+      "policy": "IDENTITY_ACCESS:PAM:password_min_length",
+      "status": "nothing_to_do"
+    },
+    {
+      "message": "no record и no physical FIC state: disable разрешен",
+      "policy": "IDENTITY_ACCESS:PAM:password_min_lowercase",
+      "status": "nothing_to_do"
+    },
+    {
+      "message": "no record и no physical FIC state: disable разрешен",
+      "policy": "IDENTITY_ACCESS:PAM:password_min_other",
+      "status": "nothing_to_do"
+    },
+    {
+      "message": "no record и no physical FIC state: disable разрешен",
+      "policy": "IDENTITY_ACCESS:PAM:password_min_uppercase",
+      "status": "nothing_to_do"
+    },
+    {
+      "message": "no record и no physical FIC state: disable разрешен",
+      "policy": "IDENTITY_ACCESS:PAM:password_quality_enforce_for_root",
+      "status": "nothing_to_do"
+    },
+    {
+      "message": "",
+      "resource_group": "PAM",
+      "status": "RELEASED"
+    },
+    {
+      "domain": "SSH",
+      "message": "",
+      "phase": "FINAL_PHYSICAL_PROOF",
+      "status": "RELEASED"
+    },
+    {
+      "domain": "SUDO",
+      "message": "",
+      "phase": "FINAL_PHYSICAL_PROOF",
+      "status": "RELEASED"
+    },
+    {
+      "domain": "SYSCTL",
+      "message": "",
+      "phase": "FINAL_PHYSICAL_PROOF",
+      "status": "RELEASED"
+    },
+    {
+      "domain": "SSH_MFA",
+      "message": "",
+      "phase": "FINAL_PHYSICAL_PROOF",
+      "status": "RELEASED"
+    }
+  ],
+  "summary": {
+    "blocked": 0,
+    "failed": 0,
+    "final_physical_failed": 0,
+    "groups": 97,
+    "released": 97
+  }
+}
+REMOVED: writers absent and PAM detached; policy configuration and journal retained
+Removed '/etc/systemd/system/multi-user.target.wants/fic-notify.service'.
+Removed '/etc/systemd/system/multi-user.target.wants/fic-device.service'.
+Removed '/etc/systemd/system/multi-user.target.wants/fic.service'.
+ 

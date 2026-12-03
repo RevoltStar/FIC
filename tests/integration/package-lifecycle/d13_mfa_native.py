@@ -236,6 +236,10 @@ def exercise_sssd():
         finally:
             registration.unlink()
         return
+    if os.environ.get("FIC_D13_MFA_PACKAGE_LIFECYCLE")=="unified-sssd":
+        from unified_cases import exercise_unified
+        exercise_unified(run,domain,primary,lambda:totp(key),lambda:wrong_totp(key),authenticate)
+        return
     if os.environ.get("FIC_D13_SSH_CUTOVER") == "sssd":
         from mfa_cases import exercise_verified_cutover
         try:
@@ -312,7 +316,7 @@ def run_sssd_fixture(nss_file):
     env = dict(os.environ, FIC_SSSD_RESEARCH="1",
                FIC_FIXTURE_LOCAL_PASSWORD=password,
                FIC_SSSD_HOST_MNT=os.environ["FIC_HOST_MNT_INODE"])
-    run("python3", "/usr/local/bin/r2_auth.py", "debian-13", "--mfa-only", env=env, timeout=420)
+    run("python3", "/usr/local/bin/r2_auth.py", "debian-13", "--mfa-only", env=env, timeout=1000)
 
 
 def exercise_minimal_package():
@@ -364,7 +368,7 @@ def main():
     run("mount", "-o", "remount,bind,ro", "/sys")
     assert os.statvfs("/sys").f_flag & os.ST_RDONLY
     scenario = os.environ.get("FIC_D13_MFA_PACKAGE_LIFECYCLE")
-    assert scenario in (None, "", "minimal", "unified"), "unsupported native scenario"
+    assert scenario in (None, "", "minimal", "unified", "unified-sssd"), "unsupported native scenario"
     if scenario == "minimal":
         exercise_minimal_package()
         return
@@ -373,7 +377,7 @@ def main():
     run("gcc", "-Wall", "-Wextra", "-Werror", "-shared", "-fPIC", "/var/tmp/ssh_observer.c",
         "-ldl", "-lpam", "-o", "/var/tmp/d13-ssh-observer.so")
     module_dir = next(Path("/usr/lib").glob("*/security/pam_google_authenticator.so")).parent
-    if scenario != "unified":
+    if scenario not in ("unified","unified-sssd"):
         run("install", "-m", "0644", "/var/tmp/pam_fic_ssh_stage.so", module_dir)
     Path("/run/sshd").mkdir(exist_ok=True)
     run("ssh-keygen", "-A")
@@ -383,7 +387,7 @@ def main():
     run("dpkg", "-i", *(str(next(packages.glob(name + "_*.deb")))
                        for name in ("fic-dick", "fic", "fic-cli")), timeout=180)
     cutover = os.environ.get("FIC_D13_SSH_CUTOVER")
-    if cutover and scenario != "unified":
+    if cutover and scenario not in ("unified","unified-sssd"):
         run("install", "-m", "0644", "/var/tmp/pam_fic_access-cutover.so", module_dir / "pam_fic_access.so")
     assert not slot.exists() and not Path("/usr/share/pam-configs/fic-mfa-hook").exists()
     run("pam-auth-update", "--disable", "sss")
@@ -400,7 +404,10 @@ def main():
     store.mkdir(mode=0o700)
     key, registration = prepare_secret(user)
     empty_key, _ = prepare_secret(empty)
-    if scenario == "unified":
+    if scenario in ("unified","unified-sssd"):
+        if scenario=="unified-sssd":
+            run_sssd_fixture(nss_file)
+            return
         from unified_cases import exercise_unified
         exercise_unified(run, user, password, lambda: totp(key), lambda: wrong_totp(key), authenticate)
         return
