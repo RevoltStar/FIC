@@ -1,0 +1,74 @@
+{
+  "reapply-idempotent": {
+    "status": "PASS"
+  },
+  "correct-password-otp": {
+    "status": "PASS",
+    "prompts": 1,
+    "screen_locked": false
+  },
+  "password-only": {
+    "status": "PASS",
+    "screen_locked": true
+  },
+  "password-only-correct-retry": {
+    "status": "PASS",
+    "prompts": 1,
+    "screen_locked": false
+  },
+  "wrong-otp": {
+    "status": "PASS",
+    "screen_locked": true
+  },
+  "wrong-otp-correct-retry": {
+    "status": "PASS",
+    "prompts": 1,
+    "screen_locked": false
+  },
+  "wrong-password": {
+    "status": "PASS",
+    "screen_locked": true
+  },
+  "wrong-password-correct-retry": {
+    "status": "PASS",
+    "prompts": 1,
+    "screen_locked": false
+  },
+  "missing-registration": {
+    "status": "PASS",
+    "screen_locked": true
+  },
+  "missing-registration-correct-retry": {
+    "status": "PASS",
+    "prompts": 1,
+    "screen_locked": false
+  },
+  "component-error": {
+    "status": "PASS",
+    "screen_locked": true
+  },
+  "component-error-correct-retry": {
+    "status": "PASS",
+    "prompts": 1,
+    "screen_locked": false
+  },
+  "cancel": {
+    "status": "PASS",
+    "screen_locked": true
+  },
+  "cancel-correct-retry": {
+    "status": "PASS",
+    "prompts": 1,
+    "screen_locked": false
+  },
+  "repeat-lock-requires-both": {
+    "status": "PASS",
+    "prompts": 1,
+    "screen_locked": false
+  },
+  "disable-restores-password-only": {
+    "status": "PASS",
+    "prompts": 1,
+    "screen_locked": false
+  }
+}

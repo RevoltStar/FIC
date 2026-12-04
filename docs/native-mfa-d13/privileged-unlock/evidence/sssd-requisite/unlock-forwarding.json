@@ -1,0 +1,34 @@
+{
+  "client": "non-root PAM probe; not a graphical session",
+  "provider": "SSSD",
+  "outcomes": [
+    {
+      "case": "correct",
+      "uid": 160001,
+      "accepted": true,
+      "tally": 0,
+      "pam": "pam=0 password_prompts=1 otp_prompts=0"
+    },
+    {
+      "case": "wrong-primary",
+      "uid": 160001,
+      "accepted": false,
+      "tally": 1,
+      "pam": "pam=6 password_prompts=1 otp_prompts=0"
+    },
+    {
+      "case": "wrong-otp",
+      "uid": 160001,
+      "accepted": false,
+      "tally": 0,
+      "pam": "pam=7 password_prompts=1 otp_prompts=0"
+    },
+    {
+      "case": "correct-retry",
+      "uid": 160001,
+      "accepted": true,
+      "tally": 0,
+      "pam": "pam=0 password_prompts=1 otp_prompts=0"
+    }
+  ]
+}

@@ -1,0 +1,6 @@
+{
+  "uid": 1001,
+  "request_exit": 0,
+  "screen_locked_after_request": false,
+  "boundary": "code already executing as owner of the existing graphical session; not PAM authentication"
+}

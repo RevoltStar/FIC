@@ -40,7 +40,7 @@ file(GLOB_RECURSE HDR_FILES
 
 # Исключаем тесты
 list(FILTER SRC_FILES EXCLUDE REGEX "[/\\\\][^/\\\\]*[Tt]est[^/\\\\]*\\.cpp$")
-list(FILTER SRC_FILES EXCLUDE REGEX "[/\\\\]pam-modules[/\\\\]pam_fic_access\\.cpp$")
+list(FILTER SRC_FILES EXCLUDE REGEX "[/\\\\]pam-modules[/\\\\].*\\.cpp$")
 # Distribution profiles export the same factory symbol, so exactly one of them
 # must be selected by FicTargetPlatform.cmake.
 list(FILTER SRC_FILES EXCLUDE REGEX "[/\\\\]platform[/\\\\].*\\.cpp$")
@@ -114,7 +114,15 @@ if(FIC_TARGET_PLATFORM STREQUAL "debian-13")
     set_target_properties(pam_fic_ssh_stage PROPERTIES PREFIX "" C_VISIBILITY_PRESET hidden)
     target_include_directories(pam_fic_ssh_stage PRIVATE "${FIC_ACCESS_PAM_INCLUDE_DIR}")
     target_link_libraries(pam_fic_ssh_stage PRIVATE "${FIC_ACCESS_PAM_LIBRARY}")
-    add_dependencies(fic pam_fic_ssh_stage)
+    add_library(pam_fic_unlock_totp MODULE src/pam-modules/pam_fic_unlock_totp.cpp)
+    set_target_properties(pam_fic_unlock_totp PROPERTIES PREFIX "" CXX_VISIBILITY_PRESET hidden)
+    add_executable(fic-unlock-totp src/pam-modules/UnlockTotpHelper.cpp)
+    foreach(unlock_target pam_fic_unlock_totp fic-unlock-totp)
+        target_include_directories(${unlock_target} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src"
+            "${FIC_ACCESS_PAM_INCLUDE_DIR}")
+        target_link_libraries(${unlock_target} PRIVATE fic-core "${FIC_ACCESS_PAM_LIBRARY}")
+    endforeach()
+    add_dependencies(fic pam_fic_ssh_stage pam_fic_unlock_totp fic-unlock-totp)
 endif()
 
 add_library(pam_fic_access MODULE
@@ -209,6 +217,13 @@ install(TARGETS pam_fic_access LIBRARY DESTINATION
 if(TARGET pam_fic_ssh_stage)
     install(TARGETS pam_fic_ssh_stage LIBRARY DESTINATION
         "${FIC_ACCESS_PAM_MODULE_DIR}" COMPONENT fic)
+    install(TARGETS pam_fic_unlock_totp LIBRARY DESTINATION
+        "${FIC_ACCESS_PAM_MODULE_DIR}" COMPONENT fic)
+    install(TARGETS fic-unlock-totp RUNTIME DESTINATION "${FIC_UNLOCK_TOTP_BINDIR}"
+        PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ GROUP_EXECUTE
+                    WORLD_READ WORLD_EXECUTE SETUID COMPONENT fic)
+    install(FILES src/resources/pam/fic-unlock-totp DESTINATION
+        "${FIC_SHARE_DIR}/unlock-pam" COMPONENT fic)
 endif()
 if(FIC_PAM_PASSWORD_TRANSACTION_MODULE)
     install(TARGETS pam_fic_pwtxn LIBRARY DESTINATION "/lib64/security"

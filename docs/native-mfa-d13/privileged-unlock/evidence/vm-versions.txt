@@ -1,0 +1,14 @@
+13.4
+6.12.118+deb13-amd64
+gdm3	48.0-2
+gnome-session-xsession	48.0-1+deb13u1
+gnome-shell	48.7-0+deb13u2
+kwin-wayland	4:6.3.6-1+deb13u1
+kwin-x11	4:6.3.6-1+deb13u1
+libkscreenlocker6:amd64	6.3.5-1
+libpam-google-authenticator	20191231-2.1
+libpam-modules:amd64	1.7.0-5
+plasma-desktop-data	4:6.3.6-1
+plasma-workspace	4:6.3.6-2
+systemd	257.13-1~deb13u1
+xfce4-screensaver	4.18.4-1

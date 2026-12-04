@@ -330,13 +330,24 @@ def main() -> int:
     require(field(after, "Auth-Type") == "Additional" and
             field(after, "Priority") == "-99999",
             "fic-mfa-after must be Additional at priority -99999")
-    selector = "sddm:xrdp-sesman:tigervnc:vnc"
+    selector = "kde:sddm:xrdp-sesman:tigervnc:vnc"
     require(before.count(selector) == 1 and after.count(selector) == 1,
             "both MFA branches must use the same single-input selector")
     require("success=done" not in before and "success=done" not in after,
             "the MFA branches must not use success=done")
     require("forward_pass" in before and "forward_pass" not in after,
             "only the single-input branch forwards the primary password")
+    require("[success=3 auth_err=ignore default=die]" in after and
+            after.count("[success=1 ignore=ignore default=die] pam_fic_unlock_totp.so") == 1,
+            "unlock must fail closed and skip exactly the in-process OTP on success")
+    fixed_service = (root / "fic/src/resources/pam/fic-unlock-totp").read_text(encoding="utf-8")
+    require(fixed_service == "auth [success=ok default=die] pam_google_authenticator.so "
+            "user=root secret=/etc/security/fic-mfa/totp-${USER} noskewadj\n",
+            "helper must use the existing protected Google TOTP provider only")
+    fic_cmake = (root / "fic/CMakeLists.txt").read_text(encoding="utf-8")
+    require("WORLD_READ WORLD_EXECUTE SETUID COMPONENT fic" in fic_cmake and
+            '"${FIC_SHARE_DIR}/unlock-pam" COMPONENT fic' in fic_cmake,
+            "helper and fixed PAM service must be part of the fic component")
     require("[success=ignore perm_denied=1 default=die] pam_localuser.so" in guard and
             "[success=ok default=die] pam_unix.so use_first_pass" in guard,
             "MFA guard must reuse the exact fail-fast local password body")
@@ -347,6 +358,8 @@ def main() -> int:
             "Password-Initial:" in sss_derivative,
             "SSSD derivative must preserve the non-auth management groups")
     deb_builder = (root / "packaging/deb/build-fic-debian12-deb.sh").read_text(encoding="utf-8")
+    require("umask 022" in deb_builder,
+            "privileged authentication package directories need deterministic safe modes")
     for profile in ("fic-mfa-before", "fic-mfa-empty-password-guard",
                     "fic-mfa-after", "fic-sss-failfast"):
         require(profile in deb_builder,

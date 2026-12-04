@@ -61,8 +61,8 @@ def check(name, condition, detail=""):
     log(f"[{status}] {name} {detail}")
 
 
-def driver(*arguments):
-    completed = run([DRIVER, *arguments])
+def driver(*arguments, input_text=None):
+    completed = run([DRIVER, *arguments], input_text=input_text)
     return completed.returncode, completed.stdout + completed.stderr
 
 
@@ -465,7 +465,8 @@ def configure_faillock():
 
 
 def install(strategy):
-    code, output = driver("install", PACKAGING, strategy, USER, os.environ["FIC_MFA_SECRET"])
+    code, output = driver("install", PACKAGING, strategy, USER,
+                          input_text=os.environ["FIC_MFA_SECRET"] + "\n")
     check("install permanent FIC hooks and MFA profiles", code == 0, output.splitlines()[-1] if output else "")
     # A dedicated single-input client PAM service that inherits common-auth.
     Path("/etc/pam.d/sddm").write_text(

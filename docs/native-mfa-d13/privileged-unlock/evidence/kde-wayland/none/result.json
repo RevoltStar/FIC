@@ -1,0 +1,29 @@
+{
+  "reapply-idempotent": {
+    "status": "PASS"
+  },
+  "correct-password-otp": {
+    "status": "PASS",
+    "prompts": 1,
+    "screen_locked": false
+  },
+  "wrong-otp": {
+    "status": "PASS",
+    "screen_locked": true
+  },
+  "wrong-otp-correct-retry": {
+    "status": "PASS",
+    "prompts": 1,
+    "screen_locked": false
+  },
+  "repeat-lock-requires-both": {
+    "status": "PASS",
+    "prompts": 1,
+    "screen_locked": false
+  },
+  "disable-restores-password-only": {
+    "status": "PASS",
+    "prompts": 1,
+    "screen_locked": false
+  }
+}

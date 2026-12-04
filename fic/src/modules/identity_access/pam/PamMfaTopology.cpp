@@ -1,4 +1,5 @@
 #include "modules/identity_access/pam/PamMfaTopology.h"
+#include "modules/identity_access/pam/PamMfaCredential.h"
 
 #include "modules/identity_access/pam/PamConfiguration.h"
 #include "modules/identity_access/pam/PamControlFlowAnalyzer.h"
@@ -64,8 +65,6 @@ bool trustedModule(const fic::platform::PamPlatformConfig& pam,
     return reject(error, "missing or untrusted PAM module: " + module);
 }
 
-bool base32(char c) { return (c >= 'A' && c <= 'Z') || (c >= '2' && c <= '7'); }
-
 bool proveTotpStore(std::string& error) {
     const int fd = fic::core::openRootControlledDirectory(store, error);
     if (fd < 0) return false;
@@ -84,10 +83,7 @@ bool proveTotpStore(std::string& error) {
         const auto credential = readTrusted(it->path(), 0600, 1024, error);
         if (credential.status != SecureStateReadStatus::Proven)
             return reject(error, "Google TOTP credential metadata is unproven");
-        const auto first = credential.content.find('\n');
-        if (first == std::string::npos || first != 32 ||
-            !std::all_of(credential.content.begin(), credential.content.begin() + first, base32) ||
-            credential.content.substr(first + 1) != "\" TOTP_AUTH\n")
+        if (!validGoogleTotpCredential(credential.content))
             return reject(error, "unsupported Google credential format (TOTP-only required)");
     }
     return !ec || reject(error, "Google TOTP directory inventory is unproven");

@@ -1,11 +1,12 @@
 # Debian 13 Google TOTP topology and StructuralEffective proof
 
-> **Status (2026-12-02)**: the authoritative PAM-core status, transaction,
+> **Status (2026-12-04)**: the authoritative PAM-core status, transaction,
 > compensation, rollback, faillock proof and native Debian 13 results are in
 > [`system-mfa-d13.md`](system-mfa-d13.md). `IDENTITY_ACCESS/PAM/mfa_required`
 > is **not registered** in the production policy registry yet. SSH integration
-> is implemented internally; privileged unlock bridge, Grace B and remaining
-> alternative-route control still block user-facing activation.
+> is implemented internally. Privileged unlock implementation and current native
+> evidence are in the [unlock report](native-mfa-d13/privileged-unlock/README.md);
+> Grace B and remaining readiness gates still block user-facing activation.
 
 > **Production system-wide MFA (`mfa_required`)**: the current implemented
 > contract, its verified PAM topology, publication unit, SSSD derivative and
@@ -255,8 +256,9 @@ source of the inherited account, password and session routes.
 ### Unified internal MFA lifecycle
 
 The sole desired-state authority is `IDENTITY_ACCESS/PAM/mfa_required` in the
-trusted `IDENTITY_ACCESS.conf`. It remains **unregistered** until privileged
-unlock, Grace B and alternative-route gates are complete. There is no separate
+trusted `IDENTITY_ACCESS.conf`. Privileged password unlock is verified; it
+remains **unregistered** until Grace B and remaining alternative-route gates
+are complete. There is no separate
 user SSH MFA policy, NET status, migration or dual-read. `NET.conf` remains the
 source of ordinary SSH settings. The historical SSH journal owner identity is
 retained only as an internal backend identity.

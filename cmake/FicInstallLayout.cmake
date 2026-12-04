@@ -9,6 +9,8 @@ set(FIC_INSTALL_LAYOUT_INCLUDED TRUE)
 set(FIC_PRIVATE_BINDIR "/opt/fic/bin" CACHE PATH "Private FIC executable directory")
 set(FIC_SESSION_AGENT_BINDIR "/usr/libexec/fic" CACHE PATH
     "Public graphical session agent executable directory")
+set(FIC_UNLOCK_TOTP_BINDIR "/usr/libexec/fic" CACHE PATH
+    "Public unlock TOTP helper executable directory")
 set(FIC_CONFIG_DIR "/opt/fic/config" CACHE PATH "FIC policy configuration directory")
 set(FIC_LANGUAGE_DIR "/opt/fic/lang" CACHE PATH "FIC localization directory")
 set(FIC_LOG_DIR "/opt/fic/log" CACHE PATH "FIC log directory")
@@ -20,6 +22,8 @@ set(FIC_DEFAULT_CONFIG_DIR "${FIC_SHARE_DIR}/default-config" CACHE PATH
 set(FIC_IMAGE_DIR "/opt/fic/image" CACHE PATH "FIC image directory")
 set(FIC_QT_DIR "/opt/fic/qt" CACHE PATH "Bundled GUI Qt runtime directory")
 set(FIC_RUNTIME_DIR "/run/fic" CACHE PATH "FIC runtime directory")
+set(FIC_UNLOCK_TOTP_RUNTIME_DIR "/run/fic-unlock-totp" CACHE PATH
+    "Private per-UID unlock TOTP admission directory")
 set(FIC_DAEMON_SOCKET_FILE "${FIC_RUNTIME_DIR}/fic.sock" CACHE FILEPATH "FIC daemon socket")
 set(FIC_SESSION_EVENT_SOCKET_FILE "${FIC_RUNTIME_DIR}/fic-session-events.sock" CACHE FILEPATH "FIC session event socket")
 set(FIC_DEVICE_SOCKET_FILE "${FIC_RUNTIME_DIR}/fic-device.sock" CACHE FILEPATH "FIC device daemon socket")

@@ -2,8 +2,9 @@
 
 > Статус: **внутренний PAM core завершён и проверен на native Debian 13**.
 > Пользовательская политика `IDENTITY_ACCESS/PAM/mfa_required` **временно не
-> зарегистрирована** в production registry: privileged unlock
-> bridge, grace window и контроль альтернативных маршрутов ещё не реализованы.
+> зарегистрирована** в production registry: Grace B и полный контроль
+> альтернативных маршрутов ещё не завершены. Privileged unlock gate для
+> штатных password routes Debian 13 проверен; см. отчёт ниже.
 > Активировать незавершённую MFA через штатный пользовательский интерфейс
 > нельзя.
 
@@ -98,7 +99,7 @@ stock sss profile. Проверены реальные online LDAP/SSSD и provi
 | `fic-sss-failfast` | 128 | Primary | производный SSSD profile (только при SSSD route) |
 
 Селектор single-input — компилируемый каталог
-`sddm:xrdp-sesman:tigervnc:vnc`; неизвестный сервис — interactive
+`kde:sddm:xrdp-sesman:tigervnc:vnc`; неизвестный сервис — interactive
 (fail-closed для одно-полевых клиентов).
 
 `systemMfaRoutes()` — **гарантируемый** каталог (`login`, `su`, `su-l`,
@@ -325,7 +326,9 @@ guard тот же вход успешен — это доказывает, чт�
 
 SKIP в локальной матрице: SSSD derivative не применим на files-only route; он
 проверяется отдельным SSSD-сценарием. Реальный LDAP authentication и
-GUI/RDP/VNC E2E по-прежнему не выполняются.
+GUI unlock проверяется отдельным
+[privileged unlock gate](native-mfa-d13/privileged-unlock/README.md);
+RDP/VNC GUI E2E не заявляется.
 
 Воспроизведение (образ собирается из `Dockerfile.native`):
 
@@ -341,14 +344,33 @@ bash tests/integration/pam-mfa-d13/run-system-mfa-native.sh
 Не реализовано и не заявляется:
 
 * Grace B / `mfa_unlock_grace_period`;
-* privileged unlock bridge KDE/XFCE и GDM reauth;
+* произвольные unlock routes за пределами доказанного password contract;
 * миграция старых установок (намеренно не поддерживается);
-* service-specific адаптеры RDP/VNC/DM и контроль альтернативных маршрутов;
+* новые адаптеры RDP/VNC/других DM и полный контроль альтернативных маршрутов;
 * GUI/CLI editors и пользовательская активация политики;
-* реальный LDAP/SSSD authentication E2E и GUI/RDP/VNC сессии;
+* реальные RDP/VNC GUI сессии; LDAP/SSSD native evidence описан в
+  [compatibility follow-up](native-mfa-d13/compatibility-followup/README.md);
 * перенос на другие дистрибутивы.
 
 `Authsucc` не объявляется универсально безопасным: он допускается только для
 доказанных маршрутов без позднего обязательного отказа. `chfn/chsh`
 исключены из гарантируемого каталога именно из-за такого service-specific
 порядка.
+
+## Privileged unlock Debian 13
+
+KDE/XFCE используют общий `pam_fic_unlock_totp.so` и узкий setuid helper
+`/usr/libexec/fic/fic-unlock-totp`. Helper получает только OTP, самостоятельно
+определяет собственную real UID identity и использует прежний root-private
+Google TOTP store. Primary остаётся в исходном PAM transaction. GDM сохраняет
+штатный root worker и не использует bridge.
+
+KDE использует SingleInput (пароль + шесть цифр OTP), XFCE/GDM — последовательные
+prompts. Две mutually-exclusive gate rules пропускают соответствующий Google
+rule только при доказанном успехе helper; ошибка завершается отказом. Никакого
+кеша успешной MFA, третьего owner или нового daemon API нет.
+
+Readiness verdict: PASS для KDE X11/Wayland, XFCE X11 и GNOME/GDM
+Wayland/Xorg со штатной password-аутентификацией. Исследование, trust contract,
+ограничения и реальные результаты:
+[privileged unlock gate](native-mfa-d13/privileged-unlock/README.md).

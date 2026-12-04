@@ -1,5 +1,6 @@
 #include "modules/identity_access/pam/PamControlFlowAnalyzer.h"
 #include "modules/identity_access/pam/PamOptionFile.h"
+#include "pam-modules/UnlockTotp.h"
 
 #include <algorithm>
 #include <cctype>
@@ -350,6 +351,14 @@ std::vector<std::string> moduleOutcomes(
     const std::string& service,
     const fic::platform::PamPlatformConfig& platformConfig) {
     const std::string module = moduleBaseName(rule);
+    if (module == unlock::module && (rule.arguments.empty() ||
+        rule.arguments == std::vector<std::string>{"forward_pass"})) {
+        // Root takes IGNORE and reaches Google in-process. Non-root unlock
+        // clients either prove the same TOTP through the helper or fail.
+        return unlock::controlsService(service)
+            ? std::vector<std::string>{"success", "auth_err", "ignore"}
+            : std::vector<std::string>{"ignore"};
+    }
     if (module == "pam_permit.so") {
         return {"success"};
     }
@@ -556,7 +565,7 @@ void recordEvidence(ExecutionState& state,
     if (rule.group == PamManagementGroup::Auth && !expectedProvider &&
         (role == PamModuleRole::CredentialAuthenticator ||
          role == PamModuleRole::Unknown)) {
-        if (systemMfaForm && module == "pam_google_authenticator.so") {
+        if (systemMfaForm && (module == "pam_google_authenticator.so" || module == unlock::module)) {
             // The TOTP factor is not a primary credential: its failure (or a
             // provider error / missing registration) must not be accounted by
             // pam_faillock authfail as a wrong password.
@@ -882,7 +891,8 @@ bool executeStack(const std::vector<PamStackEntry>& entries,
             const bool primary = budget.mfaPrimarySource &&
                 (rule.module == "pam_unix.so" || rule.module == "pam_sss.so");
             const bool factor = budget.mfaFactorSource && rule.source == *budget.mfaFactorSource &&
-                rule.module == "pam_google_authenticator.so";
+                (rule.module == "pam_google_authenticator.so" ||
+                 (budget.mfaForm == PamMfaForm::SystemTwoBranch && rule.module == unlock::module));
             const bool mfaPreauth = budget.sshStage != SshMfaStage::None &&
                 rule.module == "pam_faillock.so" && hasArgument(rule, "preauth");
             const bool authfail = rule.module == "pam_faillock.so" && hasArgument(rule, "authfail");

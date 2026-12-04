@@ -1,0 +1,26 @@
+# Debian 13 joint PAM/OpenSSH/LDAP regression fixture. No FIC preinstalled.
+# Build context: tests/integration/package-lifecycle (runtime-init.sh).
+# Provider/compiler packages are fixture prerequisites, not product Depends proof.
+FROM debian:13
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates systemd systemd-sysv dbus openssh-server openssh-client \
+    nlohmann-json3-dev file git libnotify-bin nftables libpam-pwquality \
+    libpam-runtime libpam-modules libpam-google-authenticator libpam-sss \
+    libnss-sss libnss-systemd sssd-common sssd-ldap slapd ldap-utils \
+    udev sudo python3 qt6-base-dev libssl-dev libsystemd-dev libglib2.0-dev \
+    libpam0g-dev libsqlite3-dev cmake make gcc g++ pkg-config dpkg-dev procps \
+    && rm -rf /var/lib/apt/lists/*
+RUN mkdir -p /etc/systemd/system && \
+    ln -s /dev/null /etc/systemd/system/systemd-udev-trigger.service
+COPY runtime-init.sh /usr/local/sbin/fic-test-runtime-init
+RUN chmod 0755 /usr/local/sbin/fic-test-runtime-init
+CMD ["/usr/local/sbin/fic-test-runtime-init"]
+RUN mkdir -p /etc/systemd/system/sysinit.target.wants /etc/systemd/system/sockets.target.wants && \
+    for unit in systemd-udevd.service systemd-udevd-control.socket systemd-udevd-kernel.socket; do \
+        mkdir -p /etc/systemd/system/$unit.d; \
+        printf '[Unit]\nConditionPathIsReadWrite=\n' > /etc/systemd/system/$unit.d/readonly-test.conf; \
+    done && \
+    ln -sf /lib/systemd/system/systemd-udevd.service /etc/systemd/system/sysinit.target.wants/systemd-udevd.service && \
+    ln -sf /lib/systemd/system/systemd-udevd-control.socket /etc/systemd/system/sockets.target.wants/systemd-udevd-control.socket && \
+    ln -sf /lib/systemd/system/systemd-udevd-kernel.socket /etc/systemd/system/sockets.target.wants/systemd-udevd-kernel.socket

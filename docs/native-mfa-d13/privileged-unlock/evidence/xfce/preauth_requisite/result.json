@@ -1,0 +1,63 @@
+{
+  "correct": {
+    "status": "PASS",
+    "accepted": true,
+    "tally": 0
+  },
+  "wrong-primary": {
+    "status": "PASS",
+    "accepted": false,
+    "tally": 1
+  },
+  "wrong-primary-recovery": {
+    "status": "PASS",
+    "accepted": true,
+    "tally": 0,
+    "tally_after_success": 0
+  },
+  "wrong-otp": {
+    "status": "PASS",
+    "accepted": false,
+    "tally": 0
+  },
+  "wrong-otp-recovery": {
+    "status": "PASS",
+    "accepted": true,
+    "tally": 0
+  },
+  "lockout-primary-1": {
+    "status": "PASS",
+    "accepted": false,
+    "tally": 1
+  },
+  "lockout-primary-2": {
+    "status": "PASS",
+    "accepted": false,
+    "tally": 2
+  },
+  "lockout-primary-3": {
+    "status": "PASS",
+    "accepted": false,
+    "tally": 3
+  },
+  "already-locked-correct-factors": {
+    "status": "PASS",
+    "accepted": false,
+    "tally": 3
+  },
+  "after-administrative-tally-reset": {
+    "status": "PASS",
+    "accepted": true,
+    "tally": 0
+  },
+  "locked-local-account-correct-factors": {
+    "status": "PASS",
+    "accepted": false,
+    "tally": 1
+  },
+  "local-account-restored": {
+    "status": "PASS",
+    "accepted": true,
+    "tally": 0
+  }
+}

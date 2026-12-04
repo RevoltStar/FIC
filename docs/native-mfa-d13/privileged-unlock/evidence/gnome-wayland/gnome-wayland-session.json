@@ -1,0 +1,8 @@
+{
+  "desktop": "gnome-wayland",
+  "session_id": "125",
+  "uid": 1001,
+  "type": "wayland",
+  "seat": "seat0",
+  "active": true
+}

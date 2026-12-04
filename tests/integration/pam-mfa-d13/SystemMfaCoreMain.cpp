@@ -14,6 +14,7 @@
 #include <fic/core/runtime/FicRuntimePaths.h>
 
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -110,6 +111,9 @@ int run(const std::vector<std::string>& arguments) {
 
 void install(const fs::path& packaging, const std::string& strategy,
              const std::string& user, const std::string& secret) {
+    require(strategy == "none" || strategy == "preauth_required" ||
+                strategy == "preauth_requisite" || strategy == "authsucc",
+            "unknown fixture faillock strategy");
     const fs::path profileDir = "/usr/share/pam-configs";
     const fs::path slotDir = "/etc/pam.d";
     std::error_code ignored;
@@ -135,12 +139,12 @@ void install(const fs::path& packaging, const std::string& strategy,
                         : neutral,
               0644);
     writeFile(slotDir / "fic-faillock-authfail",
-              "auth [default=die] pam_faillock.so authfail\n", 0644);
+              strategy == "none" ? neutral : "auth [default=die] pam_faillock.so authfail\n", 0644);
     writeFile(slotDir / "fic-faillock-authsucc",
               strategy == "authsucc" ? "auth required pam_faillock.so authsucc\n" : neutral,
               0644);
     writeFile(slotDir / "fic-faillock-account",
-              strategy == "authsucc" ? accountNeutral
+              strategy == "authsucc" || strategy == "none" ? accountNeutral
                                      : "account required pam_faillock.so\n",
               0644);
     require(run({"--force"}) == 0, "pam-auth-update --force failed");
@@ -360,8 +364,11 @@ int main(int argc, char** argv) {
                 "cannot provision the FIC runtime lock directory");
         const std::string command = argv[1];
         if (command == "install") {
-            require(argc == 6, "install <packaging-dir> <strategy> <user> <secret>");
-            install(argv[2], argv[3], argv[4], argv[5]);
+            require(argc == 5, "install <packaging-dir> <strategy> <user>; secret on stdin");
+            std::string secret;
+            require(static_cast<bool>(std::getline(std::cin, secret)), "enrollment input required");
+            install(argv[2], argv[3], argv[4], secret);
+            ::explicit_bzero(secret.data(), secret.size());
         } else if (command == "apply") {
             apply(false, false);
         } else if (command == "apply-compensate") {

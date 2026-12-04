@@ -1,0 +1,23 @@
+{
+  "correct-otp": "PASS",
+  "immediate-retry-rate-limited": "PASS",
+  "wrong-otp": "PASS",
+  "correct-retry-after-failure": "PASS",
+  "caller-cannot-select-other-username": "PASS",
+  "different-uid-cannot-use-enrolled-otp": "PASS",
+  "short": "PASS",
+  "oversized": "PASS",
+  "embedded-nul": "PASS",
+  "no-terminator": "PASS",
+  "traversal-request": "PASS",
+  "client-cannot-read-seed": "PASS",
+  "missing-registration": "PASS",
+  "corrupt-registration": "PASS",
+  "missing-totp-marker": "PASS",
+  "hotp-registration": "PASS",
+  "scratch-code-registration": "PASS",
+  "root-owned-private-registration-retains-group": "PASS",
+  "altered-fixed-service-no-fallback": "PASS",
+  "missing-privilege": "PASS",
+  "resources-restored-success": "PASS"
+}

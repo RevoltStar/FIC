@@ -5,7 +5,45 @@ import json
 import os
 import secrets
 import subprocess
+import time
 from pathlib import Path
+
+
+def probe_unlock_forwarding(run, user, password, otp, wrong_otp, configured_strategy):
+    # A real non-root PAM client, explicitly NOT a GUI E2E claim. It proves
+    # that the bridge forwards Primary to pam_unix/pam_sss without sending it
+    # to the helper, with exactly one combined prompt and correct accounting.
+    service = Path('/etc/pam.d/kde')
+    assert not service.exists(), 'do not overwrite an installed desktop service'
+    service.write_text('auth include common-auth\naccount include common-account\n')
+    outcomes = []
+    try:
+        uid = int(run('runuser', '-u', user, '--', 'id', '-u').stdout.strip())
+        assert uid != 0
+        for label, primary, factor, accepted, expected_tally in (
+            ('correct', password, otp, True, 0),
+            ('wrong-primary', 'invalid-native-password', otp, False,
+             0 if configured_strategy == 'none' else 1),
+            ('wrong-otp', password, wrong_otp, False, 0),
+            ('correct-retry', password, otp, True, 0),
+        ):
+            run('faillock', '--user', user, '--reset')
+            time.sleep(3.1)
+            result = run('runuser', '-u', user, '--', '/var/tmp/d13-pam-auth', 'kde', user,
+                         input=primary + factor() + '\n-\n', expected=accepted)
+            assert 'password_prompts=1 otp_prompts=0' in result.stdout, result.stdout
+            tally = run('faillock', '--user', user).stdout
+            count = sum(tally.count(' ' + kind + ' ') for kind in ('RHOST', 'TTY', 'SVC'))
+            assert count == expected_tally, (label, count)
+            outcomes.append({'case': label, 'uid': uid, 'accepted': accepted,
+                             'tally': count, 'pam': result.stdout.strip()})
+        Path('/var/tmp/fic-package-results/unlock-forwarding.json').write_text(
+            json.dumps({'client': 'non-root PAM probe; not a graphical session',
+                        'provider': 'SSSD' if '@' in user else 'local',
+                        'outcomes': outcomes}, indent=2) + '\n')
+    finally:
+        service.unlink()
+        run('faillock', '--user', user, '--reset')
 
 
 def probe_unknown_sssd(out):
@@ -294,6 +332,7 @@ esac
         assert sum(row['active'] for row in partial['owners'])==2
         enabled = invoke('apply')
         assert sum(row['active'] for row in enabled['owners']) == 2
+        probe_unlock_forwarding(run, user, password, otp, wrong_otp, configured_strategy)
         for context in ('', 'user=root,host=localhost,addr=127.0.0.1',
                         'user=fic-mfa-probe,host=localhost,addr=::1'):
             args = ['/usr/sbin/sshd','-T'] + (['-C',context] if context else [])

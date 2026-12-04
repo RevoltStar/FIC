@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
+# Package directory metadata must not inherit a developer's group-writable
+# umask: authentication resources are admitted only through root-controlled paths.
+umask 022
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 source "$ROOT_DIR/packaging/lib/version-contract.sh"
@@ -714,8 +717,15 @@ build_fic_package() {
     mkdir -p "$package_root/opt/fic/log"
     mkdir -p "$package_root/opt/fic/notify"
 
-    binary_depends="$(detect_binary_depends "$package_root/opt/fic/bin/fic")" || return 1
+    local -a fic_dependency_binaries=("$package_root/opt/fic/bin/fic")
+    if [[ -f "$package_root/usr/libexec/fic/fic-unlock-totp" ]]; then
+        fic_dependency_binaries+=("$package_root/usr/libexec/fic/fic-unlock-totp")
+    fi
+    binary_depends="$(detect_binary_depends "${fic_dependency_binaries[@]}")" || return 1
     package_depends="$(join_depends "$binary_depends" "fic-dick (= ${PACKAGE_VERSION})" "libnotify-bin" "util-linux" "nftables" "libpam-runtime" "libpam-modules" "libpam-pwquality")"
+    if [[ "$FIC_PACKAGING_TARGET_PLATFORM" == debian-13 ]]; then
+        package_depends="$(join_depends "$package_depends" "libpam-google-authenticator")"
+    fi
 
     write_control_file \
         "$package_root" \

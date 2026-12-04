@@ -1,0 +1,5 @@
+-rw-r--r-- root/root     68944 2026-12-03 18:51 ./lib/x86_64-linux-gnu/security/pam_fic_unlock_totp.so
+drwxr-xr-x root/root         0 2026-12-03 18:55 ./opt/fic/share/unlock-pam/
+-rw-r--r-- root/root       120 2026-12-03 17:50 ./opt/fic/share/unlock-pam/fic-unlock-totp
+drwxr-xr-x root/root         0 2026-12-03 18:55 ./usr/libexec/fic/
+-rwsr-xr-x root/root     61488 2026-12-03 18:55 ./usr/libexec/fic/fic-unlock-totp

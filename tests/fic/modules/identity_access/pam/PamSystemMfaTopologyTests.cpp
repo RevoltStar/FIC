@@ -1,6 +1,8 @@
 #include "modules/identity_access/pam/PamConfiguration.h"
 #include "modules/identity_access/pam/PamSystemMfaTopology.h"
 #include "platform/PlatformProfile.h"
+#include "pam-modules/UnlockTotp.h"
+#include "modules/identity_access/pam/PamMfaCredential.h"
 
 #include <algorithm>
 #include <iostream>
@@ -24,10 +26,11 @@ fic::platform::PamPlatformConfig testPlatform() {
 }
 
 const char* beforeLine =
-    "[success=ignore auth_err=2 default=die] pam_succeed_if.so service in "
-    "sddm:xrdp-sesman:tigervnc:vnc quiet";
+    "[success=ignore auth_err=3 default=die] pam_succeed_if.so service in "
+    "kde:sddm:xrdp-sesman:tigervnc:vnc quiet";
 const char* userGuardLine =
     "[success=ignore default=die] pam_succeed_if.so user !~ */* quiet";
+const char* beforeBridgeLine = "[success=1 ignore=ignore default=die] pam_fic_unlock_totp.so forward_pass";
 const char* beforeTotpLine =
     "[success=ignore default=die] pam_google_authenticator.so user=root "
     "secret=/etc/security/fic-mfa/totp-${USER} noskewadj forward_pass";
@@ -35,8 +38,9 @@ const char* guardLocalLine =
     "[success=ignore perm_denied=1 default=die] pam_localuser.so";
 const char* guardUnixLine = "[success=ok default=die] pam_unix.so use_first_pass";
 const char* afterSelectorLine =
-    "[success=2 auth_err=ignore default=die] pam_succeed_if.so service in "
-    "sddm:xrdp-sesman:tigervnc:vnc quiet";
+    "[success=3 auth_err=ignore default=die] pam_succeed_if.so service in "
+    "kde:sddm:xrdp-sesman:tigervnc:vnc quiet";
+const char* unlockLine = "[success=1 ignore=ignore default=die] pam_fic_unlock_totp.so";
 const char* afterTotpLine =
     "[success=ok default=die] pam_google_authenticator.so user=root "
     "secret=/etc/security/fic-mfa/totp-${USER} noskewadj";
@@ -51,6 +55,7 @@ std::vector<std::string> canonicalLines() {
     return {
         beforeLine,
         userGuardLine,
+        beforeBridgeLine,
         beforeTotpLine,
         "[success=1 default=ignore] pam_unix.so nullok try_first_pass",
         "requisite pam_deny.so",
@@ -60,6 +65,7 @@ std::vector<std::string> canonicalLines() {
         "optional pam_deny.so",
         afterSelectorLine,
         userGuardLine,
+        unlockLine,
         afterTotpLine,
     };
 }
@@ -167,9 +173,10 @@ void testProfiles() {
                 "Priority: 50000\n"
                 "Auth-Type: Primary\n"
                 "Auth:\n"
-                "    [success=ignore auth_err=2 default=die] pam_succeed_if.so service in "
-                "sddm:xrdp-sesman:tigervnc:vnc quiet\n"
+                "    [success=ignore auth_err=3 default=die] pam_succeed_if.so service in "
+                "kde:sddm:xrdp-sesman:tigervnc:vnc quiet\n"
                 "    [success=ignore default=die] pam_succeed_if.so user !~ */* quiet\n"
+                "    [success=1 ignore=ignore default=die] pam_fic_unlock_totp.so forward_pass\n"
                 "    [success=ignore default=die] pam_google_authenticator.so user=root "
                 "secret=/etc/security/fic-mfa/totp-${USER} noskewadj forward_pass\n",
             "before profile body drifted from the researched bytes");
@@ -187,8 +194,61 @@ void testProfiles() {
             "interactive gate must not forward a password");
 }
 
+void testUnlockBridge() {
+    namespace bridge = fic::identity::pam::unlock;
+    require(bridge::controlsService("kde") && bridge::controlsService("xfce4-screensaver"),
+            "both unprivileged lockers must share the bridge");
+    require(!bridge::controlsService("gdm-password") && !bridge::controlsService("sddm") &&
+            !bridge::controlsService("kde-fingerprint") && !bridge::controlsService("../kde"),
+            "the bridge must have a fixed service scope");
+    require(bridge::validOtp("012345") && bridge::validOtp("000000"), "six digit OTP syntax");
+    for (const auto* invalid : {"", "12345", "1234567", "12345x", " 123456", "123456\n"})
+        require(!bridge::validOtp(invalid), "malformed helper requests must fail");
+    require(!bridge::callerName(0), "helper cannot choose an arbitrary root subject");
+    const char* forwarding[] = {"forward_pass"};
+    const char* arbitrary[] = {"user=root"};
+    require(bridge::validOptions(0, nullptr) && bridge::validOptions(1, forwarding) &&
+            !bridge::validOptions(1, arbitrary) && !bridge::validOptions(2, forwarding),
+            "only the existing forward_pass mode is configurable; no helper identity/path options");
+    const std::string seed(32, 'A');
+    require(pam::validGoogleTotpCredential(seed + "\n\" TOTP_AUTH\n"), "existing TOTP-only format");
+    for (const auto& invalid : {seed, seed + "\n", seed + "\n\" HOTP_COUNTER 0\n",
+             seed + "\n\" TOTP_AUTH\n12345678\n", seed + "\n\" TOTP_AUTH\n\" GRACE_PERIOD 60\n"})
+        require(!pam::validGoogleTotpCredential(invalid), "no malformed/HOTP/scratch/grace format");
+    for (const auto* service : {"kde", "xfce4-screensaver", "gdm-password"}) {
+        require(proves(canonicalLines(), service), std::string("interactive unlock graph: ") + service);
+        require(pam::systemMfaSingleInputService(service) == bridge::singleInputService(service),
+                "module input contract must match the route catalog");
+    }
+    auto missing = canonicalLines();
+    missing.erase(std::find(missing.begin(), missing.end(), unlockLine));
+    require(rejects(missing, "kde"), "an unlock graph without the bridge must not prove readiness");
+    auto fallback = canonicalLines();
+    *std::find(fallback.begin(), fallback.end(), unlockLine) =
+        "[success=1 ignore=ignore default=ignore] pam_fic_unlock_totp.so";
+    require(rejects(fallback, "kde"), "bridge failures cannot fall through");
+    auto duplicated = canonicalLines();
+    duplicated.push_back(unlockLine);
+    require(rejects(duplicated, "xfce4-screensaver"), "duplicate OTP bridge must fail");
+    auto options = canonicalLines();
+    *std::find(options.begin(), options.end(), unlockLine) += " user=root";
+    require(rejects(options, "kde"), "no client-selected helper options");
+    auto early = canonicalLines();
+    const auto at = std::find(early.begin(), early.end(), unlockLine);
+    early.erase(at);
+    early.insert(early.begin(), unlockLine);
+    require(rejects(early, "kde"), "OTP bridge must stay after Primary");
+    auto noForward = canonicalLines();
+    *std::find(noForward.begin(), noForward.end(), beforeBridgeLine) = unlockLine;
+    require(rejects(noForward, "kde"), "KDE must forward the original Primary token");
+    auto optionalBefore = canonicalLines();
+    *std::find(optionalBefore.begin(), optionalBefore.end(), beforeBridgeLine) =
+        "[success=1 ignore=ignore default=ignore] pam_fic_unlock_totp.so forward_pass";
+    require(rejects(optionalBefore, "kde"), "SingleInput bridge errors must fail closed");
+}
+
 void testCatalog() {
-    require(pam::systemMfaServiceSelector() == "sddm:xrdp-sesman:tigervnc:vnc",
+    require(pam::systemMfaServiceSelector() == "kde:sddm:xrdp-sesman:tigervnc:vnc",
             "selector must be the compiled-in single-input catalog");
     require(pam::systemMfaSingleInputService("sddm"), "sddm must be single-input");
     require(pam::systemMfaSingleInputService("xrdp-sesman"), "xrdp must be single-input");
@@ -233,12 +293,12 @@ void testGraphProof() {
             "active standalone empty-password substack must be admitted");
 
     auto missingGuard = canonicalLines();
-    missingGuard.erase(missingGuard.begin() + 6);
+    missingGuard.erase(missingGuard.begin() + 7);
     require(rejects(missingGuard, "login"), "missing empty-password guard must fail closed");
 
     auto duplicatedBefore = canonicalLines();
     const auto head = canonicalLines();
-    duplicatedBefore.insert(duplicatedBefore.begin(), head.begin(), head.begin() + 3);
+    duplicatedBefore.insert(duplicatedBefore.begin(), head.begin(), head.begin() + 4);
     require(rejects(duplicatedBefore, "login"), "duplicated before gate must fail closed");
 
     auto duplicatedAfter = canonicalLines();
@@ -249,38 +309,38 @@ void testGraphProof() {
     // A duplicated guard does not change the Google Authenticator rule count,
     // so it must be detected structurally.
     auto duplicatedGuard = canonicalLines();
-    duplicatedGuard.insert(duplicatedGuard.end(), head.begin() + 6, head.begin() + 9);
+    duplicatedGuard.insert(duplicatedGuard.end(), head.begin() + 7, head.begin() + 10);
     require(rejects(duplicatedGuard, "login"), "duplicated guard must fail closed");
 
     auto misplacedGuard = canonicalLines();
-    std::rotate(misplacedGuard.begin() + 3, misplacedGuard.begin() + 6,
-                misplacedGuard.begin() + 9);
+    std::rotate(misplacedGuard.begin() + 4, misplacedGuard.begin() + 7,
+                misplacedGuard.begin() + 10);
     require(rejects(misplacedGuard, "login"), "misplaced guard must fail closed");
 
     auto swapped = canonicalLines();
-    std::swap(swapped[0], swapped[11]);
+    std::swap(swapped[0], swapped[12]);
     require(rejects(swapped, "login"), "reordered MFA branches must fail closed");
 
     auto doneControl = canonicalLines();
-    doneControl[2] = "[success=done default=die] pam_google_authenticator.so user=root "
+    doneControl[3] = "[success=done default=die] pam_google_authenticator.so user=root "
                      "secret=/etc/security/fic-mfa/totp-${USER} noskewadj forward_pass";
     require(rejects(doneControl, "sddm"), "success=done in the OTP gate must fail closed");
 
     auto noForward = canonicalLines();
-    noForward[2] = "[success=ignore default=die] pam_google_authenticator.so user=root "
+    noForward[3] = "[success=ignore default=die] pam_google_authenticator.so user=root "
                    "secret=/etc/security/fic-mfa/totp-${USER} noskewadj";
     require(rejects(noForward, "sddm"),
             "single-input gate without forward_pass must fail closed");
 
     auto noFirstPass = canonicalLines();
-    noFirstPass[3] = "[success=1 default=ignore] pam_unix.so nullok";
+    noFirstPass[4] = "[success=1 default=ignore] pam_unix.so nullok";
     require(rejects(noFirstPass, "sddm"),
             "single-input primary without a forwarded-token option must fail closed");
 
     // The numeric jump is admitted only when it actually lands on the
     // pam-auth-update priming pam_permit.
     auto wrongJump = canonicalLines();
-    wrongJump[3] = "[success=0 default=ignore] pam_unix.so nullok try_first_pass";
+    wrongJump[4] = "[success=0 default=ignore] pam_unix.so nullok try_first_pass";
     require(rejects(wrongJump, "login"), "primary success jump must land on pam_permit");
 }
 
@@ -298,8 +358,8 @@ void testSssdDerivative() {
             "derivative must preserve the non-auth management groups");
 
     auto sssdStack = canonicalLines();
-    sssdStack[3] = "[success=2 default=ignore] pam_unix.so nullok try_first_pass";
-    sssdStack.insert(sssdStack.begin() + 4,
+    sssdStack[4] = "[success=2 default=ignore] pam_unix.so nullok try_first_pass";
+    sssdStack.insert(sssdStack.begin() + 5,
                      "[success=1 auth_err=ignore user_unknown=ignore default=die] "
                      "pam_sss.so use_first_pass");
     require(proves(sssdStack, "login", true), "canonical SSSD derivative route must prove");
@@ -309,7 +369,7 @@ void testSssdDerivative() {
     // admitted because both land on the priming pam_permit.
     const std::vector<std::string> otherJump{
         "optional pam_deny.so",
-        beforeLine, userGuardLine, beforeTotpLine,
+        beforeLine, userGuardLine, beforeBridgeLine, beforeTotpLine,
         "[success=3 default=ignore] pam_unix.so nullok try_first_pass",
         "[success=2 auth_err=ignore user_unknown=ignore default=die] "
         "pam_sss.so use_first_pass",
@@ -317,23 +377,23 @@ void testSssdDerivative() {
         "requisite pam_deny.so",
         "required pam_permit.so",
         guardLocalLine, guardUnixLine, "optional pam_deny.so",
-        afterSelectorLine, userGuardLine, afterTotpLine,
+        afterSelectorLine, userGuardLine, unlockLine, afterTotpLine,
         "required pam_faillock.so authsucc",
     };
     require(proves(otherJump, "login", true),
             "a semantically correct numeric SSSD jump must be admitted");
 
     auto badJump = sssdStack;
-    badJump[4] = "[success=7 auth_err=ignore user_unknown=ignore default=die] "
+    badJump[5] = "[success=7 auth_err=ignore user_unknown=ignore default=die] "
                  "pam_sss.so use_first_pass";
     require(rejects(badJump, "login", true), "SSSD jump that leaves the stack must fail");
 
     auto stockControl = sssdStack;
-    stockControl[4] = "[success=2 default=ignore] pam_sss.so use_first_pass";
+    stockControl[5] = "[success=2 default=ignore] pam_sss.so use_first_pass";
     require(rejects(stockControl, "login", true),
             "stock SSSD control that hides provider outage must fail closed");
     auto mixedControl = sssdStack;
-    mixedControl[4] = "[success=2 auth_err=ignore user_unknown=ignore default=ignore] "
+    mixedControl[5] = "[success=2 auth_err=ignore user_unknown=ignore default=ignore] "
                       "pam_sss.so use_first_pass";
     require(rejects(mixedControl, "login", true),
             "SSSD control without default=die must fail closed");
@@ -342,13 +402,13 @@ void testSssdDerivative() {
 std::vector<std::string> preauthStack() {
     return {
         "required pam_faillock.so preauth",
-        beforeLine, userGuardLine, beforeTotpLine,
+        beforeLine, userGuardLine, beforeBridgeLine, beforeTotpLine,
         "[success=2 default=ignore] pam_unix.so nullok try_first_pass",
         "[default=die] pam_faillock.so authfail",
         "requisite pam_deny.so",
         "required pam_permit.so",
         guardLocalLine, guardUnixLine, "optional pam_deny.so",
-        afterSelectorLine, userGuardLine, afterTotpLine,
+        afterSelectorLine, userGuardLine, unlockLine, afterTotpLine,
         "optional pam_deny.so",
     };
 }
@@ -356,13 +416,13 @@ std::vector<std::string> preauthStack() {
 std::vector<std::string> authsuccStack() {
     return {
         "optional pam_deny.so",
-        beforeLine, userGuardLine, beforeTotpLine,
+        beforeLine, userGuardLine, beforeBridgeLine, beforeTotpLine,
         "[success=2 default=ignore] pam_unix.so nullok try_first_pass",
         "[default=die] pam_faillock.so authfail",
         "requisite pam_deny.so",
         "required pam_permit.so",
         guardLocalLine, guardUnixLine, "optional pam_deny.so",
-        afterSelectorLine, userGuardLine, afterTotpLine,
+        afterSelectorLine, userGuardLine, unlockLine, afterTotpLine,
         "required pam_faillock.so authsucc",
     };
 }
@@ -540,7 +600,7 @@ void testFaillock() {
             "successful path without preauth must fail closed");
 
     auto noAuthfail = preauthStack();
-    noAuthfail.erase(noAuthfail.begin() + 5);
+    noAuthfail.erase(noAuthfail.begin() + 6);
     require(rejects(noAuthfail, "login", false, false, false,
                     PamFaillockStrategy::PreauthRequired),
             "wrong password path without authfail accounting must fail closed");
@@ -557,7 +617,7 @@ void testFaillock() {
     // mandatory failure turns the path into a failure after the reset.
     auto premature = authsuccStack();
     premature.erase(premature.end() - 1);
-    premature.insert(premature.begin() + 8, "required pam_faillock.so authsucc");
+    premature.insert(premature.begin() + 9, "required pam_faillock.so authsucc");
     premature.push_back("required pam_deny.so");
     require(rejects(premature, "login", false, false, false,
                     PamFaillockStrategy::Authsucc),
@@ -581,7 +641,7 @@ void testFaillock() {
 
     // authfail present but its control does not terminate the failure.
     auto ignoredAuthfail = preauthStack();
-    ignoredAuthfail[5] = "optional pam_faillock.so authfail";
+    ignoredAuthfail[6] = "optional pam_faillock.so authfail";
     require(rejects(ignoredAuthfail, "login", false, false, false,
                     PamFaillockStrategy::PreauthRequired),
             "an authfail control that ignores the failure must fail closed");
@@ -593,8 +653,8 @@ void testFaillock() {
     auto executedDuplicate = preauthStack();
     // Insert a second authfail; shift the unix jump so the success branch still
     // lands on the priming pam_permit.
-    executedDuplicate[4] = "[success=3 default=ignore] pam_unix.so nullok try_first_pass";
-    executedDuplicate.insert(executedDuplicate.begin() + 6,
+    executedDuplicate[5] = "[success=3 default=ignore] pam_unix.so nullok try_first_pass";
+    executedDuplicate.insert(executedDuplicate.begin() + 7,
                              "[default=die] pam_faillock.so authfail");
     require(rejectsWith(executedDuplicate, "login", "duplicated pam_faillock authfail",
                         false, false, false, PamFaillockStrategy::PreauthRequired),
@@ -607,8 +667,8 @@ void testFaillock() {
             "a nested duplicate authfail must be rejected as a duplicate");
     // A single authfail that lives only inside a substack is not admitted.
     auto withoutTopLevelAuthfail = preauthStack();
-    withoutTopLevelAuthfail.erase(withoutTopLevelAuthfail.begin() + 5);
-    withoutTopLevelAuthfail[4] =
+    withoutTopLevelAuthfail.erase(withoutTopLevelAuthfail.begin() + 6);
+    withoutTopLevelAuthfail[5] =
         "[success=1 default=ignore] pam_unix.so nullok try_first_pass";
     require(rejectsStackWith(stackWithNestedAuthfail(withoutTopLevelAuthfail), "login",
                              "nested", PamFaillockStrategy::PreauthRequired),
@@ -627,7 +687,7 @@ void testFaillock() {
     // accounting (authfailExecutions), not a structural duplicate.
     auto skippedAuthfail = preauthStack();
     require(proves(skippedAuthfail, "login"), "base preauth topology must prove");
-    skippedAuthfail[4] =
+    skippedAuthfail[5] =
         "[success=2 auth_err=1 default=ignore] pam_unix.so nullok try_first_pass";
     require(rejectsWith(skippedAuthfail, "login",
                         "wrong primary password is not accounted exactly once",
@@ -649,6 +709,7 @@ void testFaillock() {
 int main() {
     try {
         testProfiles();
+        testUnlockBridge();
         testCatalog();
         testPublication();
         testGraphProof();

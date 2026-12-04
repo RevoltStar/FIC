@@ -1,0 +1,4 @@
+6aa8d3867037af09d4439c91dcde3bba5f3bf92aa6eaf6bd52ea003fd77ce14d  /home/admsys/fic-unlock-debs/fic-cli_0.0.0~alpha_debian13_amd64.deb
+2132cca2611820bf0901580f16c6df971e4c57144c41649471035ffda2d3420c  /home/admsys/fic-unlock-debs/fic-dick_0.0.0~alpha_debian13_amd64.deb
+3f2bbcdc590a37724b547ce0c5931fa0ee9b0b33c267f43c0fa282f81890ab7d  /home/admsys/fic-unlock-debs/fic_0.0.0~alpha_debian13_amd64.deb
+libc6 (>= 2.38), libgcc-s1 (>= 3.0), libglib2.0-0t64 (>= 2.12.0), libpam0g (>= 1.4.0), libqt6core6t64 (>= 6.8.2), libssl3t64 (>= 3.0.0), libstdc++6 (>= 14), libsystemd0 (>= 240), fic-dick (= 0.0.0~alpha), libnotify-bin, util-linux, nftables, libpam-runtime, libpam-modules, libpam-pwquality, libpam-google-authenticator

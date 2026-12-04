@@ -3939,6 +3939,13 @@ if(FIC_TARGET_PLATFORM STREQUAL "debian-13")
     add_dependencies(d13_mfa_ssh_stage_tests pam_fic_ssh_stage)
     add_test(NAME d13_mfa_ssh_stage_tests
              COMMAND d13_mfa_ssh_stage_tests $<TARGET_FILE:pam_fic_ssh_stage>)
+    add_executable(d13_unlock_totp_module_tests integration/pam-mfa-d13/UnlockTotpModuleTests.cpp)
+    target_include_directories(d13_unlock_totp_module_tests PRIVATE "${FIC_ACCESS_PAM_INCLUDE_DIR}")
+    target_link_libraries(d13_unlock_totp_module_tests PRIVATE "${FIC_ACCESS_PAM_LIBRARY}" "${CMAKE_DL_LIBS}")
+    add_dependencies(d13_unlock_totp_module_tests pam_fic_unlock_totp)
+    add_test(NAME d13_unlock_totp_module_tests COMMAND d13_unlock_totp_module_tests
+        $<TARGET_FILE:pam_fic_unlock_totp>)
+    set_tests_properties(d13_unlock_totp_module_tests PROPERTIES LABELS unit)
     set_tests_properties(d13_mfa_topology_tests d13_mfa_ssh_stage_tests PROPERTIES LABELS unit)
 
 endif()

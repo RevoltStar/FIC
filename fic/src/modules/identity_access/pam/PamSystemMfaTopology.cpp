@@ -3,6 +3,7 @@
 #include "modules/identity_access/pam/PamConfiguration.h"
 #include "modules/identity_access/pam/PamEmptyPasswordLogin.h"
 #include "modules/identity_access/pam/PamTrustedFile.h"
+#include "pam-modules/UnlockTotp.h"
 
 #include <algorithm>
 #include <cctype>
@@ -21,9 +22,10 @@ constexpr char google[] = "pam_google_authenticator.so";
 constexpr char succeedIf[] = "pam_succeed_if.so";
 constexpr char localUser[] = "pam_localuser.so";
 
-constexpr char beforeSelectorControl[] = "[success=ignore auth_err=2 default=die]";
+constexpr char beforeSelectorControl[] = "[success=ignore auth_err=3 default=die]";
 constexpr char beforeGuardControl[] = "[success=ignore default=die]";
-constexpr char afterSelectorControl[] = "[success=2 auth_err=ignore default=die]";
+constexpr char afterSelectorControl[] = "[success=3 auth_err=ignore default=die]";
+constexpr char unlockControl[] = "[success=1 ignore=ignore default=die]";
 constexpr char afterFactorControl[] = "[success=ok default=die]";
 constexpr char guardLocalUserControl[] = "[success=ignore perm_denied=1 default=die]";
 constexpr char guardUnixControl[] = "[success=ok default=die]";
@@ -177,6 +179,7 @@ std::vector<ExpectedRule> mfaBeforeBlock() {
     return {
         {succeedIf, beforeSelectorControl, {"service", "in", selector, "quiet"}},
         {succeedIf, beforeGuardControl, {"user", "!~", "*/*", "quiet"}},
+        {unlock::module, unlockControl, {"forward_pass"}},
         {google, beforeGuardControl, {"user=root", secret, "noskewadj", "forward_pass"}},
     };
 }
@@ -195,6 +198,7 @@ std::vector<ExpectedRule> mfaAfterBlock() {
     return {
         {succeedIf, afterSelectorControl, {"service", "in", selector, "quiet"}},
         {succeedIf, beforeGuardControl, {"user", "!~", "*/*", "quiet"}},
+        {unlock::module, unlockControl, {}},
         {google, afterFactorControl, {"user=root", secret, "noskewadj"}},
     };
 }
@@ -247,6 +251,8 @@ const std::vector<PamSystemMfaRoute>& systemMfaRoutes() {
         {"login", PamSystemMfaInput::Interactive},
         {"lightdm", PamSystemMfaInput::Interactive},
         {"gdm-password", PamSystemMfaInput::Interactive},
+        {"kde", PamSystemMfaInput::SingleInput},
+        {"xfce4-screensaver", PamSystemMfaInput::Interactive},
         {"sddm", PamSystemMfaInput::SingleInput},
         {"xrdp-sesman", PamSystemMfaInput::SingleInput},
         {"tigervnc", PamSystemMfaInput::SingleInput},
@@ -303,6 +309,7 @@ bool buildDebian13SystemMfaProfiles(PamSystemMfaProfileContent& profiles,
             std::string(beforeSelectorControl) + " pam_succeed_if.so service in " +
                 selector + " quiet",
             std::string(beforeGuardControl) + " pam_succeed_if.so user !~ */* quiet",
+            std::string(unlockControl) + " " + unlock::module + " forward_pass",
             std::string(beforeGuardControl) +
                 " pam_google_authenticator.so user=root " + secret +
                 " noskewadj forward_pass",
@@ -322,6 +329,7 @@ bool buildDebian13SystemMfaProfiles(PamSystemMfaProfileContent& profiles,
             std::string(afterSelectorControl) + " pam_succeed_if.so service in " +
                 selector + " quiet",
             std::string(beforeGuardControl) + " pam_succeed_if.so user !~ */* quiet",
+            std::string(unlockControl) + " " + unlock::module,
             std::string(afterFactorControl) +
                 " pam_google_authenticator.so user=root " + secret + " noskewadj",
         });
@@ -390,7 +398,7 @@ bool proveSystemMfaAuthGraph(const PamEffectiveStack& stack,
         primarySource.parent_path() / "fic-empty-password";
     std::size_t unixPrimary = std::string::npos;
     std::size_t sssPrimary = std::string::npos;
-    std::size_t googleRules = 0;
+    std::size_t googleRules = 0, unlockRules = 0;
     std::size_t substacks = 0;
     for (std::size_t index = 0; index < stack.entries.size(); ++index) {
         const auto& entry = stack.entries[index];
@@ -408,6 +416,7 @@ bool proveSystemMfaAuthGraph(const PamEffectiveStack& stack,
         if (compact(rule.control).find("done") != std::string::npos)
             return fail(error, "success=done/default=done is outside the MFA contract");
         if (rule.module == google) ++googleRules;
+        if (rule.module == unlock::module) ++unlockRules;
         if (rule.module == "pam_unix.so" && rule.source == primarySource &&
             unixPrimary == std::string::npos &&
             compact(rule.control).find("default=ignore") != std::string::npos)
@@ -428,6 +437,8 @@ bool proveSystemMfaAuthGraph(const PamEffectiveStack& stack,
     }
     if (googleRules != 2)
         return fail(error, "system MFA requires exactly two Google TOTP rules");
+    if (unlockRules != 2)
+        return fail(error, "system MFA requires exactly two exclusive unlock TOTP gates");
     if (unixPrimary == std::string::npos)
         return fail(error, "system MFA requires one Unix primary");
     if (unixPrimary < beforeAt + before.size() || unixPrimary > guardAt)
@@ -457,6 +468,9 @@ bool proveSystemMfaAuthGraph(const PamEffectiveStack& stack,
             return fail(error, "unsupported pam_faillock topology: " + detection);
     }
     if (strategy) {
+        if (unlock::controlsService(service) &&
+            *strategy == fic::platform::PamFaillockStrategy::Authsucc)
+            return fail(error, "unlock MFA requires preauth faillock, not authsucc");
         if (*strategy == fic::platform::PamFaillockStrategy::Authsucc) {
             if (faillockCounts.authsucc != 1 || faillockCounts.authfail != 1 ||
                 faillockCounts.preauth != 0)
@@ -745,6 +759,28 @@ bool verifySystemMfaPackageProfiles(const std::string& profileDirectory,
            provePackageProfile(profileRoot / systemMfaAfterProfile, profiles.after, error);
 }
 
+bool verifySystemMfaUnlockResources(const fic::platform::PlatformProfile& platform,
+                                    std::string& error) {
+    for (const auto* module : {unlock::module, systemMfaGoogleModule}) {
+        bool found = false;
+        for (const auto& directory : platform.pam.moduleDirectories) {
+            std::error_code ec;
+            const auto real = fs::canonical(directory, ec);
+            if (ec) continue;
+            const auto path = real / module;
+            if (!fs::exists(path, ec) && !ec) continue;
+            if (!unlock::trustedObject(path, 0, error)) return false;
+            found = true;
+            break;
+        }
+        if (!found) return fail(error, std::string("missing or untrusted MFA module: ") + module);
+    }
+    PamConfiguration configuration(platform.pam);
+    if (configuration.serviceExists("kde") || configuration.serviceExists("xfce4-screensaver"))
+        return unlock::proveHelper(error);
+    return true;
+}
+
 bool verifyDebian13SystemMfa(const fic::platform::PlatformProfile& platform,
                              const std::string& profileDirectory,
                              std::string& error) {
@@ -759,6 +795,7 @@ bool verifyDebian13SystemMfa(const fic::platform::PlatformProfile& platform,
     if (platform.id != "debian-13" || platform.pam.configDirectories.empty())
         return fail(error, "system MFA is only admitted on Debian 13");
     if (!verifySystemMfaPackageProfiles(profileDirectory, error)) return false;
+    if (!verifySystemMfaUnlockResources(platform, error)) return false;
     std::map<std::string, unsigned> selection;
     if (!readSelectionCounts(stateDirectory, selection, error)) return false;
     for (const auto* profile : {systemMfaBeforeProfile, systemMfaGuardProfile,
@@ -812,6 +849,10 @@ bool verifyDebian13SystemMfa(const fic::platform::PlatformProfile& platform,
                 return fail(error,
                             "unsupported pam_faillock topology for " + service + ": " + error);
         }
+        // KDE never calls account; XFCE ignores its verdict. Their lockout
+        // protection is the proven preauth auth graph above, with no promise
+        // that an ignored/missing account phase resets the tally.
+        if (unlock::controlsService(service)) continue;
         PamEffectiveStack account;
         if (!configuration.buildEffectiveStack(service, PamManagementGroup::Account, account,
                                                error))

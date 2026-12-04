@@ -390,6 +390,8 @@ bool applySystemMfa(const fic::platform::PlatformProfile& platform,
 
     if (!verifySystemMfaPackageProfiles(profiles, error))
         return fail(error, "preflight: " + error);
+    if (!verifySystemMfaUnlockResources(platform, error))
+        return fail(error, "preflight: " + error);
     if (sssd && !verifySystemMfaSssdProfile(profiles, state, false, error))
         return fail(error, "preflight: " + error);
     if (!proveDebian13MfaPrerequisites(platform, sssd, error))

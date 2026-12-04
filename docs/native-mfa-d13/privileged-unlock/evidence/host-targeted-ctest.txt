@@ -1,0 +1,33 @@
+Test project /home/admsys/FIC_GIT/FIC/build-check
+      Start   9: path_layout_static_checks
+ 1/12 Test   #9: path_layout_static_checks .........   Passed    4.69 sec
+      Start  10: ssh_policy_static_checks
+ 2/12 Test  #10: ssh_policy_static_checks ..........   Passed    0.15 sec
+      Start  11: platform_profile_static_checks
+ 3/12 Test  #11: platform_profile_static_checks ....   Passed    0.43 sec
+      Start  12: pam_packaging_static_checks
+ 4/12 Test  #12: pam_packaging_static_checks .......   Passed    0.13 sec
+      Start 121: rollback_executor_tests
+ 5/12 Test #121: rollback_executor_tests ...........   Passed    1.47 sec
+      Start 146: pam_control_flow_analyzer_tests
+ 6/12 Test #146: pam_control_flow_analyzer_tests ...   Passed    1.08 sec
+      Start 147: pam_system_mfa_topology_tests
+ 7/12 Test #147: pam_system_mfa_topology_tests .....   Passed    0.10 sec
+      Start 174: ssh_mfa_dependency_tests
+ 8/12 Test #174: ssh_mfa_dependency_tests ..........   Passed    0.09 sec
+      Start 246: d13_mfa_topology_tests
+ 9/12 Test #246: d13_mfa_topology_tests ............   Passed    0.10 sec
+      Start 247: d13_mfa_ssh_stage_tests
+10/12 Test #247: d13_mfa_ssh_stage_tests ...........   Passed    0.03 sec
+      Start 248: d13_unlock_totp_module_tests
+11/12 Test #248: d13_unlock_totp_module_tests ......   Passed    0.05 sec
+      Start 249: pam_mfa_coordinator_tests
+12/12 Test #249: pam_mfa_coordinator_tests .........   Passed    0.02 sec
+
+100% tests passed, 0 tests failed out of 12
+
+Label Time Summary:
+static    =   5.39 sec*proc (4 tests)
+unit      =   2.92 sec*proc (7 tests)
+
+Total Test time (real) =   8.38 sec

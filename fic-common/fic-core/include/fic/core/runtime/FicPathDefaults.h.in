@@ -4,6 +4,7 @@
 namespace fic::core::path_defaults {
 
 inline constexpr const char* PRIVATE_BINDIR = "@FIC_PRIVATE_BINDIR@";
+inline constexpr const char* UNLOCK_TOTP_BINDIR = "@FIC_UNLOCK_TOTP_BINDIR@";
 inline constexpr const char* CONFIG_DIR = "@FIC_CONFIG_DIR@";
 inline constexpr const char* LANGUAGE_DIR = "@FIC_LANGUAGE_DIR@";
 inline constexpr const char* LOG_DIR = "@FIC_LOG_DIR@";
@@ -13,6 +14,7 @@ inline constexpr const char* SHARE_DIR = "@FIC_SHARE_DIR@";
 inline constexpr const char* DEFAULT_CONFIG_DIR = "@FIC_DEFAULT_CONFIG_DIR@";
 inline constexpr const char* IMAGE_DIR = "@FIC_IMAGE_DIR@";
 inline constexpr const char* RUNTIME_DIR = "@FIC_RUNTIME_DIR@";
+inline constexpr const char* UNLOCK_TOTP_RUNTIME_DIR = "@FIC_UNLOCK_TOTP_RUNTIME_DIR@";
 inline constexpr const char* LOCK_STATUS_FILE = "@FIC_LOCK_STATUS_FILE@";
 inline constexpr const char* COMMAND_HASH_FILE = "@FIC_COMMAND_HASH_FILE@";
 inline constexpr const char* DEVICE_DB_FILE = "@FIC_DEVICE_DB_FILE@";

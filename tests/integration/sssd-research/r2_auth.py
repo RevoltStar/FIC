@@ -1,6 +1,6 @@
 """Real local LDAP + native pam_sss; fixture credentials only, TLS on loopback."""
 from common import *
-import sys,shutil,re,secrets
+import sys,shutil,re,secrets,resource
 report.update(stage='R2_AUTH',platform=sys.argv[1],scope='one synthetic LDAP password user; not AD/IPA/smartcard/passkey')
 mfa_only=sys.argv[2:] == ['--mfa-only']
 fixture=Path('/run/sssd-ldap');fixture.mkdir();(fixture/'db').mkdir()
@@ -12,7 +12,10 @@ modules=list(Path('/usr/lib/ldap').glob('back_mdb.so'))
 if modules:conf+=f'moduleload {modules[0]}\n'
 conf+=f'pidfile {fixture}/slapd.pid\nargsfile {fixture}/slapd.args\nTLSCertificateFile {cert}\nTLSCertificateKeyFile {key}\nTLSCACertificateFile {cert}\ndatabase mdb\nmaxsize 10485760\nsuffix dc=example,dc=test\nrootdn cn=admin,dc=example,dc=test\nrootpw Research-admin-only\ndirectory {fixture}/db\naccess to attrs=userPassword by self write by anonymous auth by * none\naccess to * by * read\n'
 write(fixture/'slapd.conf',conf)
-ldaplog=(OUT/'slapd.log').open('w');ldap=subprocess.Popen(['/usr/sbin/slapd','-d','0','-f',str(fixture/'slapd.conf'),'-h','ldap://127.0.0.1:1389'],stdout=ldaplog,stderr=ldaplog)
+# This single-threaded fixture must not inherit Docker's billion-FD limit:
+# slapd sizes its connection table from it, exhausting a small native-test VM.
+ldaplog=(OUT/'slapd.log').open('w');ldap=subprocess.Popen(['/usr/sbin/slapd','-d','0','-f',str(fixture/'slapd.conf'),'-h','ldap://127.0.0.1:1389'],stdout=ldaplog,stderr=ldaplog,
+ preexec_fn=lambda:resource.setrlimit(resource.RLIMIT_NOFILE,(1024,1024)))
 try:
  deadline=time.monotonic()+10
  while time.monotonic()<deadline and ldap.poll() is None:

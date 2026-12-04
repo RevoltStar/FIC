@@ -105,6 +105,8 @@ bool proveSystemMfaAuthGraph(const PamEffectiveStack& stack,
 // Read-only proof of the package payload only (no selection state).
 bool verifySystemMfaPackageProfiles(const std::string& profileDirectory,
                                     std::string& error);
+bool verifySystemMfaUnlockResources(const fic::platform::PlatformProfile&,
+                                    std::string& error);
 
 // Full installed-state verification (package profiles, selection, SSSD
 // derivative, prerequisites, effective graph and joint faillock invariants).

@@ -16,6 +16,11 @@ out="$repo/build-package-lifecycle/native-$(basename "$image")-$(date -u +%Y%m%d
 mkdir -p "$out"
 echo "Native evidence: $out"
 finish() {
+    local status=$?
+    if [[ $status != 0 ]]; then
+        docker exec "$name" journalctl -b --no-pager -u fic.service \
+            -u fic-device.service -u systemd-udevd.service >"$out/service-failure.log" 2>&1 || true
+    fi
     docker cp "$name:/var/tmp/fic-package-results/." "$out/" >/dev/null 2>&1 || true
     docker rm -f "$name" >/dev/null 2>&1 || true
 }
