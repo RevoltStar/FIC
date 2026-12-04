@@ -3294,6 +3294,21 @@ void testSystemOnlyFaillockCompatibility() {
             "released MFA continued pinning faillock");
 }
 
+// Only the target record's update timestamp is mutable audit metadata. Keep
+// every other record/document field in the semantic equality assertion.
+nlohmann::json withoutRecordUpdate(const std::string& document, MutationId id) {
+    auto parsed = nlohmann::json::parse(document);
+    bool found = false;
+    for (auto& record : parsed["records"]) {
+        if (record.at("id").get<MutationId>() == id) {
+            require(record.erase("updated_at_epoch") == 1, "missing update timestamp");
+            found = true;
+        }
+    }
+    require(found, "timestamp comparison target is missing");
+    return parsed;
+}
+
 void testSshMfaPublicationAndReleaseOrder() {
     for (const bool uninstall : {false,true}) {
     TempFile file;
@@ -3371,6 +3386,13 @@ void testSshMfaPublicationAndReleaseOrder() {
             !checkMfaFaillockCompatibility(journal,PamFaillockStrategy::Authsucc,error) &&
             !checkMfaFaillockCompatibility(journal,PamFaillockStrategy::PreauthRequisite,error),
             "active private SSH owner did not pin faillock contract");
+    // Control timestamps through the persisted fixture and reload, without
+    // sleeps, wall-clock changes or a production clock seam.
+    auto timestamped = nlohmann::json::parse(file.read());
+    timestamped["records"][0]["created_at_epoch"] = 1;
+    timestamped["records"][0]["updated_at_epoch"] = 1;
+    file.write(timestamped.dump());
+    require(journal.initializeOrLoad(error), error);
     const auto applied = file.read();
     auto modified = nlohmann::json::parse(applied);
     modified["records"] = nlohmann::json::array();
@@ -3380,13 +3402,81 @@ void testSshMfaPublicationAndReleaseOrder() {
     require(!journal.proveCurrentSshMfaAuthority(error), "running daemon accepted corrupt ownership journal");
     file.write(applied);
     const auto predecessor = journal.records().front();
+    require(!journal.abortSshMfaReleaseNoEffect(predecessor, error) && file.read() == applied,
+            "Applied ownership cannot abort without a pending release");
+    for (const std::int64_t updated : {1, 2}) {
+        require(journal.beginSshMfaRelease(id, sha(installed.content), sha(released.content), error), error);
+        auto pendingDocument = nlohmann::json::parse(file.read());
+        pendingDocument["records"][0]["updated_at_epoch"] = updated;
+        file.write(pendingDocument.dump());
+        require(journal.initializeOrLoad(error), error);
+        const auto pendingRelease = file.read();
+        require(journal.records().front().updatedAtEpoch == updated, "controlled release timestamp lost");
+
+        for (const auto* difference : {"id", "module", "submodule", "policy", "resource", "backend",
+                                      "auth-slot-inode", "service-inode", "faillock", "created-at",
+                                      "status", "phase", "error"}) {
+            auto foreign = predecessor;
+            auto& payload = std::get<UndoReleaseSshMfa>(foreign.undo.payload);
+            const std::string field = difference;
+            if (field == "id") ++foreign.id;
+            else if (field == "module") foreign.policy.moduleName = "OTHER";
+            else if (field == "submodule") foreign.policy.submoduleName = "Other";
+            else if (field == "policy") foreign.policy.policyName = "other";
+            else if (field == "resource") foreign.resource += "/other";
+            else if (field == "backend") foreign.undo.backend = MutationBackend::Sysctl;
+            else if (field == "auth-slot-inode") ++payload.authSlot.receipt->inode;
+            else if (field == "service-inode") ++payload.service.receipt->inode;
+            else if (field == "faillock") payload.faillock = "preauth_requisite";
+            else if (field == "created-at") ++foreign.createdAtEpoch;
+            else if (field == "status") foreign.status = MutationStatus::Prepared;
+            else if (field == "phase") payload.phase = SshMfaPhase::PreparingRelease;
+            else foreign.error = "unproven effect";
+            require(!journal.abortSshMfaReleaseNoEffect(foreign, error) && file.read() == pendingRelease,
+                    "foreign predecessor changed ownership: " + field);
+        }
+        if (updated == 2) {
+            breakPersist(file);
+            require(!journal.abortSshMfaReleaseNoEffect(predecessor, error),
+                    "abort reported success despite pre-install persist failure");
+            restorePersist(file);
+            require(file.read() == pendingRelease && journal.usable() &&
+                    std::get<UndoReleaseSshMfa>(journal.records().front().undo.payload).phase == SshMfaPhase::PreparingRelease,
+                    "pre-install failure lost the pending ownership");
+        }
+        require(journal.abortSshMfaReleaseNoEffect(predecessor, error),
+                "no-effect abort with controlled updated_at_epoch=" + std::to_string(updated) + ": " + error);
+        require(withoutRecordUpdate(file.read(), id) == withoutRecordUpdate(applied, id),
+                "abort changed fields other than the update timestamp");
+        MutationJournal restored(file.path);
+        require(restored.initializeOrLoad(error) && restored.proveCurrentSshMfaAuthority(error), error);
+        require(restored.records().front().isActive() &&
+                std::get<UndoReleaseSshMfa>(restored.records().front().undo.payload).phase == SshMfaPhase::Applied,
+                "reloaded abort must retain Applied ownership");
+        require(withoutRecordUpdate(file.read(), id) == withoutRecordUpdate(applied, id),
+                "reload changed the restored ownership");
+    }
+    // A post-rename failure keeps the installed Applied record, but poisons
+    // operational authority until an explicit durability-proven reload.
     require(journal.beginSshMfaRelease(id, sha(installed.content), sha(released.content), error), error);
-    require(journal.abortSshMfaReleaseNoEffect(predecessor, error) && file.read() == applied, error);
+    {
+        JournalFsyncFailure failure(file, 1000);
+        require(!journal.abortSshMfaReleaseNoEffect(predecessor, error) && !journal.usable(),
+                "unproven abort durability must poison the journal");
+        require(withoutRecordUpdate(file.read(), id) == withoutRecordUpdate(applied, id),
+                "post-rename failure lost installed Applied ownership");
+        require(!journal.beginSshMfaRelease(id, sha(installed.content), sha(released.content), error),
+                "indeterminate journal admitted a new release");
+    }
+    require(journal.initializeOrLoad(error) && journal.proveCurrentSshMfaAuthority(error), error);
+    // The original normal release/uninstall flow must still work after abort.
     require(journal.beginSshMfaRelease(id, sha(installed.content), sha(released.content), error), error);
     require(!journal.finishSshMfaRelease(id, error) && !journal.acknowledgeSshMfaDisable(id, error) &&
             !journal.commitSshMfaUninstallRelease(id, error), "PAM released before SSH detachment");
     require(journal.noteSshMfaPublication(id, released, true, error), error);
-    require(!journal.abortSshMfaReleaseNoEffect(predecessor, error), "published release was discarded");
+    const auto publishedRelease = file.read();
+    require(!journal.abortSshMfaReleaseNoEffect(predecessor, error) && file.read() == publishedRelease,
+            "published release ownership was changed or discarded");
     require(!journal.noteSshMfaRuntimeReleased(id, facts, error), "accepted MFA runtime as released");
     facts.erase("mfa_reference");
     require(journal.noteSshMfaRuntimeReleased(id, facts, error), error);

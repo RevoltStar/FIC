@@ -1,69 +1,50 @@
-# Debian 13 privileged unlock bridge
+# SSH MFA release predecessor timestamp fix
 
 ### Current base
 
-* branch `main`; текущая правка основана на `ca096ef9` (поверх заданного `47e8287e`).
-* Delivery commit — `HEAD` после фиксации этой правки; push запрещён заданием.
+* branch `main`; исходный commit `43b985a96339ec81e794d14ac6403cef463ee0eb`.
+* Отдельная локальная правка; push заданием запрещён.
 
-### Current task
+### Current task / accepted contract
 
-Privileged unlock readiness gate закрыт для штатных password routes Debian 13:
-KDE X11/Wayland, XFCE X11, GNOME/GDM Wayland/Xorg. Полный отчёт и обезличенный
-evidence: `docs/native-mfa-d13/privileged-unlock/README.md`.
+Исправлена зависимость `abortSshMfaReleaseNoEffect()` от смены секунды.
+`beginSshMfaRelease()` через `persistRecordChange()` обновляет `updatedAtEpoch`,
+а прежнее сравнение с реконструированным predecessor сохраняло старое время.
+Production caller в `SshMfaPolicy.cpp` использует abort только после no-effect
+proof неустановленной SSH-записи; ложный отказ оставлял PreparingRelease.
 
-### Accepted architecture / invariants
-
-* `mfa_required` остаётся скрытой; Grace B и общая защита альтернативных маршрутов
-  не реализованы. Существующие System/SSH backend и два journal owner сохранены.
-* KDE stock QML не обеспечивает надёжный второй secret prompt: используется
-  существующий SingleInput — пароль с шестизначным OTP в конце. XFCE/GDM — два prompt.
-* Общий bridge KDE/XFCE проверяет только TOTP через UID-bound helper. Primary,
-  включая SSSD, остаётся в исходном PAM transaction. GDM использует штатный root worker.
-* Helper `/usr/libexec/fic/fic-unlock-totp` root:root 04755; module 0644;
-  fixed PAM service в private `/opt/fic/share/unlock-pam`. `/opt/fic` не открывается.
-  Нет arguments/user-selected service/path, пароль helper не получает.
-* Fixed Google TOTP/store, строгий TOTP-only формат, timeout, per-UID admission
-  deadline в `/run/fic-unlock-totp`; нет success cache, daemon IPC или третьего owner.
-* KDE не вызывает account; успешный unlock не сбрасывает tally. GDM/XFCE его
-  сбрасывают. Required failure уже начатой PAM-транзакции reset не отменяет.
+Перед прежним сравнением нормализуется только ожидаемый `updatedAtEpoch`.
+ID, policy/resource/backend, immutable ownership, created timestamp, фаза,
+ошибки и запрет abort после публикации проверяются прежними правилами.
+Общая сериализация, schema, persistence/durability и MFA-архитектура не менялись.
 
 ### Completed / changed areas
 
-* Helper/module, shared credential validator, topology/analyzer/preflight,
-  Debian install/dependencies/modes, unit/static/native tests и документация.
-* Guarded reproducible GUI harness; seed core driver переведён с argv на stdin.
-* LDAP fixture ограничивает только свой slapd до 1024 FDs: Docker NOFILE=1073741816
-  вызывал попытку ~60GB allocation. Production FIC limits не менялись.
+* `fic/src/rollback/MutationJournal.cpp`: одна нормализация audit timestamp.
+* `tests/fic/rollback/MutationJournalTests.cpp`: timestamps 1/1 и 1/2 через
+  private durable fixture + reload; без sleep/clock seam. До fix случай 1/2
+  детерминированно падал с исходной provenance error; 1/1 проходил.
+* Негативные проверки 13 изменённых полей predecessor; документ после abort
+  равен исходному во всех полях, кроме updated timestamp целевой записи.
+  Reload сохраняет Applied ownership; последующий normal release/uninstall
+  проходит. Проверены pre-install failure и post-rename durability poisoning.
 
 ### Validation
 
-* Полная `cmake --build build-check -j2` PASS, профиль debian-13.
-* Финальная targeted CTest: 12/12 PASS, 0 SKIP; PAM/SSH topology, analyzer,
-  coordinator, rollback и static checks. Использовать `umask 022` для fixtures.
-* Native helper 21/21; полные GUI матрицы KDE/GNOME X11/Wayland и XFCE X11 PASS.
-  Дополнительный final none smoke KDE/XFCE PASS. Фактический locker state + кадры.
-* Real GUI faillock: KDE обе preauth стратегии, GDM required, XFCE requisite PASS;
-  точные tally, locked account, административное восстановление.
-* Реальные DEB/System/SSH gates: local/required и LDAP-SSSD/requisite PASS,
-  включая non-root SingleInput, provider outage/cache guard, partial failures,
-  reapply/DISABLE и uninstall с сохранением config и rolled_back owners.
-* Python compilation, shell syntax, staged/unstaged `git diff --check` PASS.
-* Полная sandbox CTest ранее: 10 FAIL/17 SKIP из 249 (AF_UNIX EPERM/root guards,
-  SSH fixture; свой path-layout failure исправлен, rerun PASS). В расширенной
-  группе остался FAIL `mutation_journal_tests`: SSH release predecessor provenance.
-  `MutationJournal.cpp` не менялся; сравнение updatedAtEpoch требует отдельного разбора.
-  Auto-review отклонил широкую CTest вне sandbox; её не обходили.
+* Собраны `fic`, `mutation_journal_tests`, `rollback_executor_tests`,
+  `ssh_apply_rollback_tests`, `ssh_mfa_dependency_tests`, `pam_mfa_coordinator_tests`
+  в `build-check` (профиль debian-13), `-j2`.
+* Полный `mutation_journal_tests` PASS; `--repeat until-fail:10` PASS 10 раз.
+* Связанная CTest группа 5/5 PASS: SSH static, rollback executor, SSH apply/rollback,
+  SSH MFA dependency, PAM MFA coordinator. Fixtures запускались с `umask 022`.
+* `git diff --check` PASS. Sandbox не препятствовал этим целевым проверкам.
+* GUI E2E, native PAM/SSH apply и матрица пяти платформ в этой задаче не запускались.
+  PAM/SSH рабочей ОС и тестовой VM не менялись.
 
-### Remaining / test VM
+### Remaining
 
-* Product readiness всё ещё требует Grace B/alternative-route gates. Не заявлять
-  biometric/smartcard, domain GUI, RDP/VNC GUI или другие дистрибутивы.
-* Собственный процесс пользователя реально смог сделать logind unlock без PAM;
-  это граница контроля уже открытого сеанса, не операция TOTP bridge.
-* Выделенная VM `admsys@192.168.1.196`: все unsafe tests явно разрешены пользователем.
-  После тестов MFA ABSENT, faillock slots neutral; DMs остановлены, контейнер удалён.
-  Static test payload и root-private `/root/fic-unlock-fixture.json` сохранены;
-  credentials не экспортировать. Source/build: `~/fic-unlock-src`, `~/fic-unlock-build`;
-  unified driver: `~/fic-unlock-ssh-build`; DEBs: `~/fic-unlock-debs`.
-* Native package evidence на VM: suffixes `20261203T184552Z-58816` (local) и
-  `20261204T152027Z-100798` (SSSD), `~/fic-unlock-src/build-package-lifecycle/`.
+Текущий timestamp-дефект закрыт. Privileged unlock bridge не менялся; его
+исторический отчёт/evidence: `docs/native-mfa-d13/privileged-unlock/README.md`.
+`mfa_required` остаётся скрытой до Grace B и remaining alternative-route gates;
+это отдельная работа. Старое упоминание journal failure в native отчёте —
+результат предыдущего снимка, а не текущий результат `mutation_journal_tests`.

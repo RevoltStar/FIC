@@ -5159,6 +5159,8 @@ bool MutationJournal::abortSshMfaReleaseNoEffect(const MutationRecord& applied, 
     transition.sshPublication.reset();
     transition.runtimeFacts.clear();
     expected.status = MutationStatus::Prepared;
+    // beginSshMfaRelease persists a new audit timestamp, not new ownership.
+    expected.updatedAtEpoch = record->updatedAtEpoch;
     if (serializeRecord(expected) != serializeRecord(*record)) {
         error = "SSH MFA release predecessor differs from journal provenance";
         return false;
