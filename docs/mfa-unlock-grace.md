@@ -334,6 +334,15 @@ incarnation + UID + generation) при этом остаётся валидны�
 `graph` — fingerprint ожидаемых профилей, а не полное доказательство
 production topology: approved graph proof относится к G2-C (см. ниже).
 
+### Runtime store directory (packaging)
+
+`/run/fic-mfa-grace` создаётся package-механизмом, а не кодом daemon'а:
+отдельный tmpfiles fragment `fic/src/resources/tmpfiles/fic-mfa-grace.conf.in`
+(`d @FIC_MFA_GRACE_RUNTIME_DIR@ 0700 root root -`), который ставится рядом с
+`fic.conf` и активируется в `postinst`/`post` (`systemd-tmpfiles --create`).
+Существующий `fic.conf` (0755 root:root) не меняется: store требует
+собственный каталог 0700 root:root, а static check фиксирует оба контракта.
+
 ### Approved graph proof (G2-C)
 
 `PamMfaAuthGraph.{h,cpp}` связывает applied state с **фактическими** auth

@@ -89,6 +89,16 @@ if tmpfiles_config != "d @FIC_RUNTIME_DIR@ 0755 root root -":
         "fic tmpfiles config must keep the runtime directory root:root 0755"
     )
 
+# The MFA unlock grace store is a separate runtime directory with its own
+# private metadata: it must never be merged into the general fic runtime dir.
+grace_tmpfiles = (root / "fic/src/resources/tmpfiles/fic-mfa-grace.conf.in").read_text(
+    encoding="utf-8"
+).strip()
+if grace_tmpfiles != "d @FIC_MFA_GRACE_RUNTIME_DIR@ 0700 root root -":
+    errors.append(
+        "fic MFA grace tmpfiles fragment must keep the private 0700 root:root directory"
+    )
+
 admin_socket = (root / "fic-common/fic-ipc/src/FicAdminSocket.cpp").read_text(
     encoding="utf-8"
 )

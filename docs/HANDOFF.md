@@ -5,7 +5,7 @@
 * branch: `main`
 * base commit: `8939c417c4cbeadc6d9747c868635909c744f69f`
 * local commits (не push): `2a740142` G2-A, `98a8bb82` G2-B,
-  G2-C.1 — см. раздел Completed
+  `bb3e021a` G2-C.1, G2-E.1 — см. раздел Completed
 
 ## Current task
 
@@ -61,6 +61,10 @@ G2-E интеграция/packaging/native smoke.
   applied state вместо fingerprint'а шаблона, проверка digest в helper до
   любого Grace-решения.
 
+* G2-E.1: packaging runtime-каталога grace store — отдельный tmpfiles fragment
+  `fic-mfa-grace.conf.in` (0700 root:root), install rule, `systemd-tmpfiles
+  --create` в deb postinst и rpm post, static check на оба tmpfiles-контракта.
+
 ## Changed areas
 
 * `fic/src/modules/identity_access/pam/PamMfaActivationState.{h,cpp}`
@@ -92,6 +96,9 @@ G2-E интеграция/packaging/native smoke.
 * `unlock_bridge_tests` (G2-C.1) — PASS, включая: изменённый `common-auth` и
   отсутствующий профиль переводят решение в FullMfa (`AppliedStateUnproven`).
 * Полная сборка + CTest после G2-C.1 — 254/255 (тот же baseline).
+* G2-E.1: `ctest -R 'static|packaging|lifecycle'` — PASS (22 static-теста,
+  включая новый tmpfiles-контракт); generated fragment содержит
+  `d /run/fic-mfa-grace 0700 root root -`.
 * `git diff --check` — PASS.
 
 ## Remaining
@@ -104,9 +111,11 @@ G2-E интеграция/packaging/native smoke.
   Без G2-C duplex-путь остаётся внутренним (production adapter работает как
   раньше), поэтому native-поведение KDE/XFCE не изменилось.
 * G2-D: initial login session hook, GDM reauthentication adapter.
-* G2-E: внутреннее значение политики, packaging (`/run/fic-mfa-grace`,
-  отдельный tmpfiles fragment — `tests/common/static_checks.py` фиксирует
-  содержимое `fic.conf.in`), полная сборка/CTest, Debian 12 / Ubuntu / ALT.
+* G2-E: внутреннее значение политики (`grace` пока публикуется как 0/последнее
+  применённое), cross-distro сборки (Debian 12 / Ubuntu 24.04+26.04 / ALT p11),
+  реальные DEB/RPM E2E пакетов.
+* G2-D: initial login session hook и GDM reauthentication adapter — не начаты;
+  требуют private envelopes (G2-C.2) и root adapter с `pam_set_data` receipt.
 * Native smoke: ВМ (последний адрес `192.168.1.195`) недоступна — SSH host key
   не совпадает с `~/.ssh/known_hosts`, идентичность не подтверждена
   out-of-band. Подключение не выполнялось. Статус: NOT_TESTED.

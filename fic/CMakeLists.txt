@@ -205,7 +205,8 @@ foreach(template
         service/fic-notify.service
         service/fic_get_device_udev_info.service
         service/fic-udevadm-trigger
-        tmpfiles/fic.conf)
+        tmpfiles/fic.conf
+        tmpfiles/fic-mfa-grace.conf)
     get_filename_component(template_dir "${template}" DIRECTORY)
     file(MAKE_DIRECTORY "${FIC_GENERATED_SCRIPTS_DIR}/${template_dir}")
     configure_file(
@@ -262,6 +263,7 @@ install(FILES
         "${FIC_GENERATED_SCRIPTS_DIR}/service/fic_get_device_udev_info.service"
         DESTINATION "${FIC_SYSTEMD_UNIT_DIR}" COMPONENT fic)
 install(FILES "${FIC_GENERATED_SCRIPTS_DIR}/tmpfiles/fic.conf"
+        "${FIC_GENERATED_SCRIPTS_DIR}/tmpfiles/fic-mfa-grace.conf"
         DESTINATION "${FIC_TMPFILES_DIR}" COMPONENT fic)
 install(FILES src/resources/db/PCI_CLASS_ru.txt src/resources/db/USB_CLASS_ru.txt
         DESTINATION "${FIC_DATA_DIR}" COMPONENT fic)
