@@ -50,6 +50,11 @@ std::optional<std::int64_t> parseUnlockGracePeriod(std::string_view value) {
         negative = true;
         offset = 1;
         if (value.size() == 1) return std::nullopt;
+        // "-01" is not the canonical spelling of -1.
+        if (value[1] == '0') return std::nullopt;
+    } else if (value.size() > 1 && value.front() == '0') {
+        // "00"/"01"/"007" are not canonical.
+        return std::nullopt;
     }
     std::int64_t parsed = 0;
     for (; offset < value.size(); ++offset) {
@@ -58,11 +63,9 @@ std::optional<std::int64_t> parseUnlockGracePeriod(std::string_view value) {
         parsed = parsed * 10 + (digit - '0');
     }
     if (negative) {
-        // Only -1 is inside the range. "-0"/"-12" are not accepted as aliases
-        // of 0/12 because the policy encoder never emits them.
+        // Only -1 is inside the range.
         return parsed == 1 ? std::optional<std::int64_t>{-1} : std::nullopt;
     }
-    if (value.size() > 1 && value.front() == '0') return std::nullopt;
     if (parsed < unlockGraceDisabledMinutes || parsed > unlockGraceMaxMinutes)
         return std::nullopt;
     return parsed;
@@ -90,8 +93,17 @@ std::optional<std::uint64_t> boottimeNanoseconds(std::string& error) {
         error = "CLOCK_BOOTTIME returned an invalid nanosecond field";
         return std::nullopt;
     }
+    const auto wholeSeconds = seconds * nanosecondsPerSecond;
+    // The multiplication bound above leaves room for the sub-second part only
+    // up to `max - product`; beyond that the sum would wrap. Unreachable for a
+    // real uptime, but the arithmetic is closed instead of silently wrapping.
+    if (wholeSeconds >
+        std::numeric_limits<std::uint64_t>::max() - nanoseconds) {
+        error = "CLOCK_BOOTTIME instant does not fit into nanoseconds";
+        return std::nullopt;
+    }
     error.clear();
-    return seconds * nanosecondsPerSecond + nanoseconds;
+    return wholeSeconds + nanoseconds;
 }
 
 UnlockAuthenticationDecision decideUnlockAuthentication(

@@ -48,8 +48,12 @@ login всегда требует MFA, если общая MFA включена;
 * `fic/core/fs/RootControlledDirectory.h` (физически доверенный путь);
 * `fic/core/runtime/FicPathDefaults.h` (`MFA_GRACE_RUNTIME_DIR`, добавлен в
   `cmake/FicInstallLayout.cmake` как `/run/fic-mfa-grace`);
-* семантика session incarnation из logind (`sd_session_get_start_time`,
-  `TimestampMonotonic`), как её уже использует `SystemLogindClient`.
+* семантика session incarnation из logind: свойство `TimestampMonotonic`
+  (`CLOCK_MONOTONIC`, микросекунды) объекта
+  `org.freedesktop.login1.Session`, читаемое по D-Bus (`Manager.GetSession` +
+  property) — те же вызовы, что делает `SystemLogindClient`. Через sd-login это
+  значение недоступно: `sd_session_get_start_time()` появился только в systemd
+  254 и возвращает **CLOCK_REALTIME**, поэтому как incarnation не используется.
 
 Собственный filesystem framework, СУБД, daemon, IPC server, новый journal owner
 и отдельный time daemon не вводились.
@@ -85,17 +89,27 @@ full=<десятичные наносекунды CLOCK_BOOTTIME последн�
 
 ### Что гарантирует хранилище
 
-* каждое чтение доказывает физический путь, родительский каталог (owner/mode из
-  `UnlockGraceStorePaths::production()`), single-link, размер и стабильность
-  содержимого через один дескриптор; всё недоказанное — `Absent`/`Corrupt`/
-  `Unreadable`;
+* **контракт каталога** доказывается до чтения записи, до создания lock-файла и
+  до публикации: физически доверенный путь (`openRootControlledDirectory`) плюс
+  точные owner/group/mode каталога из `UnlockGraceStorePaths::production()`
+  (0700 root:root). Каталог, не прошедший проверку, недоверен: чтение даёт
+  `Unreadable`, запись — `Failed`, поэтому успешная запись не может быть
+  опровергнута следующим чтением;
+* каждое чтение доказывает родительский каталог, single-link, размер и
+  стабильность содержимого через один дескриптор; всё недоказанное —
+  `Absent`/`Corrupt`/`Unreadable`;
 * чтение сравнивает boot id, uid, session id, incarnation и activation
   generation — запись нельзя применить к другой identity;
 * запись атомарна (temp + rename + directory fsync) и публикует 0600 root-private
   метаданные;
-* чтение/запись/удаление сериализованы exclusive lock внутри каталога, поэтому
+* **запись и удаление** сериализованы exclusive lock внутри проверенного каталога
+  (сам lock-файл — 0600, single-link, root-private regular file), поэтому
   параллельные завершения не откатывают timestamp, а результат старой
-  generation не перезаписывает новую.
+  generation не перезаписывает новую;
+* **чтение намеренно без блокировки**: публикация — это `rename(2)`, читатель
+  видит либо старый, либо новый inode, а secure-read цепочка отвергает тело,
+  изменившееся под ним. Блокировка на каждом чтении добавила бы только
+  contention на пути unlock.
 
 ### Что обязан обеспечить вызывающий
 
@@ -112,10 +126,17 @@ full=<десятичные наносекунды CLOCK_BOOTTIME последн�
 | Статус | Значение |
 |---|---|
 | `UnlockGraceReadStatus::Valid` | доказанная запись этой identity и generation |
-| `Absent` | объекта нет или каталог хранилища отсутствует — доверия нет |
-| `Corrupt` | тело/схема/поле недопустимы |
+| `Absent` | объекта нет (или каталог хранилища отсутствует) — доверия нет |
+| `Corrupt` | присутствующий объект с недопустимым телом/схемой/полем |
 | `Mismatch` | корректная запись другой boot/uid/session/incarnation/generation |
-| `Unreadable` | доверие установить нельзя (I/O, недоверенный путь или метаданные) |
+| `Unreadable` | доверие установить нельзя: ошибка I/O, недоверенный каталог или метаданные файла |
+
+Различаются: отсутствующая запись (`Absent`), повреждённое тело в корректном
+хранилище (`Corrupt`), ошибка чтения и недоверенные метаданные файла
+(`Unreadable`), недоверенный каталог (`Unreadable` для чтения, `Failed` для
+записи). Восстановление повреждённой записи после новой доказанной полной MFA
+разрешено (чужая/повреждённая запись заменяется под lock), но недоверенный
+каталог не является «обычным отсутствием» и запись в него не выполняется.
 
 Только `Valid` может дать Grace. При этом ошибка чтения/записи runtime state
 **не является** результатом аутентификации: G2 не должен превращать её в
@@ -158,12 +179,17 @@ Incarnation — авторитетный `TimestampMonotonic` (микросек�
 display, tty, seat, окружению или порядку перечисления. Неизвестное свойство
 делает сессию непригодной (fail closed).
 
-`resolveUnlockSessionBinding(source, pid, uid, scope)`:
+`resolveUnlockSessionBinding(source, pid, sessionUid, scope)` — определяет
+принадлежность процесса к сессии. `sessionUid` — UID **владельца сессии**, а не
+UID вызывающего процесса: root-owned GDM worker разблокирует пользовательскую
+сессию и передаёт UID пользователя. Root-owned сессия (`sessionUid == 0`)
+доверия не несёт.
 
 * `scope == DirectOnly` — требуется прямая kernel/logind привязка; fallback
   запрещён (initial login, GDM reauthentication);
 * `scope == OwnUidUnlockFallback` — прямая привязка приоритетна; fallback
-  разрешён **только** при доказанном `ENODATA` и только для не-root caller.
+  разрешён **только** при доказанном `ENODATA` и только для не-root session
+  owner.
 
 Результаты различаются: `Bound`, `Unbound`, `Unsuitable`, `Error`. Неподходящая
 прямая привязка **никогда** не приводит к поиску другой сессии. Fallback требует
@@ -171,10 +197,19 @@ display, tty, seat, окружению или порядку перечисле�
 неоднозначности, пустом списке, ошибке enumeration или property lookup binding не
 выдаётся.
 
-`revalidateUnlockSessionBinding(source, expected)` повторно проверяет ранее
-установленную identity после аутентификации: тот же boot, существующая сессия,
-та же incarnation, тот же uid, всё ещё пригодное состояние. Замену сессии он не
-ищет.
+`recheckUnlockSessionIdentity(source, expected)` проверяет только **актуальность**
+ранее установленной identity: тот же boot, существующая сессия, та же incarnation,
+тот же uid, всё ещё пригодное состояние. Замену сессии он не ищет.
+
+| Операция | Ответственность |
+|---|---|
+| `resolveUnlockSessionBinding()` | определить принадлежность процесса к сессии (direct binding либо разрешённый uniqueness fallback) |
+| `recheckUnlockSessionIdentity()` | проверить, что ранее установленная identity всё ещё актуальна |
+| будущий G2 helper | повторно доказать условия **исходного** binding (direct vs fallback, тот же живой вызывающий процесс в этой сессии) перед завершением аутентификации |
+
+`recheckUnlockSessionIdentity()` **не** заменяет повторное доказательство
+исходного binding: совпадение identity не доказывает, что caller по-прежнему
+привязан к сессии тем же способом.
 
 Session resolver определяет только identity и пригодность. Он не проверяет
 пароль/OTP, не считает MFA успешной, не создаёт Grace state и не принимает
@@ -201,6 +236,15 @@ Session resolver определяет только identity и пригодно�
 Applied MFA state передаёт доверенный компонент G2 (решение не читает
 пользовательскую конфигурацию и не отличает desired от applied).
 
+Допустимые канонические значения политики: `-1`, `0`, `1`…`60`. `-01`, `00`,
+`01`, `+5`, `5.0`, значения вне диапазона и любые нецифровые формы отвергаются —
+неканоническое значение никогда не даёт Grace.
+
+`existingSessionUnlock` описывает **операцию** и UID владельца сессии, а не UID
+процесса. Доказанная GDM reauthentication существующей пользовательской сессии —
+это unlock (root-owned worker действует от имени пользователя) и может давать
+Grace; UID-only fallback для GDM по-прежнему запрещён (DirectOnly).
+
 ## Повторная проверка
 
 `recheckUnlockGrace(initial, current)` отвечает, действует ли ранее принятое
@@ -210,6 +254,13 @@ Applied MFA state передаёт доверенный компонент G2 (�
 password-only attempt, этот attempt перестаёт удовлетворять Grace, следующая
 попытка начинает FULL, а уже введённый пароль не переинтерпретируется как
 объединённый password+OTP — это применяет G2.
+
+Границы контракта: функция переоценивает только **применимость Grace** и не
+сравнивает две стадии попытки. Равенство activation generation, configuration
+revision и session binding между начальным и текущим состоянием обязан доказать
+доверенный вызывающий компонент G2; если он не может это доказать, повторная
+проверка считается неуспешной. Publication lifecycle, coordinator integration и
+новый transaction context в G1/G2-follow-up не вводятся.
 
 ## Activation generation и конфигурация
 

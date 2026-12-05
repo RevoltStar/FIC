@@ -102,6 +102,11 @@ struct UnlockGraceWriteResult {
 // the root-private /run directory and MUST keep every expectation; a test
 // fixture may point at its own directory and prove the same chain under its
 // own ownership.
+//
+// `expectation.owner/group/exactMode` describe the state FILES, while
+// `expectation.parentOwner/parentGroup/exactParentMode` describe the store
+// DIRECTORY (and the lock file inside it shares the directory's owner/group
+// with mode 0600).
 struct UnlockGraceStorePaths {
     std::filesystem::path directory;
     fic::core::SecureStateFileExpectation expectation;
@@ -116,6 +121,13 @@ struct UnlockGraceStorePaths {
 
 // One file per (user, session): "<directory>/<uid>-<session id>".
 //
+// Store directory contract (proved before a record is read, a lock file is
+// created or a record is published): the path is root-controlled, and the
+// directory itself matches `UnlockGraceStorePaths::expectation` (owner, group
+// and exact mode; production: 0700 root:root). A directory that fails this
+// proof is untrusted: reads report Unreadable and writes report Failed, so a
+// successful write can never be contradicted by the next read.
+//
 // Guarantees provided BY the store:
 //   * every read proves path, parent, single link and bounded size, then parses
 //     the body exactly; anything unproven is Absent/Corrupt/Unreadable;
@@ -123,9 +135,15 @@ struct UnlockGraceStorePaths {
 //     generation, so a record can never be applied to another identity;
 //   * writes are atomic (temp file + rename + directory fsync) and publish
 //     0600 root-private metadata;
-//   * write/read/remove of one store are serialized by an exclusive lock, so
-//     concurrent completions cannot move the timestamp backwards and an
-//     older activation generation cannot overwrite a newer one.
+//   * WRITES AND REMOVALS are serialized by one exclusive lock in the proved
+//     directory (the lock file itself must be a 0600, single-link, root-private
+//     regular file), so concurrent completions cannot move the timestamp
+//     backwards and an older activation generation cannot overwrite a newer
+//     one;
+//   * READS ARE LOCK-FREE on purpose: publication is a rename(2), so a reader
+//     sees either the previous or the new inode, and the secure-read proof
+//     chain rejects a body that changes underneath it. A lock per read would
+//     only add contention on the unlock path.
 // Guarantees the CALLER must provide:
 //   * that a full MFA really succeeded for this session (graph proof, OTP
 //     receipt, aggregate success) before calling write();

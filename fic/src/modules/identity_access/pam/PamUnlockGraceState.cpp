@@ -53,18 +53,47 @@ bool splitField(std::string_view line, std::string_view& key,
     });
 }
 
-// Serializes every store mutation and makes the read-modify-write of one
-// store atomic against parallel completions. The lock file lives inside the
-// proven store directory.
+// Proves the store directory against the configured expectations BEFORE a lock
+// file is created or a record is published.
+//
+// A directory whose owner/group/mode do not match the contract makes both reads
+// and writes untrusted: reporting Written there would publish trust that the
+// very next read refuses. `openRootControlledDirectory()` alone is not enough
+// (it proves the ancestor chain, not the exact 0700 root:root contract), so the
+// metadata expectations of the store are proved as well.
+//
+// On success, when `directoryFd` is not null, it receives an owned descriptor of
+// the proved directory (or -1 when only the metadata proof ran).
+bool proveStoreDirectory(const UnlockGraceStorePaths& paths, std::string& error,
+                         int* directoryFd = nullptr) {
+    int descriptor = -1;
+    if (paths.enforceRootControlledPath) {
+        descriptor =
+            ::fic::core::openRootControlledDirectory(paths.directory, error);
+        if (descriptor < 0) return false;
+    }
+    // parentOwner/parentGroup/exactParentMode of the expectation describe this
+    // directory: it is the parent of every state file.
+    if (!::fic::core::proveSafeParentDirectory(paths.directory,
+                                               paths.expectation, error)) {
+        if (descriptor >= 0) ::close(descriptor);
+        return false;
+    }
+    if (directoryFd != nullptr) *directoryFd = descriptor;
+    else if (descriptor >= 0) ::close(descriptor);
+    error.clear();
+    return true;
+}
+
+// Serializes every store mutation and makes the read-modify-write of one store
+// atomic against parallel completions. The lock file lives inside the proved
+// store directory and must itself be a 0600, single-link, root-private regular
+// file. Reads are deliberately lock-free (see UnlockGraceStore).
 class StoreLock {
 public:
     StoreLock(const UnlockGraceStorePaths& paths, std::string& error) {
         int directory = -1;
-        if (paths.enforceRootControlledPath) {
-            directory =
-                ::fic::core::openRootControlledDirectory(paths.directory, error);
-            if (directory < 0) return;
-        }
+        if (!proveStoreDirectory(paths, error, &directory)) return;
         if (directory >= 0) {
             descriptor_ = ::openat(directory, "lock",
                                    O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC,
@@ -81,9 +110,10 @@ public:
         }
         struct stat info {};
         const uid_t owner = paths.expectation.owner.value_or(::geteuid());
+        const gid_t group = paths.expectation.group.value_or(::getegid());
         if (::fstat(descriptor_, &info) != 0 || !S_ISREG(info.st_mode) ||
-            info.st_uid != owner || info.st_nlink != 1 ||
-            (info.st_mode & 0077) != 0) {
+            info.st_uid != owner || info.st_gid != group ||
+            info.st_nlink != 1 || (info.st_mode & 07777) != 0600) {
             ::close(descriptor_);
             descriptor_ = -1;
             error = "unlock grace store lock metadata is untrusted";
@@ -321,15 +351,14 @@ UnlockGraceReadResult UnlockGraceStore::read(
         result.status = UnlockGraceReadStatus::Absent;
         return result;
     }
-    if (paths_.enforceRootControlledPath) {
-        const int directory =
-            ::fic::core::openRootControlledDirectory(paths_.directory, error);
-        if (directory < 0) {
+    if (paths_.enforceRootControlledPath || paths_.expectation.parentOwner ||
+        paths_.expectation.parentGroup ||
+        paths_.expectation.exactParentMode != 0) {
+        if (!proveStoreDirectory(paths_, error)) {
             result.status = UnlockGraceReadStatus::Unreadable;
             result.detail = error;
             return result;
         }
-        ::close(directory);
     }
     const auto read = ::fic::core::readSecureFileBounded(
         path, paths_.expectation, unlockGraceStateMaxBytes);
@@ -383,6 +412,9 @@ UnlockGraceWriteResult UnlockGraceStore::write(
     }
     StoreLock lock(paths_, error);
     if (!lock) {
+        // The lock acquisition proves the directory contract first: an
+        // untrusted directory is never written into, so `Written` can never be
+        // contradicted by the next read.
         result.status = UnlockGraceWriteStatus::Failed;
         result.detail = error;
         return result;

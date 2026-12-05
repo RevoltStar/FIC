@@ -68,7 +68,13 @@ struct UnlockGraceFacts {
     // std::nullopt means the configured value is missing/out of range.
     std::optional<std::int64_t> gracePeriodMinutes;
     // The operation is a supported unlock of an EXISTING session. Initial
-    // login, root reauthentication and every non-graphical route are false.
+    // login and every non-graphical route are false.
+    //
+    // A display manager reauthentication of an existing USER session IS such an
+    // unlock, including when a root-owned GDM worker performs it: what matters
+    // is the operation and the session owner's UID, not the UID of the
+    // privileged worker. Such a route still needs a direct session binding
+    // (the UID-only fallback stays restricted to the own-UID unlock path).
     bool existingSessionUnlock = false;
     // A session binding was proven for this attempt.
     bool sessionBound = false;
@@ -102,7 +108,18 @@ struct UnlockGraceRecheck {
         UnlockAuthenticationReason::TrustExpired;
 };
 
-// Re-evaluates an earlier decision with current facts. Never updates trust.
+// Re-evaluates whether password-only authentication is STILL allowed, from the
+// current facts.
+//
+// Scope: this function re-evaluates grace applicability only (mainly window
+// expiry). It does not compare the two stages: equality of the activation
+// generation, of the configuration revision and of the session binding between
+// the initial and the current attempt is the trusted caller's obligation. A
+// caller that cannot prove that context is unchanged must treat the recheck as
+// failed. A decision that was FULL is never weakened to password-only here.
+//
+// Pure: it never reads the store, the clock or the session source, and it never
+// updates the trust timestamp.
 UnlockGraceRecheck recheckUnlockGrace(
     const UnlockAuthenticationDecision& initial,
     const UnlockGraceFacts& current);

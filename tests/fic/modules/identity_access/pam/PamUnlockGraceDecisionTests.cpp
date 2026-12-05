@@ -66,10 +66,16 @@ void testPolicyValueParsing() {
     require(parseUnlockGracePeriod("60") == std::optional<std::int64_t>{60},
             "60 must be accepted");
     for (const char* rejected :
-         {"", "61", "100", "-2", "-0", "00", "01", "007", " 5", "5 ", "+5",
-          "5.0", "abc", "1m"}) {
+         {"", "61", "100", "-2", "-0", "-01", "-00", "00", "01", "007", " 5",
+          "5 ", "+5", "5.0", "abc", "1m"}) {
         require(!parseUnlockGracePeriod(rejected).has_value(),
                 std::string("value must be rejected: ") + rejected);
+    }
+    // The canonical spelling of every accepted value.
+    for (std::int64_t canonical : {-1, 0, 1, 9, 10, 59, 60}) {
+        require(parseUnlockGracePeriod(std::to_string(canonical)) ==
+                    std::optional<std::int64_t>{canonical},
+                "canonical value was rejected: " + std::to_string(canonical));
     }
     require(unlockGraceWindowNanoseconds(1) == minute,
             "one minute window must be 60s");

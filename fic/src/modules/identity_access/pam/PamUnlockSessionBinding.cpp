@@ -1,15 +1,26 @@
 #include "modules/identity_access/pam/PamUnlockSessionBinding.h"
 
+#include <systemd/sd-bus.h>
 #include <systemd/sd-login.h>
 
 #include <cerrno>
 #include <cstdlib>
 #include <cstring>
 #include <fcntl.h>
+#include <memory>
 #include <unistd.h>
 
 namespace fic::identity::pam {
 namespace {
+
+constexpr const char* logindService = "org.freedesktop.login1";
+constexpr const char* logindManagerPath = "/org/freedesktop/login1";
+constexpr const char* logindManagerInterface =
+    "org.freedesktop.login1.Manager";
+constexpr const char* logindSessionInterface = "org.freedesktop.login1.Session";
+// A PAM/unlock path must never hang on logind: the daemon's logind client uses
+// the same bound for its method calls.
+constexpr std::uint64_t logindCallTimeoutUsec = 500000;
 
 // The native graphical session types Debian display managers create.
 bool nativeGraphicalType(const std::string& type) {
@@ -107,8 +118,9 @@ bool validUnlockSessionIdentity(const UnlockSessionIdentity& identity,
         return false;
     }
     if (identity.uid == 0) {
-        // Root sessions never carry unlock grace: root display manager
-        // reauthentication is a separate, direct-binding-only route.
+        // A session owned by root never carries unlock grace: root logins and
+        // root-owned sessions are out of scope. A root-owned display manager
+        // worker acting for a USER session is covered by that user's UID.
         error = "session identity must name a non-root user";
         return false;
     }
@@ -160,7 +172,7 @@ bool readSystemBootId(std::string& bootId, std::string& error) {
 
 
 UnlockSessionBinding resolveUnlockSessionBinding(UnlockSessionSource& source,
-                                                 pid_t pid, uid_t uid,
+                                                 pid_t pid, uid_t sessionUid,
                                                  UnlockSessionBindingScope scope) {
     UnlockSessionBinding binding;
     std::string bootId;
@@ -170,9 +182,10 @@ UnlockSessionBinding resolveUnlockSessionBinding(UnlockSessionSource& source,
         binding.detail = error;
         return binding;
     }
-    if (pid <= 0 || uid == 0) {
+    if (pid <= 0 || sessionUid == 0) {
         binding.status = UnlockSessionBindingStatus::Unsuitable;
-        binding.detail = "unlock binding requires a non-root caller process";
+        binding.detail =
+            "unlock binding requires a non-root session owner and a caller pid";
         return binding;
     }
     std::string direct;
@@ -204,7 +217,7 @@ UnlockSessionBinding resolveUnlockSessionBinding(UnlockSessionSource& source,
             return binding;
         }
         std::string reason;
-        if (!suitableSession(facts, uid, reason)) {
+        if (!suitableSession(facts, sessionUid, reason)) {
             // A direct binding decides the answer. Falling back here would
             // claim a session the caller does not hold.
             binding.status = UnlockSessionBindingStatus::Unsuitable;
@@ -212,7 +225,7 @@ UnlockSessionBinding resolveUnlockSessionBinding(UnlockSessionSource& source,
             return binding;
         }
         binding.status = UnlockSessionBindingStatus::Bound;
-        binding.identity = makeIdentity(bootId, uid, direct, facts);
+        binding.identity = makeIdentity(bootId, sessionUid, direct, facts);
         return binding;
     }
 
@@ -226,7 +239,7 @@ UnlockSessionBinding resolveUnlockSessionBinding(UnlockSessionSource& source,
     }
     std::vector<std::string> sessions;
     const UnlockSessionLookup listing =
-        source.sessionsForUser(uid, sessions, error);
+        source.sessionsForUser(sessionUid, sessions, error);
     if (listing == UnlockSessionLookup::Error) {
         binding.status = UnlockSessionBindingStatus::Error;
         binding.detail = "session enumeration failed: " + phrase(error);
@@ -255,13 +268,13 @@ UnlockSessionBinding resolveUnlockSessionBinding(UnlockSessionSource& source,
         }
         if (factLookup == UnlockSessionLookup::Absent) continue;
         std::string reason;
-        if (!suitableSession(facts, uid, reason)) continue;
+        if (!suitableSession(facts, sessionUid, reason)) continue;
         if (unique.has_value()) {
             binding.status = UnlockSessionBindingStatus::Unbound;
             binding.detail = "several suitable sessions exist for this user";
             return binding;
         }
-        unique = makeIdentity(bootId, uid, sessionId, facts);
+        unique = makeIdentity(bootId, sessionUid, sessionId, facts);
     }
     if (!unique.has_value()) {
         binding.status = UnlockSessionBindingStatus::Unbound;
@@ -274,7 +287,7 @@ UnlockSessionBinding resolveUnlockSessionBinding(UnlockSessionSource& source,
 }
 
 
-UnlockSessionBinding revalidateUnlockSessionBinding(
+UnlockSessionBinding recheckUnlockSessionIdentity(
     UnlockSessionSource& source, const UnlockSessionIdentity& expected) {
     UnlockSessionBinding binding;
     std::string error;
@@ -419,18 +432,97 @@ public:
         if (remote < 0)
             return lookupFailure("sd_session_is_remote", remote, error);
         facts.remote = remote == 1;
-        std::uint64_t start = 0;
-        const int startResult =
-            ::sd_session_get_start_time(sessionId.c_str(), &start);
-        if (startResult < 0)
-            return lookupFailure("sd_session_get_start_time", startResult, error);
-        facts.incarnation = start;
+        // The incarnation is logind's TimestampMonotonic (CLOCK_MONOTONIC
+        // microseconds). It is not available through sd-login on the
+        // supported libsystemd versions, so it is read over the system bus.
+        sd_bus* raw = nullptr;
+        const int opened = ::sd_bus_open_system(&raw);
+        if (opened < 0) {
+            error = std::string("system bus is unavailable: ") +
+                    std::strerror(-opened);
+            return UnlockSessionLookup::Error;
+        }
+        const std::unique_ptr<sd_bus, decltype(&::sd_bus_unref)> bus(
+            raw, &::sd_bus_unref);
+        ::sd_bus_set_method_call_timeout(bus.get(), logindCallTimeoutUsec);
+        std::uint64_t incarnation = 0;
+        const UnlockSessionLookup incarnationLookup =
+            readUnlockSessionIncarnation(bus.get(), sessionId, incarnation,
+                                         error);
+        if (incarnationLookup != UnlockSessionLookup::Found)
+            return incarnationLookup;
+        facts.incarnation = incarnation;
         error.clear();
         return UnlockSessionLookup::Found;
     }
 };
 
 } // namespace
+
+UnlockSessionLookup readUnlockSessionIncarnation(sd_bus* bus,
+                                                 const std::string& sessionId,
+                                                 std::uint64_t& microseconds,
+                                                 std::string& error) {
+    microseconds = 0;
+    if (bus == nullptr) {
+        error = "logind bus is unavailable";
+        return UnlockSessionLookup::Error;
+    }
+    if (!validUnlockSessionId(sessionId)) {
+        error = "session id is invalid";
+        return UnlockSessionLookup::Error;
+    }
+    sd_bus_error callError = SD_BUS_ERROR_NULL;
+    sd_bus_message* reply = nullptr;
+    const int called = ::sd_bus_call_method(
+        bus, logindService, logindManagerPath, logindManagerInterface,
+        "GetSession", &callError, &reply, "s", sessionId.c_str());
+    if (called < 0) {
+        const bool missing =
+            callError.name &&
+            (std::strcmp(callError.name,
+                         "org.freedesktop.login1.NoSuchSession") == 0 ||
+             std::strcmp(callError.name,
+                         "org.freedesktop.DBus.Error.UnknownObject") == 0);
+        error = std::string("GetSession: ") +
+                (callError.message ? callError.message : std::strerror(-called));
+        sd_bus_error_free(&callError);
+        return missing ? UnlockSessionLookup::Absent
+                       : UnlockSessionLookup::Error;
+    }
+    sd_bus_error_free(&callError);
+    const char* path = nullptr;
+    const int readPath = ::sd_bus_message_read(reply, "o", &path);
+    const std::string sessionPath =
+        readPath >= 0 && path ? std::string(path) : std::string();
+    ::sd_bus_message_unref(reply);
+    if (sessionPath.empty()) {
+        error = "GetSession reply carries no object path";
+        return UnlockSessionLookup::Error;
+    }
+    sd_bus_error propertyError = SD_BUS_ERROR_NULL;
+    std::uint64_t value = 0;
+    const int readProperty = ::sd_bus_get_property_trivial(
+        bus, logindService, sessionPath.c_str(), logindSessionInterface,
+        "TimestampMonotonic", &propertyError, 't', &value);
+    if (readProperty < 0) {
+        // The session existed a moment ago: a failed mandatory property read is
+        // a race against teardown, never proof of absence, and never a binding.
+        error = std::string("TimestampMonotonic: ") +
+                (propertyError.message ? propertyError.message
+                                       : std::strerror(-readProperty));
+        sd_bus_error_free(&propertyError);
+        return UnlockSessionLookup::Error;
+    }
+    sd_bus_error_free(&propertyError);
+    if (value == 0) {
+        error = "logind returned a zero TimestampMonotonic";
+        return UnlockSessionLookup::Error;
+    }
+    microseconds = value;
+    error.clear();
+    return UnlockSessionLookup::Found;
+}
 
 std::unique_ptr<UnlockSessionSource> makeSystemdUnlockSessionSource() {
     return std::make_unique<SystemdUnlockSessionSource>();

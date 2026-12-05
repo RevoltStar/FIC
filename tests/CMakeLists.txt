@@ -2438,6 +2438,21 @@ add_test(NAME pam_unlock_session_binding_tests
          COMMAND pam_unlock_session_binding_tests)
 set_tests_properties(pam_unlock_session_binding_tests PROPERTIES LABELS unit)
 
+add_executable(pam_unlock_session_incarnation_tests
+    fic/modules/identity_access/pam/PamUnlockSessionIncarnationTests.cpp
+    ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PamUnlockSessionBinding.cpp
+)
+target_include_directories(pam_unlock_session_incarnation_tests PRIVATE
+    ${CMAKE_SOURCE_DIR}/fic/src
+)
+target_link_libraries(pam_unlock_session_incarnation_tests PRIVATE
+    fic-core PkgConfig::FIC_TEST_LIBSYSTEMD Threads::Threads
+)
+add_test(NAME pam_unlock_session_incarnation_tests
+         COMMAND pam_unlock_session_incarnation_tests)
+set_tests_properties(pam_unlock_session_incarnation_tests PROPERTIES
+    LABELS unit SKIP_RETURN_CODE 77)
+
 add_executable(pam_unlock_grace_decision_tests
     fic/modules/identity_access/pam/PamUnlockGraceDecisionTests.cpp
     ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PamUnlockGraceDecision.cpp

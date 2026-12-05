@@ -347,7 +347,7 @@ void testRevalidation() {
 
     FakeSource live;
     live.facts["3"] = graphical(testUid, 555);
-    auto binding = revalidateUnlockSessionBinding(live, expected);
+    auto binding = recheckUnlockSessionIdentity(live, expected);
     require(binding.status == UnlockSessionBindingStatus::Bound, binding.detail);
     require(binding.identity.sessionId == "3" &&
                 binding.identity.sessionIncarnation == 555,
@@ -356,42 +356,42 @@ void testRevalidation() {
     // Session ended.
     FakeSource ended;
     ended.absent.insert("3");
-    require(revalidateUnlockSessionBinding(ended, expected).status ==
+    require(recheckUnlockSessionIdentity(ended, expected).status ==
                 UnlockSessionBindingStatus::Unbound,
             "a finished session revalidated as bound");
 
     // Session recreated with a new incarnation.
     FakeSource recreated;
     recreated.facts["3"] = graphical(testUid, 556);
-    require(revalidateUnlockSessionBinding(recreated, expected).status ==
+    require(recheckUnlockSessionIdentity(recreated, expected).status ==
                 UnlockSessionBindingStatus::Unbound,
             "a recreated session revalidated as bound");
 
     // Session's user changed.
     FakeSource foreign;
     foreign.facts["3"] = graphical(2000, 555);
-    require(revalidateUnlockSessionBinding(foreign, expected).status ==
+    require(recheckUnlockSessionIdentity(foreign, expected).status ==
                 UnlockSessionBindingStatus::Unbound,
             "a session of another user revalidated as bound");
 
     // Session is closing.
     FakeSource closing;
     closing.facts["3"] = facts(testUid, "x11", "user", "closing", false, 555);
-    require(revalidateUnlockSessionBinding(closing, expected).status ==
+    require(recheckUnlockSessionIdentity(closing, expected).status ==
                 UnlockSessionBindingStatus::Unsuitable,
             "a closing session revalidated as bound");
 
     // Property read failure is an error, not an absence.
     FakeSource broken;
     broken.failures.insert("3");
-    require(revalidateUnlockSessionBinding(broken, expected).status ==
+    require(recheckUnlockSessionIdentity(broken, expected).status ==
                 UnlockSessionBindingStatus::Error,
             "a property failure revalidated as bound");
 
     // Another boot: runtime trust never survives a reboot.
     auto otherBoot = expected;
     otherBoot.bootId = "00000000-0000-0000-0000-000000000000";
-    require(revalidateUnlockSessionBinding(live, otherBoot).status ==
+    require(recheckUnlockSessionIdentity(live, otherBoot).status ==
                 UnlockSessionBindingStatus::Unbound,
             "a session identity of another boot revalidated");
 
@@ -399,14 +399,14 @@ void testRevalidation() {
     FakeSource replacement;
     replacement.sessions = {"9"};
     replacement.facts["9"] = graphical(testUid, 999);
-    require(revalidateUnlockSessionBinding(replacement, expected).status ==
+    require(recheckUnlockSessionIdentity(replacement, expected).status ==
                 UnlockSessionBindingStatus::Unbound,
             "revalidation found a replacement session");
 
     // Invalid stored identity cannot be revalidated at all.
     auto invalid = expected;
     invalid.sessionIncarnation = 0;
-    require(revalidateUnlockSessionBinding(live, invalid).status ==
+    require(recheckUnlockSessionIdentity(live, invalid).status ==
                 UnlockSessionBindingStatus::Error,
             "an invalid identity revalidated");
 }

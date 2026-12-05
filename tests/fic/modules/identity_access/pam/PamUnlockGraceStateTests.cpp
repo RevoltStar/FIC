@@ -442,14 +442,80 @@ void testWriteRejectionsAndFailures(const std::filesystem::path& root) {
             "the store replaced a symlink");
     std::filesystem::remove(path);
 
-    // An unwritable store directory fails the write instead of dropping trust.
-    ::chmod(directory.c_str(), 0500);
-    const auto denied = store.write(record(session, 1, 10));
-    ::chmod(directory.c_str(), 0700);
-    require(denied.status == UnlockGraceWriteStatus::Failed,
-            "an unwritable store reported success");
+    // A target that is a directory is a real file-operation failure: rename(2)
+    // cannot replace a directory. This is independent of the privileges of the
+    // test process (root cannot rename over a directory either).
+    const auto pathAgain = store.pathFor(session, error);
+    std::filesystem::create_directory(pathAgain);
+    const auto blocked = store.write(record(session, 1, 10));
+    require(blocked.status == UnlockGraceWriteStatus::Failed,
+            "a write over a directory reported success");
+    std::filesystem::remove(pathAgain);
     require(store.read(session, 1).status == UnlockGraceReadStatus::Absent,
             "a failed write created state");
+}
+
+// The store directory contract is proved before a lock file is created and
+// before a record is published: metadata mismatches are refused for every
+// process, including root (they are our own checks, not DAC).
+void testDirectoryMetadataContract(const std::filesystem::path& root) {
+    const auto directory = root / "dir-metadata";
+    std::filesystem::create_directory(directory);
+    ::chmod(directory.c_str(), 0755);
+    UnlockGraceStore store(fixturePaths(directory));
+    const auto session = identity(1000, "21", 3);
+    std::string error;
+    const auto path = store.pathFor(session, error);
+    require(!path.empty(), error);
+
+    const auto written = store.write(record(session, 1, 10));
+    require(written.status == UnlockGraceWriteStatus::Failed,
+            "a write into a 0755 store reported success: " + written.detail);
+    require(store.read(session, 1).status == UnlockGraceReadStatus::Unreadable,
+            "a 0755 store did not read as Unreadable");
+    require(!std::filesystem::exists(path),
+            "an untrusted directory gained grace state");
+    require(!std::filesystem::exists(directory / "lock"),
+            "an untrusted directory gained a lock file");
+
+    // A correct directory accepts the same write, and the record is readable
+    // with the same expectations immediately afterwards.
+    ::chmod(directory.c_str(), 0700);
+    require(store.write(record(session, 1, 10)).status ==
+                UnlockGraceWriteStatus::Written,
+            "a correct directory rejected the write");
+    const auto read = store.read(session, 1);
+    require(read.status == UnlockGraceReadStatus::Valid, read.detail);
+
+    // A lock file with untrusted metadata blocks mutations (the lock is part of
+    // the store contract) but never the lock-free read path.
+    const auto lockPath = directory / "lock";
+    writeRaw(lockPath, "x");
+    ::chmod(lockPath.c_str(), 0644);
+    require(store.write(record(session, 1, 12)).status ==
+                UnlockGraceWriteStatus::Failed,
+            "a mutation accepted an untrusted lock file");
+    require(store.read(session, 1).status == UnlockGraceReadStatus::Valid,
+            "an untrusted lock file blocked the lock-free read");
+    std::filesystem::remove(lockPath);
+
+    // Foreign directory group: only reproducible with privileges that can change
+    // a group. The check itself is unconditional in the store.
+    if (::geteuid() == 0) {
+        require(::chown(directory.c_str(), static_cast<uid_t>(-1), 12345) == 0,
+                "chgrp fixture");
+        const auto denied = store.write(record(session, 1, 11));
+        const auto foreignRead = store.read(session, 1);
+        require(::chown(directory.c_str(), static_cast<uid_t>(-1),
+                        ::getegid()) == 0,
+                "chgrp restore");
+        require(denied.status == UnlockGraceWriteStatus::Failed,
+                "a write into a foreign-group store reported success");
+        require(foreignRead.status == UnlockGraceReadStatus::Unreadable,
+                "a foreign-group store did not read as Unreadable");
+    } else {
+        std::cout << "SKIP directory group mismatch (needs chgrp privileges)\n";
+    }
 }
 
 void testRemoveSemantics(const std::filesystem::path& root) {
@@ -556,6 +622,7 @@ int main() {
         testMissingStoreDirectory(root);
         testWriteMonotonicity(root);
         testWriteRejectionsAndFailures(root);
+        testDirectoryMetadataContract(root);
         testRemoveSemantics(root);
         testConcurrentCompletionOrdering(root);
     } catch (const std::exception& failure) {
