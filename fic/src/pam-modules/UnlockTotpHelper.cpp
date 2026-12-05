@@ -92,35 +92,6 @@ int attemptLock(uid_t uid) {
     return fd;
 }
 
-// Reads at most one bounded request body from stdin. The adapter writes the
-// whole request before the helper starts, so nothing here waits for a UI.
-bool readRequestBody(std::string& body) {
-    char buffer[bridge::maxRequestBodyBytes + 1];
-    std::size_t length = 0;
-    while (length < sizeof(buffer)) {
-        const auto n = ::read(STDIN_FILENO, buffer + length, sizeof(buffer) - length);
-        if (n < 0 && errno == EINTR) continue;
-        if (n <= 0) break;
-        length += static_cast<std::size_t>(n);
-    }
-    if (length == 0 || length > bridge::maxRequestBodyBytes) return false;
-    body.assign(buffer, length);
-    ::explicit_bzero(buffer, sizeof(buffer));
-    return true;
-}
-
-bool writeFrame(const std::string& frame) {
-    if (frame.empty() || frame.size() > bridge::maxFrameBytes) return false;
-    std::size_t written = 0;
-    while (written < frame.size()) {
-        const auto n = ::write(STDOUT_FILENO, frame.data() + written, frame.size() - written);
-        if (n < 0 && errno == EINTR) continue;
-        if (n <= 0) return false;
-        written += static_cast<std::size_t>(n);
-    }
-    return true;
-}
-
 // Verifies ONE OTP of THIS attempt against the fixed private service. The
 // password of the same attempt is verified by the PAM stack that owns the
 // adapter, so a successful return here is one factor, not aggregate success and
@@ -172,12 +143,10 @@ int verifyOtp(std::string_view otp, uid_t caller) {
 // conversation; it never supplies a trusted fact.
 namespace wire {
 
-constexpr std::size_t maxAnswerBytes = 512;
-constexpr std::size_t maxControlFrameBytes = 48;
 constexpr unsigned dialogueSeconds = 180;
 
 bool writeLine(const std::string& line) {
-    if (line.empty() || line.size() > maxAnswerBytes) return false;
+    if (!bridge::validBridgeAnswer(line)) return false;
     std::size_t written = 0;
     while (written < line.size()) {
         const auto n = ::write(STDOUT_FILENO, line.data() + written, line.size() - written);
@@ -240,9 +209,12 @@ int transactionalConversation(int count, const pam_message** messages,
         if ((state.lane = attemptLock(state.subject)) < 0) return PAM_CONV_ERR;
         state.otpStage = true;
     }
-    if (!wire::writeLine(otp ? "v2 prompt otp" : "v2 prompt password")) return PAM_CONV_ERR;
+    if (!wire::writeLine(bridge::formatBridgeControl(
+            otp ? bridge::BridgeControl::PromptOtp
+                : bridge::BridgeControl::PromptPassword)))
+        return PAM_CONV_ERR;
     std::string answer;
-    if (!wire::readLine(answer, wire::maxAnswerBytes)) return PAM_CONV_ERR;
+    if (!wire::readLine(answer, bridge::maxAnswerBytes)) return PAM_CONV_ERR;
     if (otp && !bridge::validOtp(answer)) return PAM_CONV_ERR;
     state.answers.push_back(answer);
     auto* response = static_cast<pam_response*>(std::calloc(1, sizeof(pam_response)));
@@ -291,7 +263,7 @@ int authenticate() {
     const auto name = bridge::callerName(caller);
     if (!name) return 1;
     std::string line;
-    if (!wire::readLine(line, wire::maxControlFrameBytes)) return 1;
+    if (!wire::readLine(line, bridge::maxControlFrameBytes)) return 1;
     // ---- legacy OTP-only request (unchanged production contract) ----------
     if (bridge::validOtp(line)) return verifyOtp(line, caller);
     if (line != "v2 mode") return 1;
@@ -309,10 +281,17 @@ int authenticate() {
         return 1;
     }
     const bool only = resolved.mode == pam::UnlockAuthenticationMode::PasswordOnly;
-    if (!wire::writeLine(only ? "v2 mode password" : "v2 mode full")) return 1;
-    if (!wire::readLine(line, wire::maxControlFrameBytes)) return 1;
-    const bool single = line == "v2 style single";
-    if (!single && line != "v2 style interactive") return 1;
+    const auto modeReply = bridge::formatBridgeControl(
+        only ? bridge::BridgeControl::ModePassword
+             : bridge::BridgeControl::ModeFull);
+    if (!wire::writeLine(modeReply)) return 1;
+    if (!wire::readLine(line, bridge::maxControlFrameBytes)) return 1;
+    bridge::BridgeControl style = bridge::BridgeControl::StyleInteractive;
+    if (!bridge::parseBridgeControl(line, style)) return 1;
+    if (style != bridge::BridgeControl::StyleSingle &&
+        style != bridge::BridgeControl::StyleInteractive)
+        return 1;
+    const bool single = style == bridge::BridgeControl::StyleSingle;
     ::alarm(wire::dialogueSeconds);
 
     // ---- one privileged authentication transaction ------------------------
@@ -326,7 +305,9 @@ int authenticate() {
     bool receipt = false;
     const int status =
         runEnvelope(confdir, route, *name, single, caller, receipt);
-    if (!wire::writeLine(status == PAM_SUCCESS ? "v2 result ok" : "v2 result fail"))
+    if (!wire::writeLine(bridge::formatBridgeControl(
+            status == PAM_SUCCESS ? bridge::BridgeControl::ResultOk
+                                  : bridge::BridgeControl::ResultFail)))
         return 1;
     if (status != PAM_SUCCESS) return 0;
 
@@ -340,7 +321,8 @@ int authenticate() {
             pam::UnlockGraceStorePaths::production(),
             pam::MfaAuthGraphPaths::production());
         if (!completion.consistent) {
-            (void)wire::writeLine("v2 result fail");
+            (void)wire::writeLine(bridge::formatBridgeControl(
+            bridge::BridgeControl::ResultFail));
             return 0;
         }
         return 0;
@@ -352,7 +334,8 @@ int authenticate() {
         pam::MfaAuthGraphPaths::production());
     if (trust.fatal) {
         // The attempt is not a proven full MFA: it must not be accepted.
-        (void)wire::writeLine("v2 result fail");
+        (void)wire::writeLine(bridge::formatBridgeControl(
+            bridge::BridgeControl::ResultFail));
         return 0;
     }
     return 0;

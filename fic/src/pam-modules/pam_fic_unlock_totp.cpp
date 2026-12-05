@@ -1,4 +1,5 @@
 #include "pam-modules/UnlockTotp.h"
+#include "pam-modules/UnlockBridgeProtocol.h"
 #include "pam-modules/UnlockStageGuard.h"
 #include "modules/identity_access/pam/PamUnlockEnvelopes.h"
 #include <security/pam_modules.h>
@@ -83,7 +84,9 @@ int answerPrompt(Prompt& state, int fd, bool otp) {
         return PAM_AUTH_ERR;
     const auto length = ::strnlen(answer.value, PAM_MAX_RESP_SIZE);
     if (length >= PAM_MAX_RESP_SIZE || length == 0) return PAM_AUTH_ERR;
-    if (!writeLine(fd, std::string(answer.value, length))) return PAM_AUTH_ERR;
+    if (!bridge::validBridgeAnswer(std::string_view(answer.value, length)) ||
+        !writeLine(fd, std::string(answer.value, length)))
+        return PAM_AUTH_ERR;
     if (!otp) {
         state.password.assign(answer.value, length);
         state.havePassword = true;
@@ -122,35 +125,39 @@ int transactionalAuthenticate(pam_handle_t* pamh) {
     int result = PAM_AUTH_ERR;
     std::string line;
     do {
-        if (!writeLine(fd, "v2 mode") || !readLine(fd, line)) break;
-        const bool only = line == "v2 mode password";
-        if (!only && line != "v2 mode full") break;
+        if (!writeLine(fd, bridge::formatBridgeControl(bridge::BridgeControl::ModeQuery)) ||
+        !readLine(fd, line))
+        break;
+        bridge::BridgeControl mode = bridge::BridgeControl::ModeQuery;
+        if (!bridge::parseBridgeControl(line, mode)) break;
+        const bool only = mode == bridge::BridgeControl::ModePassword;
+        if (!only && mode != bridge::BridgeControl::ModeFull) break;
         const void* service = nullptr;
         if (pam_get_item(pamh, PAM_SERVICE, &service) != PAM_SUCCESS || !service)
             break;
         const bool single =
             bridge::singleInputService(static_cast<const char*>(service));
         state.single = single;
-        if (!writeLine(fd, single ? "v2 style single" : "v2 style interactive"))
-            break;
-        bool finished = false;
+        const auto style = bridge::formatBridgeControl(
+            single ? bridge::BridgeControl::StyleSingle
+                   : bridge::BridgeControl::StyleInteractive);
+        if (!writeLine(fd, style)) break;
         while (readLine(fd, line)) {
-            if (line == "v2 prompt password") {
+            bridge::BridgeControl control = bridge::BridgeControl::ModeQuery;
+            if (!bridge::parseBridgeControl(line, control)) break;
+            if (control == bridge::BridgeControl::PromptPassword) {
                 if (answerPrompt(state, fd, false) != PAM_SUCCESS) break;
-            } else if (line == "v2 prompt otp") {
+            } else if (control == bridge::BridgeControl::PromptOtp) {
                 if (answerPrompt(state, fd, true) != PAM_SUCCESS) break;
-            } else if (line == "v2 result ok") {
+            } else if (control == bridge::BridgeControl::ResultOk) {
                 result = PAM_SUCCESS;
-                finished = true;
                 break;
-            } else if (line == "v2 result fail") {
-                finished = true;
+            } else if (control == bridge::BridgeControl::ResultFail) {
                 break;
             } else {
                 break;
             }
         }
-        (void)finished;
     } while (false);
     ::close(fd);
     int status = 0;

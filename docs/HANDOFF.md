@@ -40,11 +40,16 @@ Grace B (MFA unlock grace) для Debian 13. Сделаны G2-A, G2-B, G2-C
 
 * G1 (`629d29c3`, `f209ca16`), G2-A (`2a740142`), G2-B/C.1 proto (`98a8bb82`,
   `bb3e021a`), packaging runtime dir (`993a7389`).
-* Текущий коммит: полная привилегированная транзакция (`UnlockTotpHelper`,
+* Полная привилегированная транзакция (`UnlockTotpHelper`,
   `pam_fic_unlock_totp`, новый `pam_fic_unlock_stage`), private envelopes +
   install rules, `PamUnlockEnvelopeRenderer` (render+verify), approved graph по
   реальным путям, `completePasswordOnlyAttempt`, честная диагностика
   инвалидации applied state.
+* Wire-контракт унифицирован: `UnlockBridgeProtocol` — единственное описание
+  кадров (`formatBridgeControl`/`parseBridgeControl`/`validBridgeAnswer`),
+  его используют и helper, и adapter; устаревший параллельный API удалён.
+* Producer applied state доказывает утверждённые тела private envelopes
+  (`approvedUnlockEnvelopes`) до публикации fingerprint'а.
 
 ## Validation (выполнено)
 
@@ -54,6 +59,7 @@ Grace B (MFA unlock grace) для Debian 13. Сделаны G2-A, G2-B, G2-C
   baseline `display_manager_transaction_tests` (нужен disposable root container).
 * `unlock_bridge_tests` — PASS (framing, mode selection, graph proof, recheck,
   trust completion, password-only completion/expiry, helper-process guard).
+* `unlock_bridge_tests` — повторно PASS после унификации протокола.
 * `pam_unlock_envelope_renderer_tests` — PASS (render/verify, отказ при втором
   Primary, include общей цепи, не-fail-closed proxy, потере wallet, двух proxy,
   неутверждённых private envelopes).

@@ -2,6 +2,8 @@
 
 #include "modules/identity_access/pam/PamMfaActivationState.h"
 #include "modules/identity_access/pam/PamMfaAuthGraph.h"
+#include "modules/identity_access/pam/PamTrustedFile.h"
+#include "modules/identity_access/pam/PamUnlockEnvelopes.h"
 #include "modules/identity_access/pam/PamProviderManagedLock.h"
 #include "modules/identity_access/pam/PamSystemMfaTopology.h"
 #include "rollback/MutationJournal.h"
@@ -46,6 +48,33 @@ using namespace fic::rollback;
 // A publication failure is therefore never an apply failure, but it MUST NOT
 // leave a previous record behind that could still grant grace for an
 // activation that was never proven: the record is invalidated in that case.
+bool approvedUnlockEnvelopes(const MfaAuthGraphPaths& paths, std::string& error) {
+    struct Expected {
+        const std::filesystem::path* directory;
+        const char* name;
+        const char* body;
+    };
+    const Expected expected[] = {
+        {&paths.unlockEnvelopes, unlockEnvelopeKde, unlockFullEnvelopeBody},
+        {&paths.unlockEnvelopes, unlockEnvelopeXfce, unlockFullEnvelopeBody},
+        {&paths.unlockPasswordEnvelopes, unlockEnvelopeKde, unlockPasswordEnvelopeBody},
+        {&paths.unlockPasswordEnvelopes, unlockEnvelopeXfce, unlockPasswordEnvelopeBody},
+    };
+    for (const auto& entry : expected) {
+        const auto file = *entry.directory / entry.name;
+        const auto read = ::fic::identity::pam::readTrustedPamFile(
+            file, 0644, mfaAuthGraphFileMaxBytes, error);
+        if (read.status != ::fic::core::SecureStateReadStatus::Proven ||
+            read.content != entry.body) {
+            error = "private unlock envelope is not the approved body: " +
+                    file.string();
+            return false;
+        }
+    }
+    error.clear();
+    return true;
+}
+
 MfaAuthGraphPaths authGraphPaths(const PamSystemMfaTransactionOptions& options) {
     MfaAuthGraphPaths paths = MfaAuthGraphPaths::production();
     // Fixture transactions must describe their own resources; production call
@@ -62,16 +91,21 @@ void publishAppliedActivationState(std::uint64_t activationIdentity,
     MfaActivationPaths paths = MfaActivationPaths::production();
     paths.file = activationStateFile;
     MfaActivationStore store(std::move(paths));
-    // The fingerprint covers the ACTUAL auth resources the verifier proved for
-    // this publication (the three System MFA profiles plus the live shared auth
-    // chain), not the expected template: a later trusted reader re-reads the
-    // same resources and detects any change.
+    // The fingerprint covers the ACTUAL auth resources this publication proved
+    // (packaged profiles, live shared chain, outer services, private envelopes):
+    // a later trusted reader re-reads the same files and detects any change.
     MfaAuthGraphSnapshot snapshot;
     std::string graphError;
-    const std::string digest =
-        readMfaAuthGraphSnapshot(graphPaths, snapshot, graphError)
-            ? mfaAuthGraphDigest(snapshot)
-            : std::string();
+    // The canonical producer must know the private envelopes too: their exact
+    // bodies carry the root-only skip/receipt semantics, so a published
+    // fingerprint may only be issued for bodies we approved.
+    std::string envelopeError;
+    std::string digest;
+    if (!approvedUnlockEnvelopes(graphPaths, envelopeError)) {
+        graphError = envelopeError;
+    } else if (readMfaAuthGraphSnapshot(graphPaths, snapshot, graphError)) {
+        digest = mfaAuthGraphDigest(snapshot);
+    }
     if (digest.empty()) {
         // The previous record must not survive as "current proof". Whether the
         // invalidation worked is reported exactly; a failed invalidation leaves

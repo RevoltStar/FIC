@@ -9,6 +9,9 @@
 #include "pam-modules/UnlockStageGuard.h"
 #include "pam-modules/UnlockBridgeProtocol.h"
 
+#include <cstring>
+#include <utility>
+
 #include <sys/stat.h>
 
 #include <unistd.h>
@@ -175,83 +178,45 @@ struct Fixture {
 namespace {
 
 void testProtocolFraming() {
-    BridgeRequest request;
-    std::string error;
-    require(parseBridgeRequest("123456\n", request, error) &&
-                request.kind == BridgeRequestKind::OtpOnly &&
-                request.otp == "123456",
-            "a legacy OTP frame must parse: " + error);
-    require(parseBridgeRequest("v2 mode\n", request, error) &&
-                request.kind == BridgeRequestKind::Mode,
-            "the mode frame must parse: " + error);
-    require(parseBridgeRequest("v2 otp 654321\n", request, error) &&
-                request.kind == BridgeRequestKind::Otp &&
-                request.otp == "654321",
-            "the OTP frame must parse: " + error);
+    // Every control frame has one canonical text and round-trips exactly.
+    const std::pair<BridgeControl, const char*> frames[] = {
+        {BridgeControl::ModeQuery, "v2 mode"},
+        {BridgeControl::ModePassword, "v2 mode password"},
+        {BridgeControl::ModeFull, "v2 mode full"},
+        {BridgeControl::StyleSingle, "v2 style single"},
+        {BridgeControl::StyleInteractive, "v2 style interactive"},
+        {BridgeControl::PromptPassword, "v2 prompt password"},
+        {BridgeControl::PromptOtp, "v2 prompt otp"},
+        {BridgeControl::ResultOk, "v2 result ok"},
+        {BridgeControl::ResultFail, "v2 result fail"},
+    };
+    for (const auto& entry : frames) {
+        require(formatBridgeControl(entry.first) == entry.second,
+                std::string("non-canonical frame for ") + entry.second);
+        BridgeControl parsed = BridgeControl::ModeQuery;
+        require(parseBridgeControl(entry.second, parsed) && parsed == entry.first,
+                std::string("frame does not parse: ") + entry.second);
+        require(entry.second[std::strlen(entry.second) - 1] != '\n',
+                "framing must not carry the terminator");
+    }
     for (const char* rejected :
-         {"12345\n", "1234567\n", "12345a\n", "123456", "123456\r\n", "",
-          "\n", "v2 mode", "v2 mode \n", "v2 otp 12345\n", "V2 mode\n",
-          "v2 mode\nv2 mode\n", "123456\n\n", "v2 otp 123456 \n"}) {
-        BridgeRequest probe;
-        std::string probeError;
-        require(!parseBridgeRequest(rejected, probe, probeError),
-                std::string("a malformed frame was accepted: ") + rejected);
+         {"", "v2", "v2 mode ", "v2 mode beta", "123456", "v2 otp 123456",
+          "V2 mode", "v2 result maybe", "v2 prompt echo"}) {
+        BridgeControl parsed = BridgeControl::ModeQuery;
+        require(!parseBridgeControl(rejected, parsed),
+                std::string("an unknown frame was accepted: ") + rejected);
     }
+    require(formatBridgeControl(BridgeControl::ModeQuery).size() <= maxControlFrameBytes,
+            "a control frame exceeds the bound");
 
-    std::vector<BridgeRequest> requests;
-    require(parseBridgeRequestBody("v2 mode\n", requests, error) &&
-                requests.size() == 1 &&
-                requests.front().kind == BridgeRequestKind::Mode,
-            "a mode-only body must parse: " + error);
-    require(parseBridgeRequestBody("v2 mode\nv2 otp 111111\n", requests, error) &&
-                requests.size() == 2 &&
-                requests.front().kind == BridgeRequestKind::Mode &&
-                requests.back().kind == BridgeRequestKind::Otp,
-            "a mode+OTP body must parse: " + error);
-    require(parseBridgeRequestBody("111111\n", requests, error) &&
-                requests.size() == 1 &&
-                requests.front().kind == BridgeRequestKind::OtpOnly,
-            "a legacy body must parse: " + error);
-    for (const char* rejected : {"", "v2 otp 111111\n", "v2 mode\nv2 mode\n",
-                                 "v2 mode\n111111\n", "v2 mode\nv2 otp 1\n",
-                                 "v2 mode\nv2 otp 111111\nv2 otp 222222\n",
-                                 "v2 mode\nv2 otp 111111"}) {
-        std::string probeError;
-        require(!parseBridgeRequestBody(rejected, requests, probeError),
-                std::string("a malformed body was accepted: ") + rejected);
+    // A user answer is bounded and never carries a delimiter or NUL.
+    require(validBridgeAnswer("x") && validBridgeAnswer(std::string(512, 'a')),
+            "a bounded answer must be accepted");
+    for (const std::string rejected :
+         {std::string(), std::string(513, 'a'), std::string("a\nb"),
+          std::string("a\rb"), std::string("a\0b", 3)}) {
+        require(!validBridgeAnswer(rejected), "an invalid answer was accepted");
     }
-
-    require(formatModeReply(BridgeReply::Password) == "v2 mode password\n" &&
-                formatModeReply(BridgeReply::FullMfa) == "v2 mode full\n" &&
-                formatModeReply(BridgeReply::Deny) == "v2 mode deny\n" &&
-                formatModeReply(BridgeReply::Verified).empty() &&
-                formatOtpReply(true) == "v2 otp ok\n" &&
-                formatOtpReply(false) == "v2 otp fail\n" &&
-                formatModeRequest() == "v2 mode\n" &&
-                formatOtpRequest("123456") == "v2 otp 123456\n" &&
-                formatOtpRequest("12345").empty(),
-            "bridge formatting is not canonical");
-
-    BridgeReply reply = BridgeReply::Deny;
-    require(parseModeReply("v2 mode full\n", reply, error) &&
-                reply == BridgeReply::FullMfa,
-            "a full-mode reply must parse: " + error);
-    require(parseModeReply("v2 mode password\n", reply, error) &&
-                reply == BridgeReply::Password,
-            "a password-mode reply must parse: " + error);
-    for (const char* rejected : {"v2 mode\n", "v2 otp ok\n", "v2 mode full",
-                                 "v2 mode full\nv2 otp ok\n", "mode full\n"}) {
-        BridgeReply probe = BridgeReply::Deny;
-        require(!parseModeReply(rejected, probe, error),
-                std::string("a malformed mode reply was accepted: ") + rejected);
-    }
-    bool verified = false;
-    require(parseOtpReply("v2 otp ok\n", verified, error) && verified,
-            "an OTP success reply must parse: " + error);
-    require(parseOtpReply("v2 otp fail\n", verified, error) && !verified,
-            "an OTP failure reply must parse: " + error);
-    require(!parseOtpReply("v2 mode full\n", verified, error),
-            "a mode reply must not parse as an OTP reply");
 }
 
 void testModeSelection(const std::filesystem::path& base) {
