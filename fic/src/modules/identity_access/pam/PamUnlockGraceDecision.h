@@ -49,7 +49,11 @@ enum class UnlockAuthenticationReason {
     TrustTimestampInvalid,
     TrustExpired,
     WithinGrace,
-    AlwaysGrace
+    AlwaysGrace,
+    // The authoritative applied-MFA state (applied flag, generation, applied
+    // grace value) is missing, corrupt or unreadable: grace cannot be proven,
+    // so the attempt must run full MFA. It never means "MFA is disabled".
+    AppliedStateUnproven
 };
 
 struct UnlockAuthenticationDecision {

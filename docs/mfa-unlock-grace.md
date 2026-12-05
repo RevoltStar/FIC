@@ -334,17 +334,65 @@ incarnation + UID + generation) при этом остаётся валидны�
 `graph` — fingerprint ожидаемых профилей, а не полное доказательство
 production topology: approved graph proof относится к G2-C (см. ниже).
 
+### Privileged unlock bridge (G2-B)
+
+Компоненты: `fic/src/pam-modules/UnlockBridgeProtocol.{h,cpp}` (strict framing),
+`UnlockBridgeMode.{h,cpp}` (mode/transaction/trust completion),
+`UnlockTotpHelper.cpp` (trusted side), `pam_fic_unlock_totp.cpp` (adapter).
+Второй SUID executable не вводится: расширяется существующий
+`fic-unlock-totp`. Helper сам линкует G1-компоненты (`UnlockGraceStore`,
+`decideUnlockAuthentication`, `resolveUnlockSessionBinding`) и читает
+authoritative applied state; непривилегированный adapter ничего не доказывает.
+
+Протокол (strict, bounded; кадр ≤ 32 байта, ровно один `\n`, без NUL/CR):
+
+| Направление | Кадр | Смысл |
+|---|---|---|
+| adapter → helper | `v2 mode` | запрос режима до любого prompt |
+| helper → adapter | `v2 mode password` / `v2 mode full` | решение |
+| adapter → helper | `v2 otp <6 digits>` | OTP этой попытки (только после `full`) |
+| helper → adapter | `v2 otp ok` / `v2 otp fail` | результат этого OTP |
+
+Старый контракт (один кадр из шести цифр, молчание и exit status) сохранён
+без изменений; любой другой кадр, лишний кадр, отсутствие terminator'а,
+превышение размера или reply не того класса — отказ (fail closed).
+
+Режим выбирается **до** prompt и только из доверенных фактов: applied state
+(значение `grace`, generation, revision, digest), session binding
+(`OwnUidUnlockFallback`) и `decideUnlockAuthentication`. Adapter не выводит
+режим из уже введённых credentials; при изменении применимости Grace попытка
+отвергается, а не переинтерпретируется (повторный mode-запрос после ввода
+пароля должен подтвердить тот же режим).
+
+`UnlockBridgeTransaction` — transaction-local контекст одной попытки: решение,
+session identity, generation, revision, approved graph digest и `otpReceipt`.
+Он живёт только внутри доверенного процесса/handle, не персистится и не
+является ticket'ом.
+
+Trust completion (`publishUnlockBridgeTrust`) выполняется только когда:
+применена MFA, есть привязанная сессия, решение FULL и есть `otpReceipt` этой
+попытки; затем повторно проверяется контекст (`recheckUnlockBridgeContext`:
+identity ещё свежа, generation/revision/digest не изменились) и только после
+этого пишется timestamp. Password-only не создаёт и не продлевает доверие;
+попытка без receipt или с изменившимся контекстом **проваливается** (fatal);
+ошибка записи необязательного state — не fatal и только стоит Grace.
+
+Границы текущего этапа: duplex-переговоры (`duplexNegotiationEnabled`) ещё не
+включены в production adapter — они включаются вместе с private envelopes на
+этапе G2-C. До этого действующий OTP-only путь KDE/XFCE не изменён
+поведенчески, а новый путь остаётся внутренним и покрыт contract tests.
+
 ## Статус G2
 
-Реализовано (G2-A): authoritative applied state с activation identity,
+Реализовано: G2-A (authoritative applied state с activation identity,
 generation/revision контрактом, инвалидацией при неуспешной публикации и
-различением CAS/durability outcomes; публикация существующим System owner
-(см. выше); исправление аудита G1 в D-Bus fixture.
+различением CAS/durability outcomes) и G2-B (strict duplex bridge protocol,
+mode до prompt, transaction context, trust completion — см. выше).
 
 **Не реализовано (остаётся для завершения G2):**
 
-* расширение privileged unlock bridge до полной unlock-аутентификации
-  (mode до prompt, strict duplex protocol, private envelopes, aggregate result);
+* private PAM envelopes и включение duplex-переговоров в production adapter
+  (см. G2-C); aggregate auth success и receipt в root adapter;
 * root PAM adapter с actual OTP receipt и вызовом `UnlockGraceStore::write()`
   после доказанной полной MFA;
 * renderer/verifier новых private envelopes и approved-graph проверка в helper;

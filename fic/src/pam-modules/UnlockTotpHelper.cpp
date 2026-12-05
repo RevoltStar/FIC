@@ -1,5 +1,10 @@
 #include "pam-modules/UnlockTotp.h"
+#include "pam-modules/UnlockBridgeMode.h"
+#include "pam-modules/UnlockBridgeProtocol.h"
 #include "modules/identity_access/pam/PamMfaCredential.h"
+#include "modules/identity_access/pam/PamMfaActivationState.h"
+#include "modules/identity_access/pam/PamUnlockGraceState.h"
+#include "modules/identity_access/pam/PamUnlockSessionBinding.h"
 #include <security/pam_appl.h>
 #include <array>
 #include <climits>
@@ -15,6 +20,7 @@
 
 namespace {
 namespace bridge = fic::identity::pam::unlock;
+namespace pam = fic::identity::pam;
 struct Credential {
     std::array<char, 9> bytes{};
     bool prompted = false;
@@ -82,23 +88,44 @@ int attemptLock(uid_t uid) {
     return fd;
 }
 
-int authenticate() {
-    const uid_t caller = ::getuid();
-    if (caller == 0 || ::geteuid() != 0) return 1;
-    struct stat input{};
-    if (::fstat(STDIN_FILENO, &input) != 0 || !S_ISFIFO(input.st_mode)) return 1;
-    Credential credential;
+// Reads at most one bounded request body from stdin. The adapter writes the
+// whole request before the helper starts, so nothing here waits for a UI.
+bool readRequestBody(std::string& body) {
+    char buffer[bridge::maxRequestBodyBytes + 1];
     std::size_t length = 0;
-    while (length < credential.bytes.size()) {
-        const auto n = ::read(STDIN_FILENO, credential.bytes.data() + length,
-                              credential.bytes.size() - length);
-        if (n < 0) { if (errno == EINTR) continue; return 1; }
-        if (n == 0) break;
+    while (length < sizeof(buffer)) {
+        const auto n = ::read(STDIN_FILENO, buffer + length, sizeof(buffer) - length);
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) break;
         length += static_cast<std::size_t>(n);
     }
-    if (length != 7 || credential.bytes[6] != '\n' ||
-        !bridge::validOtp(std::string_view(credential.bytes.data(), 6))) return 1;
-    credential.bytes[6] = 0;
+    if (length == 0 || length > bridge::maxRequestBodyBytes) return false;
+    body.assign(buffer, length);
+    ::explicit_bzero(buffer, sizeof(buffer));
+    return true;
+}
+
+bool writeFrame(const std::string& frame) {
+    if (frame.empty() || frame.size() > bridge::maxFrameBytes) return false;
+    std::size_t written = 0;
+    while (written < frame.size()) {
+        const auto n = ::write(STDOUT_FILENO, frame.data() + written, frame.size() - written);
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) return false;
+        written += static_cast<std::size_t>(n);
+    }
+    return true;
+}
+
+// Verifies ONE OTP of THIS attempt against the fixed private service. The
+// password of the same attempt is verified by the PAM stack that owns the
+// adapter, so a successful return here is one factor, not aggregate success and
+// not a trust record.
+int verifyOtp(std::string_view otp, uid_t caller) {
+    if (!bridge::validOtp(otp)) return 1;
+    Credential credential;
+    std::memcpy(credential.bytes.data(), otp.data(), otp.size());
+    credential.bytes[otp.size()] = 0;
     const auto name = bridge::callerName(caller);
     std::string error;
     if (!name || !bridge::proveService(error)) return 1;
@@ -113,6 +140,8 @@ int authenticate() {
         std::filesystem::path("/etc/security/fic-mfa") / ("totp-" + *name), 0600, 1024, error);
     if (registration.status != fic::core::SecureStateReadStatus::Proven ||
         !fic::identity::pam::validGoogleTotpCredential(registration.content)) return 1;
+    // The admission lane is taken only for the verification itself: it is never
+    // held while a user is typing.
     const int lock = attemptLock(caller);
     if (lock < 0) return 1;
     pam_conv conv{conversation, &credential};
@@ -127,6 +156,43 @@ int authenticate() {
     ::explicit_bzero(credential.bytes.data(), credential.bytes.size());
     ::close(lock);
     return status == PAM_SUCCESS ? 0 : 1;
+}
+
+int authenticate() {
+    const uid_t caller = ::getuid();
+    if (caller == 0 || ::geteuid() != 0) return 1;
+    struct stat input{};
+    if (::fstat(STDIN_FILENO, &input) != 0 || !S_ISFIFO(input.st_mode)) return 1;
+    std::string body;
+    if (!readRequestBody(body)) return 1;
+    std::vector<bridge::BridgeRequest> requests;
+    std::string error;
+    const bool parsed = bridge::parseBridgeRequestBody(body, requests, error);
+    ::explicit_bzero(body.data(), body.size());
+    if (!parsed) return 1;
+    if (requests.front().kind == bridge::BridgeRequestKind::OtpOnly) {
+        // Legacy request: OTP only, silent, result in the exit status.
+        return verifyOtp(requests.front().otp, caller);
+    }
+    // v2: the mode is chosen BEFORE any prompt, from the authoritative applied
+    // state, the session binding and the G1 decision.
+    bridge::UnlockBridgeModeResult resolved;
+    try {
+        auto sessions = pam::makeSystemdUnlockSessionSource();
+        resolved = bridge::resolveUnlockBridgeMode(
+            caller, ::getpid(), *sessions, pam::MfaActivationPaths::production(),
+            pam::UnlockGraceStorePaths::production());
+    } catch (...) {
+        return 1;
+    }
+    const bool full = resolved.mode == pam::UnlockAuthenticationMode::FullMfa;
+    if (!writeFrame(bridge::formatModeReply(full ? bridge::BridgeReply::FullMfa
+                                                 : bridge::BridgeReply::Password)))
+        return 1;
+    if (requests.size() == 1) return 0;
+    if (!full) return 1;  // an OTP may not be submitted for a PASSWORD attempt
+    const int verified = verifyOtp(requests.back().otp, caller) == 0;
+    return writeFrame(bridge::formatOtpReply(verified)) ? 0 : 1;
 }
 } // namespace
 

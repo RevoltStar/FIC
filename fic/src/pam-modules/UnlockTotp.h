@@ -22,6 +22,11 @@ inline constexpr char serviceBody[] =
     "secret=/etc/security/fic-mfa/totp-${USER} noskewadj\n";
 inline constexpr unsigned timeoutSeconds = 10;
 inline constexpr unsigned failureDelaySeconds = 3;
+// Duplex (v2) negotiation and the private authentication envelopes it depends
+// on are delivered together: until those envelopes are rendered and proven, the
+// adapter keeps the established OTP-only conversation, and the helper accepts
+// both shapes. Flipped by the G2-C integration, never by configuration.
+inline constexpr bool duplexNegotiationEnabled = false;
 inline std::filesystem::path runtimeDirectory() {
     return fic::core::path_defaults::UNLOCK_TOTP_RUNTIME_DIR;
 }

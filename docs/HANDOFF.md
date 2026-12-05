@@ -3,7 +3,8 @@
 ## Current base
 
 * branch: `main`
-* base commit: `8939c417c4cbeadc6d9747c868635909c744f69f` (не push)
+* base commit: `8939c417c4cbeadc6d9747c868635909c744f69f`
+* local commits (не push): `2a740142` G2-A, `G2-B-see-below`
 
 ## Current task
 
@@ -47,12 +48,22 @@ G2-E интеграция/packaging/native smoke.
   `Logger` (не только возвращается в `error`); удалено нереализованное
   объявление `mfaAuthGraphDigest()`.
 
+* G2-B: privileged unlock bridge — `UnlockBridgeProtocol.{h,cpp}` (strict
+  bounded framing, v1-контракт сохранён), `UnlockBridgeMode.{h,cpp}` (mode до
+  prompt, transaction context, context recheck, trust completion),
+  `UnlockTotpHelper.cpp` (сам линкует G1 и решает режим), `pam_fic_unlock_totp.cpp`
+  (duplex-ветка, пока `duplexNegotiationEnabled=false`).
+
 ## Changed areas
 
 * `fic/src/modules/identity_access/pam/PamMfaActivationState.{h,cpp}`
 * `fic/src/modules/identity_access/pam/PamSystemMfaTransaction.cpp`
-* `tests/fic/modules/identity_access/pam/PamMfaActivationStateTests.cpp`
-* `tests/CMakeLists.txt`, `docs/mfa-unlock-grace.md`
+* `fic/src/modules/identity_access/pam/PamUnlockGraceDecision.h` (+`AppliedStateUnproven`)
+* `fic/src/pam-modules/UnlockBridgeProtocol.{h,cpp}`, `UnlockBridgeMode.{h,cpp}`,
+  `UnlockTotp.h`, `UnlockTotpHelper.cpp`, `pam_fic_unlock_totp.cpp`
+* `tests/fic/pam-modules/UnlockBridgeTests.cpp`,
+  `tests/fic/modules/identity_access/pam/PamMfaActivationStateTests.cpp`
+* `tests/CMakeLists.txt`, `fic/CMakeLists.txt`, `docs/mfa-unlock-grace.md`
 
 ## Validation
 
@@ -63,13 +74,20 @@ G2-E интеграция/packaging/native smoke.
   container).
 * `pam_mfa_activation_state_tests` — PASS (body contract, lifecycle,
   потеря/повреждение state, symlink, CAS conflict, fsync failure).
+* `unlock_bridge_tests` — PASS (framing/reply contract, mode selection для
+  unproven state / grace 0 / -1 / окно / чужая generation / без binding,
+  context recheck, trust completion, password-only без записи, closing
+  session).
+* `ctest --test-dir build-check -j4` после G2-B — 254/255, единственный fail —
+  известный baseline `display_manager_transaction_tests`.
 * `git diff --check` — PASS.
 
 ## Remaining
 
-* G2-B: privileged helper (mode до prompt, strict duplex protocol, PASSWORD/FULL,
-  transaction context, actual OTP receipt, owned authentication).
-* G2-C: private PAM envelopes + renderer/verifier + approved graph proof.
+* G2-C: private PAM envelopes + renderer/verifier + approved graph proof;
+  включение `duplexNegotiationEnabled` и root adapter с `pam_set_data` receipt.
+  Без G2-C duplex-путь остаётся внутренним (production adapter работает как
+  раньше), поэтому native-поведение KDE/XFCE не изменилось.
 * G2-D: initial login session hook, GDM reauthentication adapter.
 * G2-E: внутреннее значение политики, packaging (`/run/fic-mfa-grace`,
   отдельный tmpfiles fragment — `tests/common/static_checks.py` фиксирует

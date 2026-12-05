@@ -2424,6 +2424,25 @@ add_test(NAME pam_unlock_grace_state_tests
          COMMAND pam_unlock_grace_state_tests)
 set_tests_properties(pam_unlock_grace_state_tests PROPERTIES LABELS unit)
 
+add_executable(unlock_bridge_tests
+    fic/pam-modules/UnlockBridgeTests.cpp
+    ${CMAKE_SOURCE_DIR}/fic/src/pam-modules/UnlockBridgeMode.cpp
+    ${CMAKE_SOURCE_DIR}/fic/src/pam-modules/UnlockBridgeProtocol.cpp
+    ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PamMfaActivationState.cpp
+    ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PamUnlockGraceDecision.cpp
+    ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PamUnlockGraceState.cpp
+    ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PamUnlockSessionBinding.cpp
+)
+target_include_directories(unlock_bridge_tests PRIVATE
+    ${CMAKE_SOURCE_DIR}/fic/src
+    ${CMAKE_SOURCE_DIR}
+)
+target_link_libraries(unlock_bridge_tests PRIVATE
+    fic-core PkgConfig::FIC_TEST_LIBSYSTEMD
+)
+add_test(NAME unlock_bridge_tests COMMAND unlock_bridge_tests)
+set_tests_properties(unlock_bridge_tests PROPERTIES LABELS unit)
+
 add_executable(pam_unlock_session_binding_tests
     fic/modules/identity_access/pam/PamUnlockSessionBindingTests.cpp
     ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PamUnlockSessionBinding.cpp
