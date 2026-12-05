@@ -3,119 +3,75 @@
 ## Current base
 
 * branch: `main`
-* base commit: `8939c417c4cbeadc6d9747c868635909c744f69f`
-* local commits (не push): `2a740142` G2-A, `98a8bb82` G2-B,
-  `bb3e021a` G2-C.1, G2-E.1 — см. раздел Completed
+* последний проверенный коммит-предок: `993a7389`
+* текущая работа: локальный коммит «full privileged unlock transaction»
+  (см. `git log -1`); push не выполнялся
 
 ## Current task
 
-Grace B (MFA unlock grace) для Debian 13: завершение production-интеграции,
-этап G2. Подэтапы: G2-A applied state/lifecycle, G2-B privileged helper,
-G2-C renderer/verifier + approved graph, G2-D initial login + GDM reauth,
-G2-E интеграция/packaging/native smoke.
+Grace B (MFA unlock grace) для Debian 13. Сделаны G2-A, G2-B, G2-C
+(private envelopes + renderer/verifier + approved graph), G2-E.1.
+Не сделаны: G2-D (initial login, GDM reauth), активация outer envelopes
+(ждёт native), внутреннее значение политики.
 
 ## Accepted architecture / invariants
 
 * Grace B = `IDENTITY_ACCESS/PAM/mfa_unlock_grace_period` (−1 / 0 / 1..60).
-  Пароль проверяется всегда; доверие изолируется boot ID + UID + SID +
-  incarnation + activation generation; `0` не использует доверие; `-1` требует
-  доказанного unlock существующей сессии.
-* Источники identity: D-Bus `Session.TimestampMonotonic` (boot-scoped),
-  `GetSessionByPID`, store-каталог 0700 root:root, lock 0600; записи
-  сериализуются lock, чтения lock-free.
-* Applied MFA state (`FIC_DATA_DIR/mfa-activation.state`) — производная запись о
-  доказанной публикации System MFA, не ticket и не authority для «MFA
-  включена». Activation identity = journal mutation id существующей транзакции.
-  Generation меняется только на новую активацию (или при недостоверной записи,
-  seed из boot clock); revision — только на изменение applied grace value;
-  digest графа не меняет ни того, ни другого.
-* Неуспешная публикация state не отменяет apply, но инвалидирует предыдущую
-  запись (иначе Grace для недоказанной активации).
-* Runtime Grace state не входит в MutationJournal; отдельного owner нет.
-* Публичная регистрация `mfa_required` и `mfa_unlock_grace_period` остаётся
-  скрытой.
+  Пароль проверяется всегда; password-only не создаёт и не продлевает доверие;
+  доверие изолировано boot ID + UID + SID + incarnation + activation generation;
+  `0` не использует доверие; `-1` требует доказанного unlock существующей сессии.
+* Одна привилегированная транзакция на попытку: helper сам запускает
+  фиксированный private envelope с **абсолютным** `@include
+  /etc/pam.d/common-auth` и сам получает aggregate result. Private Primary clone
+  отсутствует. Adapter только проксирует conversation (один fork/exec).
+* Actual OTP receipt ставит root-only `pam_fic_unlock_stage.so role=receipt` в
+  tail full-envelope; skip decision — `role=skip` в head password-envelope. Оба
+  принимаются только от установленного SUID helper (`/proc/self/exe` inode).
+* Доверие пишется только при aggregate success + receipt + совпадении
+  generation/revision/identity/digest; ошибка записи — потеря окна, не отказ auth.
+* Approved graph digest покрывает реальные каталоги: `/usr/share/pam-configs`
+  (3 профиля), `/etc/pam.d` (common-auth, kde, xfce4-screensaver),
+  `<share>/unlock-pam*` (4 envelope + OTP-only).
+* Outer envelopes KDE/XFCE **не активированы**: renderer/verifier готовы, но
+  публикация в `/etc/pam.d` не выполняется до native-проверки.
+* Публичная регистрация `mfa_required`/`mfa_unlock_grace_period` остаётся скрытой.
 
 ## Completed
 
-* G1 (`629d29c3`, `f209ca16`) — foundation, принят.
-* `8939c417` — applied state publication (первый подэтап G2).
-* G2-A: исправлены все замечания аудита `8939c417` — activation identity в
-  state вместо эвристики по `applied`; generation не переиспользуется после
-  потери/повреждения записи (seed из boot clock); revision реально растёт при
-  изменении applied grace value; reapply без значения не сбрасывает
-  применённую настройку; публикация использует exclusive create при
-  доказанном отсутствии и различает conflict / not installed /
-  installed-not-durable; неуспех инвалидирует запись и логируется через
-  `Logger` (не только возвращается в `error`); удалено нереализованное
-  объявление `mfaAuthGraphDigest()`.
+* G1 (`629d29c3`, `f209ca16`), G2-A (`2a740142`), G2-B/C.1 proto (`98a8bb82`,
+  `bb3e021a`), packaging runtime dir (`993a7389`).
+* Текущий коммит: полная привилегированная транзакция (`UnlockTotpHelper`,
+  `pam_fic_unlock_totp`, новый `pam_fic_unlock_stage`), private envelopes +
+  install rules, `PamUnlockEnvelopeRenderer` (render+verify), approved graph по
+  реальным путям, `completePasswordOnlyAttempt`, честная диагностика
+  инвалидации applied state.
 
-* G2-B: privileged unlock bridge — `UnlockBridgeProtocol.{h,cpp}` (strict
-  bounded framing, v1-контракт сохранён), `UnlockBridgeMode.{h,cpp}` (mode до
-  prompt, transaction context, context recheck, trust completion),
-  `UnlockTotpHelper.cpp` (сам линкует G1 и решает режим), `pam_fic_unlock_totp.cpp`
-  (duplex-ветка, пока `duplexNegotiationEnabled=false`).
-
-* G2-C.1: approved graph proof — `PamMfaAuthGraph.{h,cpp}` (snapshot +
-  digest по фактическим ресурсам), `PamSystemMfaProfileNames.h` (имена
-  профилей вынесены из тяжёлого topology-заголовка), публикация digest в
-  applied state вместо fingerprint'а шаблона, проверка digest в helper до
-  любого Grace-решения.
-
-* G2-E.1: packaging runtime-каталога grace store — отдельный tmpfiles fragment
-  `fic-mfa-grace.conf.in` (0700 root:root), install rule, `systemd-tmpfiles
-  --create` в deb postinst и rpm post, static check на оба tmpfiles-контракта.
-
-## Changed areas
-
-* `fic/src/modules/identity_access/pam/PamMfaActivationState.{h,cpp}`
-* `fic/src/modules/identity_access/pam/PamSystemMfaTransaction.cpp`
-* `fic/src/modules/identity_access/pam/PamUnlockGraceDecision.h` (+`AppliedStateUnproven`)
-* `fic/src/pam-modules/UnlockBridgeProtocol.{h,cpp}`, `UnlockBridgeMode.{h,cpp}`,
-  `UnlockTotp.h`, `UnlockTotpHelper.cpp`, `pam_fic_unlock_totp.cpp`
-* `tests/fic/pam-modules/UnlockBridgeTests.cpp`,
-  `tests/fic/modules/identity_access/pam/PamMfaActivationStateTests.cpp`
-* `fic/src/modules/identity_access/pam/PamMfaAuthGraph.{h,cpp}`,
-  `PamSystemMfaProfileNames.h`, `PamSystemMfaTransaction.cpp`, `PamSystemMfaTopology.h`
-* `tests/CMakeLists.txt`, `fic/CMakeLists.txt`, `docs/mfa-unlock-grace.md`
-
-## Validation
+## Validation (выполнено)
 
 * `cmake -S . -B build-check -DFIC_TARGET_PLATFORM=debian-13` — PASS.
-* `cmake --build build-check -j4` — PASS (debian-13).
-* `ctest --test-dir build-check -j4` — 253/254; единственный fail — известный
-  baseline `display_manager_transaction_tests` (нужен disposable root
-  container).
-* `pam_mfa_activation_state_tests` — PASS (body contract, lifecycle,
-  потеря/повреждение state, symlink, CAS conflict, fsync failure).
-* `unlock_bridge_tests` — PASS (framing/reply contract, mode selection для
-  unproven state / grace 0 / -1 / окно / чужая generation / без binding,
-  context recheck, trust completion, password-only без записи, closing
-  session).
-* `ctest --test-dir build-check -j4` после G2-B — 254/255, единственный fail —
-  известный baseline `display_manager_transaction_tests`.
-* `unlock_bridge_tests` (G2-C.1) — PASS, включая: изменённый `common-auth` и
-  отсутствующий профиль переводят решение в FullMfa (`AppliedStateUnproven`).
-* Полная сборка + CTest после G2-C.1 — 254/255 (тот же baseline).
-* G2-E.1: `ctest -R 'static|packaging|lifecycle'` — PASS (22 static-теста,
-  включая новый tmpfiles-контракт); generated fragment содержит
-  `d /run/fic-mfa-grace 0700 root root -`.
-* `git diff --check` — PASS.
+* `cmake --build build-check -j4` — PASS (0 ошибок).
+* `ctest --test-dir build-check -j4` — 255/256; единственный fail — известный
+  baseline `display_manager_transaction_tests` (нужен disposable root container).
+* `unlock_bridge_tests` — PASS (framing, mode selection, graph proof, recheck,
+  trust completion, password-only completion/expiry, helper-process guard).
+* `pam_unlock_envelope_renderer_tests` — PASS (render/verify, отказ при втором
+  Primary, include общей цепи, не-fail-closed proxy, потере wallet, двух proxy,
+  неутверждённых private envelopes).
+* `pam_mfa_activation_state_tests`, `pam_unlock_*`, `mutation_journal_tests`,
+  `rollback_executor_tests`, static/packaging suites — PASS.
+
+## Not tested (native)
+
+* Реальная разблокировка KDE/XFCE, GDM reauth, initial login: ВМ недоступна
+  (SSH host key не подтверждён), GUI-автоматизации нет. Активация new topology
+  на рабочей системе запрещена.
+* Debian 12 / Ubuntu / ALT сборки в этой сессии не выполнялись.
 
 ## Remaining
 
-* G2-C.2: private PAM envelopes (KDE/XFCE), outer proxy, absolute
-  `/etc/pam.d/common-auth` include, renderer/verifier, включение
-  `duplexNegotiationEnabled` и root adapter с `pam_set_data` receipt.
-  **Блокер:** меняет действующую auth topology; без native-проверки KDE/XFCE
-  публиковать нельзя (риск auth bypass), поэтому не реализовано в этой сессии.
-  Без G2-C duplex-путь остаётся внутренним (production adapter работает как
-  раньше), поэтому native-поведение KDE/XFCE не изменилось.
-* G2-D: initial login session hook, GDM reauthentication adapter.
-* G2-E: внутреннее значение политики (`grace` пока публикуется как 0/последнее
-  применённое), cross-distro сборки (Debian 12 / Ubuntu 24.04+26.04 / ALT p11),
-  реальные DEB/RPM E2E пакетов.
-* G2-D: initial login session hook и GDM reauthentication adapter — не начаты;
-  требуют private envelopes (G2-C.2) и root adapter с `pam_set_data` receipt.
-* Native smoke: ВМ (последний адрес `192.168.1.195`) недоступна — SSH host key
-  не совпадает с `~/.ssh/known_hosts`, идентичность не подтверждена
-  out-of-band. Подключение не выполнялось. Статус: NOT_TESTED.
+* G2-D: initial login session hook (`pam_systemd` + setcred eligibility) и GDM
+  reauthentication adapter (DirectOnly, receipt+aggregate gate).
+* Активация outer envelopes: публикация через существующий System owner +
+  native-приёмка.
+* Внутреннее значение политики (сейчас публикуется 0/последнее применённое).
+* Debian 12/libsystemd 252 совместимость общих компонентов, реальные DEB/RPM E2E.

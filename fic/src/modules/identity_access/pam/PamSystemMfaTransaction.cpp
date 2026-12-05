@@ -46,8 +46,18 @@ using namespace fic::rollback;
 // A publication failure is therefore never an apply failure, but it MUST NOT
 // leave a previous record behind that could still grant grace for an
 // activation that was never proven: the record is invalidated in that case.
+MfaAuthGraphPaths authGraphPaths(const PamSystemMfaTransactionOptions& options) {
+    MfaAuthGraphPaths paths = MfaAuthGraphPaths::production();
+    // Fixture transactions must describe their own resources; production call
+    // sites leave both directories empty and get the real Debian layout.
+    if (!options.profileDirectory.empty()) paths.packageProfiles = options.profileDirectory;
+    if (!options.configDirectory.empty()) paths.pamServices = options.configDirectory;
+    return paths;
+}
+
 void publishAppliedActivationState(std::uint64_t activationIdentity,
-                                   const std::filesystem::path& activationStateFile) {
+                                   const std::filesystem::path& activationStateFile,
+                                   const MfaAuthGraphPaths& graphPaths) {
     if (activationStateFile.empty()) return;
     MfaActivationPaths paths = MfaActivationPaths::production();
     paths.file = activationStateFile;
@@ -59,17 +69,23 @@ void publishAppliedActivationState(std::uint64_t activationIdentity,
     MfaAuthGraphSnapshot snapshot;
     std::string graphError;
     const std::string digest =
-        readMfaAuthGraphSnapshot("/etc/pam.d", snapshot, graphError)
+        readMfaAuthGraphSnapshot(graphPaths, snapshot, graphError)
             ? mfaAuthGraphDigest(snapshot)
             : std::string();
     if (digest.empty()) {
-        (void)store.publishReleased(activationIdentity);
+        // The previous record must not survive as "current proof". Whether the
+        // invalidation worked is reported exactly; a failed invalidation leaves
+        // a record that still only describes the PREVIOUS activation, and the
+        // helper re-proves the graph digest before using any record.
+        const auto released = store.publishReleased(activationIdentity);
         Logger::log("MFA activation state: approved auth-graph fingerprint is "
                     "unavailable (" +
                         (graphError.empty() ? std::string("empty digest")
                                             : graphError) +
-                        "); grace invalidated",
-                    logLevel::ERROR, "pam");
+                        "); invalidation " +
+                        (released.authoritative ? std::string("published")
+                                                : "failed: " + released.detail),
+                    released.authoritative ? logLevel::WARN : logLevel::ERROR, "pam");
         return;
     }
     // The applied grace value stays whatever was published before (0 for a
@@ -80,9 +96,9 @@ void publishAppliedActivationState(std::uint64_t activationIdentity,
     if (!published.authoritative) {
         const auto released = store.publishReleased(activationIdentity);
         Logger::log("MFA activation state publication failed: " + published.detail +
-                        "; grace invalidated: " +
-                        (released.authoritative ? std::string("yes")
-                                                : "no: " + released.detail),
+                        "; invalidation " +
+                        (released.authoritative ? std::string("published")
+                                                : "failed: " + released.detail),
                     logLevel::ERROR, "pam");
         return;
     }
@@ -460,7 +476,8 @@ bool applySystemMfa(const fic::platform::PlatformProfile& platform,
         if (!confirmPreparedOrApply(records.front(), journal, error))
             return fail(error, "journal: " + error);
         publishAppliedActivationState(records.front().id,
-                                      options.activationStateFile);
+                                      options.activationStateFile,
+                                      authGraphPaths(options));
         return true;
     }
     if (inspection.state == PamSystemMfaState::Partial)
@@ -501,7 +518,8 @@ bool applySystemMfa(const fic::platform::PlatformProfile& platform,
     if (runPamAuthUpdate(executables, options, systemMfaEnableArguments(sssd), failure) &&
         verifyDebian13SystemMfa(platform, profiles, state, failure)) {
         if (journal.setStatus(id, MutationStatus::Applied, error)) {
-            publishAppliedActivationState(id, options.activationStateFile);
+            publishAppliedActivationState(id, options.activationStateFile,
+                                          authGraphPaths(options));
             return true;
         }
         // The system mutation IS published. The existing recovery contract

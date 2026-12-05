@@ -22,8 +22,7 @@ UnlockBridgeModeResult fullMfa(UnlockAuthenticationReason reason,
 UnlockBridgeModeResult resolveUnlockBridgeMode(
     uid_t callerUid, pid_t callerPid, UnlockSessionSource& sessions,
     const MfaActivationPaths& activationPaths,
-    const UnlockGraceStorePaths& gracePaths,
-    const std::filesystem::path& pamDirectory,
+    const UnlockGraceStorePaths& gracePaths, const MfaAuthGraphPaths& graphPaths,
     const MfaAuthGraphOptions& graphOptions) {
     if (callerUid == 0) {
         // Root-owned sessions never carry grace.
@@ -50,6 +49,21 @@ UnlockBridgeModeResult resolveUnlockBridgeMode(
     transaction.configurationRevision = applied.state->revision;
     transaction.approvedGraphDigest = applied.state->graphDigest;
 
+    // Approved graph proof: the fingerprint published after the daemon's
+    // structural verification must still describe the resources this unlock
+    // runs through. A changed or unreadable graph is "no proof".
+    MfaAuthGraphSnapshot snapshot;
+    std::string graphError;
+    if (!readMfaAuthGraphSnapshot(graphPaths, snapshot, graphError, graphOptions))
+        return fullMfa(UnlockAuthenticationReason::AppliedStateUnproven,
+                       "approved auth graph cannot be re-read: " + graphError,
+                       std::move(transaction));
+    if (mfaAuthGraphDigest(snapshot) != applied.state->graphDigest)
+        return fullMfa(
+            UnlockAuthenticationReason::AppliedStateUnproven,
+            "the installed auth graph no longer matches the approved fingerprint",
+            std::move(transaction));
+
     const auto binding = resolveUnlockSessionBinding(
         sessions, callerPid, callerUid,
         UnlockSessionBindingScope::OwnUidUnlockFallback);
@@ -59,29 +73,11 @@ UnlockBridgeModeResult resolveUnlockBridgeMode(
                        "no usable session binding: " + binding.detail,
                        std::move(transaction));
     }
-    // Approved graph proof: the fingerprint published after the daemon's
-    // structural verification must still describe the resources this unlock
-    // will actually run through. A changed or unreadable graph is "no proof",
-    // never "MFA off".
-    MfaAuthGraphSnapshot snapshot;
-    std::string graphError;
-    if (!readMfaAuthGraphSnapshot(pamDirectory, snapshot, graphError, graphOptions)) {
-        return fullMfa(UnlockAuthenticationReason::AppliedStateUnproven,
-                       "approved auth graph cannot be re-read: " + graphError,
-                       std::move(transaction));
-    }
-    if (mfaAuthGraphDigest(snapshot) != applied.state->graphDigest) {
-        return fullMfa(
-            UnlockAuthenticationReason::AppliedStateUnproven,
-            "the installed auth graph no longer matches the approved fingerprint",
-            std::move(transaction));
-    }
     transaction.sessionBound = true;
     transaction.identity = binding.identity;
 
     UnlockGraceStore store(gracePaths);
-    const auto trust =
-        store.read(binding.identity, applied.state->generation);
+    const auto trust = store.read(binding.identity, applied.state->generation);
 
     UnlockGraceFacts facts;
     facts.mfaEnabled = true;
@@ -105,6 +101,7 @@ UnlockBridgeModeResult resolveUnlockBridgeMode(
     result.reason = decision.reason;
     result.transaction = std::move(transaction);
     result.transaction.decision = decision;
+    result.transaction.facts = facts;
     result.detail = decision.mode == UnlockAuthenticationMode::PasswordOnly
                         ? "grace applies to this session"
                         : "full MFA is required";
@@ -113,7 +110,8 @@ UnlockBridgeModeResult resolveUnlockBridgeMode(
 
 UnlockBridgeRecheck recheckUnlockBridgeContext(
     const UnlockBridgeTransaction& transaction, UnlockSessionSource& sessions,
-    const MfaActivationPaths& activationPaths) {
+    const MfaActivationPaths& activationPaths, const MfaAuthGraphPaths& graphPaths,
+    const MfaAuthGraphOptions& graphOptions) {
     UnlockBridgeRecheck result;
     if (!transaction.sessionBound) {
         result.detail = "the attempt has no proven session binding";
@@ -127,7 +125,8 @@ UnlockBridgeRecheck recheckUnlockBridgeContext(
     }
     // Freshness of the ORIGINAL identity (same boot, same incarnation, same
     // owner, still usable). It does not re-prove how it was established, which
-    // is why this helper only ever uses the own-UID scope.
+    // is why the helper only ever uses the own-UID scope and additionally
+    // re-resolves the binding in completePasswordOnlyAttempt().
     const auto binding =
         recheckUnlockSessionIdentity(sessions, transaction.identity);
     if (binding.status != UnlockSessionBindingStatus::Bound) {
@@ -148,8 +147,69 @@ UnlockBridgeRecheck recheckUnlockBridgeContext(
         result.detail = "the applied configuration revision changed during the attempt";
         return result;
     }
-    if (applied.state->graphDigest != transaction.approvedGraphDigest) {
+    // The resources themselves, not only the recorded string: a file that
+    // changed after publication invalidates the proof even if the record still
+    // holds the old digest.
+    MfaAuthGraphSnapshot snapshot;
+    std::string graphError;
+    if (!readMfaAuthGraphSnapshot(graphPaths, snapshot, graphError, graphOptions)) {
+        result.detail = "the auth graph cannot be re-read: " + graphError;
+        return result;
+    }
+    const std::string digest = mfaAuthGraphDigest(snapshot);
+    if (digest != applied.state->graphDigest ||
+        digest != transaction.approvedGraphDigest) {
         result.detail = "the approved auth graph changed during the attempt";
+        return result;
+    }
+    result.consistent = true;
+    return result;
+}
+
+UnlockBridgeRecheck completePasswordOnlyAttempt(
+    const UnlockBridgeTransaction& transaction, uid_t callerUid, pid_t callerPid,
+    UnlockSessionSource& sessions, const MfaActivationPaths& activationPaths,
+    const UnlockGraceStorePaths& gracePaths, const MfaAuthGraphPaths& graphPaths,
+    const MfaAuthGraphOptions& graphOptions) {
+    UnlockBridgeRecheck result;
+    if (transaction.decision.mode != UnlockAuthenticationMode::PasswordOnly) {
+        result.detail = "the attempt was not a password-only attempt";
+        return result;
+    }
+    if (!transaction.sessionBound) {
+        result.detail = "the password-only attempt has no session binding";
+        return result;
+    }
+    // Re-resolve from scratch: mode, identity, activation, revision and the
+    // positive window are all re-evaluated with the CURRENT facts.
+    const auto current = resolveUnlockBridgeMode(
+        callerUid, callerPid, sessions, activationPaths, gracePaths, graphPaths,
+        graphOptions);
+    if (current.mode != UnlockAuthenticationMode::PasswordOnly) {
+        result.detail = "grace is no longer applicable: " + current.detail;
+        return result;
+    }
+    if (current.transaction.activationGeneration != transaction.activationGeneration ||
+        current.transaction.configurationRevision != transaction.configurationRevision ||
+        current.transaction.approvedGraphDigest != transaction.approvedGraphDigest) {
+        result.detail = "the applied MFA context changed during the attempt";
+        return result;
+    }
+    const auto& identity = current.transaction.identity;
+    const auto& original = transaction.identity;
+    if (identity.bootId != original.bootId || identity.uid != original.uid ||
+        identity.sessionId != original.sessionId ||
+        identity.sessionIncarnation != original.sessionIncarnation) {
+        result.detail = "the session binding changed during the attempt";
+        return result;
+    }
+    // G1's contract re-evaluation: it never weakens a FULL decision and never
+    // rewrites the credentials; a no-longer-justified PASSWORD decision rejects
+    // the attempt.
+    const auto recheck =
+        recheckUnlockGrace(transaction.decision, current.transaction.facts);
+    if (!recheck.applicable) {
+        result.detail = "the grace window expired before the attempt completed";
         return result;
     }
     result.consistent = true;
@@ -159,7 +219,8 @@ UnlockBridgeRecheck recheckUnlockBridgeContext(
 UnlockBridgeTrustResult publishUnlockBridgeTrust(
     const UnlockBridgeTransaction& transaction, UnlockSessionSource& sessions,
     const MfaActivationPaths& activationPaths,
-    const UnlockGraceStorePaths& gracePaths) {
+    const UnlockGraceStorePaths& gracePaths, const MfaAuthGraphPaths& graphPaths,
+    const MfaAuthGraphOptions& graphOptions) {
     UnlockBridgeTrustResult result;
     if (!transaction.mfaApplied || !transaction.sessionBound) {
         result.detail = "the attempt is not a full MFA attempt of a bound session";
@@ -176,11 +237,9 @@ UnlockBridgeTrustResult publishUnlockBridgeTrust(
         result.fatal = true;
         return result;
     }
-    const auto context =
-        recheckUnlockBridgeContext(transaction, sessions, activationPaths);
+    const auto context = recheckUnlockBridgeContext(
+        transaction, sessions, activationPaths, graphPaths, graphOptions);
     if (!context.consistent) {
-        // The attempt ran under a context that is no longer current: it is not
-        // a successful full MFA of the current state, so it must fail.
         result.detail = context.detail;
         result.fatal = true;
         return result;

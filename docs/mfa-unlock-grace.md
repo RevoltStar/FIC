@@ -367,88 +367,107 @@ verifier'ом daemon'а). Private envelopes KDE/XFCE и включение duple
 production adapter остаются за G2-C.2: они меняют действующую auth topology и
 требуют native-проверки, которой в текущем окружении нет.
 
-### Privileged unlock bridge (G2-B)
+### Privileged authentication transaction (G2-B)
 
-Компоненты: `fic/src/pam-modules/UnlockBridgeProtocol.{h,cpp}` (strict framing),
-`UnlockBridgeMode.{h,cpp}` (mode/transaction/trust completion),
-`UnlockTotpHelper.cpp` (trusted side), `pam_fic_unlock_totp.cpp` (adapter).
-Второй SUID executable не вводится: расширяется существующий
-`fic-unlock-totp`. Helper сам линкует G1-компоненты (`UnlockGraceStore`,
-`decideUnlockAuthentication`, `resolveUnlockSessionBinding`) и читает
-authoritative applied state; непривилегированный adapter ничего не доказывает.
+Одна попытка = один процесс `fic-unlock-totp` (SUID), один PAM handle:
 
-Протокол (strict, bounded; кадр ≤ 32 байта, ровно один `\n`, без NUL/CR):
+1. helper определяет режим **до** prompt из authoritative applied state, session
+   binding и G1-решения; CLI-стиль (`v2 style single|interactive`) — только формат
+   ввода, не право выбрать силу аутентификации;
+2. helper сам запускает фиксированный private envelope через
+   `pam_start_confdir(<share>/unlock-pam[-password]/<kde|xfce4-screensaver>)`;
+   envelope содержит **абсолютный** `@include /etc/pam.d/common-auth` (Debian
+   patch 031), поэтому Primary UNIX/SSSD, faillock и empty-password guard — те
+   же, что проверил daemon; private Primary clone отсутствует;
+3. helper получает **aggregate result** `pam_authenticate()` внутри root-процесса;
+4. receipt читается из того же handle (`pam_get_data`), после чего выполняется
+   recheck и `publishUnlockBridgeTrust`.
 
-| Направление | Кадр | Смысл |
-|---|---|---|
-| adapter → helper | `v2 mode` | запрос режима до любого prompt |
-| helper → adapter | `v2 mode password` / `v2 mode full` | решение |
-| adapter → helper | `v2 otp <6 digits>` | OTP этой попытки (только после `full`) |
-| helper → adapter | `v2 otp ok` / `v2 otp fail` | результат этого OTP |
+Непривилегированный adapter (`pam_fic_unlock_totp.so`) делает один `fork` +
+`socketpair` + `execve` и только проксирует conversation: он не сообщает ни
+режим, ни результат и не является источником доверенных фактов.
 
-Старый контракт (один кадр из шести цифр, молчание и exit status) сохранён
-без изменений; любой другой кадр, лишний кадр, отсутствие terminator'а,
-превышение размера или reply не того класса — отказ (fail closed).
+| Направление | Кадр |
+|---|---|
+| adapter → helper | `v2 mode` |
+| helper → adapter | `v2 mode password` / `v2 mode full` |
+| adapter → helper | `v2 style single` / `v2 style interactive` |
+| helper → adapter | `v2 prompt password` / `v2 prompt otp` |
+| adapter → helper | значение (пароль или OTP) |
+| helper → adapter | `v2 result ok` / `v2 result fail` |
 
-Режим выбирается **до** prompt и только из доверенных фактов: applied state
-(значение `grace`, generation, revision, digest), session binding
-(`OwnUidUnlockFallback`) и `decideUnlockAuthentication`. Adapter не выводит
-режим из уже введённых credentials; при изменении применимости Grace попытка
-отвергается, а не переинтерпретируется (повторный mode-запрос после ввода
-пароля должен подтвердить тот же режим).
+Старый контракт (один кадр из шести цифр, молчание, exit status) сохранён без
+изменений; любой другой/лишний кадр, NUL/CR, превышение размера — отказ.
 
-`UnlockBridgeTransaction` — transaction-local контекст одной попытки: решение,
-session identity, generation, revision, approved graph digest и `otpReceipt`.
-Он живёт только внутри доверенного процесса/handle, не персистится и не
-является ticket'ом.
+### Actual OTP receipt и skip decision
 
-Trust completion (`publishUnlockBridgeTrust`) выполняется только когда:
-применена MFA, есть привязанная сессия, решение FULL и есть `otpReceipt` этой
-попытки; затем повторно проверяется контекст (`recheckUnlockBridgeContext`:
-identity ещё свежа, generation/revision/digest не изменились) и только после
-этого пишется timestamp. Password-only не создаёт и не продлевает доверие;
-попытка без receipt или с изменившимся контекстом **проваливается** (fatal);
-ошибка записи необязательного state — не fatal и только стоит Grace.
+Новый root-only модуль `pam_fic_unlock_stage.so`:
 
-Границы текущего этапа: duplex-переговоры (`duplexNegotiationEnabled`) ещё не
-включены в production adapter — они включаются вместе с private envelopes на
-этапе G2-C. До этого действующий OTP-only путь KDE/XFCE не изменён
-поведенчески, а новый путь остаётся внутренним и покрыт contract tests.
+* `role=receipt` — последняя строка full-envelope: достижима только после
+  строгого `[... default=die]` OTP-правила пакетного профиля, ставит
+  transaction-local receipt в этот handle;
+* `role=skip` — первая строка password-only envelope: ставит внутреннее решение
+  «OTP не требуется».
+
+Оба маркера принимаются только от установленного SUID helper (`/proc/self/exe`
+совпадает по inode с root-owned 04755 файлом, `euid==0 && ruid!=0`); иначе —
+`PAM_AUTH_ERR`. Skip не ослабляет Primary: FIC-gate в common-auth использует
+`[success=1 ignore=ignore default=die]`, поэтому `PAM_SUCCESS` от адаптера
+перепрыгивает только строку Google.
+
+Доверие пишется **только** при `pam_authenticate()==PAM_SUCCESS` + receipt +
+совпадении generation/revision/identity/digest. Password-only не создаёт и не
+продлевает доверие; попытка без receipt или с изменившимся контекстом
+отвергается (`fatal`), ошибка записи необязательного state — только потеря окна.
+
+### Private envelopes и outer renderer/verifier (G2-C)
+
+Фиксированные private envelopes (root-owned, `0644`, single link):
+
+| Файл | Содержимое |
+|---|---|
+| `<share>/unlock-pam/kde`, `.../xfce4-screensaver` | `@include /etc/pam.d/common-auth` + `pam_fic_unlock_stage.so role=receipt` |
+| `<share>/unlock-pam-password/kde`, `.../xfce4-screensaver` | `pam_fic_unlock_stage.so role=skip` + `@include /etc/pam.d/common-auth` |
+| `<share>/unlock-pam/fic-unlock-totp` | OTP-only сервис установленного контракта |
+
+Имена сервисов совпадают с каталогом System MFA (`kde` — single-input,
+`xfce4-screensaver` — interactive), потому что профили выбирают ветку по имени
+сервиса (`pam_succeed_if service in ...`); full и password-only различаются
+**каталогом**, а не именем.
+
+`PamUnlockEnvelopeRenderer` — согласованная пара render/verify для outer envelope
+DE: renderer удаляет из живого сервиса include общей цепи и все outer
+Primary/OTP-строки и вставляет ровно одну обязательную proxy-строку
+(`[success=ok default=die] pam_fic_unlock_totp.so [forward_pass]`), сохраняя
+pre-gates и optional wallet consumers и не трогая account/session/password;
+verifier доказывает: ровно один proxy с правильным control и flavour, отсутствие
+второго Primary/OTP и include общей цепи, сохранение каждого не-Primary правила
+исходного сервиса и точные утверждённые тела private envelopes. Проверки идут
+через существующий парсер PAM (`PamConfiguration::parseRulesContent`), а не
+поиском строк.
+
+**Активация выключена**: публикация outer envelopes в `/etc/pam.d` не
+выполняется, пока нет native-проверки KDE/XFCE. Поэтому действующая
+разблокировка не меняется.
+
+### Approved graph proof
+
+`PamMfaAuthGraph` считает sha256 по **фактическим** ресурсам из их реальных
+каталогов: три package profile (`/usr/share/pam-configs`), `common-auth` и два
+outer сервиса (`/etc/pam.d`), четыре private envelope
+(`<share>/unlock-pam*`) и OTP-only сервис. Daemon публикует digest в applied
+state после структурной проверки; helper перечитывает те же файлы и сравнивает —
+несовпадение/нечитаемость ⇒ `AppliedStateUnproven` ⇒ полная MFA. Это proof
+неизменности проверенных ресурсов, не доказательство корректности графа.
 
 ## Статус G2
 
-Реализовано: G2-A (authoritative applied state с activation identity,
-generation/revision контрактом, инвалидацией при неуспешной публикации и
-различением CAS/durability outcomes), G2-B (strict duplex bridge protocol,
-mode до prompt, transaction context, trust completion) и G2-C.1 (approved
-graph proof по фактическим auth ресурсам — см. выше).
+Реализовано: G2-A (activation identity, generation/revision, инвалидация,
+CAS/durability), G2-B (полная привилегированная транзакция, actual receipt,
+trust completion), G2-C (private envelopes, renderer/verifier, approved graph по
+реальным путям), G2-E.1 (runtime-каталог grace store).
 
-**Не реализовано (остаётся для завершения G2):**
-
-* private PAM envelopes (KDE/XFCE), outer proxy, absolute
-  `/etc/pam.d/common-auth` include и включение duplex-переговоров в production
-  adapter (G2-C.2) — требуют native-проверки auth topology; aggregate auth
-  success и receipt в root adapter;
-* root PAM adapter с actual OTP receipt и вызовом `UnlockGraceStore::write()`
-  после доказанной полной MFA;
-* renderer/verifier новых private envelopes и approved-graph проверка в helper;
-* initial login session hook и GDM reauthentication adapter;
-* public call sites G1-компонентов (session binding + decision + grace store);
-* packaging новых ресурсов (`/run/fic-mfa-grace`, private service bodies);
-* native smoke (см. `docs/HANDOFF.md`, блокеры).
-
-Публичная регистрация `mfa_required` и `mfa_unlock_grace_period` остаётся
-скрытой; Grace B пользователю недоступна.
-
-## Оставшиеся работы G2
-
-* privileged unlock helper: mode до prompt, PASSWORD/FULL framing, deadline
-  после Primary, 3s admission, `recheckUnlockGrace` между стадиями;
-* root PAM adapter: actual OTP receipt, approved graph snapshot, вызов
-  `UnlockGraceStore::write()` только после доказанной полной MFA;
-* initial login session hook и GDM reauthentication adapter (direct binding
-  only; UID-only fallback запрещён);
-* очистка state на `pam_end`/logout (`UnlockGraceStore::remove`);
-* создание каталога `/run/fic-mfa-grace` (0700 root:root) и packaging/tmpfiles;
-* регистрация политики `mfa_unlock_grace_period` рядом с `mfa_required` после
-  остальных readiness gates, GUI/CLI редакторы и native GUI E2E.
+Не реализовано: активация new topology (ждёт native), initial login (G2-D),
+GDM reauthentication (G2-D), внутреннее значение политики (публикуется 0/последнее
+применённое). Публичная регистрация `mfa_required` и
+`mfa_unlock_grace_period` остаётся скрытой.

@@ -2,13 +2,14 @@
 
 #include "modules/identity_access/pam/PamSystemMfaProfileNames.h"
 #include "modules/identity_access/pam/PamTrustedFile.h"
+#include "modules/identity_access/pam/PamUnlockEnvelopes.h"
 
 #include <fic/core/fs/SecureStateFile.h>
 #include <fic/core/integrity/ContentDigest.h>
+#include <fic/core/runtime/FicPathDefaults.h>
 
 #include <sys/stat.h>
 #include <unistd.h>
-
 
 namespace fic::identity::pam {
 namespace {
@@ -30,11 +31,11 @@ namespace {
         ::fic::core::openRootControlledDirectory(file.parent_path(), error);
     if (directory < 0) {
         // Fixture mode: the disposable directory belongs to the test user, so
-        // only its own metadata is proven (private, no symlink).
+        // only its own metadata is proven (private directory, no symlink).
         struct stat info {};
         if (::lstat(file.parent_path().c_str(), &info) != 0 ||
             !S_ISDIR(info.st_mode) || (info.st_mode & 07777) != 0700) {
-            error = "fixture PAM directory is not a private directory";
+            error = "fixture auth directory is not a private directory";
             return {};
         }
     } else {
@@ -44,13 +45,13 @@ namespace {
                                               mfaAuthGraphFileMaxBytes);
 }
 
-bool appendProfile(const std::filesystem::path& directory, const char* name,
-                   std::string& output, std::string& error,
-                   const MfaAuthGraphOptions& options) {
+bool append(const std::filesystem::path& directory, const char* name,
+            std::string& output, std::string& error,
+            const MfaAuthGraphOptions& options) {
     const auto read = readResource(directory / name, options, error);
     if (read.status != ::fic::core::SecureStateReadStatus::Proven) {
         if (error.empty()) error = std::string(name) + " cannot be proven";
-        else error = std::string(name) + ": " + error;
+        else error = directory.string() + "/" + name + ": " + error;
         return false;
     }
     output += std::string(name) + ':' + std::to_string(read.content.size()) + '\n';
@@ -61,39 +62,63 @@ bool appendProfile(const std::filesystem::path& directory, const char* name,
 
 } // namespace
 
-bool readMfaAuthGraphSnapshot(const std::filesystem::path& pamDirectory,
+MfaAuthGraphPaths MfaAuthGraphPaths::production() {
+    MfaAuthGraphPaths paths;
+    paths.packageProfiles = "/usr/share/pam-configs";
+    paths.pamServices = "/etc/pam.d";
+    paths.unlockEnvelopes = std::filesystem::path(::fic::core::path_defaults::SHARE_DIR) /
+                            unlockEnvelopeDirectoryName;
+    paths.unlockPasswordEnvelopes =
+        std::filesystem::path(::fic::core::path_defaults::SHARE_DIR) /
+        unlockEnvelopePasswordDirectoryName;
+    return paths;
+}
+
+bool readMfaAuthGraphSnapshot(const MfaAuthGraphPaths& paths,
                               MfaAuthGraphSnapshot& snapshot, std::string& error,
                               const MfaAuthGraphOptions& options) {
     snapshot = MfaAuthGraphSnapshot{};
-    if (pamDirectory.empty()) {
-        error = "PAM directory is empty";
+    if (paths.packageProfiles.empty() || paths.pamServices.empty() ||
+        paths.unlockEnvelopes.empty() || paths.unlockPasswordEnvelopes.empty()) {
+        error = "auth graph directories are not configured";
         return false;
     }
+    // 1. The packaged System MFA profiles the verifier proved: they live in the
+    //    pam-auth-update profile directory, NOT in /etc/pam.d.
     for (const char* name :
          {systemMfaBeforeProfile, systemMfaGuardProfile, systemMfaAfterProfile}) {
-        if (!appendProfile(pamDirectory, name, snapshot.profiles, error, options))
+        if (!append(paths.packageProfiles, name, snapshot.resources, error, options))
             return false;
     }
-    const auto read = readResource(pamDirectory / "common-auth", options, error);
-    if (read.status != ::fic::core::SecureStateReadStatus::Proven) {
-        if (error.empty()) error = "common-auth cannot be proven";
-        else error = "common-auth: " + error;
+    // 2. The live shared auth chain and the two outer display-manager envelopes
+    //    (their bodies contain the FIC proxy once the envelopes are published).
+    if (!append(paths.pamServices, "common-auth", snapshot.resources, error, options))
         return false;
+    for (const char* name : {unlockEnvelopeKde, unlockEnvelopeXfce}) {
+        if (!append(paths.pamServices, name, snapshot.resources, error, options))
+            return false;
     }
-    snapshot.commonAuth = read.content;
+    // 3. The fixed private envelopes the helper executes itself: full routes
+    //    (receipt stage) and password-only routes (skip decision).
+    for (const char* name : {unlockEnvelopeKde, unlockEnvelopeXfce})
+        if (!append(paths.unlockEnvelopes, name, snapshot.resources, error, options))
+            return false;
+    for (const char* name : {unlockEnvelopeKde, unlockEnvelopeXfce})
+        if (!append(paths.unlockPasswordEnvelopes, name, snapshot.resources, error,
+                    options))
+            return false;
+    if (!append(paths.unlockEnvelopes, unlockEnvelopeOtpOnly, snapshot.resources, error,
+                options))
+        return false;
     error.clear();
     return true;
 }
 
 std::string mfaAuthGraphDigest(const MfaAuthGraphSnapshot& snapshot) {
-    if (snapshot.profiles.empty() || snapshot.commonAuth.empty()) return {};
-    // Length-prefixed framing: two different snapshots can never produce the
-    // same payload through concatenation.
+    if (snapshot.resources.empty()) return {};
     std::string payload = "fic-mfa-auth-graph\n";
-    payload += "profiles=" + std::to_string(snapshot.profiles.size()) + '\n';
-    payload += snapshot.profiles;
-    payload += "common-auth=" + std::to_string(snapshot.commonAuth.size()) + '\n';
-    payload += snapshot.commonAuth;
+    payload += "resources=" + std::to_string(snapshot.resources.size()) + '\n';
+    payload += snapshot.resources;
     return ::fic::core::ContentDigest::sha256Hex(payload);
 }
 

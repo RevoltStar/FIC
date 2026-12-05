@@ -1,8 +1,16 @@
 #include "pam-modules/UnlockTotp.h"
-#include "pam-modules/UnlockBridgeProtocol.h"
-#include <fic/core/process/ProcessExecutor.h>
+#include "pam-modules/UnlockStageGuard.h"
+#include "modules/identity_access/pam/PamUnlockEnvelopes.h"
 #include <security/pam_modules.h>
 #include <security/pam_ext.h>
+
+#include <errno.h>
+#include <fcntl.h>
+#include <poll.h>
+#include <sys/socket.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
 #include <cstdlib>
 #include <cstring>
 #include <string>
@@ -12,93 +20,162 @@
 namespace {
 namespace bridge = fic::identity::pam::unlock;
 
+constexpr std::size_t maxLineBytes = 640;
+constexpr int dialogueSeconds = 200;
+
 struct Response {
     char* value = nullptr;
     ~Response() {
         if (value) { ::explicit_bzero(value, std::strlen(value)); std::free(value); }
     }
 };
-struct Input {
-    ProcessOptions options;
-    ~Input() {
-        if (options.standardInput)
-            ::explicit_bzero(options.standardInput->data(), options.standardInput->size());
+
+// One bounded line from the helper.
+bool readLine(int fd, std::string& line) {
+    line.clear();
+    char byte = 0;
+    for (;;) {
+        pollfd entry{fd, POLLIN, 0};
+        const int ready = ::poll(&entry, 1, dialogueSeconds * 1000);
+        if (ready <= 0) return false;
+        const auto n = ::read(fd, &byte, 1);
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) return false;
+        if (byte == '\n') return true;
+        if (line.size() >= maxLineBytes) return false;
+        line.push_back(byte);
+    }
+}
+
+bool writeLine(int fd, const std::string& line) {
+    std::string frame = line + '\n';
+    std::size_t written = 0;
+    while (written < frame.size()) {
+        const auto n = ::write(fd, frame.data() + written, frame.size() - written);
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) return false;
+        written += static_cast<std::size_t>(n);
+    }
+    return true;
+}
+
+// Answers one privileged prompt. The adapter owns the user conversation; it
+// decides what to type into which prompt, but never what the result means.
+struct Prompt {
+    pam_handle_t* pamh = nullptr;
+    bool single = false;
+    std::string password;  // zeroed on destruction
+    bool havePassword = false;
+    ~Prompt() {
+        if (!password.empty()) ::explicit_bzero(password.data(), password.size());
     }
 };
 
-// Runs the privileged helper with a bounded request body and returns its exact
-// reply. Any helper failure, any diagnostic output and any oversized answer is
-// a failed attempt: nothing falls through to a weaker path.
-bool runHelper(const std::string& request, std::string& reply) {
-    Input input;
-    auto& options = input.options;
-    options.clearEnvironment = true;
-    // One bounded window for the whole helper invocation; the helper never waits
-    // for a UI, so this only covers the fixed work it performs.
-    options.timeout = std::chrono::seconds(bridge::timeoutSeconds + 1);
-    options.maxOutputBytes = 4096;
-    options.standardInput = request;
-    const auto result = ProcessExecutor::execute(bridge::helperPath().string(), {}, options);
-    if (!result.success() || !result.standardError.empty()) return false;
-    reply = result.standardOutput;
-    return !reply.empty() && reply.size() <= 2 * bridge::maxFrameBytes;
+int answerPrompt(Prompt& state, int fd, bool otp) {
+    if (otp && !state.havePassword) return PAM_AUTH_ERR;
+    Response answer;
+    const char* text = otp ? (state.single ? "Password & verification code: "
+                                           : "Verification code: ")
+                           : "Password: ";
+    if (pam_prompt(state.pamh, PAM_PROMPT_ECHO_OFF, &answer.value, "%s", text) !=
+            PAM_SUCCESS ||
+        !answer.value)
+        return PAM_AUTH_ERR;
+    const auto length = ::strnlen(answer.value, PAM_MAX_RESP_SIZE);
+    if (length >= PAM_MAX_RESP_SIZE || length == 0) return PAM_AUTH_ERR;
+    if (!writeLine(fd, std::string(answer.value, length))) return PAM_AUTH_ERR;
+    if (!otp) {
+        state.password.assign(answer.value, length);
+        state.havePassword = true;
+    }
+    ::explicit_bzero(answer.value, std::strlen(answer.value));
+    return PAM_SUCCESS;
 }
 
-// Duplex (v2) attempt: the mode is negotiated BEFORE any credential is
-// prompted, from the trusted side only. The adapter never derives a mode from
-// the credentials it already holds and never re-interprets them when the
-// applicability changes: a changed decision rejects the attempt.
-int duplexAuthenticate(pam_handle_t* pamh, bool forward) {
-    std::string reply;
-    std::string error;
-    if (!runHelper(bridge::formatModeRequest(), reply)) return PAM_AUTH_ERR;
-    bridge::BridgeReply mode = bridge::BridgeReply::Deny;
-    if (!bridge::parseModeReply(reply, mode, error) ||
-        mode == bridge::BridgeReply::Deny)
+// One helper process carries the whole attempt: mode decision, conversation and
+// the privileged PAM transaction. The adapter never re-runs the helper and never
+// decides the mode itself.
+int transactionalAuthenticate(pam_handle_t* pamh) {
+    int fds[2] = {-1, -1};
+    if (::socketpair(AF_UNIX, SOCK_STREAM, 0, fds) != 0) return PAM_AUTH_ERR;
+    const std::string helper = bridge::helperPath().string();
+    const pid_t child = ::fork();
+    if (child < 0) {
+        ::close(fds[0]);
+        ::close(fds[1]);
         return PAM_AUTH_ERR;
-    if (mode == bridge::BridgeReply::Password) {
-        // Password-only unlock: the OTP is not requested, and the Primary of the
-        // same envelope still verifies the password. No trust is created here.
-        Response password;
-        if (pam_prompt(pamh, PAM_PROMPT_ECHO_OFF, &password.value, "%s",
-                       "Password: ") != PAM_SUCCESS ||
-            !password.value)
-            return PAM_AUTH_ERR;
-        if (pam_set_item(pamh, PAM_AUTHTOK, password.value) != PAM_SUCCESS)
-            return PAM_AUTH_ERR;
-        // Re-check the decision as late as possible: grace may have expired
-        // while the password was being typed.
-        bridge::BridgeReply confirmed = bridge::BridgeReply::Deny;
-        if (!runHelper(bridge::formatModeRequest(), reply) ||
-            !bridge::parseModeReply(reply, confirmed, error) ||
-            confirmed != bridge::BridgeReply::Password)
-            return PAM_AUTH_ERR;
-        return PAM_SUCCESS;
     }
-    Response input;
-    const char* prompt = forward ? "Password & verification code: "
-                                 : "Verification code: ";
-    if (pam_prompt(pamh, PAM_PROMPT_ECHO_OFF, &input.value, "%s", prompt) !=
+    if (child == 0) {
+        ::close(fds[0]);
+        if (::dup2(fds[1], STDIN_FILENO) < 0 || ::dup2(fds[1], STDOUT_FILENO) < 0)
+            ::_exit(127);
+        if (fds[1] > STDERR_FILENO) ::close(fds[1]);
+        char* const argv[] = {const_cast<char*>(helper.c_str()), nullptr};
+        char* const envp[] = {nullptr};
+        ::execve(helper.c_str(), argv, envp);
+        ::_exit(127);
+    }
+    ::close(fds[1]);
+    const int fd = fds[0];
+    Prompt state;
+    state.pamh = pamh;
+    int result = PAM_AUTH_ERR;
+    std::string line;
+    do {
+        if (!writeLine(fd, "v2 mode") || !readLine(fd, line)) break;
+        const bool only = line == "v2 mode password";
+        if (!only && line != "v2 mode full") break;
+        const void* service = nullptr;
+        if (pam_get_item(pamh, PAM_SERVICE, &service) != PAM_SUCCESS || !service)
+            break;
+        const bool single =
+            bridge::singleInputService(static_cast<const char*>(service));
+        state.single = single;
+        if (!writeLine(fd, single ? "v2 style single" : "v2 style interactive"))
+            break;
+        bool finished = false;
+        while (readLine(fd, line)) {
+            if (line == "v2 prompt password") {
+                if (answerPrompt(state, fd, false) != PAM_SUCCESS) break;
+            } else if (line == "v2 prompt otp") {
+                if (answerPrompt(state, fd, true) != PAM_SUCCESS) break;
+            } else if (line == "v2 result ok") {
+                result = PAM_SUCCESS;
+                finished = true;
+                break;
+            } else if (line == "v2 result fail") {
+                finished = true;
+                break;
+            } else {
+                break;
+            }
+        }
+        (void)finished;
+    } while (false);
+    ::close(fd);
+    int status = 0;
+    ::waitpid(child, &status, 0);
+    if (result == PAM_SUCCESS && state.havePassword) {
+        // Optional wallet consumers receive the plain password through
+        // PAM_AUTHTOK. That is a convenience value, never authentication proof.
+        (void)pam_set_item(pamh, PAM_AUTHTOK, state.password.c_str());
+    }
+    return result;
+}
+
+// Root side of a privileged transaction: the helper's own password-only skip
+// decision, or the established in-process Google path.
+int rootSide(pam_handle_t* pamh) {
+    std::string error;
+    if (!bridge::trustedHelperProcess(error)) return PAM_IGNORE;
+    const void* marker = nullptr;
+    if (pam_get_data(pamh, fic::identity::pam::unlockSkipDataName, &marker) !=
             PAM_SUCCESS ||
-        !input.value)
-        return PAM_AUTH_ERR;
-    const auto length = ::strnlen(input.value, PAM_MAX_RESP_SIZE);
-    if (length >= PAM_MAX_RESP_SIZE || length < 6 || (!forward && length != 6))
-        return PAM_AUTH_ERR;
-    char* otp = input.value + length - 6;
-    const std::string_view otpView(otp, 6);
-    if (!bridge::validOtpFrame(otpView)) return PAM_AUTH_ERR;
-    const std::string request =
-        bridge::formatModeRequest() + bridge::formatOtpRequest(otpView);
-    ::explicit_bzero(otp, 6);
-    if (!runHelper(request, reply)) return PAM_AUTH_ERR;
-    // The reply must be exactly the full-mode answer plus a verified OTP of this
-    // attempt: a mode that changed between the two evaluations is not accepted.
-    const std::string expected = bridge::formatModeReply(bridge::BridgeReply::FullMfa) +
-                                 bridge::formatOtpReply(true);
-    if (reply != expected) return PAM_AUTH_ERR;
-    if (forward && pam_set_item(pamh, PAM_AUTHTOK, input.value) != PAM_SUCCESS)
-        return PAM_AUTH_ERR;
+        !marker)
+        return PAM_IGNORE;
+    // Returning success here jumps over the Google line of the System MFA gate
+    // (`[success=1 ignore=ignore default=die]`): the Primary in the same chain
+    // still has to succeed.
     return PAM_SUCCESS;
 }
 
@@ -111,9 +188,9 @@ extern "C" FIC_PAM_EXPORT int pam_sm_authenticate(pam_handle_t* pamh, int,
     const void* service = nullptr;
     if (pam_get_item(pamh, PAM_SERVICE, &service) != PAM_SUCCESS || !service)
         return PAM_SERVICE_ERR;
-    // GDM and every root PAM client retain the existing in-process Google
-    // Authenticator path. IGNORE is a routing result, never factor evidence.
-    if (!bridge::controlsService(static_cast<const char*>(service)) || ::geteuid() == 0)
+    if (::geteuid() == 0) return rootSide(pamh);
+    // GDM and every root PAM client keep the existing in-process Google path.
+    if (!bridge::controlsService(static_cast<const char*>(service)))
         return PAM_IGNORE;
     try {
         const bool forward = argc == 1;
@@ -123,38 +200,11 @@ extern "C" FIC_PAM_EXPORT int pam_sm_authenticate(pam_handle_t* pamh, int,
         const char* user = nullptr;
         std::string error;
         if (!caller || ::geteuid() != ::getuid() ||
-            pam_get_user(pamh, &user, nullptr) != PAM_SUCCESS || !user || *caller != user ||
-            !bridge::trustedObject(bridge::helperPath(), 04755, error)) return PAM_AUTH_ERR;
-        if (bridge::duplexNegotiationEnabled)
-            return duplexAuthenticate(pamh, forward);
-        Response response;
-        const int prompt = pam_prompt(pamh, PAM_PROMPT_ECHO_OFF, &response.value,
-            "%s", forward ? "Password & verification code: " : "Verification code: ");
-        Input input;
-        auto& options = input.options;
-        options.clearEnvironment = true;
-        options.timeout = std::chrono::seconds(bridge::timeoutSeconds + 1);
-        options.maxOutputBytes = 4096;
-        if (prompt != PAM_SUCCESS || !response.value) return PAM_AUTH_ERR;
-        const auto length = ::strnlen(response.value, PAM_MAX_RESP_SIZE);
-        if (length >= PAM_MAX_RESP_SIZE || length < 6 || (!forward && length != 6))
+            pam_get_user(pamh, &user, nullptr) != PAM_SUCCESS || !user ||
+            *caller != user ||
+            !bridge::trustedObject(bridge::helperPath(), 04755, error))
             return PAM_AUTH_ERR;
-        char* otp = response.value + length - 6;
-        if (!bridge::validOtp(std::string_view(otp, 6))) return PAM_AUTH_ERR;
-        options.standardInput = std::string(otp, 6) + '\n';
-        const auto result = ProcessExecutor::execute(bridge::helperPath().string(), {}, options);
-        // The helper has no output protocol. Only a completed, silent exit 0
-        // proves this attempt; errors never fall through to a weaker path.
-        if (!result.success() || !result.standardOutput.empty() || !result.standardError.empty())
-            return PAM_AUTH_ERR;
-        if (forward) {
-            // Same suffix split/forward_pass contract as Google: no password
-            // crosses the privilege boundary, and Primary/SSSD run only once.
-            ::explicit_bzero(otp, 6);
-            if (pam_set_item(pamh, PAM_AUTHTOK, response.value) != PAM_SUCCESS)
-                return PAM_AUTH_ERR;
-        }
-        return PAM_SUCCESS;
+        return transactionalAuthenticate(pamh);
     } catch (...) {
         return PAM_AUTH_ERR;
     }

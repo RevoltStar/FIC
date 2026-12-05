@@ -127,6 +127,16 @@ if(FIC_TARGET_PLATFORM STREQUAL "debian-13")
         src/modules/identity_access/pam/PamUnlockSessionBinding.cpp
     )
     target_sources(pam_fic_unlock_totp PRIVATE src/pam-modules/UnlockBridgeProtocol.cpp)
+    # Root-only stage of the privileged transaction (skip decision / OTP receipt).
+    add_library(pam_fic_unlock_stage MODULE src/pam-modules/pam_fic_unlock_stage.cpp)
+    target_include_directories(pam_fic_unlock_stage PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/src"
+        "${FIC_ACCESS_PAM_INCLUDE_DIR}")
+    target_link_libraries(pam_fic_unlock_stage PRIVATE fic-core
+        "${FIC_ACCESS_PAM_LIBRARY}")
+    set_target_properties(pam_fic_unlock_stage PROPERTIES PREFIX "" CXX_VISIBILITY_PRESET
+        hidden)
+    add_dependencies(fic pam_fic_unlock_stage)
     foreach(unlock_target pam_fic_unlock_totp fic-unlock-totp)
         target_include_directories(${unlock_target} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src"
             "${FIC_ACCESS_PAM_INCLUDE_DIR}")
@@ -233,11 +243,25 @@ if(TARGET pam_fic_ssh_stage)
         "${FIC_ACCESS_PAM_MODULE_DIR}" COMPONENT fic)
     install(TARGETS pam_fic_unlock_totp LIBRARY DESTINATION
         "${FIC_ACCESS_PAM_MODULE_DIR}" COMPONENT fic)
+    install(TARGETS pam_fic_unlock_stage LIBRARY DESTINATION
+        "${FIC_ACCESS_PAM_MODULE_DIR}" COMPONENT fic)
     install(TARGETS fic-unlock-totp RUNTIME DESTINATION "${FIC_UNLOCK_TOTP_BINDIR}"
         PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ GROUP_EXECUTE
                     WORLD_READ WORLD_EXECUTE SETUID COMPONENT fic)
     install(FILES src/resources/pam/fic-unlock-totp DESTINATION
         "${FIC_SHARE_DIR}/unlock-pam" COMPONENT fic)
+    # Fixed private authentication envelopes of the privileged unlock
+    # transaction: full routes (with the root-only receipt stage) and the
+    # password-only routes (with the root-only skip decision). Both consume the
+    # live /etc/pam.d/common-auth through an absolute include.
+    install(FILES
+        src/resources/unlock-pam/kde
+        src/resources/unlock-pam/xfce4-screensaver
+        DESTINATION "${FIC_SHARE_DIR}/unlock-pam" COMPONENT fic)
+    install(FILES
+        src/resources/unlock-pam-password/kde
+        src/resources/unlock-pam-password/xfce4-screensaver
+        DESTINATION "${FIC_SHARE_DIR}/unlock-pam-password" COMPONENT fic)
 endif()
 if(FIC_PAM_PASSWORD_TRANSACTION_MODULE)
     install(TARGETS pam_fic_pwtxn LIBRARY DESTINATION "/lib64/security"

@@ -7,24 +7,38 @@
 
 namespace fic::identity::pam {
 
-// Fingerprint of the ACTUAL auth resources an unlock runs through, instead of a
-// fingerprint of the expected profile template.
+// Fingerprint of the ACTUAL auth resources an unlock runs through.
 //
-// Scope: the three System MFA profiles and the live shared auth chain
-// (common-auth) in the PAM configuration directory. Those are exactly the files
-// the System MFA verifier proved before the applied state was published, so the
-// daemon can publish their fingerprint and any later trusted reader (the
-// privileged unlock helper) can re-read them and detect a change.
+// Debian 13 keeps these resources in DIFFERENT directories, and the graph must
+// be read from where they really live:
 //
-// This is NOT a proof that a graph is correct. It detects that the graph
-// changed under an already published activation; the daemon's structural
-// verifier remains the only authority for "this graph is approved". A changed
-// or unreadable resource is therefore "no proof", never "MFA off".
+//   /usr/share/pam-configs/fic-mfa-before                (package profile)
+//   /usr/share/pam-configs/fic-mfa-empty-password-guard  (package profile)
+//   /usr/share/pam-configs/fic-mfa-after                 (package profile)
+//   /etc/pam.d/common-auth                               (live shared chain)
+//   /etc/pam.d/kde, /etc/pam.d/xfce4-screensaver          (outer envelopes)
+//   <share>/unlock-pam/{kde,xfce4-screensaver,password,fic-unlock-totp}
+//
+// Those are exactly the files the privileged unlock helper will execute, so the
+// daemon publishes their fingerprint after its structural proof and any later
+// trusted reader re-reads them and detects a change. A resource that cannot be
+// proven means "no proof", never "MFA off".
+struct MfaAuthGraphPaths {
+    // Packaged pam-auth-update profiles.
+    std::filesystem::path packageProfiles;
+    // Live PAM services (common-auth and the outer display-manager envelopes).
+    std::filesystem::path pamServices;
+    // Root-owned private unlock envelopes (full routes).
+    std::filesystem::path unlockEnvelopes;
+    // Root-owned private unlock envelopes of the password-only routes.
+    std::filesystem::path unlockPasswordEnvelopes;
+
+    static MfaAuthGraphPaths production();
+};
+
 struct MfaAuthGraphSnapshot {
-    // Canonical concatenation of the fixed profile bodies (name, size, body).
-    std::string profiles;
-    // Body of the live shared auth chain.
-    std::string commonAuth;
+    // Canonical concatenation of every proven resource (name, size, body).
+    std::string resources;
 };
 
 // A PAM file larger than this is not a configuration resource we can trust.
@@ -33,16 +47,12 @@ inline constexpr std::uintmax_t mfaAuthGraphFileMaxBytes = 8192;
 struct MfaAuthGraphOptions {
     // Production: every resource is root-owned, single-link and an exact mode
     // inside a root-controlled directory. Only a disposable fixture of the
-    // contract tests relaxes exactly this; the framing and the content checks
-    // stay identical.
+    // contract tests relaxes exactly this; framing and content checks stay
+    // identical.
     bool enforceRootOwnership = true;
 };
 
-// Reads the snapshot through the same trusted reader as the rest of the PAM
-// code (root-controlled directory, regular single-link file, exact mode, bounded
-// size). Returns false when any resource cannot be proven: without a snapshot
-// there is no approved graph proof, so no grace is granted.
-bool readMfaAuthGraphSnapshot(const std::filesystem::path& pamDirectory,
+bool readMfaAuthGraphSnapshot(const MfaAuthGraphPaths& paths,
                               MfaAuthGraphSnapshot& snapshot, std::string& error,
                               const MfaAuthGraphOptions& options = {});
 

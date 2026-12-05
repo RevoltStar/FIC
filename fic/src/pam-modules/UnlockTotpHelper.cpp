@@ -5,7 +5,11 @@
 #include "modules/identity_access/pam/PamMfaActivationState.h"
 #include "modules/identity_access/pam/PamUnlockGraceState.h"
 #include "modules/identity_access/pam/PamUnlockSessionBinding.h"
+#include "modules/identity_access/pam/PamUnlockEnvelopes.h"
+
+#include <memory>
 #include <security/pam_appl.h>
+#include <security/pam_modules.h>
 #include <array>
 #include <climits>
 #include <csignal>
@@ -158,42 +162,202 @@ int verifyOtp(std::string_view otp, uid_t caller) {
     return status == PAM_SUCCESS ? 0 : 1;
 }
 
+// ---- privileged authentication transaction -------------------------------
+//
+// One process performs ONE unlock attempt: it decides the mode before any
+// credential is requested, runs the fixed private envelope with the live
+// shared common-auth chain through pam_authenticate(), obtains the aggregate
+// result itself, reads the transaction-local OTP receipt of the same handle and
+// only then completes grace. The unprivileged adapter only carries the
+// conversation; it never supplies a trusted fact.
+namespace wire {
+
+constexpr std::size_t maxAnswerBytes = 512;
+constexpr std::size_t maxControlFrameBytes = 48;
+constexpr unsigned dialogueSeconds = 180;
+
+bool writeLine(const std::string& line) {
+    if (line.empty() || line.size() > maxAnswerBytes) return false;
+    std::size_t written = 0;
+    while (written < line.size()) {
+        const auto n = ::write(STDOUT_FILENO, line.data() + written, line.size() - written);
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) return false;
+        written += static_cast<std::size_t>(n);
+    }
+    return true;
+}
+
+// Reads one line without the terminator; bounded, no embedded NUL.
+bool readLine(std::string& line, std::size_t limit) {
+    line.clear();
+    char byte = 0;
+    while (line.size() <= limit) {
+        const auto n = ::read(STDIN_FILENO, &byte, 1);
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) return false;
+        if (byte == '\n') return true;
+        if (byte == '\0' || byte == '\r') return false;
+        line.push_back(byte);
+    }
+    return false;
+}
+
+} // namespace wire
+
+// PAM conversation of the privileged transaction: the prompt kind is decided
+// from the module text, the admission lane is taken at the actual OTP stage,
+// and nothing is cached between stages.
+struct Conversation {
+    uid_t subject = 0;
+    bool single = false;
+    int lane = -1;
+    bool otpStage = false;
+    int otpPrompts = 0;
+    std::vector<std::string> answers;
+    ~Conversation() {
+        if (lane >= 0) ::close(lane);
+    }
+};
+
+int transactionalConversation(int count, const pam_message** messages,
+                             pam_response** replies, void* data) {
+    auto& state = *static_cast<Conversation*>(data);
+    if (count != 1 || !messages || !messages[0] || !replies) return PAM_CONV_ERR;
+    *replies = nullptr;
+    const auto& message = *messages[0];
+    if (message.msg_style == PAM_TEXT_INFO || message.msg_style == PAM_ERROR_MSG) {
+        auto* response = static_cast<pam_response*>(std::calloc(1, sizeof(pam_response)));
+        if (!response) return PAM_BUF_ERR;
+        *replies = response;
+        return PAM_SUCCESS;
+    }
+    if (message.msg_style != PAM_PROMPT_ECHO_OFF || !message.msg) return PAM_CONV_ERR;
+    const bool otp = std::strstr(message.msg, "Verification") != nullptr;
+    if (otp) {
+        // The OTP stage of THIS attempt: admit it exactly once.
+        if (++state.otpPrompts > 1) return PAM_CONV_ERR;
+        if ((state.lane = attemptLock(state.subject)) < 0) return PAM_CONV_ERR;
+        state.otpStage = true;
+    }
+    if (!wire::writeLine(otp ? "v2 prompt otp" : "v2 prompt password")) return PAM_CONV_ERR;
+    std::string answer;
+    if (!wire::readLine(answer, wire::maxAnswerBytes)) return PAM_CONV_ERR;
+    if (otp && !bridge::validOtp(answer)) return PAM_CONV_ERR;
+    state.answers.push_back(answer);
+    auto* response = static_cast<pam_response*>(std::calloc(1, sizeof(pam_response)));
+    if (!response) return PAM_BUF_ERR;
+    response->resp = ::strdup(answer.c_str());
+    ::explicit_bzero(answer.data(), answer.size());
+    if (!response->resp) {
+        std::free(response);
+        return PAM_BUF_ERR;
+    }
+    *replies = response;
+    return PAM_SUCCESS;
+}
+
+// Runs one private envelope: the aggregate result of the whole chain (Primary
+// plus the mandatory OTP gate) is produced here, inside the privileged process.
+int runEnvelope(const std::string& confdir, const std::string& service,
+                const std::string& user, bool single, uid_t subject,
+                bool& receipt) {
+    Conversation conversation;
+    conversation.subject = subject;
+    conversation.single = single;
+    pam_conv conv{transactionalConversation, &conversation};
+    pam_handle_t* handle = nullptr;
+    int status = pam_start_confdir(service.c_str(), user.c_str(), &conv,
+                                  confdir.c_str(), &handle);
+    if (status != PAM_SUCCESS || !handle) return PAM_AUTH_ERR;
+    status = pam_authenticate(handle, PAM_DISALLOW_NULL_AUTHTOK);
+    const void* marker = nullptr;
+    receipt = pam_get_data(handle, pam::unlockReceiptDataName, &marker) == PAM_SUCCESS &&
+              marker != nullptr;
+    const int end = pam_end(handle, status);
+    for (auto& answer : conversation.answers)
+        ::explicit_bzero(answer.data(), answer.size());
+    if (end != PAM_SUCCESS) return PAM_AUTH_ERR;
+    return status == PAM_SUCCESS ? PAM_SUCCESS : PAM_AUTH_ERR;
+}
+
 int authenticate() {
     const uid_t caller = ::getuid();
     if (caller == 0 || ::geteuid() != 0) return 1;
     struct stat input{};
-    if (::fstat(STDIN_FILENO, &input) != 0 || !S_ISFIFO(input.st_mode)) return 1;
-    std::string body;
-    if (!readRequestBody(body)) return 1;
-    std::vector<bridge::BridgeRequest> requests;
-    std::string error;
-    const bool parsed = bridge::parseBridgeRequestBody(body, requests, error);
-    ::explicit_bzero(body.data(), body.size());
-    if (!parsed) return 1;
-    if (requests.front().kind == bridge::BridgeRequestKind::OtpOnly) {
-        // Legacy request: OTP only, silent, result in the exit status.
-        return verifyOtp(requests.front().otp, caller);
-    }
-    // v2: the mode is chosen BEFORE any prompt, from the authoritative applied
-    // state, the session binding and the G1 decision.
+    if (::fstat(STDIN_FILENO, &input) != 0 ||
+        (!S_ISFIFO(input.st_mode) && !S_ISSOCK(input.st_mode)))
+        return 1;
+    const auto name = bridge::callerName(caller);
+    if (!name) return 1;
+    std::string line;
+    if (!wire::readLine(line, wire::maxControlFrameBytes)) return 1;
+    // ---- legacy OTP-only request (unchanged production contract) ----------
+    if (bridge::validOtp(line)) return verifyOtp(line, caller);
+    if (line != "v2 mode") return 1;
+
+    // ---- mode decision, before any prompt --------------------------------
     bridge::UnlockBridgeModeResult resolved;
+    std::unique_ptr<pam::UnlockSessionSource> sessions;
     try {
-        auto sessions = pam::makeSystemdUnlockSessionSource();
+        sessions = pam::makeSystemdUnlockSessionSource();
         resolved = bridge::resolveUnlockBridgeMode(
             caller, ::getpid(), *sessions, pam::MfaActivationPaths::production(),
-            pam::UnlockGraceStorePaths::production(), "/etc/pam.d");
+            pam::UnlockGraceStorePaths::production(),
+            pam::MfaAuthGraphPaths::production());
     } catch (...) {
         return 1;
     }
-    const bool full = resolved.mode == pam::UnlockAuthenticationMode::FullMfa;
-    if (!writeFrame(bridge::formatModeReply(full ? bridge::BridgeReply::FullMfa
-                                                 : bridge::BridgeReply::Password)))
+    const bool only = resolved.mode == pam::UnlockAuthenticationMode::PasswordOnly;
+    if (!wire::writeLine(only ? "v2 mode password" : "v2 mode full")) return 1;
+    if (!wire::readLine(line, wire::maxControlFrameBytes)) return 1;
+    const bool single = line == "v2 style single";
+    if (!single && line != "v2 style interactive") return 1;
+    ::alarm(wire::dialogueSeconds);
+
+    // ---- one privileged authentication transaction ------------------------
+    const std::string route =
+        single ? pam::unlockEnvelopeKde : pam::unlockEnvelopeXfce;
+    const std::string confdir =
+        (std::filesystem::path(::fic::core::path_defaults::SHARE_DIR) /
+         (only ? pam::unlockEnvelopePasswordDirectoryName
+               : pam::unlockEnvelopeDirectoryName))
+            .string();
+    bool receipt = false;
+    const int status =
+        runEnvelope(confdir, route, *name, single, caller, receipt);
+    if (!wire::writeLine(status == PAM_SUCCESS ? "v2 result ok" : "v2 result fail"))
         return 1;
-    if (requests.size() == 1) return 0;
-    if (!full) return 1;  // an OTP may not be submitted for a PASSWORD attempt
-    const int verified = verifyOtp(requests.back().otp, caller) == 0;
-    return writeFrame(bridge::formatOtpReply(verified)) ? 0 : 1;
+    if (status != PAM_SUCCESS) return 0;
+
+    // ---- trusted completion ----------------------------------------------
+    if (only) {
+        // Password-only: never creates or extends trust, but the decision must
+        // still hold for the same identity and unchanged applied context.
+        const auto completion = bridge::completePasswordOnlyAttempt(
+            resolved.transaction, caller, ::getpid(), *sessions,
+            pam::MfaActivationPaths::production(),
+            pam::UnlockGraceStorePaths::production(),
+            pam::MfaAuthGraphPaths::production());
+        if (!completion.consistent) {
+            (void)wire::writeLine("v2 result fail");
+            return 0;
+        }
+        return 0;
+    }
+    resolved.transaction.otpReceipt = receipt;
+    const auto trust = bridge::publishUnlockBridgeTrust(
+        resolved.transaction, *sessions, pam::MfaActivationPaths::production(),
+        pam::UnlockGraceStorePaths::production(),
+        pam::MfaAuthGraphPaths::production());
+    if (trust.fatal) {
+        // The attempt is not a proven full MFA: it must not be accepted.
+        (void)wire::writeLine("v2 result fail");
+        return 0;
+    }
+    return 0;
 }
+
 } // namespace
 
 int main(int argc, char**) {
