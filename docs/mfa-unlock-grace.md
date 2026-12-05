@@ -268,9 +268,56 @@ revision и session binding между начальным и текущим со
 новую generation и не возвращает прежнее доверие. Изменение длительности окна —
 не новая MFA: новый threshold применяется к существующему timestamp (см.
 `threshold()` в `PamUnlockGraceDecisionTests`). `0` не использует доверие, `-1`
-не требует timestamp, но требует binding. Публикация generation и
-configuration revision остаются за существующим coordinator (G2); отдельный
-механизм управления generation в G1 не вводился.
+не требует timestamp, но требует binding.
+
+### Applied MFA state (G2)
+
+Authoritative applied state публикуется существующим System owner:
+`PamMfaActivationState.{h,cpp}`, файл `FIC_DATA_DIR/mfa-activation.state`
+(root:root, 0600, strict body, atomic CAS-запись). Запись создаётся
+`PamSystemMfaTransaction` **после** успешной публикации и проверки
+(`verifyDebian13SystemMfa`) и содержит:
+
+| Поле | Семантика |
+|---|---|
+| `applied` | MFA реально применена (не желаемое значение конфигурации) |
+| `generation` | поколение активации; сохраняется при идемпотентном reapply, +1 при DISABLE→ENABLE |
+| `revision` | ревизия конфигурации; +1 при изменении applied grace value, generation не меняется |
+| `grace` | применённое значение `mfa_unlock_grace_period` (−1..60); пока публикуется 0 |
+| `graph` | sha256 утверждённого auth resource payload (три профиля + SSSD-флаг + имена профилей) |
+
+Свойства:
+
+* ошибка публикации state **не является** ошибкой apply: PAM-публикация и journal
+  остаются authoritative, единственное следствие — недоступность Grace
+  (обычная полная MFA); причина возвращается как non-fatal warning;
+* `applied=0` или отсутствие записи означает «Grace недоступна», а не «MFA
+  выключена»;
+* runtime Grace state в MutationJournal не входит, отдельного owner нет;
+* fixture-тесты транзакции не трогают host state: `activationStateFile`
+  пустой ⇒ публикация пропускается.
+
+`state` — производная запись о доказанной публикации, не authentication ticket.
+
+## Статус G2
+
+Реализовано: authoritative applied state и его публикация существующим System
+owner (см. выше), исправление аудита G1 в D-Bus fixture.
+
+**Не реализовано (остаётся для завершения G2):**
+
+* расширение privileged unlock bridge до полной unlock-аутентификации
+  (mode до prompt, strict duplex protocol, private envelopes, aggregate result);
+* root PAM adapter с actual OTP receipt и вызовом `UnlockGraceStore::write()`
+  после доказанной полной MFA;
+* renderer/verifier новых private envelopes и approved-graph проверка в helper;
+* initial login session hook и GDM reauthentication adapter;
+* public call sites G1-компонентов (session binding + decision + grace store);
+* packaging новых ресурсов (`/run/fic-mfa-grace`, private service bodies);
+* native smoke (см. `docs/HANDOFF.md`, блокеры).
+
+Публичная регистрация `mfa_required` и `mfa_unlock_grace_period` остаётся
+скрытой; Grace B пользователю недоступна.
 
 ## Оставшиеся работы G2
 
@@ -280,9 +327,7 @@ configuration revision остаются за существующим coordinato
   `UnlockGraceStore::write()` только после доказанной полной MFA;
 * initial login session hook и GDM reauthentication adapter (direct binding
   only; UID-only fallback запрещён);
-* публикация authoritative generation и configuration revision существующим
-  coordinator, инвалидация при DISABLE → ENABLE;
 * очистка state на `pam_end`/logout (`UnlockGraceStore::remove`);
 * создание каталога `/run/fic-mfa-grace` (0700 root:root) и packaging/tmpfiles;
-* регистрация `mfa_unlock_grace_period` рядом с `mfa_required` после остальных
-  readiness gates, GUI/CLI редакторы и native GUI E2E.
+* регистрация политики `mfa_unlock_grace_period` рядом с `mfa_required` после
+  остальных readiness gates, GUI/CLI редакторы и native GUI E2E.

@@ -153,8 +153,9 @@ public:
     }
 
     ~BusFixture() {
+        // The worker may still be inside sd_bus_process()/sd_bus_wait() on
+        // server_: stop it and join BEFORE the bus object is closed/freed.
         stop_.store(true);
-        if (server_ != nullptr) ::sd_bus_close(server_);
         if (worker_.joinable()) worker_.join();
         if (client_ != nullptr) ::sd_bus_unref(client_);
         if (server_ != nullptr) ::sd_bus_unref(server_);

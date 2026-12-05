@@ -1,4 +1,5 @@
 #include "modules/identity_access/pam/PamNopasswdloginPackageProof.h"
+#include "modules/identity_access/pam/PamMfaActivationState.h"
 #include "modules/identity_access/pam/PamSystemMfaTopology.h"
 #include "modules/identity_access/pam/PamSystemMfaTransaction.h"
 #include "modules/net/ssh/SshResourceLock.h"
@@ -1627,8 +1628,11 @@ RollbackExecutorDeps productionRollbackDeps(
                                 std::uint64_t id,
                                 const std::vector<std::string>& domain,
                                 bool& changed, std::string& error) {
+        fic::identity::pam::PamSystemMfaTransactionOptions options;
+        options.activationStateFile =
+            fic::identity::pam::MfaActivationPaths::production().file;
         return fic::identity::pam::releaseSystemMfa(
-            platform, executables, id, domain, {}, changed, error);
+            platform, executables, id, domain, options, changed, error);
     };
     const fic::platform::SysctlPlatformConfig sysctlConfig = platform.sysctl;
     deps.reapplySysctl=[&executables](const std::string& key,std::string& error){return reapplySysctlPrefix(executables,key,error);};

@@ -1,5 +1,6 @@
 #include "modules/identity_access/pam/PamSystemMfaTransaction.h"
 
+#include "modules/identity_access/pam/PamMfaActivationState.h"
 #include "modules/identity_access/pam/PamProviderManagedLock.h"
 #include "modules/identity_access/pam/PamSystemMfaTopology.h"
 #include "rollback/MutationJournal.h"
@@ -7,6 +8,7 @@
 #include "rollback/MutationRecord.h"
 
 #include <fic/core/fs/AtomicFileWriter.h>
+#include <fic/core/integrity/ContentDigest.h>
 #include <fic/core/process/VerifiedProcessExecutor.h>
 
 #include <algorithm>
@@ -23,6 +25,59 @@ namespace {
 
 namespace fs = std::filesystem;
 using namespace fic::rollback;
+
+// Publishes the authoritative applied MFA state after the existing verifier
+// proved the publication: activation generation, revision baseline, applied
+// grace value and the digest of the approved auth resources.
+//
+// This state is a DERIVED record of a proven publication, not the authority for
+// "MFA is applied" (the PAM profiles plus the journal remain authoritative).
+// A failure here is therefore never an apply failure: the PAM publication stays
+// valid and the only consequence is that unlock grace is unavailable (normal
+// full MFA). The reason is reported as a non-fatal warning.
+bool publishAppliedActivationState(bool sssdActive,
+                                   const std::filesystem::path& activationStateFile,
+                                   std::string& warning) {
+    warning.clear();
+    if (activationStateFile.empty()) return true;
+    PamSystemMfaProfileContent content;
+    if (!buildDebian13SystemMfaProfiles(content, warning)) return false;
+    std::string payload = content.before;
+    payload += content.guard;
+    payload += content.after;
+    payload += sssdActive ? "\nsssd=1" : "\nsssd=0";
+    payload += "\nprofiles=" + std::string(systemMfaBeforeProfile) + "," +
+               systemMfaGuardProfile + "," + systemMfaAfterProfile;
+    const std::string digest = ::fic::core::ContentDigest::sha256Hex(payload);
+    if (digest.empty()) {
+        warning = "approved auth-graph digest is unavailable";
+        return false;
+    }
+    MfaActivationPaths paths = MfaActivationPaths::production();
+    paths.file = activationStateFile;
+    MfaActivationStore store(std::move(paths));
+    // The applied grace value defaults to 0 (OTP on every unlock) until the
+    // internal policy value is published; see docs/mfa-unlock-grace.md.
+    if (!store.publishApplied(digest, 0, warning)) {
+        warning = "activation state: " + warning;
+        return false;
+    }
+    return true;
+}
+
+bool publishReleasedActivationState(
+    const std::filesystem::path& activationStateFile, std::string& warning) {
+    warning.clear();
+    if (activationStateFile.empty()) return true;
+    MfaActivationPaths paths = MfaActivationPaths::production();
+    paths.file = activationStateFile;
+    MfaActivationStore store(std::move(paths));
+    if (!store.publishReleased(warning)) {
+        warning = "activation state: " + warning;
+        return false;
+    }
+    return true;
+}
 
 constexpr char kDefaultStateDirectory[] = "/var/lib/pam";
 constexpr char kDefaultConfigDirectory[] = "/etc/pam.d";
@@ -379,6 +434,9 @@ bool applySystemMfa(const fic::platform::PlatformProfile& platform,
         if (!recordMatchesDomain(records.front(), inspection.sssdDerivative, error)) return false;
         if (!confirmPreparedOrApply(records.front(), journal, error))
             return fail(error, "journal: " + error);
+        std::string activationWarning;
+        if (!publishAppliedActivationState(sssd, options.activationStateFile, activationWarning) && error.empty())
+            error = activationWarning;
         return true;
     }
     if (inspection.state == PamSystemMfaState::Partial)
@@ -418,7 +476,13 @@ bool applySystemMfa(const fic::platform::PlatformProfile& platform,
     std::string failure;
     if (runPamAuthUpdate(executables, options, systemMfaEnableArguments(sssd), failure) &&
         verifyDebian13SystemMfa(platform, profiles, state, failure)) {
-        if (journal.setStatus(id, MutationStatus::Applied, error)) return true;
+        if (journal.setStatus(id, MutationStatus::Applied, error)) {
+            std::string activationWarning;
+            if (!publishAppliedActivationState(sssd, options.activationStateFile, activationWarning) &&
+                error.empty())
+                error = activationWarning;
+            return true;
+        }
         // The system mutation IS published. The existing recovery contract
         // keeps the Prepared record for later confirmation; never compensate
         // just because the journal could not be updated.
@@ -508,13 +572,21 @@ bool releaseSystemMfa(const fic::platform::PlatformProfile& platform,
 
     if (inspection.state == PamSystemMfaState::Absent) {
         std::string reason;
-        if (released(reason)) return true;
+        if (released(reason)) {
+            std::string activationWarning;
+            if (!publishReleasedActivationState(options.activationStateFile, activationWarning) && error.empty())
+                error = activationWarning;
+            return true;
+        }
         if (derivativeDomain && inspection.mfaSelectionCount == 0 &&
             !inspection.sssdDerivative) {
             // Partial release already removed the MFA profiles but did not
             // restore the stock provider: complete it.
             if (restoreStockSssd(reason)) {
                 changed = true;
+                std::string activationWarning;
+                if (!publishReleasedActivationState(options.activationStateFile, activationWarning) && error.empty())
+                    error = activationWarning;
                 return true;
             }
         }
@@ -527,6 +599,9 @@ bool releaseSystemMfa(const fic::platform::PlatformProfile& platform,
             std::string reason;
             if (restoreStockSssd(reason)) {
                 changed = true;
+                std::string activationWarning;
+                if (!publishReleasedActivationState(options.activationStateFile, activationWarning) && error.empty())
+                    error = activationWarning;
                 return true;
             }
             return fail(error, "release: partial SSSD release could not be restored: " +
@@ -551,6 +626,9 @@ bool releaseSystemMfa(const fic::platform::PlatformProfile& platform,
         std::string reason;
         if (released(reason) && preserveSelection(reason)) {
             changed = true;
+            std::string activationWarning;
+            if (!publishReleasedActivationState(options.activationStateFile, activationWarning) && error.empty())
+                error = activationWarning;
             return true;
         }
     }
@@ -562,6 +640,9 @@ bool releaseSystemMfa(const fic::platform::PlatformProfile& platform,
         if (after.mfaSelectionCount == 0 && !after.sssdDerivative &&
             restoreStockSssd(reason)) {
             changed = true;
+            std::string activationWarning;
+            if (!publishReleasedActivationState(options.activationStateFile, activationWarning) && error.empty())
+                error = activationWarning;
             return true;
         }
     }
@@ -572,4 +653,3 @@ bool releaseSystemMfa(const fic::platform::PlatformProfile& platform,
 }
 
 } // namespace fic::identity::pam
-

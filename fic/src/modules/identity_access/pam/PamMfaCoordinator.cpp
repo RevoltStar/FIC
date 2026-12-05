@@ -1,5 +1,6 @@
 #include "modules/identity_access/pam/PamMfaCoordinator.h"
 #include "modules/identity_access/IdentityAccessPolicy.h"
+#include "modules/identity_access/pam/PamMfaActivationState.h"
 #include "modules/identity_access/pam/PamProviderManagedLock.h"
 #include "modules/identity_access/pam/PamSystemMfaTopology.h"
 #include "modules/identity_access/pam/PamSystemMfaTransaction.h"
@@ -75,7 +76,12 @@ Result applyMfa(const fic::platform::PlatformProfile& platform,
         MfaLifecycleOperations operations;
         operations.checkAuthority = [&](auto& detail) { return fic::ssh::mfaConfigurationMatches(configuration, detail); };
         operations.ensureSsh = [&](auto& detail) { return fic::ssh::applySshMfa(journal, configuration, detail); };
-        operations.ensurePam = [&](auto& detail) { return applySystemMfa(platform, executables, journal, {}, detail); };
+        operations.ensurePam = [&](auto& detail) {
+            PamSystemMfaTransactionOptions options;
+            options.activationStateFile =
+                MfaActivationPaths::production().file;
+            return applySystemMfa(platform, executables, journal, options, detail);
+        };
         operations.verifyPam = [&](auto& detail) { return verifyDebian13SystemMfa(platform, "/usr/share/pam-configs", "/var/lib/pam", detail); };
         operations.verifySsh = operations.ensureSsh; // existing-owned path: fresh proof, no configuration publication
         operations.ensureSsh=nativeStep("ssh",operations.ensureSsh);

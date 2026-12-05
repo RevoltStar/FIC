@@ -2453,6 +2453,18 @@ add_test(NAME pam_unlock_session_incarnation_tests
 set_tests_properties(pam_unlock_session_incarnation_tests PROPERTIES
     LABELS unit SKIP_RETURN_CODE 77)
 
+add_executable(pam_mfa_activation_state_tests
+    fic/modules/identity_access/pam/PamMfaActivationStateTests.cpp
+    ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PamMfaActivationState.cpp
+)
+target_include_directories(pam_mfa_activation_state_tests PRIVATE
+    ${CMAKE_SOURCE_DIR}/fic/src
+)
+target_link_libraries(pam_mfa_activation_state_tests PRIVATE fic-core)
+add_test(NAME pam_mfa_activation_state_tests
+         COMMAND pam_mfa_activation_state_tests)
+set_tests_properties(pam_mfa_activation_state_tests PROPERTIES LABELS unit)
+
 add_executable(pam_unlock_grace_decision_tests
     fic/modules/identity_access/pam/PamUnlockGraceDecisionTests.cpp
     ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PamUnlockGraceDecision.cpp
@@ -4039,10 +4051,29 @@ foreach(consumer IN LISTS mfa_compatibility_consumers)
     endif()
 endforeach()
 
+# The authoritative applied-MFA state is written by the System MFA transaction
+# and resolved by the production coordinator/rollback wiring. Every test target
+# that compiles one of them stays link-complete without duplicating the source.
+get_property(mfa_state_consumers DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
+foreach(consumer IN LISTS mfa_state_consumers)
+    get_target_property(state_sources ${consumer} SOURCES)
+    if(NOT state_sources)
+        continue()
+    endif()
+    if("${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PamSystemMfaTransaction.cpp" IN_LIST state_sources OR
+       "${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PamMfaCoordinator.cpp" IN_LIST state_sources OR
+       "${CMAKE_SOURCE_DIR}/fic/src/rollback/RollbackExecutor.cpp" IN_LIST state_sources)
+        if(NOT "${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PamMfaActivationState.cpp" IN_LIST state_sources)
+            target_sources(${consumer} PRIVATE
+                "${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PamMfaActivationState.cpp")
+        endif()
+    endif()
+endforeach()
+
 target_link_libraries(mutation_journal_tests PRIVATE fic-platform)
 
 get_target_property(pam_activation_sources pam_capability_activation_policy_tests SOURCES)
-foreach(source IN ITEMS PamProviderManagedLock.cpp PamSystemMfaTopology.cpp)
+foreach(source IN ITEMS PamProviderManagedLock.cpp PamSystemMfaTopology.cpp PamMfaActivationState.cpp)
     if(NOT "${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/${source}" IN_LIST pam_activation_sources)
         target_sources(pam_capability_activation_policy_tests PRIVATE ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/${source})
     endif()

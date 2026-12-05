@@ -29,6 +29,12 @@ struct PamSystemMfaTransactionOptions {
     std::filesystem::path configDirectory;
     // Packaged pam-auth-update profiles (/usr/share/pam-configs).
     std::filesystem::path profileDirectory;
+    // Target of the authoritative applied-MFA state (activation generation,
+    // configuration revision and approved auth-graph digest). Production
+    // callers pass MfaActivationPaths::production().file; an empty value means
+    // "do not publish" (isolated transaction tests that use fixture
+    // directories and must not touch host state).
+    std::filesystem::path activationStateFile;
 };
 
 // Both profiles are enabled (and disabled) by ONE pam-auth-update invocation,
