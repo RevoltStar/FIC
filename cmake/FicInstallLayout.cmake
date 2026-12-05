@@ -24,6 +24,8 @@ set(FIC_QT_DIR "/opt/fic/qt" CACHE PATH "Bundled GUI Qt runtime directory")
 set(FIC_RUNTIME_DIR "/run/fic" CACHE PATH "FIC runtime directory")
 set(FIC_UNLOCK_TOTP_RUNTIME_DIR "/run/fic-unlock-totp" CACHE PATH
     "Private per-UID unlock TOTP admission directory")
+set(FIC_MFA_GRACE_RUNTIME_DIR "/run/fic-mfa-grace" CACHE PATH
+    "Private per-session MFA unlock grace state directory")
 set(FIC_DAEMON_SOCKET_FILE "${FIC_RUNTIME_DIR}/fic.sock" CACHE FILEPATH "FIC daemon socket")
 set(FIC_SESSION_EVENT_SOCKET_FILE "${FIC_RUNTIME_DIR}/fic-session-events.sock" CACHE FILEPATH "FIC session event socket")
 set(FIC_DEVICE_SOCKET_FILE "${FIC_RUNTIME_DIR}/fic-device.sock" CACHE FILEPATH "FIC device daemon socket")

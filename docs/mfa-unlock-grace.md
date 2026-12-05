@@ -1,0 +1,237 @@
+# Grace B — внутренний фундамент (этап G1)
+
+> Статус: **G1 завершён**. Реализованы только внутренние компоненты: runtime
+> trust state, session binding, чистое решение PASSWORD/FULL и повторная
+> проверка. Пользовательская политика
+> `IDENTITY_ACCESS/PAM/mfa_unlock_grace_period` **не зарегистрирована**,
+> `mfa_required` остаётся скрытой, PAM topology, privileged helper protocol,
+> OTP receipt, initial-login hooks, GDM adapter и publication generation
+> относятся к G2/G3. Существующее поведение аутентификации не изменилось.
+
+## Что такое Grace B
+
+`IDENTITY_ACCESS/PAM/mfa_unlock_grace_period` (минуты):
+
+| Значение | Семантика |
+|---|---|
+| `-1` | при доказанном unlock существующей сессии OTP не требуется |
+| `0` | OTP при каждой разблокировке (default) |
+| `1..60` | минуты с последней успешной **полной** MFA этой же сессии |
+
+Инварианты: пароль проверяется всегда; password-only аутентификация никогда не
+продлевает окно; неуспешная полная MFA не создаёт и не обновляет доверие; новый
+login всегда требует MFA, если общая MFA включена; доверие изолировано по
+пользователю, сессии, incarnation и boot; повреждённое/недостоверное состояние
+не даёт Grace; Grace не применяется к SSH, sudo, su, polkit и новым login; при
+выключенной MFA Grace не включает MFA.
+
+## Компоненты G1
+
+| Файл | Ответственность |
+|---|---|
+| `fic/src/modules/identity_access/pam/PamUnlockSessionBinding.{h,cpp}` | boot id, `UnlockSessionIdentity`, правила пригодности сессии, direct binding, ограниченный fallback, повторная проверка |
+| `fic/src/modules/identity_access/pam/PamUnlockGraceState.{h,cpp}` | формат runtime state, строгий парс, безопасное чтение/атомарная запись, монотонность timestamp и generation |
+| `fic/src/modules/identity_access/pam/PamUnlockGraceDecision.{h,cpp}` | `CLOCK_BOOTTIME`, разбор значения политики, выбор PASSWORD/FULL, повторная проверка решения |
+
+Все три компонента используют только `fic-core` и libsystemd (`sd-login`); они не
+линкуют policy engine, `MutationJournal`, coordinator или daemon infrastructure.
+Они собраны и в daemon (через общий `SRC_FILES`), и в отдельных unit-тестах, но
+**не имеют production call sites** на этапе G1.
+
+Переиспользовано из существующего кода:
+
+* `fic/core/fs/SecureStateFile.h` (`readSecureFileBounded`, строгая цепочка
+  доказательств чтения, `requireSingleLink`, bound размера);
+* `fic/core/fs/AtomicFileWriter.h` (atomic replace + directory fsync,
+  `EnforceProvided`, `expectedTargetState`, `rejectSymlink`,
+  `removeIfCurrentState`);
+* `fic/core/fs/RootControlledDirectory.h` (физически доверенный путь);
+* `fic/core/runtime/FicPathDefaults.h` (`MFA_GRACE_RUNTIME_DIR`, добавлен в
+  `cmake/FicInstallLayout.cmake` как `/run/fic-mfa-grace`);
+* семантика session incarnation из logind (`sd_session_get_start_time`,
+  `TimestampMonotonic`), как её уже использует `SystemLogindClient`.
+
+Собственный filesystem framework, СУБД, daemon, IPC server, новый journal owner
+и отдельный time daemon не вводились.
+
+## Наличие валидной структуры данных не является доказательством MFA
+
+**Валидная запись Grace state не доказывает успешную MFA.** Она означает только,
+что доверенный writer однажды сохранил timestamp. Достоверная фиксация результата
+полной MFA (root-controlled graph proof + actual OTP receipt + aggregate auth
+success) и approved graph snapshot — обязанность G2. Хранилище не проверяет
+пароль, OTP, сессию и не принимает решение о PAM результате.
+
+## Runtime state
+
+Один файл на пару (пользователь, сессия): `<MFA_GRACE_RUNTIME_DIR>/<uid>-<sid>`.
+Каталог создаёт доверенный вызывающий компонент (0700, root:root); библиотека его
+не создаёт. Точный формат тела (LF-терминированный, один ключ на строку, без
+дубликатов, без неизвестных ключей, ≤ 512 байт):
+
+```text
+schema=1
+boot=<boot id ядра, 8-4-4-4-12 hex>
+uid=<десятичный, не root>
+sid=<logind session id>
+incarnation=<десятичные микросекунды logind TimestampMonotonic>
+generation=<десятичная MFA activation generation>
+full=<десятичные наносекунды CLOCK_BOOTTIME последней полной MFA>
+```
+
+`full=0` — не timestamp и отвергается. Wall clock и floating point не
+используются. Сериализация/парсинг: `serializeUnlockGraceRecord`,
+`parseUnlockGraceRecord`, `validUnlockGraceRecord`.
+
+### Что гарантирует хранилище
+
+* каждое чтение доказывает физический путь, родительский каталог (owner/mode из
+  `UnlockGraceStorePaths::production()`), single-link, размер и стабильность
+  содержимого через один дескриптор; всё недоказанное — `Absent`/`Corrupt`/
+  `Unreadable`;
+* чтение сравнивает boot id, uid, session id, incarnation и activation
+  generation — запись нельзя применить к другой identity;
+* запись атомарна (temp + rename + directory fsync) и публикует 0600 root-private
+  метаданные;
+* чтение/запись/удаление сериализованы exclusive lock внутри каталога, поэтому
+  параллельные завершения не откатывают timestamp, а результат старой
+  generation не перезаписывает новую.
+
+### Что обязан обеспечить вызывающий
+
+* что полная MFA действительно succeeded для этой сессии (graph proof, OTP
+  receipt, aggregate success) **до** `write()`;
+* что переданная activation generation — опубликованная authoritative и
+  монотонно возрастает;
+* что identity получена из доверенного binding, а не из окружения или
+  client-supplied строки;
+* создать каталог состояния с правами 0700 root:root.
+
+### Семантика ошибок
+
+| Статус | Значение |
+|---|---|
+| `UnlockGraceReadStatus::Valid` | доказанная запись этой identity и generation |
+| `Absent` | объекта нет или каталог хранилища отсутствует — доверия нет |
+| `Corrupt` | тело/схема/поле недопустимы |
+| `Mismatch` | корректная запись другой boot/uid/session/incarnation/generation |
+| `Unreadable` | доверие установить нельзя (I/O, недоверенный путь или метаданные) |
+
+Только `Valid` может дать Grace. При этом ошибка чтения/записи runtime state
+**не является** результатом аутентификации: G2 не должен превращать её в
+«неверный пароль», «неверный OTP» или «неуспешную полную MFA». Результат
+аутентификации и результат обновления необязательного доверительного состояния —
+разные операции.
+
+| Статус записи | Значение |
+|---|---|
+| `Written` | запись опубликована (в `detail` отмечается неподтверждённая directory durability) |
+| `RefusedStale` | уже есть равный/более новый timestamp той же generation или более новая generation |
+| `Rejected` | запись не может представлять доверие (невалидная identity, `full=0`) |
+| `Failed` | ошибка записи (I/O, недоверенный путь/метаданные, нет каталога) |
+
+`UnlockGraceStore::remove()` возвращает true, если состояние отсутствует после
+операции; чужое или недоказуемое тело он не удаляет.
+
+
+## Время
+
+Единственный источник возраста доверия — `boottimeNanoseconds()`
+(`CLOCK_BOOTTIME`, наносекунды, `uint64_t`). Ошибка clock API возвращает
+`std::nullopt`; ноль не подставляется (ноль поместил бы любую запись в будущее).
+Арифметика защищена от overflow/underflow, timestamp из будущего отвергается, а
+граница окна принадлежит истёкшей стороне: `elapsed < minutes * 60s` — Grace,
+`elapsed == window` — уже истекло. Wall clock не используется.
+
+Логика, зависящая от времени, принимает `now` явно (`UnlockGraceFacts::
+nowNanoseconds`), поэтому тесты детерминированы без `sleep`.
+
+## Session identity и binding
+
+`UnlockSessionIdentity { bootId, uid, sessionId, sessionIncarnation }`.
+Incarnation — авторитетный `TimestampMonotonic` (микросекунды) из logind; один
+строковый SID не является доказательством identity. `uid == 0` недопустим.
+
+Пригодная сессия (`suitableSession`): uid совпадает, `type ∈ {x11, wayland}`,
+`class == user`, `state ∈ {online, active}`, `Remote == false`, incarnation
+известна и не равна нулю. Сессия **не** выбирается по Active, LockedHint, номеру
+display, tty, seat, окружению или порядку перечисления. Неизвестное свойство
+делает сессию непригодной (fail closed).
+
+`resolveUnlockSessionBinding(source, pid, uid, scope)`:
+
+* `scope == DirectOnly` — требуется прямая kernel/logind привязка; fallback
+  запрещён (initial login, GDM reauthentication);
+* `scope == OwnUidUnlockFallback` — прямая привязка приоритетна; fallback
+  разрешён **только** при доказанном `ENODATA` и только для не-root caller.
+
+Результаты различаются: `Bound`, `Unbound`, `Unsuitable`, `Error`. Неподходящая
+прямая привязка **никогда** не приводит к поиску другой сессии. Fallback требует
+ровно одну пригодную живую локальную графическую сессию того же uid; при
+неоднозначности, пустом списке, ошибке enumeration или property lookup binding не
+выдаётся.
+
+`revalidateUnlockSessionBinding(source, expected)` повторно проверяет ранее
+установленную identity после аутентификации: тот же boot, существующая сессия,
+та же incarnation, тот же uid, всё ещё пригодное состояние. Замену сессии он не
+ищет.
+
+Session resolver определяет только identity и пригодность. Он не проверяет
+пароль/OTP, не считает MFA успешной, не создаёт Grace state и не принимает
+решение о PAM результате.
+
+## Выбор PASSWORD/FULL
+
+`decideUnlockAuthentication(facts)` — чистая функция (без I/O и чтения часов):
+
+1. MFA выключена → `PasswordOnly` (`MfaDisabled`).
+2. Значение политики недопустимо → `FullMfa` (`InvalidGracePeriod`).
+3. Операция не является поддерживаемым unlock существующей сессии → `FullMfa`
+   (`NotExistingSessionUnlock`).
+4. Session binding не доказан → `FullMfa` (`SessionUnbound`).
+5. `0` → `FullMfa` (`GraceDisabled`).
+6. `-1` → `PasswordOnly` (`AlwaysGrace`), timestamp и часы не требуются.
+7. Положительное значение: `trustStatus != Valid` → `FullMfa`
+   (`TrustMissing`/`TrustUnusable`/`TrustIdentityMismatch`); `trustGeneration !=
+   activationGeneration` → `FullMfa` (`TrustIdentityMismatch`); нет часов →
+   `FullMfa` (`ClockUnavailable`); `lastFull > now` → `FullMfa`
+   (`TrustTimestampInvalid`); `elapsed < window` → `PasswordOnly` (`WithinGrace`),
+   иначе `FullMfa` (`TrustExpired`).
+
+Applied MFA state передаёт доверенный компонент G2 (решение не читает
+пользовательскую конфигурацию и не отличает desired от applied).
+
+## Повторная проверка
+
+`recheckUnlockGrace(initial, current)` отвечает, действует ли ранее принятое
+`PasswordOnly`-решение при текущих фактах (окно, binding, generation,
+конфигурация, доступность state). Функция ничего не пишет и timestamp не
+обновляет; `FullMfa`-решение она никогда не ослабляет. Если окно истекло во время
+password-only attempt, этот attempt перестаёт удовлетворять Grace, следующая
+попытка начинает FULL, а уже введённый пароль не переинтерпретируется как
+объединённый password+OTP — это применяет G2.
+
+## Activation generation и конфигурация
+
+Запись относится к конкретной MFA activation generation; DISABLE → ENABLE даёт
+новую generation и не возвращает прежнее доверие. Изменение длительности окна —
+не новая MFA: новый threshold применяется к существующему timestamp (см.
+`threshold()` в `PamUnlockGraceDecisionTests`). `0` не использует доверие, `-1`
+не требует timestamp, но требует binding. Публикация generation и
+configuration revision остаются за существующим coordinator (G2); отдельный
+механизм управления generation в G1 не вводился.
+
+## Оставшиеся работы G2
+
+* privileged unlock helper: mode до prompt, PASSWORD/FULL framing, deadline
+  после Primary, 3s admission, `recheckUnlockGrace` между стадиями;
+* root PAM adapter: actual OTP receipt, approved graph snapshot, вызов
+  `UnlockGraceStore::write()` только после доказанной полной MFA;
+* initial login session hook и GDM reauthentication adapter (direct binding
+  only; UID-only fallback запрещён);
+* публикация authoritative generation и configuration revision существующим
+  coordinator, инвалидация при DISABLE → ENABLE;
+* очистка state на `pam_end`/logout (`UnlockGraceStore::remove`);
+* создание каталога `/run/fic-mfa-grace` (0700 root:root) и packaging/tmpfiles;
+* регистрация `mfa_unlock_grace_period` рядом с `mfa_required` после остальных
+  readiness gates, GUI/CLI редакторы и native GUI E2E.

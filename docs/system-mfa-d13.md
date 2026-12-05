@@ -15,7 +15,10 @@
 
 * `mfa_required` не регистрируется в `PolicyRegistry` (см.
   `fic/src/daemon/main_function.cpp`);
-* `mfa_unlock_grace_period` (Grace B) не реализован;
+* `mfa_unlock_grace_period` (Grace B) не зарегистрирован: реализован только
+  внутренний фундамент G1 (runtime trust state, session binding, решение
+  PASSWORD/FULL, повторная проверка) —
+  см. [`mfa-unlock-grace.md`](mfa-unlock-grace.md); PAM integration остаётся G2;
 * внутренние компоненты (`PamSystemMfaTopology`, `PamSystemMfaTransaction`,
   backend) компилируются; `PamMfaCoordinator` объединяет их с SSH backend для внутренних/native вызовов.
 
@@ -343,7 +346,9 @@ bash tests/integration/pam-mfa-d13/run-system-mfa-native.sh
 
 Не реализовано и не заявляется:
 
-* Grace B / `mfa_unlock_grace_period`;
+* Grace B как пользовательская функция: готов только внутренний фундамент G1
+  ([`mfa-unlock-grace.md`](mfa-unlock-grace.md)), интеграция в PAM/helper и
+  публикация generation — нет;
 * произвольные unlock routes за пределами доказанного password contract;
 * миграция старых установок (намеренно не поддерживается);
 * новые адаптеры RDP/VNC/других DM и полный контроль альтернативных маршрутов;

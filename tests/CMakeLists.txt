@@ -2407,6 +2407,50 @@ target_link_libraries(pam_capability_activation_policy_tests PRIVATE
 add_test(NAME pam_capability_activation_policy_tests
          COMMAND pam_capability_activation_policy_tests)
 
+# Grace B (G1) internal foundation: runtime trust store, session binding and
+# the password/full decision. No PAM topology, no policy registration.
+add_executable(pam_unlock_grace_state_tests
+    fic/modules/identity_access/pam/PamUnlockGraceStateTests.cpp
+    ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PamUnlockGraceState.cpp
+    ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PamUnlockSessionBinding.cpp
+)
+target_include_directories(pam_unlock_grace_state_tests PRIVATE
+    ${CMAKE_SOURCE_DIR}/fic/src
+)
+target_link_libraries(pam_unlock_grace_state_tests PRIVATE
+    fic-core PkgConfig::FIC_TEST_LIBSYSTEMD Threads::Threads
+)
+add_test(NAME pam_unlock_grace_state_tests
+         COMMAND pam_unlock_grace_state_tests)
+set_tests_properties(pam_unlock_grace_state_tests PROPERTIES LABELS unit)
+
+add_executable(pam_unlock_session_binding_tests
+    fic/modules/identity_access/pam/PamUnlockSessionBindingTests.cpp
+    ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PamUnlockSessionBinding.cpp
+)
+target_include_directories(pam_unlock_session_binding_tests PRIVATE
+    ${CMAKE_SOURCE_DIR}/fic/src
+)
+target_link_libraries(pam_unlock_session_binding_tests PRIVATE
+    fic-core PkgConfig::FIC_TEST_LIBSYSTEMD
+)
+add_test(NAME pam_unlock_session_binding_tests
+         COMMAND pam_unlock_session_binding_tests)
+set_tests_properties(pam_unlock_session_binding_tests PROPERTIES LABELS unit)
+
+add_executable(pam_unlock_grace_decision_tests
+    fic/modules/identity_access/pam/PamUnlockGraceDecisionTests.cpp
+    ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PamUnlockGraceDecision.cpp
+)
+target_include_directories(pam_unlock_grace_decision_tests PRIVATE
+    ${CMAKE_SOURCE_DIR}/fic/src
+)
+target_link_libraries(pam_unlock_grace_decision_tests PRIVATE fic-core)
+add_test(NAME pam_unlock_grace_decision_tests
+         COMMAND pam_unlock_grace_decision_tests)
+set_tests_properties(pam_unlock_grace_decision_tests PROPERTIES LABELS unit)
+
+
 add_executable(passwdqc_config_file_tests
     fic/modules/identity_access/pam/PasswdqcConfigFileTests.cpp
     ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PamOptionValueCodec.cpp

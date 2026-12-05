@@ -15,6 +15,7 @@ inline constexpr const char* DEFAULT_CONFIG_DIR = "@FIC_DEFAULT_CONFIG_DIR@";
 inline constexpr const char* IMAGE_DIR = "@FIC_IMAGE_DIR@";
 inline constexpr const char* RUNTIME_DIR = "@FIC_RUNTIME_DIR@";
 inline constexpr const char* UNLOCK_TOTP_RUNTIME_DIR = "@FIC_UNLOCK_TOTP_RUNTIME_DIR@";
+inline constexpr const char* MFA_GRACE_RUNTIME_DIR = "@FIC_MFA_GRACE_RUNTIME_DIR@";
 inline constexpr const char* LOCK_STATUS_FILE = "@FIC_LOCK_STATUS_FILE@";
 inline constexpr const char* COMMAND_HASH_FILE = "@FIC_COMMAND_HASH_FILE@";
 inline constexpr const char* DEVICE_DB_FILE = "@FIC_DEVICE_DB_FILE@";

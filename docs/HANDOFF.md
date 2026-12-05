@@ -1,50 +1,79 @@
-# SSH MFA release predecessor timestamp fix
+# Grace B — внутренний фундамент G1 (`mfa_unlock_grace_period`)
 
 ### Current base
 
-* branch `main`; исходный commit `43b985a96339ec81e794d14ac6403cef463ee0eb`.
-* Отдельная локальная правка; push заданием запрещён.
+* branch `main`; базовый commit `eee6464e26a0460a26a2c7e180b29f8db0a11d1d`.
+* Один локальный коммит; push не выполнялся.
 
-### Current task / accepted contract
+### Current task
 
-Исправлена зависимость `abortSshMfaReleaseNoEffect()` от смены секунды.
-`beginSshMfaRelease()` через `persistRecordChange()` обновляет `updatedAtEpoch`,
-а прежнее сравнение с реконструированным predecessor сохраняло старое время.
-Production caller в `SshMfaPolicy.cpp` использует abort только после no-effect
-proof неустановленной SSH-записи; ложный отказ оставлял PreparingRelease.
+Реализован только внутренний фундамент Grace B (G1): runtime trust state,
+session binding, чистое решение PASSWORD/FULL и повторная проверка. Политика
+`IDENTITY_ACCESS/PAM/mfa_unlock_grace_period` **не зарегистрирована**,
+`mfa_required` остаётся скрытой, PAM topology/helper/otp receipt/GDM adapter/
+publication generation — G2.
 
-Перед прежним сравнением нормализуется только ожидаемый `updatedAtEpoch`.
-ID, policy/resource/backend, immutable ownership, created timestamp, фаза,
-ошибки и запрет abort после публикации проверяются прежними правилами.
-Общая сериализация, schema, persistence/durability и MFA-архитектура не менялись.
+### Accepted architecture / invariants
 
-### Completed / changed areas
+* Контракт для G2: [`docs/mfa-unlock-grace.md`](mfa-unlock-grace.md).
+* Компоненты: `PamUnlockSessionBinding`, `PamUnlockGraceState`,
+  `PamUnlockGraceDecision` в `fic/src/modules/identity_access/pam/`. Линкуют
+  только `fic-core` + libsystemd (`sd-login`); без policy engine, journal,
+  coordinator или daemon infrastructure.
+* Валидная Grace-запись НЕ является доказательством MFA: `write()` разрешён
+  только доверенному вызывающему после graph proof + OTP receipt + aggregate
+  success.
+* Хранилище: `<MFA_GRACE_RUNTIME_DIR>/<uid>-<sid>`, 0700 root:root каталог
+  (создаёт вызывающий), 0600 single-link файл, точный `schema=1` body ≤512 B,
+  `CLOCK_BOOTTIME` ns, строгий парс, atomic replace, flock-сериализация,
+  монотонность timestamp внутри identity и запрет перезаписи более новой
+  activation generation.
+* Чтение различает `Valid`/`Absent`/`Corrupt`/`Mismatch`/`Unreadable`; только
+  `Valid` даёт Grace. Ошибка state — не результат аутентификации.
+* Session binding: uid + native graphical type + class=user + live state +
+  Remote=false + incarnation (`sd_session_get_start_time`), без выбора по
+  Active/LockedHint/display/tty/seat/окружению. UID-only fallback только при
+  ENODATA и только в own-UID unlock scope (не для initial login/root GDM).
+  Неподходящая прямая привязка никогда не уходит в fallback.
+* Решение: MFA off → password; невалидное значение → FULL; не unlock/unbound →
+  FULL; 0 → FULL; -1 → password; положительное → только `Valid` + совпадающая
+  generation + открытое окно. Граница окна истекшая, timestamp из будущего и
+  ошибка часов не дают Grace.
 
-* `fic/src/rollback/MutationJournal.cpp`: одна нормализация audit timestamp.
-* `tests/fic/rollback/MutationJournalTests.cpp`: timestamps 1/1 и 1/2 через
-  private durable fixture + reload; без sleep/clock seam. До fix случай 1/2
-  детерминированно падал с исходной provenance error; 1/1 проходил.
-* Негативные проверки 13 изменённых полей predecessor; документ после abort
-  равен исходному во всех полях, кроме updated timestamp целевой записи.
-  Reload сохраняет Applied ownership; последующий normal release/uninstall
-  проходит. Проверены pre-install failure и post-rename durability poisoning.
+### Completed
+
+* Три компонента + `MFA_GRACE_RUNTIME_DIR` в `cmake/FicInstallLayout.cmake` и
+  `FicPathDefaults.h.in`.
+* Три unit-теста: `pam_unlock_grace_state_tests`, `pam_unlock_session_binding_tests`,
+  `pam_unlock_grace_decision_tests` (G1 matrix: формат/парс/коррупция/metadata/
+  конкурентность/generation, direct+fallback+revalidation, mode+recheck+clock).
+* Документация G2-контракта и ссылки из `docs/system-mfa-d13.md`.
+
+### Changed areas
+
+* `fic/src/modules/identity_access/pam/PamUnlock{SessionBinding,GraceState,GraceDecision}.{h,cpp}`
+* `tests/fic/modules/identity_access/pam/PamUnlock*Tests.cpp`, `tests/CMakeLists.txt`
+* `cmake/FicInstallLayout.cmake`, `fic-common/fic-core/include/fic/core/runtime/FicPathDefaults.h.in`
+* `docs/mfa-unlock-grace.md`, `docs/system-mfa-d13.md`, `docs/HANDOFF.md`
 
 ### Validation
 
-* Собраны `fic`, `mutation_journal_tests`, `rollback_executor_tests`,
-  `ssh_apply_rollback_tests`, `ssh_mfa_dependency_tests`, `pam_mfa_coordinator_tests`
-  в `build-check` (профиль debian-13), `-j2`.
-* Полный `mutation_journal_tests` PASS; `--repeat until-fail:10` PASS 10 раз.
-* Связанная CTest группа 5/5 PASS: SSH static, rollback executor, SSH apply/rollback,
-  SSH MFA dependency, PAM MFA coordinator. Fixtures запускались с `umask 022`.
-* `git diff --check` PASS. Sandbox не препятствовал этим целевым проверкам.
-* GUI E2E, native PAM/SSH apply и матрица пяти платформ в этой задаче не запускались.
-  PAM/SSH рабочей ОС и тестовой VM не менялись.
+* Полная сборка `cmake --build build-check -j4` (debian-13) PASS.
+* Полный CTest 251/252; единственный отказ — известный environment guard
+  `display_manager_transaction_tests` (`require(geteuid()==0, "DM filesystem
+  tests require disposable root container")`), baseline.
+* Регрессионный набор 60/60 PASS (PAM MFA/unlock/session/logind/MutationJournal/
+  rollback executor/atomic writer/platform+PAM packaging static checks).
+* `git diff --check` PASS. Host PAM/SSH/DE не менялись, тестовая VM не
+  использовалась.
 
-### Remaining
+### Remaining (G2)
 
-Текущий timestamp-дефект закрыт. Privileged unlock bridge не менялся; его
-исторический отчёт/evidence: `docs/native-mfa-d13/privileged-unlock/README.md`.
-`mfa_required` остаётся скрытой до Grace B и remaining alternative-route gates;
-это отдельная работа. Старое упоминание journal failure в native отчёте —
-результат предыдущего снимка, а не текущий результат `mutation_journal_tests`.
+* privileged unlock helper: mode до prompt, deadline/recheck, 3s admission;
+* root PAM adapter с actual OTP receipt и approved graph snapshot → вызов
+  `UnlockGraceStore::write()`;
+* session hook initial login и GDM reauth adapter (только direct binding);
+* публикация authoritative activation generation/configuration revision
+  существующим coordinator + инвалидация при DISABLE→ENABLE;
+* cleanup на `pam_end`, создание `/run/fic-mfa-grace` (tmpfiles/packaging);
+* регистрация `mfa_unlock_grace_period` после остальных readiness gates.
