@@ -22,7 +22,9 @@ UnlockBridgeModeResult fullMfa(UnlockAuthenticationReason reason,
 UnlockBridgeModeResult resolveUnlockBridgeMode(
     uid_t callerUid, pid_t callerPid, UnlockSessionSource& sessions,
     const MfaActivationPaths& activationPaths,
-    const UnlockGraceStorePaths& gracePaths) {
+    const UnlockGraceStorePaths& gracePaths,
+    const std::filesystem::path& pamDirectory,
+    const MfaAuthGraphOptions& graphOptions) {
     if (callerUid == 0) {
         // Root-owned sessions never carry grace.
         return fullMfa(UnlockAuthenticationReason::NotExistingSessionUnlock,
@@ -56,6 +58,23 @@ UnlockBridgeModeResult resolveUnlockBridgeMode(
         return fullMfa(UnlockAuthenticationReason::SessionUnbound,
                        "no usable session binding: " + binding.detail,
                        std::move(transaction));
+    }
+    // Approved graph proof: the fingerprint published after the daemon's
+    // structural verification must still describe the resources this unlock
+    // will actually run through. A changed or unreadable graph is "no proof",
+    // never "MFA off".
+    MfaAuthGraphSnapshot snapshot;
+    std::string graphError;
+    if (!readMfaAuthGraphSnapshot(pamDirectory, snapshot, graphError, graphOptions)) {
+        return fullMfa(UnlockAuthenticationReason::AppliedStateUnproven,
+                       "approved auth graph cannot be re-read: " + graphError,
+                       std::move(transaction));
+    }
+    if (mfaAuthGraphDigest(snapshot) != applied.state->graphDigest) {
+        return fullMfa(
+            UnlockAuthenticationReason::AppliedStateUnproven,
+            "the installed auth graph no longer matches the approved fingerprint",
+            std::move(transaction));
     }
     transaction.sessionBound = true;
     transaction.identity = binding.identity;

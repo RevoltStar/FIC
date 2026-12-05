@@ -181,7 +181,7 @@ int authenticate() {
         auto sessions = pam::makeSystemdUnlockSessionSource();
         resolved = bridge::resolveUnlockBridgeMode(
             caller, ::getpid(), *sessions, pam::MfaActivationPaths::production(),
-            pam::UnlockGraceStorePaths::production());
+            pam::UnlockGraceStorePaths::production(), "/etc/pam.d");
     } catch (...) {
         return 1;
     }

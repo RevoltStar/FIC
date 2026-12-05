@@ -1,6 +1,7 @@
 #include "modules/identity_access/pam/PamSystemMfaTransaction.h"
 
 #include "modules/identity_access/pam/PamMfaActivationState.h"
+#include "modules/identity_access/pam/PamMfaAuthGraph.h"
 #include "modules/identity_access/pam/PamProviderManagedLock.h"
 #include "modules/identity_access/pam/PamSystemMfaTopology.h"
 #include "rollback/MutationJournal.h"
@@ -45,31 +46,29 @@ using namespace fic::rollback;
 // A publication failure is therefore never an apply failure, but it MUST NOT
 // leave a previous record behind that could still grant grace for an
 // activation that was never proven: the record is invalidated in that case.
-void publishAppliedActivationState(bool sssdActive, std::uint64_t activationIdentity,
+void publishAppliedActivationState(std::uint64_t activationIdentity,
                                    const std::filesystem::path& activationStateFile) {
     if (activationStateFile.empty()) return;
     MfaActivationPaths paths = MfaActivationPaths::production();
     paths.file = activationStateFile;
     MfaActivationStore store(std::move(paths));
-    PamSystemMfaProfileContent content;
-    std::string error;
-    if (!buildDebian13SystemMfaProfiles(content, error)) {
-        (void)store.publishReleased(activationIdentity);
-        Logger::log("MFA activation state: " + error + "; grace invalidated",
-                    logLevel::ERROR, "pam");
-        return;
-    }
-    std::string payload = content.before;
-    payload += content.guard;
-    payload += content.after;
-    payload += sssdActive ? "\nsssd=1" : "\nsssd=0";
-    payload += "\nprofiles=" + std::string(systemMfaBeforeProfile) + "," +
-               systemMfaGuardProfile + "," + systemMfaAfterProfile;
-    const std::string digest = ::fic::core::ContentDigest::sha256Hex(payload);
+    // The fingerprint covers the ACTUAL auth resources the verifier proved for
+    // this publication (the three System MFA profiles plus the live shared auth
+    // chain), not the expected template: a later trusted reader re-reads the
+    // same resources and detects any change.
+    MfaAuthGraphSnapshot snapshot;
+    std::string graphError;
+    const std::string digest =
+        readMfaAuthGraphSnapshot("/etc/pam.d", snapshot, graphError)
+            ? mfaAuthGraphDigest(snapshot)
+            : std::string();
     if (digest.empty()) {
         (void)store.publishReleased(activationIdentity);
-        Logger::log("MFA activation state: approved auth-resource fingerprint "
-                    "is unavailable; grace invalidated",
+        Logger::log("MFA activation state: approved auth-graph fingerprint is "
+                    "unavailable (" +
+                        (graphError.empty() ? std::string("empty digest")
+                                            : graphError) +
+                        "); grace invalidated",
                     logLevel::ERROR, "pam");
         return;
     }
@@ -460,7 +459,7 @@ bool applySystemMfa(const fic::platform::PlatformProfile& platform,
         if (!recordMatchesDomain(records.front(), inspection.sssdDerivative, error)) return false;
         if (!confirmPreparedOrApply(records.front(), journal, error))
             return fail(error, "journal: " + error);
-        publishAppliedActivationState(sssd, records.front().id,
+        publishAppliedActivationState(records.front().id,
                                       options.activationStateFile);
         return true;
     }
@@ -502,7 +501,7 @@ bool applySystemMfa(const fic::platform::PlatformProfile& platform,
     if (runPamAuthUpdate(executables, options, systemMfaEnableArguments(sssd), failure) &&
         verifyDebian13SystemMfa(platform, profiles, state, failure)) {
         if (journal.setStatus(id, MutationStatus::Applied, error)) {
-            publishAppliedActivationState(sssd, id, options.activationStateFile);
+            publishAppliedActivationState(id, options.activationStateFile);
             return true;
         }
         // The system mutation IS published. The existing recovery contract

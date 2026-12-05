@@ -9,6 +9,7 @@
 // state, the activation generation and the configuration revision all come from
 // the G1 components and the authoritative applied-state record.
 #include "modules/identity_access/pam/PamMfaActivationState.h"
+#include "modules/identity_access/pam/PamMfaAuthGraph.h"
 #include "modules/identity_access/pam/PamUnlockGraceDecision.h"
 #include "modules/identity_access/pam/PamUnlockGraceState.h"
 #include "modules/identity_access/pam/PamUnlockSessionBinding.h"
@@ -51,10 +52,15 @@ struct UnlockBridgeModeResult {
 // process the session binding is resolved for (the helper is a descendant of
 // the adapter, so the binding still resolves the session the unlock belongs to).
 // The scope is OwnUidUnlockFallback: this is the own-UID graphical unlock path.
+// `pamDirectory` is the directory of the auth resources the unlock will run
+// through: the published approved-graph fingerprint is re-proven against those
+// exact files, and a changed or unreadable graph means no grace.
 UnlockBridgeModeResult resolveUnlockBridgeMode(
     uid_t callerUid, pid_t callerPid, UnlockSessionSource& sessions,
     const MfaActivationPaths& activationPaths,
-    const UnlockGraceStorePaths& gracePaths);
+    const UnlockGraceStorePaths& gracePaths,
+    const std::filesystem::path& pamDirectory,
+    const MfaAuthGraphOptions& graphOptions = {});
 
 struct UnlockBridgeRecheck {
     bool consistent = false;

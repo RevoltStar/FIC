@@ -14,6 +14,7 @@
 
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <map>
 #include <stdexcept>
@@ -74,15 +75,25 @@ UnlockSessionFacts desktopFacts(uid_t uid, std::uint64_t incarnation) {
 
 struct Fixture {
     std::filesystem::path root;
+    std::filesystem::path pam;
+    MfaAuthGraphOptions graph;
     MfaActivationPaths activation;
     UnlockGraceStorePaths grace;
 
     Fixture(const std::filesystem::path& base, const std::string& name) {
         root = base / name;
+        pam = root / "pam";
+        graph.enforceRootOwnership = false;
+        std::filesystem::create_directories(pam);
         std::filesystem::create_directories(root / "activation");
         std::filesystem::create_directories(root / "grace");
+        ::chmod(pam.c_str(), 0700);
         ::chmod((root / "activation").c_str(), 0700);
         ::chmod((root / "grace").c_str(), 0700);
+        writePam("fic-mfa-before", "auth required pam_fic_unlock_totp.so forward_pass\n");
+        writePam("fic-mfa-empty-password-guard", "auth required pam_deny.so\n");
+        writePam("fic-mfa-after", "auth required pam_fic_unlock_totp.so\n");
+        writePam("common-auth", "@include fic-mfa-before\nauth required pam_unix.so\n");
         activation = MfaActivationPaths::production();
         activation.file = root / "activation" / "mfa-activation.state";
         activation.expectation.owner = ::geteuid();
@@ -102,12 +113,26 @@ struct Fixture {
         grace.enforceRootControlledPath = false;
     }
 
+    void writePam(const std::string& name, const std::string& body) {
+        std::ofstream stream(pam / name, std::ios::binary | std::ios::trunc);
+        stream << body;
+        stream.close();
+        require(::chmod((pam / name).c_str(), 0644) == 0, "fixture chmod failed");
+    }
+
+    std::string digest() {
+        MfaAuthGraphSnapshot snapshot;
+        std::string error;
+        require(readMfaAuthGraphSnapshot(pam, snapshot, error, graph),
+                "fixture graph read failed: " + error);
+        const auto value = mfaAuthGraphDigest(snapshot);
+        require(!value.empty(), "fixture digest is empty");
+        return value;
+    }
+
     void apply(std::uint64_t identity, std::int64_t graceMinutes) {
         MfaActivationStore store(activation);
-        const auto result = store.publishApplied(
-            identity,
-            "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-            graceMinutes);
+        const auto result = store.publishApplied(identity, digest(), graceMinutes);
         require(result.authoritative, "fixture activation failed: " + result.detail);
     }
 };
@@ -202,18 +227,19 @@ void testModeSelection(const std::filesystem::path& base) {
     source.facts["7"] = desktopFacts(testUid, 900);
 
     auto mode = resolveUnlockBridgeMode(testUid, 1000, source, fixture.activation,
-                                       fixture.grace);
+                                       fixture.grace, fixture.pam, fixture.graph);
     require(mode.mode == UnlockAuthenticationMode::FullMfa &&
                 mode.reason == UnlockAuthenticationReason::AppliedStateUnproven,
             "an unproven applied state must require full MFA");
 
-    mode = resolveUnlockBridgeMode(0, 1000, source, fixture.activation, fixture.grace);
+    mode = resolveUnlockBridgeMode(0, 1000, source, fixture.activation,
+                                   fixture.grace, fixture.pam, fixture.graph);
     require(mode.mode == UnlockAuthenticationMode::FullMfa,
             "a root session must never carry grace");
 
     fixture.apply(41, 0);
     mode = resolveUnlockBridgeMode(testUid, 1000, source, fixture.activation,
-                                  fixture.grace);
+                                  fixture.grace, fixture.pam, fixture.graph);
     require(mode.mode == UnlockAuthenticationMode::FullMfa &&
                 mode.reason == UnlockAuthenticationReason::GraceDisabled,
             "grace 0 must require full MFA");
@@ -224,7 +250,7 @@ void testModeSelection(const std::filesystem::path& base) {
 
     fixture.apply(42, -1);
     mode = resolveUnlockBridgeMode(testUid, 1000, source, fixture.activation,
-                                  fixture.grace);
+                                  fixture.grace, fixture.pam, fixture.graph);
     require(mode.mode == UnlockAuthenticationMode::PasswordOnly &&
                 mode.reason == UnlockAuthenticationReason::AlwaysGrace,
             "grace -1 must allow a password-only unlock of a bound session");
@@ -232,14 +258,15 @@ void testModeSelection(const std::filesystem::path& base) {
     FakeSource unbound;
     unbound.direct = UnlockSessionLookup::Absent;
     mode = resolveUnlockBridgeMode(testUid, 1000, unbound, fixture.activation,
-                                  fixture.grace);
+                                  fixture.grace, fixture.pam, fixture.graph);
     require(mode.mode == UnlockAuthenticationMode::FullMfa &&
                 mode.reason == UnlockAuthenticationReason::SessionUnbound,
             "an unbound session must require full MFA");
 
     fixture.apply(43, 5);
     const auto bound = resolveUnlockBridgeMode(testUid, 1000, source,
-                                              fixture.activation, fixture.grace);
+                                              fixture.activation, fixture.grace,
+                                              fixture.pam, fixture.graph);
     require(bound.mode == UnlockAuthenticationMode::FullMfa,
             "without trust a positive window must require full MFA");
     require(bound.transaction.sessionBound, "fixture binding failed");
@@ -254,16 +281,40 @@ void testModeSelection(const std::filesystem::path& base) {
     require(store.write(record).status == UnlockGraceWriteStatus::Written,
             "fixture trust write failed");
     mode = resolveUnlockBridgeMode(testUid, 1000, source, fixture.activation,
-                                  fixture.grace);
+                                  fixture.grace, fixture.pam, fixture.graph);
     require(mode.mode == UnlockAuthenticationMode::PasswordOnly &&
                 mode.reason == UnlockAuthenticationReason::WithinGrace,
             "a fresh timestamp inside the window must allow password-only");
 
     fixture.apply(44, 5);
     mode = resolveUnlockBridgeMode(testUid, 1000, source, fixture.activation,
-                                  fixture.grace);
+                                  fixture.grace, fixture.pam, fixture.graph);
     require(mode.mode == UnlockAuthenticationMode::FullMfa,
             "trust of a previous activation must not grant grace");
+
+    // Approved graph proof: the published fingerprint refers to the resources
+    // the daemon verified. A resource that changed afterwards is no proof, so
+    // even a valid trust record no longer opens the window.
+    fixture.apply(45, -1);
+    mode = resolveUnlockBridgeMode(testUid, 1000, source, fixture.activation,
+                                  fixture.grace, fixture.pam, fixture.graph);
+    require(mode.mode == UnlockAuthenticationMode::PasswordOnly,
+            "a matching graph must allow the grace -1 unlock");
+    fixture.writePam("common-auth",
+                     "@include fic-mfa-before\nauth required pam_unix.so\n"
+                     "auth optional pam_echo.so changed=1\n");
+    mode = resolveUnlockBridgeMode(testUid, 1000, source, fixture.activation,
+                                  fixture.grace, fixture.pam, fixture.graph);
+    require(mode.mode == UnlockAuthenticationMode::FullMfa &&
+                mode.reason == UnlockAuthenticationReason::AppliedStateUnproven,
+            "a changed auth graph must be treated as no proof");
+    // A missing profile is likewise no proof.
+    fixture.writePam("common-auth", "@include fic-mfa-before\nauth required pam_unix.so\n");
+    std::filesystem::remove(fixture.pam / "fic-mfa-after");
+    mode = resolveUnlockBridgeMode(testUid, 1000, source, fixture.activation,
+                                  fixture.grace, fixture.pam, fixture.graph);
+    require(mode.mode == UnlockAuthenticationMode::FullMfa,
+            "a missing auth resource must be treated as no proof");
 }
 
 } // namespace
@@ -277,7 +328,7 @@ void testContextRecheckAndTrust(const std::filesystem::path& base) {
     fixture.apply(51, 5);
 
     const auto resolved = resolveUnlockBridgeMode(testUid, 1000, source,
-                                                 fixture.activation, fixture.grace);
+                                                 fixture.activation, fixture.grace, fixture.pam, fixture.graph);
     require(resolved.transaction.sessionBound, "fixture binding failed");
     auto transaction = resolved.transaction;
     require(recheckUnlockBridgeContext(transaction, source, fixture.activation)
@@ -303,7 +354,7 @@ void testContextRecheckAndTrust(const std::filesystem::path& base) {
                                      fixture.grace);
     require(trust.written && !trust.fatal, "trust write failed: " + trust.detail);
     const auto mode = resolveUnlockBridgeMode(testUid, 1000, source,
-                                             fixture.activation, fixture.grace);
+                                             fixture.activation, fixture.grace, fixture.pam, fixture.graph);
     require(mode.mode == UnlockAuthenticationMode::PasswordOnly,
             "a completed full MFA must open the window");
 
@@ -317,7 +368,7 @@ void testContextRecheckAndTrust(const std::filesystem::path& base) {
 
     fixture.apply(52, 9);
     const auto renewed = resolveUnlockBridgeMode(testUid, 1000, source,
-                                                fixture.activation, fixture.grace);
+                                                fixture.activation, fixture.grace, fixture.pam, fixture.graph);
     auto renewedTransaction = renewed.transaction;
     renewedTransaction.otpReceipt = true;
     trust = publishUnlockBridgeTrust(renewedTransaction, source, fixture.activation,

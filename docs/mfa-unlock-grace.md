@@ -334,6 +334,30 @@ incarnation + UID + generation) при этом остаётся валидны�
 `graph` — fingerprint ожидаемых профилей, а не полное доказательство
 production topology: approved graph proof относится к G2-C (см. ниже).
 
+### Approved graph proof (G2-C)
+
+`PamMfaAuthGraph.{h,cpp}` связывает applied state с **фактическими** auth
+ресурсами, а не с ожидаемым шаблоном профилей.
+
+* `readMfaAuthGraphSnapshot(pamDirectory)` читает через тот же trusted reader,
+  что и остальной PAM-код (root-controlled каталог, regular single-link файл,
+  точный режим 0644, bounded size): три System MFA профиля + live
+  `common-auth`.
+* `mfaAuthGraphDigest(snapshot)` — sha256 по length-prefixed framing; пустой
+  digest означает «нет proof».
+* Daemon публикует этот digest в applied state **после** структурной проверки
+  (`verifyDebian13SystemMfa`); при невозможности прочитать ресурсы публикация
+  инвалидируется (Grace закрыта), а не ослабляется.
+* Helper (`resolveUnlockBridgeMode`) перед любым Grace-решением заново читает
+  те же ресурсы и сравнивает digest с опубликованным. Изменённый или
+  нечитаемый граф → `AppliedStateUnproven` → обычная полная MFA.
+
+Границы: это proof о неизменности ресурсов, проверенных daemon'ом, а не
+доказательство корректности графа (authority остаётся за структурным
+verifier'ом daemon'а). Private envelopes KDE/XFCE и включение duplex-режима в
+production adapter остаются за G2-C.2: они меняют действующую auth topology и
+требуют native-проверки, которой в текущем окружении нет.
+
 ### Privileged unlock bridge (G2-B)
 
 Компоненты: `fic/src/pam-modules/UnlockBridgeProtocol.{h,cpp}` (strict framing),
@@ -386,13 +410,16 @@ identity ещё свежа, generation/revision/digest не изменились
 
 Реализовано: G2-A (authoritative applied state с activation identity,
 generation/revision контрактом, инвалидацией при неуспешной публикации и
-различением CAS/durability outcomes) и G2-B (strict duplex bridge protocol,
-mode до prompt, transaction context, trust completion — см. выше).
+различением CAS/durability outcomes), G2-B (strict duplex bridge protocol,
+mode до prompt, transaction context, trust completion) и G2-C.1 (approved
+graph proof по фактическим auth ресурсам — см. выше).
 
 **Не реализовано (остаётся для завершения G2):**
 
-* private PAM envelopes и включение duplex-переговоров в production adapter
-  (см. G2-C); aggregate auth success и receipt в root adapter;
+* private PAM envelopes (KDE/XFCE), outer proxy, absolute
+  `/etc/pam.d/common-auth` include и включение duplex-переговоров в production
+  adapter (G2-C.2) — требуют native-проверки auth topology; aggregate auth
+  success и receipt в root adapter;
 * root PAM adapter с actual OTP receipt и вызовом `UnlockGraceStore::write()`
   после доказанной полной MFA;
 * renderer/verifier новых private envelopes и approved-graph проверка в helper;

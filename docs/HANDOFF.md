@@ -4,7 +4,8 @@
 
 * branch: `main`
 * base commit: `8939c417c4cbeadc6d9747c868635909c744f69f`
-* local commits (не push): `2a740142` G2-A, `G2-B-see-below`
+* local commits (не push): `2a740142` G2-A, `98a8bb82` G2-B,
+  G2-C.1 — см. раздел Completed
 
 ## Current task
 
@@ -54,6 +55,12 @@ G2-E интеграция/packaging/native smoke.
   `UnlockTotpHelper.cpp` (сам линкует G1 и решает режим), `pam_fic_unlock_totp.cpp`
   (duplex-ветка, пока `duplexNegotiationEnabled=false`).
 
+* G2-C.1: approved graph proof — `PamMfaAuthGraph.{h,cpp}` (snapshot +
+  digest по фактическим ресурсам), `PamSystemMfaProfileNames.h` (имена
+  профилей вынесены из тяжёлого topology-заголовка), публикация digest в
+  applied state вместо fingerprint'а шаблона, проверка digest в helper до
+  любого Grace-решения.
+
 ## Changed areas
 
 * `fic/src/modules/identity_access/pam/PamMfaActivationState.{h,cpp}`
@@ -63,6 +70,8 @@ G2-E интеграция/packaging/native smoke.
   `UnlockTotp.h`, `UnlockTotpHelper.cpp`, `pam_fic_unlock_totp.cpp`
 * `tests/fic/pam-modules/UnlockBridgeTests.cpp`,
   `tests/fic/modules/identity_access/pam/PamMfaActivationStateTests.cpp`
+* `fic/src/modules/identity_access/pam/PamMfaAuthGraph.{h,cpp}`,
+  `PamSystemMfaProfileNames.h`, `PamSystemMfaTransaction.cpp`, `PamSystemMfaTopology.h`
 * `tests/CMakeLists.txt`, `fic/CMakeLists.txt`, `docs/mfa-unlock-grace.md`
 
 ## Validation
@@ -80,12 +89,18 @@ G2-E интеграция/packaging/native smoke.
   session).
 * `ctest --test-dir build-check -j4` после G2-B — 254/255, единственный fail —
   известный baseline `display_manager_transaction_tests`.
+* `unlock_bridge_tests` (G2-C.1) — PASS, включая: изменённый `common-auth` и
+  отсутствующий профиль переводят решение в FullMfa (`AppliedStateUnproven`).
+* Полная сборка + CTest после G2-C.1 — 254/255 (тот же baseline).
 * `git diff --check` — PASS.
 
 ## Remaining
 
-* G2-C: private PAM envelopes + renderer/verifier + approved graph proof;
-  включение `duplexNegotiationEnabled` и root adapter с `pam_set_data` receipt.
+* G2-C.2: private PAM envelopes (KDE/XFCE), outer proxy, absolute
+  `/etc/pam.d/common-auth` include, renderer/verifier, включение
+  `duplexNegotiationEnabled` и root adapter с `pam_set_data` receipt.
+  **Блокер:** меняет действующую auth topology; без native-проверки KDE/XFCE
+  публиковать нельзя (риск auth bypass), поэтому не реализовано в этой сессии.
   Без G2-C duplex-путь остаётся внутренним (production adapter работает как
   раньше), поэтому native-поведение KDE/XFCE не изменилось.
 * G2-D: initial login session hook, GDM reauthentication adapter.

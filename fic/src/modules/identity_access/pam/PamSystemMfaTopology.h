@@ -2,6 +2,7 @@
 #define FIC_PAM_SYSTEM_MFA_TOPOLOGY_H
 
 #include "modules/identity_access/pam/PamControlFlowAnalyzer.h"
+#include "modules/identity_access/pam/PamSystemMfaProfileNames.h"
 
 #include <map>
 #include <optional>
@@ -18,9 +19,6 @@ namespace fic::identity::pam {
 // the package payload, so a mixed before/after generation cannot be produced
 // by two independent file replacements.
 inline constexpr char systemMfaPolicy[] = "mfa_required";
-inline constexpr char systemMfaBeforeProfile[] = "fic-mfa-before";
-inline constexpr char systemMfaGuardProfile[] = "fic-mfa-empty-password-guard";
-inline constexpr char systemMfaAfterProfile[] = "fic-mfa-after";
 inline constexpr char systemMfaGoogleModule[] = "pam_google_authenticator.so";
 inline constexpr char systemMfaSssdProfile[] = "fic-sss-failfast";
 inline constexpr char systemMfaCredentialStore[] = "/etc/security/fic-mfa";

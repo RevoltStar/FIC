@@ -121,6 +121,7 @@ if(FIC_TARGET_PLATFORM STREQUAL "debian-13")
         src/pam-modules/UnlockBridgeMode.cpp
         src/pam-modules/UnlockBridgeProtocol.cpp
         src/modules/identity_access/pam/PamMfaActivationState.cpp
+        src/modules/identity_access/pam/PamMfaAuthGraph.cpp
         src/modules/identity_access/pam/PamUnlockGraceDecision.cpp
         src/modules/identity_access/pam/PamUnlockGraceState.cpp
         src/modules/identity_access/pam/PamUnlockSessionBinding.cpp
