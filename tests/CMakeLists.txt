@@ -2456,6 +2456,7 @@ set_tests_properties(pam_unlock_session_incarnation_tests PROPERTIES
 add_executable(pam_mfa_activation_state_tests
     fic/modules/identity_access/pam/PamMfaActivationStateTests.cpp
     ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PamMfaActivationState.cpp
+    ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PamUnlockGraceDecision.cpp
 )
 target_include_directories(pam_mfa_activation_state_tests PRIVATE
     ${CMAKE_SOURCE_DIR}/fic/src
@@ -4063,17 +4064,19 @@ foreach(consumer IN LISTS mfa_state_consumers)
     if("${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PamSystemMfaTransaction.cpp" IN_LIST state_sources OR
        "${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PamMfaCoordinator.cpp" IN_LIST state_sources OR
        "${CMAKE_SOURCE_DIR}/fic/src/rollback/RollbackExecutor.cpp" IN_LIST state_sources)
-        if(NOT "${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PamMfaActivationState.cpp" IN_LIST state_sources)
-            target_sources(${consumer} PRIVATE
-                "${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PamMfaActivationState.cpp")
-        endif()
+        foreach(state_source IN ITEMS PamMfaActivationState.cpp PamUnlockGraceDecision.cpp)
+            if(NOT "${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/${state_source}" IN_LIST state_sources)
+                target_sources(${consumer} PRIVATE
+                    "${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/${state_source}")
+            endif()
+        endforeach()
     endif()
 endforeach()
 
 target_link_libraries(mutation_journal_tests PRIVATE fic-platform)
 
 get_target_property(pam_activation_sources pam_capability_activation_policy_tests SOURCES)
-foreach(source IN ITEMS PamProviderManagedLock.cpp PamSystemMfaTopology.cpp PamMfaActivationState.cpp)
+foreach(source IN ITEMS PamProviderManagedLock.cpp PamSystemMfaTopology.cpp PamMfaActivationState.cpp PamUnlockGraceDecision.cpp)
     if(NOT "${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/${source}" IN_LIST pam_activation_sources)
         target_sources(pam_capability_activation_policy_tests PRIVATE ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/${source})
     endif()

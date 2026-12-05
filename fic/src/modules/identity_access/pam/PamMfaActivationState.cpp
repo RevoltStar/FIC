@@ -1,5 +1,7 @@
 #include "modules/identity_access/pam/PamMfaActivationState.h"
 
+#include "modules/identity_access/pam/PamUnlockGraceDecision.h"
+
 #include <fic/core/fs/AtomicFileWriter.h>
 #include <fic/core/fs/RootControlledDirectory.h>
 #include <fic/core/integrity/ContentDigest.h>
@@ -12,6 +14,7 @@
 #include <optional>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <utility>
 
 namespace fic::identity::pam {
 namespace {
@@ -66,8 +69,9 @@ bool splitField(std::string_view line, std::string_view& key,
 
 std::string serializeMfaActivationState(const MfaActivationState& state) {
     std::string body;
-    body.reserve(200);
+    body.reserve(220);
     body += "schema=" + std::to_string(mfaActivationStateSchemaVersion) + "\n";
+    body += "activation=" + std::to_string(state.activationIdentity) + "\n";
     body += std::string("applied=") + (state.applied ? "1" : "0") + "\n";
     body += "generation=" + std::to_string(state.generation) + "\n";
     body += "revision=" + std::to_string(state.revision) + "\n";
@@ -83,8 +87,9 @@ bool parseMfaActivationState(std::string_view content, MfaActivationState& state
         error = "activation state body is empty or oversized";
         return false;
     }
-    bool haveSchema = false, haveApplied = false, haveGeneration = false;
-    bool haveRevision = false, haveGrace = false, haveGraph = false;
+    bool haveSchema = false, haveActivation = false, haveApplied = false;
+    bool haveGeneration = false, haveRevision = false, haveGrace = false;
+    bool haveGraph = false;
     bool applied = false;
     std::size_t offset = 0;
     std::size_t fields = 0;
@@ -94,7 +99,7 @@ bool parseMfaActivationState(std::string_view content, MfaActivationState& state
             error = "activation state body is not line terminated";
             return false;
         }
-        if (++fields > 6) {
+        if (++fields > 7) {
             error = "activation state body carries too many fields";
             return false;
         }
@@ -113,6 +118,13 @@ bool parseMfaActivationState(std::string_view content, MfaActivationState& state
             if (!parseUnsigned(value, schema) ||
                 schema != mfaActivationStateSchemaVersion) {
                 error = "activation state schema version is unsupported";
+                return false;
+            }
+        } else if (key == "activation") {
+            presence = &haveActivation;
+            if (!parseUnsigned(value, state.activationIdentity) ||
+                state.activationIdentity == 0) {
+                error = "activation state identity is invalid";
                 return false;
             }
         } else if (key == "applied") {
@@ -159,8 +171,8 @@ bool parseMfaActivationState(std::string_view content, MfaActivationState& state
         }
         *presence = true;
     }
-    if (!haveSchema || !haveApplied || !haveGeneration || !haveRevision ||
-        !haveGrace || !haveGraph) {
+    if (!haveSchema || !haveActivation || !haveApplied || !haveGeneration ||
+        !haveRevision || !haveGrace || !haveGraph) {
         error = "activation state body misses a required field";
         return false;
     }
@@ -192,7 +204,6 @@ MfaActivationPaths MfaActivationPaths::production() {
     paths.enforceRootControlledPath = true;
     return paths;
 }
-
 
 MfaActivationStore::MfaActivationStore(MfaActivationPaths paths)
     : paths_(std::move(paths)) {}
@@ -245,127 +256,243 @@ MfaActivationReadResult MfaActivationStore::read() const {
     return result;
 }
 
-bool MfaActivationStore::write(
-    const MfaActivationState& next,
-    const std::optional<::AtomicTargetState>& expected, std::string& error) const {
+MfaActivationPublishResult MfaActivationStore::write(
+    const MfaActivationState& next, const Raw& current) {
+    MfaActivationPublishResult result;
+    if (paths_.file.empty()) {
+        result.detail = "activation state path is empty";
+        return result;
+    }
     AtomicWriteOptions options;
-    options.createIfMissing = true;
     options.rejectSymlink = true;
     options.metadataPolicy = FileMetadataPolicy::EnforceProvided;
     options.fileMode =
         paths_.expectation.exactMode != 0 ? paths_.expectation.exactMode : 0600;
     options.fileOwner = paths_.expectation.owner.value_or(0);
     options.fileGroup = paths_.expectation.group.value_or(0);
-    if (expected.has_value()) options.expectedTargetState = expected;
-    AtomicWriteResult written;
-    if (!AtomicFileWriter::writeWithResult(
-            paths_.file.string(), serializeMfaActivationState(next), options,
-            &error, &written) ||
-        !written.installed) {
-        if (error.empty()) error = "activation state write failed";
-        return false;
+    if (current.status == MfaActivationReadStatus::Missing) {
+        // Proven absence: the first creation must not race a concurrent writer.
+        options.createIfMissing = true;
+        options.exclusiveCreate = true;
+    } else {
+        options.createIfMissing = true;
+        // A proven body is replaced only while it is still exactly the state we
+        // read. A corrupt/unproven body is replaced without a CAS: the new
+        // record is derived from a fresh proof, never from the old bytes.
+        if (current.snapshot.has_value())
+            options.expectedTargetState = current.snapshot;
     }
-    error.clear();
-    return true;
+    AtomicWriteResult written;
+    std::string error;
+    const bool ok = AtomicFileWriter::writeWithResult(
+        paths_.file.string(), serializeMfaActivationState(next), options, &error,
+        &written);
+    if (!written.installed) {
+        // Nothing was published: either the atomic precondition failed or the
+        // write failed before the rename.
+        result.outcome = written.preconditionFailed
+                             ? MfaActivationWriteOutcome::RefusedConflict
+                             : MfaActivationWriteOutcome::NotInstalled;
+        result.detail = error.empty() ? "activation state write failed" : error;
+        if (written.preconditionFailed)
+            result.detail = "activation state changed concurrently: " + result.detail;
+        return result;
+    }
+    // The rename happened, so the record is visible to the running system.
+    result.authoritative = true;
+    if (!ok || !written.durabilityConfirmed) {
+        // A crash may still lose the record; without it no grace is granted, so
+        // this stays a warning, never a rollback of the publication.
+        result.outcome = MfaActivationWriteOutcome::InstalledNotDurable;
+        result.detail =
+            "activation state installed; directory durability unconfirmed";
+        return result;
+    }
+    result.outcome = MfaActivationWriteOutcome::Published;
+    return result;
 }
 
+namespace {
 
-bool MfaActivationStore::publishApplied(const std::string& graphDigest,
-                                        std::int64_t graceMinutes,
-                                        std::string& error) {
-    if (!::fic::core::ContentDigest::isCanonicalSha256Hex(graphDigest)) {
-        error = "approved graph digest is not canonical";
-        return false;
-    }
-    if (graceMinutes < -1 || graceMinutes > 60) {
-        error = "applied grace value is outside -1..60";
-        return false;
-    }
-    const Raw raw = readRaw();
-    if (raw.status == MfaActivationReadStatus::Unreadable) {
-        error = "activation state cannot be proven: " + raw.detail;
-        return false;
-    }
-    MfaActivationState next;
-    next.applied = true;
-    next.graphDigest = graphDigest;
-    next.graceMinutes = graceMinutes;
-    if (raw.status == MfaActivationReadStatus::Valid && raw.state->applied) {
-        // Idempotent reapply: the generation MUST survive, otherwise every
-        // reapply would silently invalidate a correct trust record.
-        next.generation = raw.state->generation;
-        next.revision = raw.state->revision;
-    } else if (raw.status == MfaActivationReadStatus::Valid) {
-        // DISABLE -> ENABLE: a new generation, so no old trust can return.
-        next.generation = raw.state->generation + 1;
-        next.revision = raw.state->revision;
-        if (next.generation == 0) {
+// A new activation generation must never reuse a value that could still be
+// referenced by a runtime trust record of THIS boot. The previous value is the
+// only authority we have; the boot clock gives a strictly larger seed when the
+// record is lost (every earlier seed was read at an earlier instant and every
+// counter increment took measurable time).
+bool nextGeneration(const std::optional<MfaActivationState>& previous,
+                    std::optional<std::uint64_t> nowNanoseconds,
+                    std::uint64_t& generation, std::string& error) {
+    if (previous.has_value()) {
+        if (previous->generation == std::numeric_limits<std::uint64_t>::max()) {
             error = "activation generation overflow";
             return false;
         }
-    } else {
-        next.generation = 1;
-        next.revision = 0;
-    }
-    return write(next, raw.snapshot, error);
-}
-
-bool MfaActivationStore::noteGracePeriod(std::int64_t graceMinutes,
-                                         bool& changed, std::string& error) {
-    changed = false;
-    if (graceMinutes < -1 || graceMinutes > 60) {
-        error = "grace value is outside -1..60";
-        return false;
-    }
-    const Raw raw = readRaw();
-    if (raw.status != MfaActivationReadStatus::Valid || !raw.state->applied) {
-        error = "no applied activation state to revise";
-        return false;
-    }
-    if (raw.state->graceMinutes == graceMinutes) {
-        error.clear();
+        generation = previous->generation + 1;
+        if (nowNanoseconds.has_value() && *nowNanoseconds > generation)
+            generation = *nowNanoseconds;
         return true;
     }
-    MfaActivationState next = *raw.state;
-    if (next.revision == std::numeric_limits<std::uint64_t>::max()) {
-        error = "configuration revision overflow";
+    if (!nowNanoseconds.has_value() || *nowNanoseconds == 0) {
+        error = "a fresh activation generation needs the boot clock";
         return false;
     }
-    next.revision += 1;
-    next.graceMinutes = graceMinutes;
-    if (!write(next, raw.snapshot, error)) return false;
-    changed = true;
+    generation = *nowNanoseconds;
     return true;
 }
 
-bool MfaActivationStore::publishReleased(std::string& error) {
-    const Raw raw = readRaw();
-    if (raw.status == MfaActivationReadStatus::Missing) {
-        error.clear();
-        return true;
-    }
-    if (raw.status == MfaActivationReadStatus::Unreadable) {
-        error = "activation state cannot be proven: " + raw.detail;
+bool bumpRevision(std::uint64_t& revision, std::string& error) {
+    if (revision == std::numeric_limits<std::uint64_t>::max()) {
+        error = "configuration revision overflow";
         return false;
     }
-    if (raw.status == MfaActivationReadStatus::Valid && !raw.state->applied) {
-        error.clear();
-        return true;
+    revision += 1;
+    return true;
+}
+
+} // namespace
+
+MfaActivationPublishResult MfaActivationStore::publishApplied(
+    std::uint64_t activationIdentity, const std::string& graphDigest,
+    std::optional<std::int64_t> graceMinutes) {
+    MfaActivationPublishResult result;
+    if (activationIdentity == 0) {
+        result.detail = "activation identity is required";
+        return result;
+    }
+    if (!::fic::core::ContentDigest::isCanonicalSha256Hex(graphDigest)) {
+        result.detail = "approved graph digest is not canonical";
+        return result;
+    }
+    if (graceMinutes.has_value() &&
+        (*graceMinutes < -1 || *graceMinutes > 60)) {
+        result.detail = "applied grace value is outside -1..60";
+        return result;
+    }
+    const Raw raw = readRaw();
+    if (raw.status == MfaActivationReadStatus::Unreadable) {
+        result.detail = "activation state cannot be proven: " + raw.detail;
+        return result;
+    }
+    const std::optional<MfaActivationState> previous =
+        raw.status == MfaActivationReadStatus::Valid ? raw.state : std::nullopt;
+    MfaActivationState next;
+    next.activationIdentity = activationIdentity;
+    next.applied = true;
+    next.graphDigest = graphDigest;
+    // An omitted value keeps the applied setting: a plain reapply must never
+    // reset an already published grace period.
+    next.graceMinutes = graceMinutes.has_value()
+                            ? *graceMinutes
+                            : (previous.has_value() ? previous->graceMinutes : 0);
+    const bool reapply = previous.has_value() && previous->applied &&
+                         previous->activationIdentity == activationIdentity;
+    std::string error;
+    if (reapply) {
+        next.generation = previous->generation;
+        next.revision = previous->revision;
+        if (previous->graceMinutes != next.graceMinutes &&
+            !bumpRevision(next.revision, error)) {
+            result.detail = error;
+            return result;
+        }
+        // A changed approved-graph fingerprint is detected by the digest itself;
+        // it is not a configuration revision.
+    } else {
+        // A NEW activation: a different System MFA transaction identity, a
+        // released record, or no trustworthy record at all. This is what keeps
+        // a previous generation from returning after a failed release
+        // publication or after the record was lost.
+        std::string clockError;
+        const auto now = boottimeNanoseconds(clockError);
+        if (!nextGeneration(previous, now, next.generation, error)) {
+            result.detail = error;
+            return result;
+        }
+        next.revision = previous.has_value() ? previous->revision : 0;
+        const std::int64_t previousGrace =
+            previous.has_value() ? previous->graceMinutes : 0;
+        if (previousGrace != next.graceMinutes &&
+            !bumpRevision(next.revision, error)) {
+            result.detail = error;
+            return result;
+        }
+    }
+    return write(next, raw);
+}
+
+MfaActivationPublishResult MfaActivationStore::noteGracePeriod(
+    std::int64_t graceMinutes) {
+    MfaActivationPublishResult result;
+    if (graceMinutes < -1 || graceMinutes > 60) {
+        result.detail = "grace value is outside -1..60";
+        return result;
+    }
+    const Raw raw = readRaw();
+    if (raw.status == MfaActivationReadStatus::Unreadable) {
+        result.detail = "activation state cannot be proven: " + raw.detail;
+        return result;
+    }
+    if (raw.status != MfaActivationReadStatus::Valid || !raw.state->applied) {
+        result.detail = "no applied activation state to revise";
+        return result;
+    }
+    if (raw.state->graceMinutes == graceMinutes) {
+        result.outcome = MfaActivationWriteOutcome::Published;
+        result.authoritative = true;
+        result.detail = "grace value unchanged";
+        return result;
+    }
+    MfaActivationState next = *raw.state;
+    std::string error;
+    if (!bumpRevision(next.revision, error)) {
+        result.detail = error;
+        return result;
+    }
+    next.graceMinutes = graceMinutes;
+    return write(next, raw);
+}
+
+MfaActivationPublishResult MfaActivationStore::publishReleased(
+    std::uint64_t activationIdentity) {
+    MfaActivationPublishResult result;
+    if (activationIdentity == 0) {
+        result.detail = "activation identity is required";
+        return result;
+    }
+    const Raw raw = readRaw();
+    if (raw.status == MfaActivationReadStatus::Unreadable) {
+        result.detail = "activation state cannot be proven: " + raw.detail;
+        return result;
+    }
+    if (raw.status == MfaActivationReadStatus::Missing) {
+        // Nothing is applied: absence already means "no grace".
+        result.outcome = MfaActivationWriteOutcome::Published;
+        result.authoritative = true;
+        result.detail = "no activation state to release";
+        return result;
     }
     MfaActivationState next;
     next.applied = false;
+    next.activationIdentity = activationIdentity;
     if (raw.status == MfaActivationReadStatus::Valid) {
         next.generation = raw.state->generation;
         next.revision = raw.state->revision;
         next.graceMinutes = raw.state->graceMinutes;
     } else {
-        // A corrupt body is replaced by a proven release: without "applied"
-        // nothing can grant grace, and a later publish starts a new generation.
-        next.generation = 1;
+        // A corrupt body is replaced by a proven release: without `applied`
+        // nothing can grant grace, and a later activation gets a fresh
+        // generation from the boot clock.
         next.revision = 0;
         next.graceMinutes = 0;
+        std::string clockError;
+        std::string error;
+        const auto now = boottimeNanoseconds(clockError);
+        if (!nextGeneration(std::nullopt, now, next.generation, error)) {
+            result.detail = error;
+            return result;
+        }
     }
-    return write(next, raw.snapshot, error);
+    return write(next, raw);
 }
 
 } // namespace fic::identity::pam

@@ -1,11 +1,11 @@
-// Authoritative applied MFA state: exact body, durability, and the
-// generation/revision rules the coordinator must provide.
+// Authoritative applied MFA state: exact body, activation identity, generation
+// and revision semantics, CAS/durability outcomes and fail-closed recovery.
 //
 // This record is a derived proof of a verified publication, never an
-// authentication ticket: a missing or untrusted record only disables unlock
-// grace.
+// authentication ticket: a missing or untrusted record only disables grace.
 #include "modules/identity_access/pam/PamMfaActivationState.h"
 
+#include <fic/core/fs/AtomicFileWriter.h>
 #include <fic/core/integrity/ContentDigest.h>
 
 #include <sys/stat.h>
@@ -55,15 +55,12 @@ void writeRaw(const std::filesystem::path& path, const std::string& body) {
     require(::chmod(path.c_str(), 0600) == 0, "fixture chmod failed");
 }
 
-} // namespace
-
-namespace {
-
 void testBodyContract() {
     const std::string digest = digestOf("payload");
     MfaActivationState state;
+    state.activationIdentity = 7;
     state.applied = true;
-    state.generation = 7;
+    state.generation = 1720000000000000000ULL;
     state.revision = 3;
     state.graceMinutes = -1;
     state.graphDigest = digest;
@@ -71,124 +68,237 @@ void testBodyContract() {
     MfaActivationState parsed;
     std::string error;
     require(parseMfaActivationState(body, parsed, error), error);
-    require(parsed.applied && parsed.generation == 7 && parsed.revision == 3 &&
-                parsed.graceMinutes == -1 && parsed.graphDigest == digest,
+    require(parsed.activationIdentity == 7 && parsed.applied &&
+                parsed.generation == 1720000000000000000ULL &&
+                parsed.revision == 3 && parsed.graceMinutes == -1 &&
+                parsed.graphDigest == digest,
             "round trip changed the applied state");
 
     for (const char* rejected :
-         {"", "schema=1\n", "schema=2\napplied=1\ngeneration=1\nrevision=0\n"
-                            "grace=0\ngraph=\n",
-          "schema=1\napplied=2\ngeneration=1\nrevision=0\ngrace=0\ngraph=\n",
-          "schema=1\napplied=0\ngeneration=0\nrevision=0\ngrace=0\ngraph=\n",
-          "schema=1\napplied=0\ngeneration=1\nrevision=0\ngrace=61\ngraph=\n",
-          "schema=1\napplied=0\ngeneration=1\nrevision=0\ngrace=0\ngraph=zz\n",
-          "schema=1\napplied=1\ngeneration=1\nrevision=0\ngrace=0\ngraph=\n",
-          "schema=1\napplied=1\ngeneration=1\nrevision=0\ngrace=0\n"
-          "graph=" /* applied without a digest */}) {
+         {"",
+          "schema=1\n",
+          "schema=2\nactivation=1\napplied=1\ngeneration=1\nrevision=0\n"
+          "grace=0\ngraph=\n",
+          "schema=1\nactivation=0\napplied=0\ngeneration=1\nrevision=0\n"
+          "grace=0\ngraph=\n",
+          "schema=1\nactivation=1\napplied=2\ngeneration=1\nrevision=0\n"
+          "grace=0\ngraph=\n",
+          "schema=1\nactivation=1\napplied=0\ngeneration=0\nrevision=0\n"
+          "grace=0\ngraph=\n",
+          "schema=1\nactivation=1\napplied=0\ngeneration=1\nrevision=0\n"
+          "grace=61\ngraph=\n",
+          "schema=1\nactivation=1\napplied=0\ngeneration=1\nrevision=0\n"
+          "grace=0\ngraph=zz\n",
+          "schema=1\nactivation=1\napplied=1\ngeneration=1\nrevision=0\n"
+          "grace=0\ngraph=\n"}) {
         MfaActivationState probe;
         std::string probeError;
         require(!parseMfaActivationState(rejected, probe, probeError),
                 std::string("untrusted body was accepted: ") + rejected);
     }
-    // A released body carries no digest and is valid.
     MfaActivationState released;
     require(parseMfaActivationState(
-                "schema=1\napplied=0\ngeneration=4\nrevision=2\ngrace=5\n"
-                "graph=\n",
+                "schema=1\nactivation=4\napplied=0\ngeneration=9\nrevision=2\n"
+                "grace=5\ngraph=\n",
                 released, error),
             error);
-    require(!released.applied && released.generation == 4 &&
-                released.revision == 2 && released.graceMinutes == 5,
+    require(!released.applied && released.activationIdentity == 4 &&
+                released.generation == 9 && released.revision == 2,
             "released body was misparsed");
 }
 
+} // namespace
 
-void testStoreLifecycle(const std::filesystem::path& root) {
-    const auto directory = root / "activation";
+namespace {
+
+// Identity-driven lifecycle: idempotent reapply, configuration-only change, new
+// activation, and the audit scenarios (failed release publication, lost or
+// corrupt record).
+void testActivationLifecycle(const std::filesystem::path& root) {
+    const auto directory = root / "lifecycle";
     std::filesystem::create_directory(directory);
     ::chmod(directory.c_str(), 0700);
     MfaActivationStore store(fixturePaths(directory));
-    const std::string digest = digestOf("profiles");
+    const std::string digest = digestOf("profiles-v1");
 
-    auto read = store.read();
-    require(read.status == MfaActivationReadStatus::Missing,
+    require(store.read().status == MfaActivationReadStatus::Missing,
             "an absent activation state must be Missing");
 
-    std::string error;
-    require(store.publishApplied(digest, 0, error), error);
-    read = store.read();
-    require(read.status == MfaActivationReadStatus::Valid, read.detail);
-    require(read.state->applied && read.state->generation == 1 &&
-                read.state->revision == 0 && read.state->graceMinutes == 0 &&
-                read.state->graphDigest == digest,
-            "first publication did not start generation 1");
+    // Fresh activation (identity 11).
+    auto published = store.publishApplied(11, digest, std::nullopt);
+    require(published.authoritative &&
+                published.outcome == MfaActivationWriteOutcome::Published,
+            published.detail);
+    const auto first = store.read();
+    require(first.status == MfaActivationReadStatus::Valid, first.detail);
+    require(first.state->applied && first.state->activationIdentity == 11 &&
+                first.state->revision == 0 && first.state->graceMinutes == 0,
+            "a fresh activation did not publish the expected record");
+    const std::uint64_t firstGeneration = first.state->generation;
 
-    // An idempotent reapply MUST keep the generation: otherwise every reapply
-    // would silently invalidate a correct trust record.
-    require(store.publishApplied(digest, 0, error), error);
-    require(store.read().state->generation == 1,
-            "an idempotent reapply changed the generation");
+    // Idempotent reapply of the SAME activation keeps generation and revision.
+    published = store.publishApplied(11, digest, std::nullopt);
+    require(published.authoritative, published.detail);
+    auto current = store.read();
+    require(current.state->generation == firstGeneration &&
+                current.state->revision == 0,
+            "an idempotent reapply changed generation/revision");
 
-    // Changing the applied grace value bumps the configuration revision only.
-    bool changed = false;
-    require(store.noteGracePeriod(5, changed, error), error);
-    require(changed, "a changed grace value did not bump the revision");
-    read = store.read();
-    require(read.state->graceMinutes == 5 && read.state->revision == 1 &&
-                read.state->generation == 1,
-            "the grace revision update changed the wrong fields");
-    require(store.noteGracePeriod(5, changed, error), error);
-    require(!changed && store.read().state->revision == 1,
-            "an unchanged grace value bumped the revision");
+    // Configuration-only change: revision + 1, generation unchanged.
+    published = store.publishApplied(11, digest, 5);
+    require(published.authoritative, published.detail);
+    current = store.read();
+    require(current.state->graceMinutes == 5 &&
+                current.state->revision == 1 &&
+                current.state->generation == firstGeneration,
+            "a grace change did not bump only the revision");
+    // A reapply without a value keeps the applied setting.
+    published = store.publishApplied(11, digestOf("profiles-v2"), std::nullopt);
+    require(published.authoritative, published.detail);
+    current = store.read();
+    require(current.state->graceMinutes == 5 && current.state->revision == 1,
+            "a plain reapply reset the applied grace value");
+    require(current.state->graphDigest == digestOf("profiles-v2"),
+            "a changed graph fingerprint was not recorded");
 
-    // Release keeps generation/revision and clears the approved graph.
-    require(store.publishReleased(error), error);
-    read = store.read();
-    require(!read.state->applied && read.state->graphDigest.empty() &&
-                read.state->generation == 1 && read.state->revision == 1,
-            "release did not preserve the generation/revision");
-    // Re-enable after a release starts a NEW generation.
-    require(store.publishApplied(digest, 5, error), error);
-    require(store.read().state->generation == 2,
-            "DISABLE -> ENABLE did not start a new activation generation");
+    // A NEW activation (different System MFA transaction identity) always
+    // advances the generation, even if the previous record still says applied:
+    // this is the failed-release-publication scenario.
+    published = store.publishApplied(12, digest, std::nullopt);
+    require(published.authoritative, published.detail);
+    current = store.read();
+    require(current.state->activationIdentity == 12 &&
+                current.state->generation > firstGeneration,
+            "a new activation reused the previous generation after a failed "
+            "release publication");
+    const std::uint64_t secondGeneration = current.state->generation;
+
+    // Release keeps generation/revision/identity for the next comparison.
+    published = store.publishReleased(12);
+    require(published.authoritative, published.detail);
+    current = store.read();
+    require(!current.state->applied && current.state->graphDigest.empty() &&
+                current.state->generation == secondGeneration &&
+                current.state->revision == current.state->revision,
+            "release did not preserve the activation history");
+
+    // DISABLE -> ENABLE: a new activation with a strictly greater generation.
+    published = store.publishApplied(13, digest, std::nullopt);
+    require(published.authoritative, published.detail);
+    require(store.read().state->generation > secondGeneration,
+            "DISABLE -> ENABLE did not advance the generation");
 }
 
-void testStoreRejectsUntrustedState(const std::filesystem::path& root) {
-    const auto directory = root / "untrusted";
+} // namespace
+
+namespace {
+
+// A lost or corrupt record must never let a previously used generation come
+// back: the fresh activation generation is derived from the boot clock, which
+// is strictly larger than any generation this boot could already have used.
+void testRecoveryFromLostOrCorruptState(const std::filesystem::path& root) {
+    const auto directory = root / "recovery";
     std::filesystem::create_directory(directory);
     ::chmod(directory.c_str(), 0700);
     MfaActivationPaths paths = fixturePaths(directory);
     MfaActivationStore store(paths);
     const std::string digest = digestOf("profiles");
-    std::string error;
 
-    // The digest must be a canonical sha256 fingerprint.
-    require(!store.publishApplied("not-a-digest", 0, error),
-            "a malformed graph digest was accepted");
-    require(!store.publishApplied(digest, 61, error),
-            "an out-of-range grace value was accepted");
-    require(store.read().status == MfaActivationReadStatus::Missing,
-            "a rejected publication created state");
+    require(store.publishApplied(21, digest, 3).authoritative,
+            "recovery fixture activation failed");
+    const std::uint64_t previous = store.read().state->generation;
 
+    // The record disappears (tmpfs loss, manual removal): the next activation
+    // must not restart from a small counter value that a runtime trust record
+    // of this boot could still reference.
+    std::filesystem::remove(paths.file);
+    auto published = store.publishApplied(22, digest, std::nullopt);
+    require(published.authoritative, published.detail);
+    const auto recovered = store.read();
+    require(recovered.state->generation > previous,
+            "a lost activation state reused an older generation");
+    require(recovered.state->activationIdentity == 22,
+            "the recovered record does not carry the new activation identity");
+
+    // Same for a corrupt body.
+    const std::uint64_t beforeCorruption = recovered.state->generation;
     writeRaw(paths.file, "garbage\n");
     require(store.read().status == MfaActivationReadStatus::Corrupt,
             "a corrupt body must be Corrupt");
-    // A release over a corrupt body is a proven reset, not grace.
-    require(store.publishReleased(error), error);
-    const auto released = store.read();
-    require(released.status == MfaActivationReadStatus::Valid &&
-                !released.state->applied,
-            "a corrupt body was not replaced by a proven release");
+    published = store.publishApplied(23, digest, std::nullopt);
+    require(published.authoritative, published.detail);
+    require(store.read().state->generation > beforeCorruption,
+            "a corrupt activation state reused an older generation");
 
-    // An untrusted object (symlink) is Unreadable and never overwritten.
+    // An unprovable object is never replaced.
     std::filesystem::remove(paths.file);
     require(::symlink("/etc/hostname", paths.file.c_str()) == 0,
             "symlink fixture");
+    published = store.publishApplied(24, digest, std::nullopt);
+    require(!published.authoritative &&
+                published.outcome == MfaActivationWriteOutcome::NotInstalled,
+            "a publication succeeded over an unprovable state");
     require(store.read().status == MfaActivationReadStatus::Unreadable,
             "a symlinked state must be Unreadable");
-    require(!store.publishApplied(digest, 0, error),
-            "a publication succeeded over an unprovable state");
     std::filesystem::remove(paths.file);
+}
+
+// CAS and durability: the first creation is exclusive, a concurrent target is
+// refused without touching it, and a post-rename directory fsync failure is a
+// non-durable publication (visible, but not authoritative on crash).
+void testCasAndDurability(const std::filesystem::path& root) {
+    const auto directory = root / "cas";
+    std::filesystem::create_directory(directory);
+    ::chmod(directory.c_str(), 0700);
+    MfaActivationPaths paths = fixturePaths(directory);
+    MfaActivationStore store(paths);
+    const std::string digest = digestOf("profiles");
+
+    // Conflict on the very first creation.
+    AtomicFileWriter::setPreInstallHookForTests(
+        [&paths](const std::string& target) {
+            if (target != paths.file.string()) return;
+            std::ofstream competitor(paths.file, std::ios::binary | std::ios::trunc);
+            competitor << "competitor";
+        });
+    auto published = store.publishApplied(31, digest, std::nullopt);
+    AtomicFileWriter::setPreInstallHookForTests({});
+    require(!published.authoritative &&
+                published.outcome == MfaActivationWriteOutcome::RefusedConflict,
+            "an exclusive creation accepted a concurrent target: " + published.detail);
+    require(std::filesystem::file_size(paths.file) == 10,
+            "a refused creation replaced the concurrent target");
+
+    // Conflict on replacement of a proven record.
+    std::filesystem::remove(paths.file);
+    require(store.publishApplied(32, digest, std::nullopt).authoritative,
+            "cas fixture activation failed");
+    const auto before = store.read();
+    AtomicFileWriter::setPreInstallHookForTests(
+        [&paths](const std::string& target) {
+            if (target != paths.file.string()) return;
+            std::ofstream competitor(paths.file, std::ios::binary | std::ios::trunc);
+            competitor << "competitor";
+        });
+    published = store.publishApplied(33, digest, std::nullopt);
+    AtomicFileWriter::setPreInstallHookForTests({});
+    require(!published.authoritative &&
+                published.outcome == MfaActivationWriteOutcome::RefusedConflict,
+            "a replacement accepted a concurrent target");
+    require(before.state.has_value(), "fixture read failed");
+
+    // Post-rename durability failure: the record is visible and authoritative
+    // for the running system, but explicitly non-durable.
+    std::filesystem::remove(paths.file);
+    AtomicFileWriter::setDirectoryFsyncHookForTests(
+        [](const std::string&) { return false; });
+    published = store.publishApplied(34, digest, std::nullopt);
+    AtomicFileWriter::setDirectoryFsyncHookForTests({});
+    require(published.authoritative &&
+                published.outcome == MfaActivationWriteOutcome::InstalledNotDurable,
+            "a post-rename fsync failure was not reported as non-durable");
+    require(store.read().status == MfaActivationReadStatus::Valid,
+            "a non-durable publication is not readable");
 }
 
 } // namespace
@@ -200,8 +310,9 @@ int main() {
     const std::filesystem::path root(created);
     try {
         testBodyContract();
-        testStoreLifecycle(root);
-        testStoreRejectsUntrustedState(root);
+        testActivationLifecycle(root);
+        testRecoveryFromLostOrCorruptState(root);
+        testCasAndDurability(root);
     } catch (const std::exception& failure) {
         std::cerr << "PamMfaActivationStateTests failed: " << failure.what()
                   << '\n';

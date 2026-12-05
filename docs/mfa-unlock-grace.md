@@ -274,23 +274,56 @@ revision и session binding между начальным и текущим со
 
 Authoritative applied state публикуется существующим System owner:
 `PamMfaActivationState.{h,cpp}`, файл `FIC_DATA_DIR/mfa-activation.state`
-(root:root, 0600, strict body, atomic CAS-запись). Запись создаётся
+(root:root, 0600, strict body, atomic replace). Запись создаётся
 `PamSystemMfaTransaction` **после** успешной публикации и проверки
 (`verifyDebian13SystemMfa`) и содержит:
 
 | Поле | Семантика |
 |---|---|
+| `activation` | identity активации — id journal mutation, владеющей опубликованной топологией |
 | `applied` | MFA реально применена (не желаемое значение конфигурации) |
-| `generation` | поколение активации; сохраняется при идемпотентном reapply, +1 при DISABLE→ENABLE |
+| `generation` | поколение активации; сохраняется при идемпотентном reapply, растёт при новой активации |
 | `revision` | ревизия конфигурации; +1 при изменении applied grace value, generation не меняется |
 | `grace` | применённое значение `mfa_unlock_grace_period` (−1..60); пока публикуется 0 |
-| `graph` | sha256 утверждённого auth resource payload (три профиля + SSSD-флаг + имена профилей) |
+| `graph` | sha256 fingerprint проверенных auth resources (три профиля + SSSD-флаг + имена профилей) |
+
+`activation` — это authoritative activation identity **существующей** System MFA
+транзакции (journal mutation): она стабильна при `confirmPreparedOrApply` reapply
+и меняется при новой активации. Отдельная БД поколений не вводится.
+
+Семантика generation/revision:
+
+| Событие | generation | revision |
+|---|---|---|
+| идемпотентный reapply (та же `activation`) | не меняется | не меняется |
+| изменение applied grace value | не меняется | +1 |
+| изменение approved graph fingerprint | не меняется | не меняется (digest сам обнаруживает изменение) |
+| новая активация (другая `activation` или недостоверная запись) | строго больше любой generation этого boot | +1, если изменился applied grace value |
+
+Поэтому новая активация не может получить прежнюю generation ни после
+неудачной публикации release state (запись осталась `applied` со старой
+identity), ни после потери/повреждения записи: при недостоверном прошлом
+generation сеется из boot clock, который строго больше любого уже
+использованного значения этого boot. Runtime Grace state (boot ID + SID +
+incarnation + UID + generation) при этом остаётся валидным — он описывает
+пользовательскую полную MFA, а не конфигурацию.
 
 Свойства:
 
 * ошибка публикации state **не является** ошибкой apply: PAM-публикация и journal
-  остаются authoritative, единственное следствие — недоступность Grace
-  (обычная полная MFA); причина возвращается как non-fatal warning;
+  остаются authoritative; единственное следствие — недоступность Grace
+  (обычная полная MFA);
+* публикация не оставляет «полузаписанного» состояния:
+  * conflict (в т.ч. `EEXIST` при первой exclusive-создании) — ничего не заменено;
+  * отказ до физической установки — ничего не заменено;
+  * fsync каталога после `rename` не подтверждён — запись видима и
+    authoritative для работающей системы, но не durable: после crash Grace
+    недоступна;
+* при неуспешной публикации applied state предыдущая запись **инвалидируется**
+  (`publishReleased`), иначе она могла бы продолжать выдавать Grace для
+  активации, которая не была доказана; если инвалидация тоже невозможна,
+  событие регистрируется в журнале FIC как ERROR, а Grace остаётся закрытой при
+  следующей публикации (digest/identity не совпадут);
 * `applied=0` или отсутствие записи означает «Grace недоступна», а не «MFA
   выключена»;
 * runtime Grace state в MutationJournal не входит, отдельного owner нет;
@@ -298,11 +331,15 @@ Authoritative applied state публикуется существующим Syst
   пустой ⇒ публикация пропускается.
 
 `state` — производная запись о доказанной публикации, не authentication ticket.
+`graph` — fingerprint ожидаемых профилей, а не полное доказательство
+production topology: approved graph proof относится к G2-C (см. ниже).
 
 ## Статус G2
 
-Реализовано: authoritative applied state и его публикация существующим System
-owner (см. выше), исправление аудита G1 в D-Bus fixture.
+Реализовано (G2-A): authoritative applied state с activation identity,
+generation/revision контрактом, инвалидацией при неуспешной публикации и
+различением CAS/durability outcomes; публикация существующим System owner
+(см. выше); исправление аудита G1 в D-Bus fixture.
 
 **Не реализовано (остаётся для завершения G2):**
 
