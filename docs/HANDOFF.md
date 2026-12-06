@@ -2,7 +2,7 @@
 
 ## Current base / task
 
-* main. G3-A/B/C Grace B на Debian 13 завершены в согласованном объёме.
+* main. G3-A/B/C и дополнительные F1–F5 Grace B на Debian 13 завершены.
   Production snapshot `c8ba197274a0c3fe56abc0bae840f922d491fa9c` неизменен.
   Локальные G3 commits содержат тестовую обвязку, evidence и документацию.
 
@@ -24,6 +24,13 @@
 * Семь production DEB. Полный CTest: 255 PASS под root, MutationJournal
   отдельно PASS под nobody, четыре systemd SKIP в контейнере. Real PAM 74/74,
   SSSD topology/faillock 56/56.
+* Follow-up: GDM X11 с реальным online-only LDAP/SSSD прошёл initial FULL,
+  PASSWORD и FULL refresh. LDAP outage в действующем PASSWORD окне
+  отклонён со статусом 9, normal unlock вернулся после запуска LDAP.
+  После reboot новый FULL дал PASSWORD без продления и обычный logout.
+  SSH password+OTP, publickey+OTP и неверный OTP сохранили trust побайтно.
+* Артефакты сверены с предыдущим production snapshot. Новые production
+  изменения не потребовались. Финальный active remove/purge PASS, 97 групп.
 * Матрица и границы доказательства: [G3 audit](native-mfa-d13/grace-g3/audit.md).
   Предыдущее evidence для invalid Grace: [audit](native-mfa-d13/grace-invalid/audit.md).
 
@@ -31,7 +38,10 @@
 
 * Debian 13.8 VM `192.168.1.195` восстановлена: 86 исходных файлов совпадают,
   GDM active/default, REMOVED, dpkg audit пуст, новые password SSH и sudo PASS.
-  Fixture accounts, units и рабочий каталог удалены. Private baseline сохранён.
+  Fixture accounts, units и рабочий каталог удалены. Пакетные версии
+  и исходные SSSD cache файлы совпали. Private baselines сохранены.
 * RTC auto-resume на VM не сработал, обе границы проверены реальным
-  s2idle с QMP Shift. Границы native SSSD и modeled binding указаны в аудите.
+  s2idle с QMP Shift. На этой VM BOOTTIME и MONOTONIC почти совпали,
+  поэтому native различимость часов не подтверждена. CLOCK_BOOTTIME
+  установлен по production-коду. Границы SSSD и modeled binding в аудите.
   Публичный rollout, enrollment и расширение поддерживаемых layouts вне G3.

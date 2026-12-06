@@ -1,0 +1,136 @@
+{
+  "before_boot": "4637da53-8a64-471e-a4b1-ea79166dd35f",
+  "before": {
+    "record": {
+      "schema": "1",
+      "boot": "4637da53-8a64-471e-a4b1-ea79166dd35f",
+      "uid": "1002",
+      "sid": "24",
+      "incarnation": "1984985256",
+      "generation": "1944130292548",
+      "full": "1984971843448"
+    },
+    "worker_events": [
+      {
+        "MESSAGE": "pam_fic_mfa_session(sddm:auth): root-dm begin uid=1002 attempt=1 operation=0 mode=1",
+        "_PID": "9336",
+        "_UID": "0",
+        "_GID": "0",
+        "_EXE": "/usr/lib/x86_64-linux-gnu/sddm/sddm-helper",
+        "__MONOTONIC_TIMESTAMP": "1984889587"
+      },
+      {
+        "MESSAGE": "pam_fic_mfa_session(sddm:auth): root-dm auth-tail attempt=1 receipt=1 stamp=1984971843448 accepted=1",
+        "_PID": "9336",
+        "_UID": "0",
+        "_GID": "0",
+        "_EXE": "/usr/lib/x86_64-linux-gnu/sddm/sddm-helper",
+        "__MONOTONIC_TIMESTAMP": "1984971907"
+      },
+      {
+        "MESSAGE": "pam_fic_mfa_session(sddm:setcred): root-dm setcred attempt=1 step=0 action=1",
+        "_PID": "9336",
+        "_UID": "0",
+        "_GID": "0",
+        "_EXE": "/usr/lib/x86_64-linux-gnu/sddm/sddm-helper",
+        "__MONOTONIC_TIMESTAMP": "1984974476"
+      },
+      {
+        "MESSAGE": "pam_fic_mfa_session(sddm:session): root-dm trust uid=1002 sid=24 result=0 detail=",
+        "_PID": "9336",
+        "_UID": "0",
+        "_GID": "0",
+        "_EXE": "/usr/lib/x86_64-linux-gnu/sddm/sddm-helper",
+        "__MONOTONIC_TIMESTAMP": "1985168437"
+      }
+    ]
+  },
+  "idempotent_full_reapply": true,
+  "enabled": {
+    "activation": {
+      "generation": 1944130292548,
+      "grace": 5,
+      "revision": 1
+    },
+    "applied": true,
+    "desired": {
+      "enabled": true,
+      "grace": 5
+    },
+    "detail": "",
+    "ok": true,
+    "saved": false
+  },
+  "full_reapply": {
+    "activation": {
+      "generation": 1944130292548,
+      "grace": 5,
+      "revision": 1
+    },
+    "applied": true,
+    "desired": {
+      "enabled": true,
+      "grace": 5
+    },
+    "detail": "",
+    "ok": true,
+    "saved": false
+  },
+  "after_boot": "3ab29d81-3b35-4ec8-8cb4-8cbac47a5509",
+  "old_runtime_trust_absent": true,
+  "after": {
+    "record": {
+      "schema": "1",
+      "boot": "3ab29d81-3b35-4ec8-8cb4-8cbac47a5509",
+      "uid": "1002",
+      "sid": "4",
+      "incarnation": "47035922",
+      "generation": "1944130292548",
+      "full": "47023256970"
+    },
+    "worker_events": [
+      {
+        "MESSAGE": "pam_fic_mfa_session(sddm:auth): root-dm begin uid=1002 attempt=1 operation=0 mode=1",
+        "_PID": "2044",
+        "_UID": "0",
+        "_GID": "0",
+        "_EXE": "/usr/lib/x86_64-linux-gnu/sddm/sddm-helper",
+        "__MONOTONIC_TIMESTAMP": "46944119"
+      },
+      {
+        "MESSAGE": "pam_fic_mfa_session(sddm:auth): root-dm auth-tail attempt=1 receipt=1 stamp=47023256970 accepted=1",
+        "_PID": "2044",
+        "_UID": "0",
+        "_GID": "0",
+        "_EXE": "/usr/lib/x86_64-linux-gnu/sddm/sddm-helper",
+        "__MONOTONIC_TIMESTAMP": "47023325"
+      },
+      {
+        "MESSAGE": "pam_fic_mfa_session(sddm:setcred): root-dm setcred attempt=1 step=0 action=1",
+        "_PID": "2044",
+        "_UID": "0",
+        "_GID": "0",
+        "_EXE": "/usr/lib/x86_64-linux-gnu/sddm/sddm-helper",
+        "__MONOTONIC_TIMESTAMP": "47026345"
+      },
+      {
+        "MESSAGE": "pam_fic_mfa_session(sddm:session): root-dm trust uid=1002 sid=4 result=0 detail=",
+        "_PID": "2044",
+        "_UID": "0",
+        "_GID": "0",
+        "_EXE": "/usr/lib/x86_64-linux-gnu/sddm/sddm-helper",
+        "__MONOTONIC_TIMESTAMP": "47240812"
+      }
+    ]
+  },
+  "post_reboot_full": true,
+  "post_reboot_password": {
+    "age_ns": 16145400166,
+    "before": {
+      "1002-4": "schema=1\nboot=3ab29d81-3b35-4ec8-8cb4-8cbac47a5509\nuid=1002\nsid=4\nincarnation=47035922\ngeneration=1944130292548\nfull=47023256970\n"
+    },
+    "after": {
+      "1002-4": "schema=1\nboot=3ab29d81-3b35-4ec8-8cb4-8cbac47a5509\nuid=1002\nsid=4\nincarnation=47035922\ngeneration=1944130292548\nfull=47023256970\n"
+    }
+  }
+}

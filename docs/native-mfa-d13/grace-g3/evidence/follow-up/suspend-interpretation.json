@@ -1,0 +1,25 @@
+{
+  "source": "../g3-b/suspend-observed.json",
+  "guest_s2idle": "PASS",
+  "grace_boundaries": "PASS",
+  "production_clock": "CLOCK_BOOTTIME",
+  "distinct_clock_semantics": "not observed on this VM",
+  "cases": [
+    {
+      "cycle": 1,
+      "boottime_ns": 17876189556,
+      "monotonic_ns": 17876189956,
+      "delta_difference_ns": -400,
+      "trust_age_ns": 30426614083,
+      "unlock_route": "PASSWORD"
+    },
+    {
+      "cycle": 2,
+      "boottime_ns": 72919596973,
+      "monotonic_ns": 72919596823,
+      "delta_difference_ns": 150,
+      "trust_age_ns": 87711534929,
+      "unlock_route": "FULL"
+    }
+  ]
+}

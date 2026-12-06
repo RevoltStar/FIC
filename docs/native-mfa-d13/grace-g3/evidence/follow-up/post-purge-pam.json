@@ -1,0 +1,6 @@
+{
+  "status": "PASS",
+  "active_mfa_module_refs": [],
+  "lifecycle": "REMOVED",
+  "dpkg_audit_empty": true
+}

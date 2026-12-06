@@ -1,0 +1,490 @@
+{
+  "initial-full": {
+    "record": {
+      "schema": "1",
+      "boot": "61fa9905-394b-4afc-8773-bb1646b28249",
+      "uid": "160001",
+      "sid": "11",
+      "incarnation": "150071150",
+      "generation": "339504894282",
+      "full": "150032331226"
+    },
+    "worker_events": [
+      {
+        "MESSAGE": "pam_fic_mfa_session(gdm-password:auth): root-dm begin uid=160001 attempt=1 operation=0 mode=1",
+        "_PID": "4490",
+        "_UID": "0",
+        "_GID": "0",
+        "_EXE": "/usr/libexec/gdm-session-worker",
+        "__MONOTONIC_TIMESTAMP": "138286366"
+      },
+      {
+        "MESSAGE": "pam_fic_mfa_session(gdm-password:auth): root-dm auth-tail attempt=1 receipt=1 stamp=150032331226 accepted=1",
+        "_PID": "4490",
+        "_UID": "0",
+        "_GID": "0",
+        "_EXE": "/usr/libexec/gdm-session-worker",
+        "__MONOTONIC_TIMESTAMP": "150032368"
+      },
+      {
+        "MESSAGE": "pam_fic_mfa_session(gdm-password:setcred): root-dm setcred attempt=1 step=0 action=1",
+        "_PID": "4490",
+        "_UID": "0",
+        "_GID": "160001",
+        "_EXE": "/usr/libexec/gdm-session-worker",
+        "__MONOTONIC_TIMESTAMP": "150049728"
+      },
+      {
+        "MESSAGE": "pam_fic_mfa_session(gdm-password:session): root-dm trust uid=160001 sid=11 result=0 detail=",
+        "_PID": "4490",
+        "_UID": "0",
+        "_GID": "160001",
+        "_EXE": "/usr/libexec/gdm-session-worker",
+        "__MONOTONIC_TIMESTAMP": "150270469"
+      }
+    ],
+    "logind": "Id=11\nUser=160001\nService=gdm-password\nLeader=4490\nType=x11\nClass=user\n",
+    "trace": [
+      {
+        "MESSAGE": "pam_fic_mfa_session(gdm-password:auth): root-dm begin uid=160001 attempt=1 operation=0 mode=1",
+        "_PID": "4490",
+        "_UID": "0",
+        "_EXE": "/usr/libexec/gdm-session-worker",
+        "__MONOTONIC_TIMESTAMP": "138286366"
+      },
+      {
+        "MESSAGE": "pam_sss(gdm-password:auth): authentication success; logname= uid=0 euid=0 tty=/dev/tty1 ruser= rhost= user=graceldap@grace.test",
+        "_PID": "4490",
+        "_UID": "0",
+        "_EXE": "/usr/libexec/gdm-session-worker",
+        "__MONOTONIC_TIMESTAMP": "144281353"
+      },
+      {
+        "MESSAGE": "pam_fic_mfa_session(gdm-password:auth): root-dm auth-tail attempt=1 receipt=1 stamp=150032331226 accepted=1",
+        "_PID": "4490",
+        "_UID": "0",
+        "_EXE": "/usr/libexec/gdm-session-worker",
+        "__MONOTONIC_TIMESTAMP": "150032368"
+      },
+      {
+        "MESSAGE": "pam_fic_mfa_session(gdm-password:setcred): root-dm setcred attempt=1 step=0 action=1",
+        "_PID": "4490",
+        "_UID": "0",
+        "_EXE": "/usr/libexec/gdm-session-worker",
+        "__MONOTONIC_TIMESTAMP": "150049728"
+      },
+      {
+        "MESSAGE": "pam_fic_mfa_session(gdm-password:session): root-dm trust uid=160001 sid=11 result=0 detail=",
+        "_PID": "4490",
+        "_UID": "0",
+        "_EXE": "/usr/libexec/gdm-session-worker",
+        "__MONOTONIC_TIMESTAMP": "150270469"
+      }
+    ]
+  },
+  "password-online": {
+    "before": {
+      "160001-11": "schema=1\nboot=61fa9905-394b-4afc-8773-bb1646b28249\nuid=160001\nsid=11\nincarnation=150071150\ngeneration=339504894282\nfull=150032331226\n"
+    },
+    "after": {
+      "160001-11": "schema=1\nboot=61fa9905-394b-4afc-8773-bb1646b28249\nuid=160001\nsid=11\nincarnation=150071150\ngeneration=339504894282\nfull=150032331226\n"
+    },
+    "timing_before": {
+      "age_ns": 1448148409,
+      "grace_minutes": 3,
+      "within_window": true
+    },
+    "timing_after": {
+      "age_ns": 16943776426,
+      "grace_minutes": 3,
+      "within_window": true
+    },
+    "locked": false,
+    "trace": [
+      {
+        "MESSAGE": "pam_fic_mfa_session(gdm-password:auth): root-dm begin uid=160001 attempt=1 operation=1 mode=0",
+        "_PID": "5150",
+        "_UID": "0",
+        "_EXE": "/usr/libexec/gdm-session-worker",
+        "__MONOTONIC_TIMESTAMP": "156927912"
+      },
+      {
+        "MESSAGE": "pam_sss(gdm-password:auth): authentication success; logname=graceldap@grace.test uid=0 euid=0 tty=/dev/tty1 ruser= rhost= user=graceldap@grace.test",
+        "_PID": "5150",
+        "_UID": "0",
+        "_EXE": "/usr/libexec/gdm-session-worker",
+        "__MONOTONIC_TIMESTAMP": "162627213"
+      },
+      {
+        "MESSAGE": "pam_fic_mfa_session(gdm-password:auth): root-dm auth-tail attempt=1 receipt=0 stamp=0 accepted=1",
+        "_PID": "5150",
+        "_UID": "0",
+        "_EXE": "/usr/libexec/gdm-session-worker",
+        "__MONOTONIC_TIMESTAMP": "162633034"
+      },
+      {
+        "MESSAGE": "pam_fic_mfa_session(gdm-password:setcred): root-dm setcred attempt=1 step=1 action=0",
+        "_PID": "5150",
+        "_UID": "0",
+        "_EXE": "/usr/libexec/gdm-session-worker",
+        "__MONOTONIC_TIMESTAMP": "162640531"
+      }
+    ],
+    "reauth_worker_ended": true
+  },
+  "password-repeat": {
+    "before": {
+      "160001-11": "schema=1\nboot=61fa9905-394b-4afc-8773-bb1646b28249\nuid=160001\nsid=11\nincarnation=150071150\ngeneration=339504894282\nfull=150032331226\n"
+    },
+    "after": {
+      "160001-11": "schema=1\nboot=61fa9905-394b-4afc-8773-bb1646b28249\nuid=160001\nsid=11\nincarnation=150071150\ngeneration=339504894282\nfull=150032331226\n"
+    },
+    "timing_before": {
+      "age_ns": 16962911796,
+      "grace_minutes": 3,
+      "within_window": true
+    },
+    "timing_after": {
+      "age_ns": 32221607362,
+      "grace_minutes": 3,
+      "within_window": true
+    },
+    "locked": false,
+    "trace": [
+      {
+        "MESSAGE": "pam_fic_mfa_session(gdm-password:auth): root-dm begin uid=160001 attempt=1 operation=1 mode=0",
+        "_PID": "5282",
+        "_UID": "0",
+        "_EXE": "/usr/libexec/gdm-session-worker",
+        "__MONOTONIC_TIMESTAMP": "172132543"
+      },
+      {
+        "MESSAGE": "pam_sss(gdm-password:auth): authentication success; logname=graceldap@grace.test uid=0 euid=0 tty=/dev/tty1 ruser= rhost= user=graceldap@grace.test",
+        "_PID": "5282",
+        "_UID": "0",
+        "_EXE": "/usr/libexec/gdm-session-worker",
+        "__MONOTONIC_TIMESTAMP": "177948909"
+      },
+      {
+        "MESSAGE": "pam_fic_mfa_session(gdm-password:auth): root-dm auth-tail attempt=1 receipt=0 stamp=0 accepted=1",
+        "_PID": "5282",
+        "_UID": "0",
+        "_EXE": "/usr/libexec/gdm-session-worker",
+        "__MONOTONIC_TIMESTAMP": "177954509"
+      },
+      {
+        "MESSAGE": "pam_fic_mfa_session(gdm-password:setcred): root-dm setcred attempt=1 step=1 action=0",
+        "_PID": "5282",
+        "_UID": "0",
+        "_EXE": "/usr/libexec/gdm-session-worker",
+        "__MONOTONIC_TIMESTAMP": "177959051"
+      }
+    ],
+    "reauth_worker_ended": true
+  },
+  "wrong-domain-password": {
+    "before": {
+      "160001-11": "schema=1\nboot=61fa9905-394b-4afc-8773-bb1646b28249\nuid=160001\nsid=11\nincarnation=150071150\ngeneration=339504894282\nfull=150032331226\n"
+    },
+    "after": {
+      "160001-11": "schema=1\nboot=61fa9905-394b-4afc-8773-bb1646b28249\nuid=160001\nsid=11\nincarnation=150071150\ngeneration=339504894282\nfull=150032331226\n"
+    },
+    "timing_before": {
+      "age_ns": 32242119932,
+      "grace_minutes": 3,
+      "within_window": true
+    },
+    "timing_after": {
+      "age_ns": 47870486188,
+      "grace_minutes": 3,
+      "within_window": true
+    },
+    "locked": true,
+    "trace": [
+      {
+        "MESSAGE": "pam_fic_mfa_session(gdm-password:auth): root-dm begin uid=160001 attempt=1 operation=1 mode=0",
+        "_PID": "5375",
+        "_UID": "0",
+        "_EXE": "/usr/libexec/gdm-session-worker",
+        "__MONOTONIC_TIMESTAMP": "185549153"
+      },
+      {
+        "MESSAGE": "pam_sss(gdm-password:auth): authentication failure; logname=graceldap@grace.test uid=0 euid=0 tty=/dev/tty1 ruser= rhost= user=graceldap@grace.test",
+        "_PID": "5375",
+        "_UID": "0",
+        "_EXE": "/usr/libexec/gdm-session-worker",
+        "__MONOTONIC_TIMESTAMP": "189237169"
+      },
+      {
+        "MESSAGE": "pam_sss(gdm-password:auth): received for user graceldap@grace.test: 7 (\u0421\u0431\u043e\u0439 \u043f\u0440\u0438 \u043f\u0440\u043e\u0432\u0435\u0440\u043a\u0435 \u043f\u043e\u0434\u043b\u0438\u043d\u043d\u043e\u0441\u0442\u0438)",
+        "_PID": "5375",
+        "_UID": "0",
+        "_EXE": "/usr/libexec/gdm-session-worker",
+        "__MONOTONIC_TIMESTAMP": "189237231"
+      },
+      {
+        "MESSAGE": "pam_fic_mfa_session(gdm-password:auth): root-dm begin uid=160001 attempt=1 operation=1 mode=0",
+        "_PID": "5407",
+        "_UID": "0",
+        "_EXE": "/usr/libexec/gdm-session-worker",
+        "__MONOTONIC_TIMESTAMP": "193668926"
+      },
+      {
+        "MESSAGE": "pam_fic_mfa_session(gdm-password:auth): root-dm begin uid=160001 attempt=1 operation=1 mode=0",
+        "_PID": "5423",
+        "_UID": "0",
+        "_EXE": "/usr/libexec/gdm-session-worker",
+        "__MONOTONIC_TIMESTAMP": "195702657"
+      }
+    ]
+  },
+  "password-ldap-offline": {
+    "before": {
+      "160001-11": "schema=1\nboot=61fa9905-394b-4afc-8773-bb1646b28249\nuid=160001\nsid=11\nincarnation=150071150\ngeneration=339504894282\nfull=150032331226\n"
+    },
+    "after": {
+      "160001-11": "schema=1\nboot=61fa9905-394b-4afc-8773-bb1646b28249\nuid=160001\nsid=11\nincarnation=150071150\ngeneration=339504894282\nfull=150032331226\n"
+    },
+    "timing_before": {
+      "age_ns": 47920034378,
+      "grace_minutes": 3,
+      "within_window": true
+    },
+    "timing_after": {
+      "age_ns": 65969460094,
+      "grace_minutes": 3,
+      "within_window": true
+    },
+    "locked": true,
+    "trace": [
+      {
+        "MESSAGE": "pam_fic_mfa_session(gdm-password:auth): root-dm begin uid=160001 attempt=1 operation=1 mode=0",
+        "_PID": "5482",
+        "_UID": "0",
+        "_EXE": "/usr/libexec/gdm-session-worker",
+        "__MONOTONIC_TIMESTAMP": "206045083"
+      },
+      {
+        "MESSAGE": "pam_sss(gdm-password:auth): authentication failure; logname=graceldap@grace.test uid=0 euid=0 tty=/dev/tty1 ruser= rhost= user=graceldap@grace.test",
+        "_PID": "5482",
+        "_UID": "0",
+        "_EXE": "/usr/libexec/gdm-session-worker",
+        "__MONOTONIC_TIMESTAMP": "207278482"
+      },
+      {
+        "MESSAGE": "pam_sss(gdm-password:auth): received for user graceldap@grace.test: 9 (\u0421\u043b\u0443\u0436\u0431\u0435 \u043f\u0440\u043e\u0432\u0435\u0440\u043a\u0438 \u043f\u043e\u0434\u043b\u0438\u043d\u043d\u043e\u0441\u0442\u0438 \u043d\u0435 \u0443\u0434\u0430\u0435\u0442\u0441\u044f \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u044c \u0441\u0432\u0435\u0434\u0435\u043d\u0438\u044f \u0430\u0443\u0442\u0435\u043d\u0442\u0438\u0444\u0438\u043a\u0430\u0446\u0438\u0438)",
+        "_PID": "5482",
+        "_UID": "0",
+        "_EXE": "/usr/libexec/gdm-session-worker",
+        "__MONOTONIC_TIMESTAMP": "207278539"
+      },
+      {
+        "MESSAGE": "pam_fic_mfa_session(gdm-password:auth): root-dm begin uid=160001 attempt=1 operation=1 mode=0",
+        "_PID": "5513",
+        "_UID": "0",
+        "_EXE": "/usr/libexec/gdm-session-worker",
+        "__MONOTONIC_TIMESTAMP": "213760091"
+      }
+    ]
+  },
+  "offline-provider-state": {
+    "ldap_stopped": true,
+    "sssd_pid": 3603,
+    "nss_uid": 160001,
+    "credential_cache": false
+  },
+  "expired-wrong-otp": {
+    "before": {
+      "160001-11": "schema=1\nboot=61fa9905-394b-4afc-8773-bb1646b28249\nuid=160001\nsid=11\nincarnation=150071150\ngeneration=339504894282\nfull=150032331226\n"
+    },
+    "after": {
+      "160001-11": "schema=1\nboot=61fa9905-394b-4afc-8773-bb1646b28249\nuid=160001\nsid=11\nincarnation=150071150\ngeneration=339504894282\nfull=150032331226\n"
+    },
+    "timing_before": {
+      "age_ns": 190184480825,
+      "grace_minutes": 3,
+      "within_window": false
+    },
+    "timing_after": {
+      "age_ns": 211815268880,
+      "grace_minutes": 3,
+      "within_window": false
+    },
+    "locked": true,
+    "trace": [
+      {
+        "MESSAGE": "pam_fic_mfa_session(gdm-password:auth): root-dm begin uid=160001 attempt=1 operation=1 mode=1",
+        "_PID": "6038",
+        "_UID": "0",
+        "_EXE": "/usr/libexec/gdm-session-worker",
+        "__MONOTONIC_TIMESTAMP": "343441379"
+      },
+      {
+        "MESSAGE": "pam_sss(gdm-password:auth): authentication success; logname=graceldap@grace.test uid=0 euid=0 tty=/dev/tty1 ruser= rhost= user=graceldap@grace.test",
+        "_PID": "6038",
+        "_UID": "0",
+        "_EXE": "/usr/libexec/gdm-session-worker",
+        "__MONOTONIC_TIMESTAMP": "350205263"
+      }
+    ]
+  },
+  "expired-full-retry": {
+    "before": {
+      "160001-11": "schema=1\nboot=61fa9905-394b-4afc-8773-bb1646b28249\nuid=160001\nsid=11\nincarnation=150071150\ngeneration=339504894282\nfull=150032331226\n"
+    },
+    "after": {
+      "160001-11": "schema=1\nboot=61fa9905-394b-4afc-8773-bb1646b28249\nuid=160001\nsid=11\nincarnation=150071150\ngeneration=339504894282\nfull=378133739872\n"
+    },
+    "timing_before": {
+      "age_ns": 211848992850,
+      "grace_minutes": 3,
+      "within_window": false
+    },
+    "timing_after": {
+      "age_ns": 345203080,
+      "grace_minutes": 3,
+      "within_window": true
+    },
+    "locked": false,
+    "trace": [
+      {
+        "MESSAGE": "pam_fic_mfa_session(gdm-password:auth): root-dm begin uid=160001 attempt=1 operation=1 mode=1",
+        "_PID": "6163",
+        "_UID": "0",
+        "_EXE": "/usr/libexec/gdm-session-worker",
+        "__MONOTONIC_TIMESTAMP": "366952351"
+      },
+      {
+        "MESSAGE": "pam_sss(gdm-password:auth): authentication success; logname=graceldap@grace.test uid=0 euid=0 tty=/dev/tty1 ruser= rhost= user=graceldap@grace.test",
+        "_PID": "6163",
+        "_UID": "0",
+        "_EXE": "/usr/libexec/gdm-session-worker",
+        "__MONOTONIC_TIMESTAMP": "371774001"
+      },
+      {
+        "MESSAGE": "pam_fic_mfa_session(gdm-password:auth): root-dm auth-tail attempt=1 receipt=1 stamp=378133739872 accepted=1",
+        "_PID": "6163",
+        "_UID": "0",
+        "_EXE": "/usr/libexec/gdm-session-worker",
+        "__MONOTONIC_TIMESTAMP": "378133789"
+      },
+      {
+        "MESSAGE": "pam_fic_mfa_session(gdm-password:setcred): root-dm setcred attempt=1 step=1 action=2",
+        "_PID": "6163",
+        "_UID": "0",
+        "_EXE": "/usr/libexec/gdm-session-worker",
+        "__MONOTONIC_TIMESTAMP": "378146010"
+      },
+      {
+        "MESSAGE": "pam_fic_mfa_session(gdm-password:setcred): root-dm trust uid=160001 sid=11 result=0 detail=",
+        "_PID": "6163",
+        "_UID": "0",
+        "_EXE": "/usr/libexec/gdm-session-worker",
+        "__MONOTONIC_TIMESTAMP": "378149891"
+      }
+    ],
+    "reauth_worker_ended": true
+  },
+  "outage-after-refresh": {
+    "before": {
+      "160001-11": "schema=1\nboot=61fa9905-394b-4afc-8773-bb1646b28249\nuid=160001\nsid=11\nincarnation=150071150\ngeneration=339504894282\nfull=378133739872\n"
+    },
+    "after": {
+      "160001-11": "schema=1\nboot=61fa9905-394b-4afc-8773-bb1646b28249\nuid=160001\nsid=11\nincarnation=150071150\ngeneration=339504894282\nfull=378133739872\n"
+    },
+    "timing_before": {
+      "age_ns": 401942110,
+      "grace_minutes": 3,
+      "within_window": true
+    },
+    "timing_after": {
+      "age_ns": 15620080167,
+      "grace_minutes": 3,
+      "within_window": true
+    },
+    "locked": true,
+    "trace": [
+      {
+        "MESSAGE": "pam_fic_mfa_session(gdm-password:auth): root-dm begin uid=160001 attempt=1 operation=1 mode=0",
+        "_PID": "6289",
+        "_UID": "0",
+        "_EXE": "/usr/libexec/gdm-session-worker",
+        "__MONOTONIC_TIMESTAMP": "381810410"
+      },
+      {
+        "MESSAGE": "pam_sss(gdm-password:auth): authentication failure; logname=graceldap@grace.test uid=0 euid=0 tty=/dev/tty1 ruser= rhost= user=graceldap@grace.test",
+        "_PID": "6289",
+        "_UID": "0",
+        "_EXE": "/usr/libexec/gdm-session-worker",
+        "__MONOTONIC_TIMESTAMP": "388450643"
+      },
+      {
+        "MESSAGE": "pam_sss(gdm-password:auth): received for user graceldap@grace.test: 9 (\u0421\u043b\u0443\u0436\u0431\u0435 \u043f\u0440\u043e\u0432\u0435\u0440\u043a\u0438 \u043f\u043e\u0434\u043b\u0438\u043d\u043d\u043e\u0441\u0442\u0438 \u043d\u0435 \u0443\u0434\u0430\u0435\u0442\u0441\u044f \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u044c \u0441\u0432\u0435\u0434\u0435\u043d\u0438\u044f \u0430\u0443\u0442\u0435\u043d\u0442\u0438\u0444\u0438\u043a\u0430\u0446\u0438\u0438)",
+        "_PID": "6289",
+        "_UID": "0",
+        "_EXE": "/usr/libexec/gdm-session-worker",
+        "__MONOTONIC_TIMESTAMP": "388450699"
+      }
+    ]
+  },
+  "outage-after-refresh-provider-state": {
+    "ldap_stopped": true,
+    "sssd_pid": 5546,
+    "nss_uid": 160001,
+    "credential_cache": false
+  },
+  "password-provider-recovered": {
+    "before": {
+      "160001-11": "schema=1\nboot=61fa9905-394b-4afc-8773-bb1646b28249\nuid=160001\nsid=11\nincarnation=150071150\ngeneration=339504894282\nfull=378133739872\n"
+    },
+    "after": {
+      "160001-11": "schema=1\nboot=61fa9905-394b-4afc-8773-bb1646b28249\nuid=160001\nsid=11\nincarnation=150071150\ngeneration=339504894282\nfull=378133739872\n"
+    },
+    "timing_before": {
+      "age_ns": 15886542027,
+      "grace_minutes": 3,
+      "within_window": true
+    },
+    "timing_after": {
+      "age_ns": 26131262714,
+      "grace_minutes": 3,
+      "within_window": true
+    },
+    "locked": false,
+    "trace": [
+      {
+        "MESSAGE": "pam_fic_mfa_session(gdm-password:auth): root-dm begin uid=160001 attempt=1 operation=1 mode=0",
+        "_PID": "6396",
+        "_UID": "0",
+        "_EXE": "/usr/libexec/gdm-session-worker",
+        "__MONOTONIC_TIMESTAMP": "397205029"
+      },
+      {
+        "MESSAGE": "pam_sss(gdm-password:auth): authentication success; logname=graceldap@grace.test uid=0 euid=0 tty=/dev/tty1 ruser= rhost= user=graceldap@grace.test",
+        "_PID": "6396",
+        "_UID": "0",
+        "_EXE": "/usr/libexec/gdm-session-worker",
+        "__MONOTONIC_TIMESTAMP": "403911608"
+      },
+      {
+        "MESSAGE": "pam_fic_mfa_session(gdm-password:auth): root-dm auth-tail attempt=1 receipt=0 stamp=0 accepted=1",
+        "_PID": "6396",
+        "_UID": "0",
+        "_EXE": "/usr/libexec/gdm-session-worker",
+        "__MONOTONIC_TIMESTAMP": "403916926"
+      },
+      {
+        "MESSAGE": "pam_fic_mfa_session(gdm-password:setcred): root-dm setcred attempt=1 step=1 action=0",
+        "_PID": "6396",
+        "_UID": "0",
+        "_EXE": "/usr/libexec/gdm-session-worker",
+        "__MONOTONIC_TIMESTAMP": "403921410"
+      }
+    ],
+    "reauth_worker_ended": true
+  },
+  "normal-logout": {
+    "trust": {},
+    "status": "PASS"
+  }
+}

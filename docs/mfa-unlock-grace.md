@@ -8,7 +8,7 @@
 > G2-D добавляет initial-login seed и GDM reauthentication через штатные root workers.
 > Его отдельные acceptance и ограничения: [G2-D evidence](native-mfa-d13/grace-g2d/audit.md).
 > G2-E завершает package ownership и configuration/apply: [итог](native-mfa-d13/grace-g2e/audit.md).
-> G3 native acceptance на Debian 13 завершена в согласованном объёме. См. [итоговый аудит](native-mfa-d13/grace-g3/audit.md).
+> G3 native acceptance и дополнительные сценарии F1–F5 завершены на Debian 13. См. [итоговый аудит](native-mfa-d13/grace-g3/audit.md).
 
 ## Что такое Grace B
 
@@ -607,3 +607,15 @@ in-flight revision refusal и расчёт окна от настоящей по
 
 Итоговые native и автоматизированные проверки, включая ограничения стенда, зафиксированы
 в [матрице G3](native-mfa-d13/grace-g3/acceptance-matrix.md).
+
+G3 подтвердил работу Grace после реального guest s2idle и обе границы окна
+на Debian 13 VM. Production-решение читает `CLOCK_BOOTTIME`. На этой VM
+приращения BOOTTIME и MONOTONIC почти совпали, поэтому native-проверка
+при существенном расхождении этих часов остаётся открытой.
+См. [аудит G3](native-mfa-d13/grace-g3/audit.md).
+
+Follow-up подтвердил native GDM/SSSD initial FULL и reauthentication,
+отказ обязательного SSSD Primary внутри PASSWORD окна при недоступном
+LDAP, отдельный PASSWORD после нового initial FULL на новом boot и
+неизменность существующего trust при штатных SSH password/key + OTP.
+[Матрица F1–F5](native-mfa-d13/grace-g3/acceptance-matrix.md#дополнительная-native-приёмка).

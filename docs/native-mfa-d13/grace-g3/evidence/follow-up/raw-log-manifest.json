@@ -1,0 +1,14 @@
+{
+  "failed-recovery-notify.log.gz": {
+    "original_bytes": 2891,
+    "original_sha256": "48a98c7033399abe6ff85777233500fb612f2d7d028fe4712434895c6c2d4ef4"
+  },
+  "transition-purge.log.gz": {
+    "original_bytes": 2619,
+    "original_sha256": "137d033de78913cf8161dd13d4631d69f2333c65026330cb06d750297cd20f64"
+  },
+  "transition-remove.log.gz": {
+    "original_bytes": 38618,
+    "original_sha256": "1c7d41cb11404a9749f713368735410d6cf3cdedbd17498f0e2af42b5666bd01"
+  }
+}

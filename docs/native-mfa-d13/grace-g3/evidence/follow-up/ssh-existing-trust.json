@@ -1,0 +1,55 @@
+{
+  "password-otp": {
+    "status": "PASS",
+    "returncode": 0,
+    "prompts": [
+      "password",
+      "otp"
+    ],
+    "graphical_trust_unchanged": true,
+    "graphical_trust_present": true,
+    "age_before_ns": 16908504206,
+    "age_after_ns": 17154120086,
+    "before": {
+      "1002-4": "schema=1\nboot=61fa9905-394b-4afc-8773-bb1646b28249\nuid=1002\nsid=4\nincarnation=50987003\ngeneration=339504894281\nfull=50972213829\n"
+    },
+    "after": {
+      "1002-4": "schema=1\nboot=61fa9905-394b-4afc-8773-bb1646b28249\nuid=1002\nsid=4\nincarnation=50987003\ngeneration=339504894281\nfull=50972213829\n"
+    }
+  },
+  "wrong-otp": {
+    "status": "PASS",
+    "returncode": 255,
+    "prompts": [
+      "password",
+      "otp"
+    ],
+    "graphical_trust_unchanged": true,
+    "graphical_trust_present": true,
+    "age_before_ns": 17161564736,
+    "age_after_ns": 17361732336,
+    "before": {
+      "1002-4": "schema=1\nboot=61fa9905-394b-4afc-8773-bb1646b28249\nuid=1002\nsid=4\nincarnation=50987003\ngeneration=339504894281\nfull=50972213829\n"
+    },
+    "after": {
+      "1002-4": "schema=1\nboot=61fa9905-394b-4afc-8773-bb1646b28249\nuid=1002\nsid=4\nincarnation=50987003\ngeneration=339504894281\nfull=50972213829\n"
+    }
+  },
+  "publickey-otp": {
+    "status": "PASS",
+    "returncode": 0,
+    "prompts": [
+      "otp"
+    ],
+    "graphical_trust_unchanged": true,
+    "graphical_trust_present": true,
+    "age_before_ns": 17369921346,
+    "age_after_ns": 17535541466,
+    "before": {
+      "1002-4": "schema=1\nboot=61fa9905-394b-4afc-8773-bb1646b28249\nuid=1002\nsid=4\nincarnation=50987003\ngeneration=339504894281\nfull=50972213829\n"
+    },
+    "after": {
+      "1002-4": "schema=1\nboot=61fa9905-394b-4afc-8773-bb1646b28249\nuid=1002\nsid=4\nincarnation=50987003\ngeneration=339504894281\nfull=50972213829\n"
+    }
+  }
+}

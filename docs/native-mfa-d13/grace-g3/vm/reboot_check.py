@@ -58,7 +58,22 @@ elif sys.argv[2]=='after':
     result['after']=after
     result['post_reboot_full']=True
     save(result)
+    if '--follow-up' in sys.argv:
+        original = d.state()
+        proof = session.unlock(True)
+        assert proof['before'] == proof['after'] == original
+        age = time.clock_gettime_ns(time.CLOCK_BOOTTIME) - int(after['record']['full'])
+        assert 0 < age < 300_000_000_000
+        result['post_reboot_password'] = {'age_ns': age, **proof}
+        save(result)
+        ssh = subprocess.run([sys.executable, base/'vm/ssh_native.py', '--existing-trust'])
+        result['ssh_follow_up_returncode'] = ssh.returncode
+        save(result)
     session.stop()
+    if '--follow-up' in sys.argv:
+        assert not d.state()
+        result['post_reboot_logout_cleanup'] = True
+        save(result)
     # Restore the normal administrative SSH route after boot evidence.
     subprocess.run(['systemctl','stop','fic.service'],check=True)
     result['disable_after_reboot']=coordinator('disable')

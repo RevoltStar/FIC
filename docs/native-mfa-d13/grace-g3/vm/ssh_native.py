@@ -1,6 +1,6 @@
 #!/usr/bin/python3
 """Real production ssh.service factors; fixed loopback host identity, no PAM writes."""
-import importlib.util,json,os,subprocess,sys
+import importlib.util,json,os,re,subprocess,sys,time
 from pathlib import Path
 BASE=Path('/home/admsys/fic-g3');B=Path('/root/fic-g3-baseline')
 assert os.geteuid()==0 and (B/'fixture.json').exists()
@@ -20,9 +20,25 @@ key=Path('/etc/ssh/ssh_host_ed25519_key.pub').read_text().split()
 known=B/'ssh-known-hosts';known.write_text('fic-g3-loopback '+key[0]+' '+key[1]+'\n');known.chmod(0o600)
 rows={}
 trust_dir=Path('/run/fic-mfa-grace')
+existing = '--existing-trust' in sys.argv
 def trust():
- return {p.name:p.read_bytes() for p in trust_dir.glob(str(g.uid())+'-*') if p.is_file()}
+ if not trust_dir.exists():
+  return {}
+ return {p.name:p.read_bytes() for p in trust_dir.iterdir()
+         if re.fullmatch(r'[0-9]+-[A-Za-z0-9]+',p.name) and p.is_file()}
 initial_trust=trust()
+def age():
+ assert len(initial_trust)==1
+ record=dict(line.split('=',1) for line in next(iter(initial_trust.values())).decode().splitlines())
+ assert record['uid']==str(g.uid()) and record['sid']==g.active()
+ activation=dict(line.split('=',1) for line in Path('/opt/fic/db/mfa-activation.state').read_text().splitlines() if '=' in line)
+ assert record['generation']==activation['generation'] and activation['applied']=='1'
+ assert int(activation['grace'])>0
+ elapsed=time.clock_gettime_ns(time.CLOCK_BOOTTIME)-int(record['full'])
+ assert 0<elapsed<int(activation['grace'])*60_000_000_000
+ return elapsed
+if existing:
+ age()
 identity=B/'ssh-fixture-key'
 ssh_dir=Path('/home')/g.USER/'.ssh'
 auth=ssh_dir/'authorized_keys'
@@ -40,6 +56,11 @@ try:
   ('password-only','password',False,False,['password']),
   ('publickey-otp','publickey,keyboard-interactive',False,True,['otp']),
   ('publickey-only','publickey',False,False,[])]:
+  if existing and label in ('password-only','publickey-only'):
+   continue
+  age_before=age() if existing else None
+  if time.time()%30>22:
+   time.sleep(31-time.time()%30)
   (B/'ssh-prompts').unlink(missing_ok=True)
   env={**os.environ,'LANG':'C','LC_ALL':'C','DISPLAY':'none','SSH_ASKPASS_REQUIRE':'force',
        'SSH_ASKPASS':str(wrapper),'FIC_TEST_BAD_OTP':'1' if bad else '0'}
@@ -56,6 +77,10 @@ try:
   assert trust()==initial_trust,'SSH changed graphical trust'
   rows[label]={'status':'PASS','returncode':p.returncode,'prompts':prompts,
                'graphical_trust_unchanged':True,'graphical_trust_present':bool(initial_trust)}
+  if existing:
+   rows[label].update(age_before_ns=age_before, age_after_ns=age(),
+                      before={k:v.decode() for k,v in initial_trust.items()},
+                      after={k:v.decode() for k,v in trust().items()})
  data=(json.dumps(rows,indent=2)+'\n').encode();fixture=json.loads(g.STORE.read_text())
  assert not any(fixture[k].encode() in data for k in ('password','seed'))
  (BASE/'public/ssh-g3.json').write_bytes(data)

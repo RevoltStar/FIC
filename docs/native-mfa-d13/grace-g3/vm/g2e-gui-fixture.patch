@@ -47,6 +47,9 @@
 @@ -58 +60 @@
 - for method,value in [('SetSession',desktop),('SetXSession',desktop),('SetSessionType','x11')]:
 + for method,value in [('SetSession',desktop),('SetXSession',desktop),('SetSessionType',protocol)]:
+@@ -61 +63 @@
+- home=Path('/home')/g.USER
++ home=Path(g.pwd.getpwnam(g.USER).pw_dir)
 @@ -70 +72 @@
 -  g.write(p,'[Last]\nSession=/usr/share/xsessions/'+desktop+'.desktop\nUser='+g.USER+'\n',0o644)
 +  g.write(p,'[Last]\nSession=/usr/share/'+('wayland-sessions' if protocol=='wayland' else 'xsessions')+'/'+desktop+'.desktop\nUser='+g.USER+'\n',0o644)

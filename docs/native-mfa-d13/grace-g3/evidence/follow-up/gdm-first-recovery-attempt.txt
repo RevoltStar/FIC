@@ -1,0 +1,6 @@
+Traceback (most recent call last):
+  File "/home/admsys/fic-g3/vm/domain_gdm_follow_up.py", line 194, in <module>
+  File "/home/admsys/fic-g3/vm/domain_gdm_follow_up.py", line 122, in reauth
+  File "/home/admsys/fic-g3/vm/session_checks.py", line 104, in unlock
+AssertionError: native unlock failed
+fic-g3-follow-domain.service: Main process exited, code=exited, status=1/FAILURE

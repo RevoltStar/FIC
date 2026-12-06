@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 
 assert os.geteuid()==0
 assert subprocess.check_output(['hostname'],text=True).strip()=='debian13m2'
@@ -43,6 +44,9 @@ Type=oneshot
 ExecStart=/bin/sh -ec '/usr/bin/python3 /root/fic-g3-baseline/restore_vm.py --emergency; /usr/bin/systemctl restart ssh.service'
 ''',
 }
+if '--follow-up' in sys.argv:
+    name = 'fic-g3-reboot-check.service'
+    files[name] = files[name].replace('sddm after\n', 'sddm after --follow-up\n')
 for name, text in files.items():
     fd=os.open(units/name,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o644)
     with os.fdopen(fd,'w') as stream:

@@ -1,0 +1,31 @@
+{
+  "baseline_files": 86,
+  "mismatch": [],
+  "recovery_disarmed": true,
+  "emergency": false,
+  "removed_task_packages": [
+    "ldap-utils",
+    "libargon2-1:amd64",
+    "libnotify-bin",
+    "libodbc2:amd64",
+    "python3-systemd",
+    "slapd",
+    "sssd-krb5-common",
+    "sssd-ldap",
+    "sssd-tools"
+  ],
+  "fixture_account_absent": true,
+  "dpkg_audit_empty": true,
+  "lifecycle": "REMOVED",
+  "default_display_manager": "/usr/sbin/gdm3",
+  "display_manager_alias": "/usr/lib/systemd/system/gdm.service",
+  "gdm_active": "active",
+  "sssd_cache_restored": true,
+  "account_set_matches_baseline": true,
+  "provider_config_absent": true,
+  "independent_password_ssh_and_sudo": "PASS",
+  "baseline_package_versions_match": true,
+  "taskdir_removed": true,
+  "task_units_absent": true,
+  "private_prior_baseline_preserved": true
+}

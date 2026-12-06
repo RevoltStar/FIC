@@ -1,0 +1,23 @@
+  File "/home/admsys/fic-g3/vm/ssh_native.py", line 37, in <module>
+    age()
+    ~~~^^
+  File "/home/admsys/fic-g3/vm/ssh_native.py", line 28, in age
+    assert len(initial_trust)==1
+           ^^^^^^^^^^^^^^^^^^^^^
+AssertionError
+Traceback (most recent call last):
+  File "/home/admsys/fic-g3/vm/reboot_check.py", line 69, in <module>
+    subprocess.run([sys.executable, base/'vm/ssh_native.py', '--existing-trust'], check=True)
+    ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/subprocess.py", line 577, in run
+    raise CalledProcessError(retcode, process.args,
+                             output=stdout, stderr=stderr)
+subprocess.CalledProcessError: Command '['/usr/bin/python3', PosixPath('/home/admsys/fic-g3/vm/ssh_native.py'), '--existing-trust']' returned non-zero exit status 1.
+fic-g3-reboot-check.service: Main process exited, code=exited, status=1/FAILURE
+fic-g3-reboot-check.service: Failed with result 'exit-code'.
+Failed to start fic-g3-reboot-check.service - FIC G3 native reboot check.
+fic-g3-reboot-check.service: Consumed 3.546s CPU time, 108.4M memory peak.
+Starting fic-g3-reboot-guard.service - FIC G3 reboot emergency recovery...
+Emergency baseline PAM restored; normal package cleanup still required
+fic-g3-reboot-guard.service: Deactivated successfully.
+Finished fic-g3-reboot-guard.service - FIC G3 reboot emergency recovery.

@@ -1,0 +1,10 @@
+Id=11
+User=160001
+TimestampMonotonic=150071150
+Service=gdm-password
+Leader=4490
+Type=x11
+Class=user
+61fa9905-394b-4afc-8773-bb1646b28249
+graceldap@grace.test:160001
+active
