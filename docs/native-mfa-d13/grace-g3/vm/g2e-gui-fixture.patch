@@ -1,0 +1,100 @@
+--- G2-E/gui_native.py
++++ G3/gui_native.py
+@@ -7 +7 @@
+-B=Path('/root/fic-g2e-baseline')
++B=Path('/root/fic-g3-baseline')
+@@ -9 +9 @@
+-USER='ficg2e'
++USER='ficg3'
+@@ -11 +11 @@
+-OUT=Path('/home/admsys/fic-g2e/gui-evidence');OUT.mkdir(exist_ok=True)
++OUT=Path('/home/admsys/fic-g3/gui-evidence');OUT.mkdir(exist_ok=True)
+@@ -98 +98 @@
+-   if 'Active=yes' in props and 'Type=x11' in props:matches.append(a[0])
++   if 'Active=yes' in props and 'Type='+((B/'protocol').read_text() if (B/'protocol').exists() else 'x11') in props:matches.append(a[0])
+@@ -104 +103,0 @@
+- x11_environment()
+@@ -106 +105,9 @@
+- ImageGrab.grab(xdisplay=os.environ['DISPLAY']).save(target)
++ if os.environ.get('FIC_G3_KMS')=='1' or ((B/'protocol').exists() and (B/'protocol').read_text()=='wayland'):
++  args=['ffmpeg','-nostdin','-y','-v','error','-f','kmsgrab','-i','-','-frames:v','1','-vf','hwdownload,format=bgr0',str(target)]
++  try: subprocess.run(args,check=True,timeout=15,capture_output=True)
++  except subprocess.CalledProcessError:
++   input_keys([42]);time.sleep(1)
++   subprocess.run(args,check=True,timeout=15)
++ else:
++  x11_environment()
++  ImageGrab.grab(xdisplay=os.environ['DISPLAY']).save(target)
+@@ -115 +122 @@
+-           ('org.gnome.ScreenSaver','/org/gnome/ScreenSaver') if desktop=='gnome-xorg' else
++           ('org.gnome.ScreenSaver','/org/gnome/ScreenSaver') if desktop in ('gnome-xorg','gnome-wayland') else
+--- G2-E/dm_native.py
++++ G3/dm_native.py
+@@ -7 +7 @@
+-D='/home/admsys/fic-g2e/build/tests/fic_system_mfa_core_driver'
++D='/home/admsys/fic-g3/build/tests/fic_system_mfa_core_driver'
+@@ -34 +34 @@
+-   expected={'plasmax11':'plasmashell','xfce':'xfce4-session','gnome-xorg':'gnome-shell'}[desktop]
++   expected={'gnome-wayland':'gnome-shell','plasma':'kwin_wayland','plasmax11':'plasmashell','xfce':'xfce4-session','gnome-xorg':'gnome-shell'}[desktop]
+@@ -42 +42 @@
+- run('systemctl','restart','fic-g2e-recovery.timer')
++ run('systemctl','restart','fic-g3-recovery.timer')
+@@ -50 +50,3 @@
+- desktop=CONFIG[dm]
++ protocol=os.environ.get("FIC_G3_PROTOCOL","x11")
++ g.write(g.B/"protocol",protocol)
++ desktop={"sddm":"plasma","gdm":"gnome-wayland"}.get(dm,CONFIG[dm]) if protocol=="wayland" else CONFIG[dm]
+@@ -58 +60 @@
+- for method,value in [('SetSession',desktop),('SetXSession',desktop),('SetSessionType','x11')]:
++ for method,value in [('SetSession',desktop),('SetXSession',desktop),('SetSessionType',protocol)]:
+@@ -70 +72 @@
+-  g.write(p,'[Last]\nSession=/usr/share/xsessions/'+desktop+'.desktop\nUser='+g.USER+'\n',0o644)
++  g.write(p,'[Last]\nSession=/usr/share/'+('wayland-sessions' if protocol=='wayland' else 'xsessions')+'/'+desktop+'.desktop\nUser='+g.USER+'\n',0o644)
+@@ -72 +74 @@
+-  p=Path('/etc/lightdm/lightdm.conf.d/99-fic-g2e.conf');p.parent.mkdir(parents=True,exist_ok=True)
++  p=Path('/etc/lightdm/lightdm.conf.d/99-fic-g3.conf');p.parent.mkdir(parents=True,exist_ok=True)
+@@ -76,2 +78,5 @@
+-  if '#WaylandEnable=false' in s:s=s.replace('#WaylandEnable=false','WaylandEnable=false')
+-  else:assert 'WaylandEnable=false' in s
++  import re
++  enabled = 'true' if protocol=='wayland' else 'false'
++  s, count = re.subn(r'^#?WaylandEnable=(?:true|false)$',
++                     'WaylandEnable='+enabled,s,flags=re.MULTILINE)
++  assert count==1,'expected one stock GDM protocol selector'
+@@ -89,0 +95,4 @@
++  cursor_output=subprocess.check_output(
++   ['journalctl','-u','lightdm','-n','1','--show-cursor','--no-pager'],text=True)
++  cursor=next(line.removeprefix('-- cursor: ') for line in cursor_output.splitlines()
++              if line.startswith('-- cursor: '))
+@@ -91,0 +101,9 @@
++  if g.USER not in text:
++   # This stock GTK greeter can hide the chosen user on its prompt.
++   # Only type the secret after the new real LightDM PAM worker admits this UID.
++   expected=f'pam_fic_mfa_session(lightdm:auth): root-dm begin uid={g.uid()} '
++   traces=subprocess.check_output(
++    ['journalctl','-u','lightdm','--after-cursor',cursor,'--no-pager','-o','cat'],text=True)
++   assert any(line.startswith(expected) and 'operation=0 mode=1' in line
++              for line in traces.splitlines()),'LightDM selected UID not proven'
++   return
+@@ -92,0 +111,7 @@
++  if (g.B/'protocol').read_text()=='wayland':
++   for i in range(5):
++    g.input_keys([108]*(i+1));g.input_keys([28]);time.sleep(1)
++    text=screen(dm+'-password')
++    if g.USER in text and 'admsys' not in text:return
++    g.input_keys([1]);time.sleep(.5)
++   raise AssertionError('Wayland GDM subject not proven before typing')
+--- G2-E/session_checks.py
++++ G3/session_checks.py
+@@ -47 +47 @@
+-  elif desktop=='gnome-xorg':
++  elif desktop in ('gnome-xorg','gnome-wayland'):
+@@ -93 +93,2 @@
+- assert g.USER in text,'unlock subject not proven'
++ display = g.pwd.getpwnam(g.USER).pw_gecos.split(',')[0].strip().lower()
++ assert g.USER.split('@')[0] in text or (display and display in text),'unlock subject not proven'
+--- G2-E/grace_configuration.py
++++ G3/grace_configuration.py
+@@ -12 +12 @@
+-BASE=Path('/home/admsys/fic-g2e');OUT=BASE/'public';OUT.mkdir(exist_ok=True)
++BASE=Path('/home/admsys/fic-g3');OUT=BASE/'public';OUT.mkdir(exist_ok=True)

@@ -1,0 +1,15 @@
+Id=57
+User=1002
+Name=ficg3
+Seat=seat0
+Service=sddm
+Desktop=KDE
+Scope=session-57.scope
+Leader=37895
+Type=wayland
+Class=user
+kwin_wayland_wr
+kwin_wayland
+plasmashell
+active
+fic	0.0.0~g3.1

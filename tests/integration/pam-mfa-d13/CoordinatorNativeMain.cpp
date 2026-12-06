@@ -24,8 +24,9 @@ int main(int argc,char** argv) {
     try {
         struct utsname host{};
         require(::geteuid()==0&&::uname(&host)==0&&std::string(host.nodename)=="debian13m2"&&
-                std::filesystem::exists("/root/fic-g2e-baseline/baseline.json"),
-                "requires the authorized disposable VM and captured G2-E baseline");
+                (std::filesystem::exists("/root/fic-g2e-baseline/baseline.json") ||
+                 std::filesystem::exists("/root/fic-g3-baseline/baseline.json")),
+                "requires the authorized disposable VM and captured native baseline");
         require(argc==2 || argc==3,"enable|apply|apply-grace|apply-busy|disable|capture|configure-grace VALUE|save-grace VALUE");
         const std::string command=argv[1];
         const bool configure=command=="configure-grace" || command=="save-grace";

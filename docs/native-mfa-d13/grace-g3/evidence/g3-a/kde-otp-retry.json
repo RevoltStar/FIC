@@ -1,0 +1,73 @@
+{
+  "initial-full": {
+    "session": "User=1002\nService=sddm\nDesktop=KDE\nLeader=3563\nType=wayland\nClass=user\n",
+    "proof": {
+      "record": {
+        "schema": "1",
+        "boot": "4637da53-8a64-471e-a4b1-ea79166dd35f",
+        "uid": "1002",
+        "sid": "10",
+        "incarnation": "184261465",
+        "generation": "18147619729226",
+        "full": "184247657358"
+      },
+      "worker_events": [
+        {
+          "MESSAGE": "pam_fic_mfa_session(sddm:auth): root-dm begin uid=1002 attempt=1 operation=0 mode=1",
+          "_PID": "3563",
+          "_UID": "0",
+          "_GID": "0",
+          "_EXE": "/usr/lib/x86_64-linux-gnu/sddm/sddm-helper",
+          "__MONOTONIC_TIMESTAMP": "184162955"
+        },
+        {
+          "MESSAGE": "pam_fic_mfa_session(sddm:auth): root-dm auth-tail attempt=1 receipt=1 stamp=184247657358 accepted=1",
+          "_PID": "3563",
+          "_UID": "0",
+          "_GID": "0",
+          "_EXE": "/usr/lib/x86_64-linux-gnu/sddm/sddm-helper",
+          "__MONOTONIC_TIMESTAMP": "184247735"
+        },
+        {
+          "MESSAGE": "pam_fic_mfa_session(sddm:setcred): root-dm setcred attempt=1 step=0 action=1",
+          "_PID": "3563",
+          "_UID": "0",
+          "_GID": "0",
+          "_EXE": "/usr/lib/x86_64-linux-gnu/sddm/sddm-helper",
+          "__MONOTONIC_TIMESTAMP": "184250407"
+        },
+        {
+          "MESSAGE": "pam_fic_mfa_session(sddm:session): root-dm trust uid=1002 sid=10 result=0 detail=",
+          "_PID": "3563",
+          "_UID": "0",
+          "_GID": "0",
+          "_EXE": "/usr/lib/x86_64-linux-gnu/sddm/sddm-helper",
+          "__MONOTONIC_TIMESTAMP": "184491718"
+        }
+      ]
+    }
+  },
+  "wrong-otp": {
+    "locked": true,
+    "trust": {
+      "schema": "1",
+      "boot": "4637da53-8a64-471e-a4b1-ea79166dd35f",
+      "uid": "1002",
+      "sid": "10",
+      "incarnation": "184261465",
+      "generation": "18147619729226",
+      "full": "184247657358"
+    }
+  },
+  "correct-full-after-wrong-otp": {
+    "before": {
+      "1002-10": "schema=1\nboot=4637da53-8a64-471e-a4b1-ea79166dd35f\nuid=1002\nsid=10\nincarnation=184261465\ngeneration=18147619729226\nfull=184247657358\n"
+    },
+    "after": {
+      "1002-10": "schema=1\nboot=4637da53-8a64-471e-a4b1-ea79166dd35f\nuid=1002\nsid=10\nincarnation=184261465\ngeneration=18147619729226\nfull=256213075911\n"
+    }
+  },
+  "logout-cleanup": {
+    "trust": {}
+  }
+}

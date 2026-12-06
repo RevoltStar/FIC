@@ -1,0 +1,8 @@
+{
+  "ordinary_disable": "FAIL",
+  "lifecycle": "INSTALLED",
+  "guard_recovered": true,
+  "password_ssh_returned": true,
+  "failure": "coordinator rc=1; fixture did not capture stdout",
+  "desired_status": "ENABLE"
+}

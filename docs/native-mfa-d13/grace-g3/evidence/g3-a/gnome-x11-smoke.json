@@ -1,0 +1,89 @@
+{
+  "initial-full": {
+    "session": "User=1002\nService=gdm-password\nDesktop=\nLeader=43116\nType=x11\nClass=user\n",
+    "proof": {
+      "record": {
+        "schema": "1",
+        "boot": "7ca086b6-8332-423e-826d-81083a547711",
+        "uid": "1002",
+        "sid": "68",
+        "incarnation": "15696094624",
+        "generation": "15242728069361",
+        "full": "15696076210116"
+      },
+      "worker_events": [
+        {
+          "MESSAGE": "pam_fic_mfa_session(gdm-password:auth): root-dm begin uid=1002 attempt=1 operation=0 mode=1",
+          "_PID": "43116",
+          "_UID": "0",
+          "_GID": "0",
+          "_EXE": "/usr/libexec/gdm-session-worker",
+          "__MONOTONIC_TIMESTAMP": "15683863081"
+        },
+        {
+          "MESSAGE": "pam_fic_mfa_session(gdm-password:auth): root-dm auth-tail attempt=1 receipt=1 stamp=15696076210116 accepted=1",
+          "_PID": "43116",
+          "_UID": "0",
+          "_GID": "0",
+          "_EXE": "/usr/libexec/gdm-session-worker",
+          "__MONOTONIC_TIMESTAMP": "15696076336"
+        },
+        {
+          "MESSAGE": "pam_fic_mfa_session(gdm-password:setcred): root-dm setcred attempt=1 step=0 action=1",
+          "_PID": "43116",
+          "_UID": "0",
+          "_GID": "1002",
+          "_EXE": "/usr/libexec/gdm-session-worker",
+          "__MONOTONIC_TIMESTAMP": "15696083127"
+        },
+        {
+          "MESSAGE": "pam_fic_mfa_session(gdm-password:session): root-dm trust uid=1002 sid=68 result=0 detail=",
+          "_PID": "43116",
+          "_UID": "0",
+          "_GID": "1002",
+          "_EXE": "/usr/libexec/gdm-session-worker",
+          "__MONOTONIC_TIMESTAMP": "15696291511"
+        }
+      ]
+    }
+  },
+  "password-no-extension": {
+    "before": {
+      "1002-68": "schema=1\nboot=7ca086b6-8332-423e-826d-81083a547711\nuid=1002\nsid=68\nincarnation=15696094624\ngeneration=15242728069361\nfull=15696076210116\n"
+    },
+    "after": {
+      "1002-68": "schema=1\nboot=7ca086b6-8332-423e-826d-81083a547711\nuid=1002\nsid=68\nincarnation=15696094624\ngeneration=15242728069361\nfull=15696076210116\n"
+    }
+  },
+  "wrong-password": {
+    "locked": true,
+    "trust": {
+      "schema": "1",
+      "boot": "7ca086b6-8332-423e-826d-81083a547711",
+      "uid": "1002",
+      "sid": "68",
+      "incarnation": "15696094624",
+      "generation": "15242728069361",
+      "full": "15696076210116"
+    }
+  },
+  "password-after-denial": {
+    "before": {
+      "1002-68": "schema=1\nboot=7ca086b6-8332-423e-826d-81083a547711\nuid=1002\nsid=68\nincarnation=15696094624\ngeneration=15242728069361\nfull=15696076210116\n"
+    },
+    "after": {
+      "1002-68": "schema=1\nboot=7ca086b6-8332-423e-826d-81083a547711\nuid=1002\nsid=68\nincarnation=15696094624\ngeneration=15242728069361\nfull=15696076210116\n"
+    }
+  },
+  "zero-full": {
+    "before": {
+      "1002-68": "schema=1\nboot=7ca086b6-8332-423e-826d-81083a547711\nuid=1002\nsid=68\nincarnation=15696094624\ngeneration=15242728069361\nfull=15696076210116\n"
+    },
+    "after": {
+      "1002-68": "schema=1\nboot=7ca086b6-8332-423e-826d-81083a547711\nuid=1002\nsid=68\nincarnation=15696094624\ngeneration=15242728069361\nfull=15758862070581\n"
+    }
+  },
+  "logout-cleanup": {
+    "trust": {}
+  }
+}

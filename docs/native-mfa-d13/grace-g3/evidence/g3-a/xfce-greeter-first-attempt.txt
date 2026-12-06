@@ -1,0 +1,5 @@
+дек 06 19:23:31 debian13m2 sh[42336]: AssertionError: native fixture subject not proven
+дек 06 19:23:31 debian13m2 systemd[1]: fic-g3-xfce-x11.service: Failed with result 'exit-code'.
+дек 06 19:23:20 debian13m2 lightdm[45085]: pam_unix(lightdm-greeter:session): session opened for user lightdm(uid=105) by (uid=0)
+дек 06 19:23:20 debian13m2 lightdm[45085]: pam_unix(lightdm-greeter:session): session opened for user lightdm(uid=105) by (uid=0)
+дек 06 19:23:28 debian13m2 lightdm[45190]: pam_fic_mfa_session(lightdm:auth): root-dm begin uid=1002 attempt=1 operation=0 mode=1

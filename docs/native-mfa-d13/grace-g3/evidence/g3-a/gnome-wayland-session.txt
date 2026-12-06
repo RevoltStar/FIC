@@ -1,0 +1,13 @@
+Id=60
+User=1002
+Name=ficg3
+Seat=seat0
+Service=gdm-password
+Desktop=
+Scope=session-60.scope
+Leader=39690
+Type=wayland
+Class=user
+gnome-shell
+active
+fic	0.0.0~g3.1

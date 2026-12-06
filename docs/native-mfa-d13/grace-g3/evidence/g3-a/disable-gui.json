@@ -1,0 +1,81 @@
+{
+  "kde_initial": {
+    "record": {
+      "schema": "1",
+      "boot": "7ca086b6-8332-423e-826d-81083a547711",
+      "uid": "1002",
+      "sid": "133",
+      "incarnation": "17917668154",
+      "generation": "17595609710654",
+      "full": "17917656114959"
+    },
+    "worker_events": [
+      {
+        "MESSAGE": "pam_fic_mfa_session(sddm:auth): root-dm begin uid=1002 attempt=1 operation=0 mode=1",
+        "_PID": "67308",
+        "_UID": "0",
+        "_GID": "0",
+        "_EXE": "/usr/lib/x86_64-linux-gnu/sddm/sddm-helper",
+        "__MONOTONIC_TIMESTAMP": "17917566720"
+      },
+      {
+        "MESSAGE": "pam_fic_mfa_session(sddm:auth): root-dm auth-tail attempt=1 receipt=1 stamp=17917656114959 accepted=1",
+        "_PID": "67308",
+        "_UID": "0",
+        "_GID": "0",
+        "_EXE": "/usr/lib/x86_64-linux-gnu/sddm/sddm-helper",
+        "__MONOTONIC_TIMESTAMP": "17917656172"
+      },
+      {
+        "MESSAGE": "pam_fic_mfa_session(sddm:setcred): root-dm setcred attempt=1 step=0 action=1",
+        "_PID": "67308",
+        "_UID": "0",
+        "_GID": "0",
+        "_EXE": "/usr/lib/x86_64-linux-gnu/sddm/sddm-helper",
+        "__MONOTONIC_TIMESTAMP": "17917658800"
+      },
+      {
+        "MESSAGE": "pam_fic_mfa_session(sddm:session): root-dm trust uid=1002 sid=133 result=0 detail=",
+        "_PID": "67308",
+        "_UID": "0",
+        "_GID": "0",
+        "_EXE": "/usr/lib/x86_64-linux-gnu/sddm/sddm-helper",
+        "__MONOTONIC_TIMESTAMP": "17917885040"
+      }
+    ]
+  },
+  "disable": {
+    "activation": {
+      "generation": 17595609710654,
+      "grace": 5,
+      "revision": 4
+    },
+    "applied": true,
+    "desired": {
+      "enabled": true,
+      "grace": 5
+    },
+    "detail": "",
+    "ok": true,
+    "saved": true
+  },
+  "release_state": {
+    "schema": "1",
+    "activation": "3",
+    "applied": "0",
+    "generation": "17595609710654",
+    "revision": "4",
+    "grace": "5",
+    "graph": ""
+  },
+  "ssh_children_drained": true,
+  "kde_existing_session_after_disable": {
+    "password_only": true,
+    "old_trust_unchanged": true
+  },
+  "gnome_after_disable": {
+    "password_only_login_and_unlock": true,
+    "trust_absent": true
+  },
+  "status": "PASS"
+}
