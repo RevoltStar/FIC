@@ -1,0 +1,58 @@
+{
+  "phase": "resume-active",
+  "status": "PASS",
+  "emergency_used": false,
+  "enable": {
+    "activation": {
+      "generation": 11651308886528,
+      "grace": 5,
+      "revision": 1
+    },
+    "applied": true,
+    "desired": {
+      "enabled": true,
+      "grace": 5
+    },
+    "detail": "",
+    "ok": true,
+    "saved": false
+  },
+  "invalid_apply": {
+    "activation": {
+      "generation": 11651308886528,
+      "grace": 5,
+      "revision": 1
+    },
+    "applied": false,
+    "desired": {
+      "enabled": true,
+      "grace": null
+    },
+    "detail": "invalid internal mfa_unlock_grace_period: expected canonical -1..60",
+    "ok": false,
+    "saved": true
+  },
+  "invalid_full_apply": {
+    "activation": {
+      "generation": 11651308886528,
+      "grace": 5,
+      "revision": 1
+    },
+    "applied": false,
+    "desired": {
+      "enabled": true,
+      "grace": null
+    },
+    "detail": "invalid internal mfa_unlock_grace_period: expected canonical -1..60",
+    "ok": false,
+    "saved": false
+  },
+  "applied_bytes_generation_revision_preserved": true,
+  "PAM_profile_SSH_bytes_inodes_PID_unchanged": true,
+  "compatible_active_ssh": {
+    "real_cli_operation": "ssh_max_auth_tries",
+    "value": 4,
+    "status": "PASS",
+    "invalid_desired_preserved": true
+  }
+}

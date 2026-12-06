@@ -96,7 +96,7 @@ int main(int argc,char** argv) {
         nlohmann::json output={{"ok",result.ok},{"saved",result.saved},
                               {"applied",result.applied},{"detail",result.detail}};
         if(captured) output["desired"]={{"enabled",captured->enabled},
-                                       {"grace",captured->unlockGraceMinutes}};
+                                       {"grace",captured->unlockGraceMinutes ? nlohmann::json(*captured->unlockGraceMinutes) : nlohmann::json(nullptr)}};
         const auto state=fic::identity::pam::MfaActivationStore(
             fic::identity::pam::MfaActivationPaths::production()).read();
         if(state.state)output["activation"]={{"generation",state.state->generation},

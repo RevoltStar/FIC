@@ -1,0 +1,18 @@
+{
+  "phase": "clean-cycle",
+  "status": "PASS",
+  "emergency_used": false,
+  "capture": {
+    "applied": false,
+    "desired": {
+      "enabled": false,
+      "grace": 0
+    },
+    "detail": "validated desired value; no apply requested while MFA disabled",
+    "ok": true,
+    "saved": false
+  },
+  "failed_cycle_marker_preserved": true,
+  "override_absent": true,
+  "dpkg_audit_empty": true
+}

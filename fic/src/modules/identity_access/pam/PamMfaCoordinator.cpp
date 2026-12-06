@@ -72,6 +72,8 @@ Result applyMfa(const fic::platform::PlatformProfile& platform,
         if (platform.id != "debian-13") throw std::runtime_error("MFA coordinator is Debian 13 only");
         std::string error; Locks locks(error);
         const auto configuration = fic::ssh::captureMfaConfiguration();
+        if (!configuration.unlockGraceMinutes)
+            throw std::runtime_error("invalid internal mfa_unlock_grace_period: expected canonical -1..60");
         if (!configuration.enabled) throw std::runtime_error("MFA requires authoritative ENABLE");
         MfaLifecycleOperations operations;
         operations.checkAuthority = [&](auto& detail) { return fic::ssh::mfaConfigurationMatches(configuration, detail); };
@@ -80,7 +82,7 @@ Result applyMfa(const fic::platform::PlatformProfile& platform,
             PamSystemMfaTransactionOptions options;
             options.activationStateFile = MfaActivationPaths::production().file;
             options.publishUnlockTransactions = true;
-            options.unlockGraceMinutes = configuration.unlockGraceMinutes;
+            options.unlockGraceMinutes = *configuration.unlockGraceMinutes;
             return applySystemMfa(platform, executables, journal, options, detail);
         };
         operations.verifyPam = [&](auto& detail) { return verifyDebian13SystemMfa(platform, "/usr/share/pam-configs", "/var/lib/pam", detail); };
@@ -99,6 +101,8 @@ Result applyMfaUnlockGracePeriod(const fic::platform::PlatformProfile& platform,
         if (platform.id != "debian-13") throw std::runtime_error("MFA coordinator is Debian 13 only");
         std::string error; Locks locks(error);
         const auto configuration = fic::ssh::captureMfaConfiguration();
+        if (!configuration.unlockGraceMinutes)
+            throw std::runtime_error("invalid internal mfa_unlock_grace_period: expected canonical -1..60");
         if (!configuration.enabled) {
             Result result; result.ok = true;
             result.detail = "Grace desired value validated; MFA disabled, no effects requested";
@@ -113,7 +117,7 @@ Result applyMfaUnlockGracePeriod(const fic::platform::PlatformProfile& platform,
                                               configuration.net, &identity))
             throw std::runtime_error("Grace apply requires existing SSH MFA ownership");
         if (!fic::ssh::mfaConfigurationMatches(configuration, error) ||
-            !reviseSystemMfaUnlockGrace(platform, journal, configuration.unlockGraceMinutes, error))
+            !reviseSystemMfaUnlockGrace(platform, journal, *configuration.unlockGraceMinutes, error))
             throw std::runtime_error(error);
         published = true;
         if (!fic::ssh::mfaConfigurationMatches(configuration, error))

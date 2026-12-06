@@ -1,0 +1,38 @@
+{
+  "files": {
+    "/opt/fic/bin/fic": {
+      "sha256": "6b128da564ff8333c1beeea676b8b4720ecc7e7d1845973fe452a421e38f9b21",
+      "uid": 0,
+      "gid": 0,
+      "mode": 493
+    },
+    "/usr/libexec/fic/fic-unlock-totp": {
+      "sha256": "a36098816e8d0915149fecb2d576f9381f9861e4e8d6ae46aaa9ff6b887076e9",
+      "uid": 0,
+      "gid": 0,
+      "mode": 2541
+    },
+    "/usr/lib/x86_64-linux-gnu/security/pam_fic_mfa_session.so": {
+      "sha256": "197fa0fe05e799fe46ba5726399d836c1e0900f04fe49fe682a8ad89db151c26",
+      "uid": 0,
+      "gid": 0,
+      "mode": 420
+    },
+    "/usr/lib/x86_64-linux-gnu/security/pam_fic_unlock_stage.so": {
+      "sha256": "bacc8605b81398422d2f35e72fbc90c50efc81a83d14c035496abfd97f8955f2",
+      "uid": 0,
+      "gid": 0,
+      "mode": 420
+    },
+    "/usr/lib/x86_64-linux-gnu/security/pam_fic_unlock_totp.so": {
+      "sha256": "7ea9856231ca98733810a905a8194418f4869cf747990a41c9b21ee012398fc4",
+      "uid": 0,
+      "gid": 0,
+      "mode": 420
+    }
+  },
+  "driver_sha256": "3c5c0e3ba47d81a3914b2a2526d351e63682f91a6508fb4f936b7e9d16401d3e",
+  "hostname": "debian13m2",
+  "os_release": "PRETTY_NAME=\"Debian GNU/Linux 13 (trixie)\"\nNAME=\"Debian GNU/Linux\"\nVERSION_ID=\"13\"\nVERSION=\"13 (trixie)\"\nVERSION_CODENAME=trixie\nDEBIAN_VERSION_FULL=13.8\nID=debian\nHOME_URL=\"https://www.debian.org/\"\nSUPPORT_URL=\"https://www.debian.org/support\"\nBUG_REPORT_URL=\"https://bugs.debian.org/\"\n",
+  "package_version": "0.0.0~g2e.10"
+}

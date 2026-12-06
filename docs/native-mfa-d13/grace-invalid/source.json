@@ -1,0 +1,11 @@
+{
+  "base": "fd0b497909713cef9b5c8d411620a947ed8ea34d",
+  "scope": "invalid Grace separation production and regression inputs",
+  "files": {
+    "fic/src/modules/identity_access/pam/PamMfaCoordinator.cpp": "4abb8da1c4892e39bbb9260cd5226ad6ec6e8e2d9ef81f5591a8868f24ec5b4c",
+    "fic/src/modules/net/ssh/SshMfaPolicy.cpp": "e0807a5122c28c9d7aa5d0bca7a4d485932a6ba905d718d6510677029f393269",
+    "fic/src/modules/net/ssh/SshMfaPolicy.h": "bc9e14742008e11fced9078d08d61b9d4100d221909b9f822e255a18cfde498f",
+    "tests/fic/modules/net/ssh/SshMfaDependencyTests.cpp": "59cbd01edfa95293eb0ce328ff9745f245e4503d0a4a988d0355fce6e923addd",
+    "tests/integration/pam-mfa-d13/CoordinatorNativeMain.cpp": "a504b94f072a3d234b2e1162ad18244250c7fed2272afdfc791aa466d44de06d"
+  }
+}

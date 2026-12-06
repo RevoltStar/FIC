@@ -1,0 +1,51 @@
+{
+  "phase": "after-disable",
+  "status": "PASS",
+  "emergency_used": false,
+  "disable": {
+    "action": "disable",
+    "status": "PASS",
+    "ssh_children_drained": true,
+    "normal_command_returncode": 0,
+    "emergency_used": false,
+    "invalid_desired_before_operation": 61
+  },
+  "invalid_desired_preserved": true,
+  "off_ssh_operation": {
+    "real_cli_operation": "ssh_max_auth_tries",
+    "value": 5,
+    "status": "PASS",
+    "invalid_desired_preserved": true
+  },
+  "valid_save": {
+    "activation": {
+      "generation": 12476647375776,
+      "grace": 5,
+      "revision": 1
+    },
+    "applied": false,
+    "desired": {
+      "enabled": false,
+      "grace": 5
+    },
+    "detail": "validated desired value; no apply requested while MFA disabled",
+    "ok": true,
+    "saved": true
+  },
+  "reenable": {
+    "activation": {
+      "generation": 12654373655904,
+      "grace": 5,
+      "revision": 1
+    },
+    "applied": true,
+    "desired": {
+      "enabled": true,
+      "grace": 5
+    },
+    "detail": "",
+    "ok": true,
+    "saved": false
+  },
+  "invalid_desired_restored_while_active": true
+}

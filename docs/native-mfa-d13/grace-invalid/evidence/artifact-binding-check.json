@@ -1,0 +1,8 @@
+{
+  "status": "PASS",
+  "package_files_checked": 5,
+  "metadata_and_sha256_match": true,
+  "native_driver_matches": true,
+  "usrmerge": "DEB /lib mapped to VM /usr/lib",
+  "observation": "installed v10 before first cycle; same frozen DEBs reused in clean cycle2"
+}

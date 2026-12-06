@@ -1,0 +1,38 @@
+{
+  "native-cleanup-apt.log.gz": {
+    "original_bytes": 1682,
+    "original_sha256": "849d8dcf71d29e49b07238f66aeb23712d78fe231a457da60bddfc3b1e20603b"
+  },
+  "native-configure-production.log.gz": {
+    "original_bytes": 5796,
+    "original_sha256": "adf1d65b454e5edbf4d5dc09c08cdf7cf0ac851f90a1ae3c44c813bf9bc458f4"
+  },
+  "native-cycle2-install-production.log.gz": {
+    "original_bytes": 5317,
+    "original_sha256": "a5b73ab9d061975045b477563b0e6c2ebd6a8ce13476e433d84dac85f4cfb88e"
+  },
+  "native-failed-cycle1-recovery-first.log.gz": {
+    "original_bytes": 1795,
+    "original_sha256": "7491072b22da5d0235de99ebefe4e5008ed6b2a900f1e9f3937030bb43187e7d"
+  },
+  "native-failed-cycle1-recovery.log.gz": {
+    "original_bytes": 2870,
+    "original_sha256": "2c065ef5659710dfd8d6917e7edc203ea995360154da8c77cffd5c2c7a891339"
+  },
+  "native-install-production.log.gz": {
+    "original_bytes": 6510,
+    "original_sha256": "be2915e56654d977e44a6f7d6affd2768600854c53e579e82246b61aeaa53797"
+  },
+  "native-transition-disable.log.gz": {
+    "original_bytes": 219,
+    "original_sha256": "da9fa2a88cca92f7c10ed1e4794d3e6f46ee7a5b9bd623bd6df5c4f41dfeb32a"
+  },
+  "native-transition-purge.log.gz": {
+    "original_bytes": 2623,
+    "original_sha256": "82bc48c9223525808a51edb1bb0a598d33491e7d4256878e2520fcb35e543ff9"
+  },
+  "native-transition-remove.log.gz": {
+    "original_bytes": 38824,
+    "original_sha256": "e35f573c29276a28331308e2202ff4a69908b93525df973ca269e4943294ba0a"
+  }
+}

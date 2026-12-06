@@ -1,0 +1,8 @@
+{
+  "new_accounts": [],
+  "task_units_absent": true,
+  "baseline_ssh_restarted": true,
+  "independent_password_ssh_and_sudo": "PASS",
+  "task_directory_removed": true,
+  "private_baseline_preserved": true
+}

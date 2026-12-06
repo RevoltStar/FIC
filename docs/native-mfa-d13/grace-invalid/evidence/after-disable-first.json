@@ -1,0 +1,48 @@
+{
+  "phase": "after-disable",
+  "status": "PASS",
+  "emergency_used": false,
+  "disable": {
+    "action": "disable",
+    "status": "FAIL",
+    "detail": "Command '['systemctl', 'stop', 'fic-grace-invalid-final-ssh-guard.timer']' returned non-zero exit status 5."
+  },
+  "invalid_desired_preserved": true,
+  "off_ssh_operation": {
+    "real_cli_operation": "ssh_max_auth_tries",
+    "value": 5,
+    "status": "PASS",
+    "invalid_desired_preserved": true
+  },
+  "valid_save": {
+    "activation": {
+      "generation": 12221754370105,
+      "grace": 5,
+      "revision": 1
+    },
+    "applied": false,
+    "desired": {
+      "enabled": false,
+      "grace": 5
+    },
+    "detail": "validated desired value; no apply requested while MFA disabled",
+    "ok": true,
+    "saved": true
+  },
+  "reenable": {
+    "activation": {
+      "generation": 12476647375776,
+      "grace": 5,
+      "revision": 1
+    },
+    "applied": true,
+    "desired": {
+      "enabled": true,
+      "grace": 5
+    },
+    "detail": "",
+    "ok": true,
+    "saved": false
+  },
+  "invalid_desired_restored_while_active": true
+}

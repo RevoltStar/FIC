@@ -1,0 +1,177 @@
+{
+  "scope": "explicit public JSON and operational-log whitelist; no screenshots, private baseline/journals or credentials; no test account/seed generated",
+  "files": {
+    "active-invalid.json": {
+      "bytes": 1282,
+      "sha256": "97077de87d35dbe47b3d625ffb054281f7ae36cff73dbd03af2c3b54b30ba371"
+    },
+    "after-disable-first.json": {
+      "bytes": 1094,
+      "sha256": "6e748495086463d57f3a533a5a07d494093608de9d507cab105d75041353a40b"
+    },
+    "after-disable.json": {
+      "bytes": 1112,
+      "sha256": "628ed37b57163e9d09237a707570d5e4ed8480edc68a11fcbf521521fcb6583a"
+    },
+    "after-purge.json": {
+      "bytes": 613,
+      "sha256": "cdd01dcaf24d769519800eb362b87145bb27c6fb8066319e0461a593316b9b9a"
+    },
+    "alt-build.log.gz": {
+      "bytes": 305,
+      "sha256": "391ab9bf7facd05c394a09a1f7de3753ea07afde382de07495dafd50cad48aab"
+    },
+    "alt-root-fixture.log.gz": {
+      "bytes": 481,
+      "sha256": "25d663c96535eea2a3011ed39a49a5794fdab422359017f6ce89e959e66722c1"
+    },
+    "artifact-binding-check.json": {
+      "bytes": 265,
+      "sha256": "ff895fdefa8a644a449d4e6105e526a0b8c1da8ac2ae00352620d17e1128b205"
+    },
+    "artifact-binding.json": {
+      "bytes": 1478,
+      "sha256": "c63233ccc05b7cce295489608bae58d6efa1d167f5e9fb95d8e36fbead29204f"
+    },
+    "build-logs.json": {
+      "bytes": 2151,
+      "sha256": "700436614e380bb8208fe16b760a2728257ff07529d6588a0ad814bf13a4a886"
+    },
+    "clean-cycle.json": {
+      "bytes": 394,
+      "sha256": "d5605b2bdea084437ccff5068187317af533eb249370ce8e7b869a97d5983f69"
+    },
+    "cleanup-postconditions.json": {
+      "bytes": 207,
+      "sha256": "badacb4c8cedae309d65866b6831e6506517ec5fb1d71cf8cd937d16a09afe0b"
+    },
+    "cycle1-recovery.json": {
+      "bytes": 320,
+      "sha256": "5fe2fbefdd49ac0cf3b45439f954894a5022d45f77fccc11a1ffeb054805699b"
+    },
+    "d12-build.log.gz": {
+      "bytes": 310,
+      "sha256": "2100f4c7c5f6dbaa1f3a999e79e36e095ad09cbbd8d3ea1a06ddc400dec530e7"
+    },
+    "d12-root-fixture.log.gz": {
+      "bytes": 478,
+      "sha256": "dbe8d5f40d9d1c2c3279490b845d5bfc8ff748dfca9821580e1374713d3f3755"
+    },
+    "d13-journal-nobody.log.gz": {
+      "bytes": 1233,
+      "sha256": "deb914c7d461ad2b88b2360e85924c06d2e723ee2d7dc48487e5207154e79209"
+    },
+    "d13-native-driver-build.log.gz": {
+      "bytes": 282,
+      "sha256": "69f576fe1cbb69356b080506316c51849fddde78852818ef0f0db7b6485a5116"
+    },
+    "d13-production-build.log.gz": {
+      "bytes": 1975,
+      "sha256": "a9d48bce4982c70884c49e0f65e448a8e8d8557c38a40a69fed20b39d6ad8ec1"
+    },
+    "d13-regression-build.log.gz": {
+      "bytes": 507,
+      "sha256": "a2e3a35331edd9d9bc8b15da831cf03bd256c9df3f1548e025d87b36e9409c19"
+    },
+    "d13-regression-ctest.log.gz": {
+      "bytes": 771,
+      "sha256": "2030ad09aea8bdd8c69355b0b4da6940a8084e9cd9e553ba2b92a5a776d97fc3"
+    },
+    "d13-root-fixture.log.gz": {
+      "bytes": 481,
+      "sha256": "25d663c96535eea2a3011ed39a49a5794fdab422359017f6ce89e959e66722c1"
+    },
+    "disable-wrapper-guard-error.json": {
+      "bytes": 459,
+      "sha256": "d0aa1fbd7b8740e913f5aa933481bda3ca725d0c8bff9b0d977a8d4a46b99d3d"
+    },
+    "final-cleanup.json": {
+      "bytes": 377,
+      "sha256": "157d9378f6d3e390614f20b99b5a62b3fb8d027d9d3e8a11288785f5c78df3f8"
+    },
+    "final-disable-driver.json": {
+      "bytes": 219,
+      "sha256": "da9fa2a88cca92f7c10ed1e4794d3e6f46ee7a5b9bd623bd6df5c4f41dfeb32a"
+    },
+    "final-disable.json": {
+      "bytes": 181,
+      "sha256": "92292473d5e501603625d48039fbe087eb23888e78e8e7425e960ad8050eac55"
+    },
+    "finish-stage.json": {
+      "bytes": 391,
+      "sha256": "98d00d6bb4feabfdef17b49d7766d0c425128a684d75149f44e88e783b57d04c"
+    },
+    "first-cycle-resume-active.json": {
+      "bytes": 1281,
+      "sha256": "9dcbdcdf291b08677c3efc3ee0b306dee44fcfad486deddbdbddd500b66c7103"
+    },
+    "first-disable-failed.json": {
+      "bytes": 88,
+      "sha256": "433c46faa7fd7e990e498d9bdbb336a5d3169d0b1779c2e32d699671b08a946b"
+    },
+    "native-cleanup-apt.log.gz": {
+      "bytes": 478,
+      "sha256": "ba45b435c16cc35a5531da04e2e2adebb4b88adeffc252110610ee1955cfeaca"
+    },
+    "native-configure-production.log.gz": {
+      "bytes": 1024,
+      "sha256": "d759b5a329b68fdd1e03234a854a2166fce1184462adecb521ed29c573eebbec"
+    },
+    "native-cycle2-install-production.log.gz": {
+      "bytes": 1155,
+      "sha256": "7ee79adf1730ec8300d0fdab4e7be8100e592f17f52a7bfcbd0798922503f1af"
+    },
+    "native-failed-cycle1-recovery-first.log.gz": {
+      "bytes": 759,
+      "sha256": "3e1e7970daf15a42b61ba1acb346b62fd3b35c5bf4112b1cd086756740aba279"
+    },
+    "native-failed-cycle1-recovery.log.gz": {
+      "bytes": 813,
+      "sha256": "fd2710b12b5d131a8f5878d5820ec1be14f61d92e8f5325a64a31f27fda5cf04"
+    },
+    "native-install-production.log.gz": {
+      "bytes": 1815,
+      "sha256": "1a8093cb3dd320ea246f871f4edae7f46cf287f6f2b8b8f1e19286d1e657690f"
+    },
+    "native-logs.json": {
+      "bytes": 1483,
+      "sha256": "b20f95d3ba532f7f3b04927b077f89227bde1941b2f9090ac7a02c1b5a1e4d19"
+    },
+    "native-transition-disable.log.gz": {
+      "bytes": 142,
+      "sha256": "afdd4e4b3d2f0267c0f0cd74bf8124f40e08b87fef0aa2cb0bbbcebb1e33fd63"
+    },
+    "native-transition-purge.log.gz": {
+      "bytes": 834,
+      "sha256": "b463610df272fcb63283f4df674817e6407415fa07a229445627e82b27eef923"
+    },
+    "native-transition-remove.log.gz": {
+      "bytes": 3790,
+      "sha256": "82deea9254e502b6a1adddc3652b2f791af880fc15d46358bd7a0dc94b741e81"
+    },
+    "package-files.json": {
+      "bytes": 1048,
+      "sha256": "b3c5dffd0ff4098e5bb29f8125c75f393a1253fb43ebc57c9daa3a4f9daa9ab1"
+    },
+    "stale-ssh-session.json": {
+      "bytes": 175,
+      "sha256": "af204eabfaaa7a8f8a66933c14cf3712e6a18ee64c7d12d4999c244fe4664644"
+    },
+    "u24-build.log.gz": {
+      "bytes": 306,
+      "sha256": "b0b1ff583be320647b93c8a2d00c4c42862104cdd2974f1b00ccc81d1d38214c"
+    },
+    "u24-root-fixture.log.gz": {
+      "bytes": 481,
+      "sha256": "25d663c96535eea2a3011ed39a49a5794fdab422359017f6ce89e959e66722c1"
+    },
+    "u26-build.log.gz": {
+      "bytes": 310,
+      "sha256": "32abcbc1d06ea2a30c12908f2c9cbb08b28ca8ad2c4661dc8afb9f47e61ad023"
+    },
+    "u26-root-fixture.log.gz": {
+      "bytes": 455,
+      "sha256": "4f32d393bda40cea2f1ec597d33157057be81366813080e95eff2795fecbfbbf"
+    }
+  }
+}

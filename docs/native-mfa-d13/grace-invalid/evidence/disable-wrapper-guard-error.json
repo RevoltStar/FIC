@@ -1,0 +1,22 @@
+{
+  "wrapper": {
+    "action": "disable",
+    "status": "FAIL",
+    "detail": "Command '['systemctl', 'stop', 'fic-grace-invalid-final-ssh-guard.timer']' returned non-zero exit status 5."
+  },
+  "coordinator": {
+    "activation": {
+      "generation": 12221754370105,
+      "grace": 5,
+      "revision": 1
+    },
+    "applied": true,
+    "desired": {
+      "enabled": true,
+      "grace": null
+    },
+    "detail": "",
+    "ok": true,
+    "saved": true
+  }
+}

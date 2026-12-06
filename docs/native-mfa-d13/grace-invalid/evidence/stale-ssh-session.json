@@ -1,0 +1,6 @@
+{
+  "pid": 20804,
+  "peer": "192.168.1.129:36522",
+  "action": "SIGTERM only the residual administrative session after user confirmed SSH closure",
+  "guard_changed": false
+}

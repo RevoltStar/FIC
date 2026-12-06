@@ -1,0 +1,58 @@
+{
+  "d13-production-build.log.gz": {
+    "original_bytes": 18284,
+    "original_sha256": "52c09add8e3534d3354bac75e433c6701874f38d7f7dbcc9f687ec09344da3dc"
+  },
+  "d13-regression-build.log.gz": {
+    "original_bytes": 2682,
+    "original_sha256": "f3a10602175a48785d67383182e5a93ee975589c8d0964c3b3a1839e7d74f34b"
+  },
+  "d13-regression-ctest.log.gz": {
+    "original_bytes": 2902,
+    "original_sha256": "7842cb61c9e93d144765d220fa3f14a4be259201b0723184cda9c1fd095dab84"
+  },
+  "d13-root-fixture.log.gz": {
+    "original_bytes": 1071,
+    "original_sha256": "a0e4c91058a4ae4dd43a9e54ef87177005cf300b8a77acc2a03e8af9af668bbc"
+  },
+  "d13-journal-nobody.log.gz": {
+    "original_bytes": 4105,
+    "original_sha256": "abdc633fde4e02421b2cceeb7c2c2ab83c4887830b5a24b5f28d3641a3774545"
+  },
+  "d13-native-driver-build.log.gz": {
+    "original_bytes": 964,
+    "original_sha256": "9a04406eb877e159b6b9542463da978bf4b7f4a7f3b8e3b8cf1e8ee088aa4bbd"
+  },
+  "d12-build.log.gz": {
+    "original_bytes": 1116,
+    "original_sha256": "7d04c7b94c36f5f8b3c9d00fe1cab5a8b7f1bf59adcb5470d52b4befe5278049"
+  },
+  "d12-root-fixture.log.gz": {
+    "original_bytes": 1071,
+    "original_sha256": "01b50e167c1139bded5d3de4621cbe41ef90c7971c7186102d9fb01b2b8b8ffd"
+  },
+  "u24-build.log.gz": {
+    "original_bytes": 1116,
+    "original_sha256": "4c0668c57e7e168047a0cc735342ce1db40f39162b2fe815d2a1d6b710e67cde"
+  },
+  "u24-root-fixture.log.gz": {
+    "original_bytes": 1071,
+    "original_sha256": "a0e4c91058a4ae4dd43a9e54ef87177005cf300b8a77acc2a03e8af9af668bbc"
+  },
+  "u26-build.log.gz": {
+    "original_bytes": 1116,
+    "original_sha256": "112f6d1004b0579cdee03f4bafe6185abfdde0dce700f4ec26cf31b85af47fa4"
+  },
+  "u26-root-fixture.log.gz": {
+    "original_bytes": 916,
+    "original_sha256": "584d2b2ee44414599952b1ba577eec31c126406c464be42a53ee197a9b13d16c"
+  },
+  "alt-build.log.gz": {
+    "original_bytes": 1116,
+    "original_sha256": "91ae61224f9a1dbc2ca100a50a07a687518d8706623ec4af1198f13eb609644e"
+  },
+  "alt-root-fixture.log.gz": {
+    "original_bytes": 1071,
+    "original_sha256": "a0e4c91058a4ae4dd43a9e54ef87177005cf300b8a77acc2a03e8af9af668bbc"
+  }
+}

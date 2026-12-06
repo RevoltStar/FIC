@@ -1,0 +1,15 @@
+{
+  "baseline_files": 86,
+  "mismatch": [],
+  "recovery_disarmed": true,
+  "emergency": false,
+  "removed_task_packages": [
+    "libnotify-bin"
+  ],
+  "fixture_account_absent": true,
+  "dpkg_audit_empty": true,
+  "lifecycle": "REMOVED",
+  "default_display_manager": "/usr/sbin/gdm3",
+  "display_manager_alias": "/usr/lib/systemd/system/gdm.service",
+  "gdm_active": "active"
+}

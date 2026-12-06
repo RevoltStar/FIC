@@ -559,8 +559,13 @@ feature enable gate — `mfa_required.status`; отдельного Grace mode �
 сохраняет CAS snapshot обоих module files, затем читает value существующим
 `ModuleConfigFileHandler` и вызывает `parseUnlockGracePeriod()`. Reader semantics
 остаются общими: строки с `#` игнорируются целиком, первый duplicate authoritative.
-Invalid canonical value отклоняется до backend effects. При отсутствующем value
-используется безопасный default; другой parser нет.
+Snapshot сохраняет результат parsing: отсутствующее value даёт `0`, invalid
+configured value даёт `nullopt`, без подмены нулём. Полный `applyMfa()` и companion
+`applyMfaUnlockGracePeriod()` требуют valid Grace сразу после capture, до backend
+effects (включая initial SSH ENABLE). DISABLE, SSH release/uninstall proofs и
+обычные SSH operations не требуют Grace: они сохраняют самостоятельные проверки
+configuration authority, MFA status, SSH values, CAS, journal и ownership.
+Release не исправляет invalid desired configuration. Другой parser не вводится.
 
 ENABLE и полный `applyMfa()` передают validated desired через
 `PamSystemMfaTransactionOptions::unlockGraceMinutes`; после проверки topology

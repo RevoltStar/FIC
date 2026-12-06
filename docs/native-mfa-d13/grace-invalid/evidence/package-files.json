@@ -1,0 +1,35 @@
+{
+  "package": "fic_0.0.0~g2e.10_debian13_amd64.deb",
+  "files": {
+    "/usr/lib/x86_64-linux-gnu/security/pam_fic_mfa_session.so": {
+      "sha256": "197fa0fe05e799fe46ba5726399d836c1e0900f04fe49fe682a8ad89db151c26",
+      "uid": 0,
+      "gid": 0,
+      "mode": 420
+    },
+    "/usr/lib/x86_64-linux-gnu/security/pam_fic_unlock_stage.so": {
+      "sha256": "bacc8605b81398422d2f35e72fbc90c50efc81a83d14c035496abfd97f8955f2",
+      "uid": 0,
+      "gid": 0,
+      "mode": 420
+    },
+    "/usr/lib/x86_64-linux-gnu/security/pam_fic_unlock_totp.so": {
+      "sha256": "7ea9856231ca98733810a905a8194418f4869cf747990a41c9b21ee012398fc4",
+      "uid": 0,
+      "gid": 0,
+      "mode": 420
+    },
+    "/opt/fic/bin/fic": {
+      "sha256": "6b128da564ff8333c1beeea676b8b4720ecc7e7d1845973fe452a421e38f9b21",
+      "uid": 0,
+      "gid": 0,
+      "mode": 493
+    },
+    "/usr/libexec/fic/fic-unlock-totp": {
+      "sha256": "a36098816e8d0915149fecb2d576f9381f9861e4e8d6ae46aaa9ff6b887076e9",
+      "uid": 0,
+      "gid": 0,
+      "mode": 2541
+    }
+  }
+}

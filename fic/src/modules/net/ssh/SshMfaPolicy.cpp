@@ -83,9 +83,8 @@ MfaConfiguration captureConfiguration() {
     require(identity.loadConfig(), "MFA authoritative IDENTITY_ACCESS configuration load failed");
     require(AtomicFileWriter::targetStateMatches(result.identityPath, result.identity, &error), error);
     if (identity.hasConfiguredValue("mfa_unlock_grace_period")) {
-        const auto grace = parseUnlockGracePeriod(identity.getPolicyValue("mfa_unlock_grace_period"));
-        require(grace.has_value(), "invalid internal mfa_unlock_grace_period: expected canonical -1..60");
-        result.unlockGraceMinutes = *grace;
+        result.unlockGraceMinutes = parseUnlockGracePeriod(
+            identity.getPolicyValue("mfa_unlock_grace_period"));
     }
     ConfigFileHandler net(result.netPath, "=");
     require(net.loadConfig() && AtomicFileWriter::targetStateMatches(result.netPath, result.net, &error), error);

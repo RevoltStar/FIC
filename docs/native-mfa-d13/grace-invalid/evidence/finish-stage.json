@@ -1,0 +1,16 @@
+{
+  "phase": "finish-stage",
+  "status": "PASS",
+  "emergency_used": false,
+  "capture": {
+    "applied": false,
+    "desired": {
+      "enabled": false,
+      "grace": 0
+    },
+    "detail": "validated desired value; no apply requested while MFA disabled",
+    "ok": true,
+    "saved": false
+  },
+  "installation_conffile_choice": "new packaged FIC profiles; original baseline preserved"
+}

@@ -1,5 +1,9 @@
 # G2-E: итог реализации и native-приёмки
 
+Follow-up invalid desired Grace/release defect and its final acceptance:
+[grace-invalid audit](../grace-invalid/audit.md). Historical G2-E results below
+are bound to their stated snapshots and do not test release with invalid Grace.
+
 G2-E.2 и G2-E.3 завершены. G2 готов к отдельной полной native-приёмке G3;
 публичные MFA/Grace policies остаются скрытыми. Push не выполнялся.
 База: `0a60bf52a97d119e7d9d05a934c62bbe68dafe67`.

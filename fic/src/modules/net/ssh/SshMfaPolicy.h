@@ -1,6 +1,7 @@
 #pragma once
 
 #include <fic/core/fs/AtomicFileWriter.h>
+#include <optional>
 #include "modules/net/ssh/SshRollback.h"
 #include "service/ssh/SshVerifiedActivationAdapter.h"
 #include "rollback/MutationJournal.h"
@@ -10,8 +11,9 @@ namespace fic::ssh {
 // Internal backend identity remains in MutationJournal; there is no NET MFA policy.
 struct MfaConfiguration {
     bool enabled = false;
-    // Validated internal companion value; mfa_required is the sole enable gate.
-    std::int64_t unlockGraceMinutes = 0;
+    // Missing setting defaults to 0; nullopt is an invalid configured value.
+    // Only operations applying Grace require it. mfa_required is the sole enable gate.
+    std::optional<std::int64_t> unlockGraceMinutes = 0;
     std::string identityPath, netPath;
     AtomicTargetState identity, net;
     std::map<std::string, std::string> ordinary;

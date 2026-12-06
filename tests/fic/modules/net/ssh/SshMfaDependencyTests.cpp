@@ -184,10 +184,8 @@ void testInternalGraceConfiguration() {
         }
     }
     for (const auto& token : {"","-2","61","01","-01","+1","1.0","foo","-0","1 2"}) {
-        bool refused=false;
-        try { (void)desired(std::string("mfa_unlock_grace_period.value=")+token+"\n",false); }
-        catch(const std::exception&) {refused=true;}
-        require(refused,std::string("invalid internal value accepted: ")+token);
+        require(!desired(std::string("mfa_unlock_grace_period.value=")+token+"\n",false).unlockGraceMinutes,
+                std::string("invalid internal value defaulted or accepted: ")+token);
     }
     // Call the new production coordinator path, not only its parser/store.
     // An unloaded journal deliberately cannot authorize any backend effects.
@@ -209,6 +207,55 @@ void testInternalGraceConfiguration() {
             "companion apply enabled MFA without existing owners");
     require(!std::filesystem::exists(journalPath) && !std::filesystem::exists(stateFile),
             "companion validation/off/no-owner path created journal or applied state");
+    // Full ENABLE must reject before even trying SSH/PAM with an unusable
+    // journal and no executables. It must not publish the captured invalid value.
+    desired("mfa_unlock_grace_period.value=61\n",true);
+    fic::platform::PlatformExecutableResolverOptions resolverOptions;
+    resolverOptions.enforceTrustedOwnership=false;
+    fic::platform::PlatformExecutableResolver resolver(fic::platform::PlatformExecutables{},resolverOptions);
+    const auto invalid=fic::identity::pam::applyMfa(profile,resolver,journal);
+    require(!invalid.ok && !invalid.applied && invalid.detail.find("invalid internal mfa_unlock_grace_period")!=std::string::npos,
+            "full ENABLE did not reject invalid Grace before backend work: "+invalid.detail);
+    const auto captured=fic::ssh::captureMfaConfiguration();
+    require(!std::filesystem::exists(journalPath) && !std::filesystem::exists(stateFile),
+            "invalid full ENABLE created journal/applied state");
+    // Existing independent guards still fail; invalid Grace must not mask them.
+    const auto disable=fic::identity::pam::disableMfa(profile,resolver,journal);
+    require(!disable.ok && disable.detail.find("invalid internal mfa_unlock_grace_period")==std::string::npos,
+            "DISABLE bypassed journal guard or still validated Grace");
+    require(::chmod(captured.identityPath.c_str(),0666)==0,"untrusted fixture mode");
+    bool authorityRefused=false;
+    try {(void)fic::ssh::captureMfaConfiguration();} catch(const std::exception&) {authorityRefused=true;}
+    require(authorityRefused,"invalid Grace bypassed configuration authority");
+    require(::chmod(captured.identityPath.c_str(),0640)==0,"restore authority mode");
+    put("IDENTITY_ACCESS.conf","mfa_required.status=BAD\nmfa_unlock_grace_period.value=61\n");
+    bool statusRefused=false;
+    try {(void)fic::ssh::captureMfaConfiguration();} catch(const std::exception&) {statusRefused=true;}
+    require(statusRefused,"invalid Grace bypassed MFA status validation");
+    put("NET.conf","ssh_use_pam.status=ENABLE\nssh_use_pam.value=no\n");
+    put("IDENTITY_ACCESS.conf","mfa_required.status=ENABLE\nmfa_unlock_grace_period.value=61\n");
+    bool sshConflictRefused=false;
+    try {(void)fic::ssh::captureMfaConfiguration();} catch(const std::exception&) {sshConflictRefused=true;}
+    require(sshConflictRefused,"invalid Grace bypassed conflicting SSH policy validation");
+    put("NET.conf","_schema_version=1\n");
+    std::string error;
+    require(journal.initializeOrLoad(error),error);
+    auto off=desired("mfa_unlock_grace_period.value=61\n",false);
+    require(!fic::ssh::requiredMfaForOperation(journal,off.netPath,off.net),
+            "ordinary SSH operation acquired MFA dependency from invalid Grace");
+    std::optional<AtomicTargetState> releaseGeneration;
+    fic::ssh::proveSshMfaUninstallReleased(journal,releaseGeneration);
+    require(releaseGeneration.has_value(),"uninstall release proof did not pin NET authority");
+    auto activeDesired=desired("mfa_unlock_grace_period.value=61\n",true);
+    bool ownerRefused=false;
+    try {(void)fic::ssh::requiredMfaForOperation(journal,activeDesired.netPath,activeDesired.net);}
+    catch(const std::exception& e) {ownerRefused=std::string(e.what()).find("RecoveryRequired")!=std::string::npos;}
+    if(fic::platform::makeBuildPlatformProfile().id=="debian-13")
+        require(ownerRefused,"ordinary SSH operation bypassed existing MFA ownership conflict");
+    // Configuration CAS covers invalid desired bytes just as valid bytes.
+    put("IDENTITY_ACCESS.conf",activeDesired.identity.content+"# concurrent edit\n");
+    require(!fic::ssh::mfaConfigurationMatches(activeDesired,error),"invalid Grace bypassed configuration CAS");
+
     // Match existing configuration-reader semantics, not an alternate parser:
     // whole lines containing # are ignored, first duplicate is authoritative.
     require(desired("mfa_unlock_grace_period.value=-1 # ignored\n",true).unlockGraceMinutes==0,
