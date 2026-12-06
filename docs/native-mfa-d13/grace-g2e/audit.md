@@ -48,3 +48,24 @@ credential-scanned whitelist export. No screenshots, passwords or seeds exported
 
 Full G2 is not closed. Final E3 wiring, native uninstall proof, final broad
 validation and VM cleanup remain. G3 full native acceptance is separate.
+
+## Active uninstall follow-up: daemon locale defect
+
+The failed final-v3 attempt is NOT acceptance. VM journal confirms normal remove
+returned100 at prepare-uninstall preflight: package profile fic-mfa-before differed
+from expected. Recovery timer fired at14:58:27; later manual invocation also ran.
+The failure retained INSTALLED (preflight refused before UNINSTALLING). No ordinary
+rollback/uninstall success is claimed. Original scanned evidence, including failure:
+[e2-cycle1-public.tar.gz](evidence/e2-cycle1-public.tar.gz), SHA256
+4ee7a6bdba66f0140550da201fd96c17b0580b23326ee5e8a27c46bc83f4e7ac.
+
+The actual daemon sets global ru_RU.UTF-8; a native frontend had used default C.
+profileText serialized integer Priority through the global locale, inserting
+thousands grouping. An isolated custom numpunct regression fails before the fix
+and passes after classic locale is pinned on that one serialization stream.
+No profile comparison/ownership guard is relaxed; canonical package bytes remain
+unchanged. Activation state already uses std::to_string, and envelope witness ids
+are strings. The VM-only frontend now matches daemon locale to cover this gap.
+Need supported-package upgrade of the recovered failed fixture, ordinary cleanup,
+then a fresh acceptance cycle without manual repair. Final native acceptance
+and VM restoration remain outstanding.

@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <iostream>
+#include <locale>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -709,6 +710,21 @@ void testFaillock() {
 int main() {
     try {
         testProfiles();
+        // Canonical security resources must not depend on the daemon's global
+        // ru_RU locale. Custom grouping also works on minimal test images.
+        struct Grouping final : std::numpunct<char> {
+            char do_thousands_sep() const override { return ','; }
+            std::string do_grouping() const override { return "\3"; }
+        };
+        struct LocaleRestore {
+            std::locale previous = std::locale();
+            ~LocaleRestore() { std::locale::global(previous); }
+        };
+        {
+            LocaleRestore restore;
+            std::locale::global(std::locale(std::locale::classic(), new Grouping));
+            testProfiles();
+        }
         testUnlockBridge();
         testCatalog();
         testPublication();

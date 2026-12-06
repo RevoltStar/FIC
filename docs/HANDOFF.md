@@ -107,3 +107,29 @@
   after lostaccess; previously absent. Do not silently erase marker to count PASS.
 * /home disk~1.9GBfree; build artifacts in/tmp. Task stopped containers/images may
   be removed selectively; never prune unrelated userimages.
+
+## Latest unblock / locale finding (supersedes old access blocker above)
+
+* SSH recovered, active mux /tmp/fic-g2-control works. User reports working SSH;
+  verified password TTY connection. Emergency marker EXISTS, recovery timer inactive.
+* Root active-remove log: apt remove returned100 at prepare-uninstall preflight,
+  System package profile differs; lifecycle remains INSTALLED. No active uninstall
+  PASS. Timer fired14:58:27 and manual emergency invoked15:02; preserve marker.
+* Reproduced actual cause: daemon global ru_RU.UTF-8 groups profile Priority numbers.
+  PamSystemMfaTopology::profileText now imbues classic locale. New custom numpunct
+  test FAIL before /PASS after. Need separate focused E2 follow-up local commit.
+* Original cycle1 native13 public JSON exported after on-VM credential scan:
+  evidence/e2-cycle1-public.tar.gz (failure included). Never re-label it PASS.
+* E3 implemented/uncommitted; capture/validation/coordinator/options/applied publisher;
+  defaults/internalhidden tests,68 realPAM outcomes PASS (59 existing+9publisher).
+  Actual D13 full build PASS,255rootPASS/4SKIP/journalDACfail; nobody complement PASS.
+  Four actual cross-platform5tests PASS. Last diagnostic change also built and
+  repeated (cross final logs need check). E3 v4/v5 DEBs built but obsolete afterlocale
+  fix; build v6/v7 with final source, not native tested yet. VM-only driver must be
+  rebuilt after locale mimic change. Native grace_configuration.py phases ready,
+  NOT executed. Need add/commit docs scripts explicitly (*.py globally ignored).
+* Current VM recovered /etc/PAM/profiles to original baseline but retained FIC main
+  journal/owners and package payload. Need install fixed daemon via supported new
+  package (conffile recovery may be necessary ONLY for this failed fixture), normal
+  cleanup, archive old emergency marker with explicit failed-cycle provenance, then
+  fresh acceptance. Do not silently erase marker or count emergency as acceptance.

@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cctype>
 #include <map>
+#include <locale>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -89,6 +90,7 @@ std::size_t findBlock(const std::vector<PamStackEntry>& entries,
 std::string profileText(const char* name, int priority, const char* type,
                         const std::vector<std::string>& lines) {
     std::ostringstream out;
+    out.imbue(std::locale::classic()); // Canonical package bytes, independent of daemon locale.
     out << "Name: " << name << "\nDefault: no\nPriority: " << priority
         << "\nAuth-Type: " << type << "\nAuth:\n";
     for (const auto& line : lines) out << "    " << line << "\n";
