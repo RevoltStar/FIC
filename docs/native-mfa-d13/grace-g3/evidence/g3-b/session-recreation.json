@@ -1,0 +1,27 @@
+{
+  "status": "PASS",
+  "derived_from": [
+    "g3-a/kde-wayland-core.json",
+    "g3-a/kde-wayland-negatives.json"
+  ],
+  "first": {
+    "schema": "1",
+    "boot": "7ca086b6-8332-423e-826d-81083a547711",
+    "uid": "1002",
+    "sid": "57",
+    "incarnation": "15272288651",
+    "generation": "15242728069361",
+    "full": "15272277594695"
+  },
+  "first_logout_removes_trust": true,
+  "second": {
+    "schema": "1",
+    "boot": "7ca086b6-8332-423e-826d-81083a547711",
+    "uid": "1002",
+    "sid": "74",
+    "incarnation": "15810277792",
+    "generation": "15242728069361",
+    "full": "15810268208609"
+  },
+  "both_native_initial_full_with_receipt": true
+}

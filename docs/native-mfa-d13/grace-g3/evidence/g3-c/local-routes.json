@@ -1,0 +1,42 @@
+{
+  "sudo-wrong-otp": {
+    "status": "PASS",
+    "exit_code": 1,
+    "prompts": [
+      "password",
+      "otp"
+    ],
+    "trust_unchanged": true,
+    "graphical_trust_present": true
+  },
+  "su-wrong-otp": {
+    "status": "PASS",
+    "exit_code": 1,
+    "prompts": [
+      "password",
+      "otp"
+    ],
+    "trust_unchanged": true,
+    "graphical_trust_present": true
+  },
+  "sudo-full": {
+    "status": "PASS",
+    "exit_code": 0,
+    "prompts": [
+      "password",
+      "otp"
+    ],
+    "trust_unchanged": true,
+    "graphical_trust_present": true
+  },
+  "su-full": {
+    "status": "PASS",
+    "exit_code": 0,
+    "prompts": [
+      "password",
+      "otp"
+    ],
+    "trust_unchanged": true,
+    "graphical_trust_present": true
+  }
+}

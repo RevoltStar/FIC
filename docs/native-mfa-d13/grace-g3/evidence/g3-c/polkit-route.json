@@ -1,0 +1,12 @@
+{
+  "polkit-full": {
+    "status": "PASS",
+    "exit_code": 0,
+    "prompts": [
+      "password",
+      "otp"
+    ],
+    "trust_unchanged": true,
+    "graphical_trust_present": true
+  }
+}

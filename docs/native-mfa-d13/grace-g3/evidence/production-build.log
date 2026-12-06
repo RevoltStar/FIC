@@ -1,0 +1,425 @@
+Build resources: jobs=4, detected=16 CPU/7530 MiB available, memory budget=5482 MiB.
+CMake Deprecation Warning at CMakeLists.txt:1 (cmake_minimum_required):
+  Compatibility with CMake < 3.10 will be removed from a future version of
+  CMake.
+
+  Update the VERSION argument <min> value.  Or, use the <min>...<max> syntax
+  to tell CMake that the project requires at least <min> but has been updated
+  to work with policies introduced by <max> or earlier.
+
+
+CMake Deprecation Warning at /src/fic-common/fic-core/CMakeLists.txt:1 (cmake_minimum_required):
+  Compatibility with CMake < 3.10 will be removed from a future version of
+  CMake.
+
+  Update the VERSION argument <min> value.  Or, use the <min>...<max> syntax
+  to tell CMake that the project requires at least <min> but has been updated
+  to work with policies introduced by <max> or earlier.
+
+
+CMake Deprecation Warning at /src/fic-common/fic-version/CMakeLists.txt:1 (cmake_minimum_required):
+  Compatibility with CMake < 3.10 will be removed from a future version of
+  CMake.
+
+  Update the VERSION argument <min> value.  Or, use the <min>...<max> syntax
+  to tell CMake that the project requires at least <min> but has been updated
+  to work with policies introduced by <max> or earlier.
+
+
+CMake Deprecation Warning at /src/fic-common/fic-device-db/CMakeLists.txt:1 (cmake_minimum_required):
+  Compatibility with CMake < 3.10 will be removed from a future version of
+  CMake.
+
+  Update the VERSION argument <min> value.  Or, use the <min>...<max> syntax
+  to tell CMake that the project requires at least <min> but has been updated
+  to work with policies introduced by <max> or earlier.
+
+
+CMake Deprecation Warning at /src/fic-common/fic-ipc/CMakeLists.txt:1 (cmake_minimum_required):
+  Compatibility with CMake < 3.10 will be removed from a future version of
+  CMake.
+
+  Update the VERSION argument <min> value.  Or, use the <min>...<max> syntax
+  to tell CMake that the project requires at least <min> but has been updated
+  to work with policies introduced by <max> or earlier.
+
+
+-- Configuring done (0.0s)
+-- Generating done (0.0s)
+-- Build files have been written to: /build-packages/fic-dick
+[  3%] Building CXX object fic-ipc/CMakeFiles/fic-ipc.dir/src/FicIpcTransport.cpp.o
+[  3%] Building CXX object fic-ipc/CMakeFiles/fic-ipc.dir/src/FicIpcClient.cpp.o
+[  5%] Building CXX object fic-ipc/CMakeFiles/fic-ipc.dir/src/FicReadinessStatus.cpp.o
+[  6%] Building CXX object fic-core/CMakeFiles/fic-core.dir/src/config/ConfigSchemaManager.cpp.o
+[  8%] Linking CXX static library libfic-core.a
+[ 51%] Built target fic-core
+[ 53%] Building CXX object fic-device-db/CMakeFiles/fic-device-db.dir/src/DB.cpp.o
+[ 55%] Linking CXX static library libfic-ipc.a
+[ 56%] Built target fic-ipc
+[ 58%] Linking CXX static library libfic-device-db.a
+[ 58%] Built target fic-device-db
+[ 61%] Building CXX object CMakeFiles/fic-dick.dir/src/device/DeviceTreeSnapshot.cpp.o
+[ 61%] Building CXX object CMakeFiles/fic-dick.dir/src/daemon/DeviceIncidentSender.cpp.o
+[ 65%] Building CXX object CMakeFiles/fic-dick.dir/src/daemon/DeviceControlDaemon.cpp.o
+[ 65%] Building CXX object CMakeFiles/fic-dick.dir/src/main.cpp.o
+[ 66%] Linking CXX executable fic-dick
+[100%] Built target fic-dick
+CMake Deprecation Warning at CMakeLists.txt:1 (cmake_minimum_required):
+  Compatibility with CMake < 3.10 will be removed from a future version of
+  CMake.
+
+  Update the VERSION argument <min> value.  Or, use the <min>...<max> syntax
+  to tell CMake that the project requires at least <min> but has been updated
+  to work with policies introduced by <max> or earlier.
+
+
+-- FIC target platform: debian-13
+CMake Deprecation Warning at /src/fic-common/fic-ipc/CMakeLists.txt:1 (cmake_minimum_required):
+  Compatibility with CMake < 3.10 will be removed from a future version of
+  CMake.
+
+  Update the VERSION argument <min> value.  Or, use the <min>...<max> syntax
+  to tell CMake that the project requires at least <min> but has been updated
+  to work with policies introduced by <max> or earlier.
+
+
+CMake Deprecation Warning at /src/fic-common/fic-version/CMakeLists.txt:1 (cmake_minimum_required):
+  Compatibility with CMake < 3.10 will be removed from a future version of
+  CMake.
+
+  Update the VERSION argument <min> value.  Or, use the <min>...<max> syntax
+  to tell CMake that the project requires at least <min> but has been updated
+  to work with policies introduced by <max> or earlier.
+
+
+CMake Deprecation Warning at /src/fic-common/fic-core/CMakeLists.txt:1 (cmake_minimum_required):
+  Compatibility with CMake < 3.10 will be removed from a future version of
+  CMake.
+
+  Update the VERSION argument <min> value.  Or, use the <min>...<max> syntax
+  to tell CMake that the project requires at least <min> but has been updated
+  to work with policies introduced by <max> or earlier.
+
+
+CMake Deprecation Warning at /src/fic-common/fic-policy/CMakeLists.txt:1 (cmake_minimum_required):
+  Compatibility with CMake < 3.10 will be removed from a future version of
+  CMake.
+
+  Update the VERSION argument <min> value.  Or, use the <min>...<max> syntax
+  to tell CMake that the project requires at least <min> but has been updated
+  to work with policies introduced by <max> or earlier.
+
+
+-- Configuring done (0.1s)
+-- Generating done (0.1s)
+-- Build files have been written to: /build-packages/fic
+[  1%] Built target pam_fic_ssh_stage
+[  2%] Built target fic-platform
+[  2%] Building CXX object fic-ipc/CMakeFiles/fic-ipc.dir/src/FicIpcClient.cpp.o
+[  2%] Building CXX object fic-ipc/CMakeFiles/fic-ipc.dir/src/FicReadinessStatus.cpp.o
+[  2%] Building CXX object fic-ipc/CMakeFiles/fic-ipc.dir/src/FicIpcTransport.cpp.o
+[  2%] Building CXX object fic-core/CMakeFiles/fic-core.dir/src/config/ConfigSchemaManager.cpp.o
+[  2%] Linking CXX static library libfic-core.a
+[  8%] Built target fic-core
+[ 10%] Built target fic-policy
+[ 11%] Linking CXX shared module pam_fic_unlock_totp.so
+[ 12%] Built target pam_fic_unlock_totp
+[ 12%] Linking CXX shared module pam_fic_mfa_session.so
+[ 14%] Built target pam_fic_mfa_session
+[ 14%] Linking CXX executable fic-unlock-totp
+[ 16%] Built target fic-unlock-totp
+[ 16%] Linking CXX shared module pam_fic_unlock_stage.so
+[ 16%] Built target pam_fic_unlock_stage
+[ 16%] Linking CXX static library libfic-ipc.a
+[ 17%] Built target fic-ipc
+[ 17%] Building CXX object CMakeFiles/pam_fic_access.dir/src/incident/IncidentAccessClient.cpp.o
+[ 18%] Building CXX object CMakeFiles/fic-package-infrastructure.dir/package/PackageInfrastructureMain.cpp.o
+[ 19%] Building CXX object CMakeFiles/fic.dir/src/daemon/DeviceStartupReadiness.cpp.o
+[ 19%] Building CXX object CMakeFiles/fic.dir/src/daemon/CalcHashCommand.cpp.o
+[ 19%] Linking CXX shared module pam_fic_access.so
+[ 21%] Built target pam_fic_access
+[ 21%] Building CXX object CMakeFiles/fic.dir/src/daemon/LogRecordsReader.cpp.o
+[ 21%] Building CXX object CMakeFiles/fic.dir/src/daemon/PolicyDisableFlow.cpp.o
+[ 21%] Building CXX object CMakeFiles/fic.dir/src/daemon/main_function.cpp.o
+[ 21%] Linking CXX executable fic-package-infrastructure
+[ 24%] Built target fic-package-infrastructure
+[ 25%] Building CXX object CMakeFiles/fic.dir/src/incident/IncidentAccessClient.cpp.o
+[ 25%] Building CXX object CMakeFiles/fic.dir/src/incident/UdevAccessReadiness.cpp.o
+[ 25%] Building CXX object CMakeFiles/fic.dir/src/main.cpp.o
+[ 26%] Building CXX object CMakeFiles/fic.dir/src/modules/dc/DC.cpp.o
+[ 26%] Building CXX object CMakeFiles/fic.dir/src/session/SessionAgentClient.cpp.o
+[ 27%] Linking CXX executable fic
+[100%] Built target fic
+CMake Deprecation Warning at CMakeLists.txt:1 (cmake_minimum_required):
+  Compatibility with CMake < 3.10 will be removed from a future version of
+  CMake.
+
+  Update the VERSION argument <min> value.  Or, use the <min>...<max> syntax
+  to tell CMake that the project requires at least <min> but has been updated
+  to work with policies introduced by <max> or earlier.
+
+
+CMake Deprecation Warning at /src/fic-common/fic-ipc/CMakeLists.txt:1 (cmake_minimum_required):
+  Compatibility with CMake < 3.10 will be removed from a future version of
+  CMake.
+
+  Update the VERSION argument <min> value.  Or, use the <min>...<max> syntax
+  to tell CMake that the project requires at least <min> but has been updated
+  to work with policies introduced by <max> or earlier.
+
+
+CMake Deprecation Warning at /src/fic-common/fic-version/CMakeLists.txt:1 (cmake_minimum_required):
+  Compatibility with CMake < 3.10 will be removed from a future version of
+  CMake.
+
+  Update the VERSION argument <min> value.  Or, use the <min>...<max> syntax
+  to tell CMake that the project requires at least <min> but has been updated
+  to work with policies introduced by <max> or earlier.
+
+
+-- Configuring done (0.0s)
+-- Generating done (0.0s)
+-- Build files have been written to: /build-packages/fic-session-agent
+[ 18%] Built target fic-xfconf-inspect
+[ 36%] Building CXX object fic-ipc/CMakeFiles/fic-ipc.dir/src/FicIpcTransport.cpp.o
+[ 36%] Building CXX object fic-ipc/CMakeFiles/fic-ipc.dir/src/FicIpcClient.cpp.o
+[ 45%] Building CXX object fic-ipc/CMakeFiles/fic-ipc.dir/src/FicReadinessStatus.cpp.o
+[ 54%] Linking CXX static library libfic-ipc.a
+[ 63%] Built target fic-ipc
+[ 72%] Building CXX object CMakeFiles/fic-session-agent.dir/src/main.cpp.o
+[ 81%] Linking CXX executable fic-session-agent
+[100%] Built target fic-session-agent
+CMake Deprecation Warning at CMakeLists.txt:1 (cmake_minimum_required):
+  Compatibility with CMake < 3.10 will be removed from a future version of
+  CMake.
+
+  Update the VERSION argument <min> value.  Or, use the <min>...<max> syntax
+  to tell CMake that the project requires at least <min> but has been updated
+  to work with policies introduced by <max> or earlier.
+
+
+CMake Deprecation Warning at /src/fic-common/fic-ipc/CMakeLists.txt:1 (cmake_minimum_required):
+  Compatibility with CMake < 3.10 will be removed from a future version of
+  CMake.
+
+  Update the VERSION argument <min> value.  Or, use the <min>...<max> syntax
+  to tell CMake that the project requires at least <min> but has been updated
+  to work with policies introduced by <max> or earlier.
+
+
+CMake Deprecation Warning at /src/fic-common/fic-version/CMakeLists.txt:1 (cmake_minimum_required):
+  Compatibility with CMake < 3.10 will be removed from a future version of
+  CMake.
+
+  Update the VERSION argument <min> value.  Or, use the <min>...<max> syntax
+  to tell CMake that the project requires at least <min> but has been updated
+  to work with policies introduced by <max> or earlier.
+
+
+-- Configuring done (0.0s)
+-- Generating done (0.0s)
+-- Build files have been written to: /build-packages/fic-cli
+[ 22%] Building CXX object fic-ipc/CMakeFiles/fic-ipc.dir/src/FicIpcClient.cpp.o
+[ 22%] Building CXX object fic-ipc/CMakeFiles/fic-ipc.dir/src/FicReadinessStatus.cpp.o
+[ 33%] Building CXX object fic-ipc/CMakeFiles/fic-ipc.dir/src/FicIpcTransport.cpp.o
+[ 44%] Linking CXX static library libfic-ipc.a
+[ 55%] Built target fic-ipc
+[ 66%] Building CXX object CMakeFiles/fic-cli.dir/src/main.cpp.o
+[ 77%] Linking CXX executable fic-cli
+[100%] Built target fic-cli
+CMake Deprecation Warning at CMakeLists.txt:1 (cmake_minimum_required):
+  Compatibility with CMake < 3.10 will be removed from a future version of
+  CMake.
+
+  Update the VERSION argument <min> value.  Or, use the <min>...<max> syntax
+  to tell CMake that the project requires at least <min> but has been updated
+  to work with policies introduced by <max> or earlier.
+
+
+CMake Deprecation Warning at /src/fic-common/fic-ipc/CMakeLists.txt:1 (cmake_minimum_required):
+  Compatibility with CMake < 3.10 will be removed from a future version of
+  CMake.
+
+  Update the VERSION argument <min> value.  Or, use the <min>...<max> syntax
+  to tell CMake that the project requires at least <min> but has been updated
+  to work with policies introduced by <max> or earlier.
+
+
+CMake Deprecation Warning at /src/fic-common/fic-version/CMakeLists.txt:1 (cmake_minimum_required):
+  Compatibility with CMake < 3.10 will be removed from a future version of
+  CMake.
+
+  Update the VERSION argument <min> value.  Or, use the <min>...<max> syntax
+  to tell CMake that the project requires at least <min> but has been updated
+  to work with policies introduced by <max> or earlier.
+
+
+-- Configuring done (0.1s)
+-- Generating done (0.0s)
+-- Build files have been written to: /build-packages/fic-gui
+[  2%] Building CXX object fic-ipc/CMakeFiles/fic-ipc.dir/src/FicIpcClient.cpp.o
+[  5%] Building CXX object fic-ipc/CMakeFiles/fic-ipc.dir/src/FicReadinessStatus.cpp.o
+[  8%] Building CXX object fic-ipc/CMakeFiles/fic-ipc.dir/src/FicIpcTransport.cpp.o
+[ 11%] Linking CXX static library libfic-ipc.a
+[ 13%] Built target fic-ipc
+[ 13%] Built target fic-gui_autogen_timestamp_deps
+[ 16%] Automatic MOC and UIC for target fic-gui
+[ 16%] Built target fic-gui_autogen
+[ 19%] Building CXX object CMakeFiles/fic-gui.dir/fic-gui_autogen/mocs_compilation.cpp.o
+[ 25%] Building CXX object CMakeFiles/fic-gui.dir/src/app/MainWindow.cpp.o
+[ 25%] Building CXX object CMakeFiles/fic-gui.dir/src/app/main.cpp.o
+[ 27%] Building CXX object CMakeFiles/fic-gui.dir/src/features/devices/services/DeviceService.cpp.o
+[ 30%] Building CXX object CMakeFiles/fic-gui.dir/src/features/devices/widgets/DeviceAttributeList.cpp.o
+[ 33%] Building CXX object CMakeFiles/fic-gui.dir/src/features/devices/widgets/DeviceEventList.cpp.o
+[ 36%] Building CXX object CMakeFiles/fic-gui.dir/src/features/devices/widgets/DeviceTree.cpp.o
+[ 38%] Building CXX object CMakeFiles/fic-gui.dir/src/features/incidents/models/IncidentAuditModel.cpp.o
+[ 41%] Building CXX object CMakeFiles/fic-gui.dir/src/features/incidents/pages/IncidentPage.cpp.o
+[ 44%] Building CXX object CMakeFiles/fic-gui.dir/src/features/incidents/services/IncidentHistoryService.cpp.o
+[ 47%] Building CXX object CMakeFiles/fic-gui.dir/src/features/incidents/services/IncidentService.cpp.o
+[ 50%] Building CXX object CMakeFiles/fic-gui.dir/src/features/logs/services/LogService.cpp.o
+[ 52%] Building CXX object CMakeFiles/fic-gui.dir/src/features/policies/services/PolicyService.cpp.o
+[ 55%] Building CXX object CMakeFiles/fic-gui.dir/src/features/policies/widgets/PolicyEditorWidget.cpp.o
+[ 58%] Building CXX object CMakeFiles/fic-gui.dir/src/shared/i18n/QLocalizationManager.cpp.o
+[ 61%] Linking CXX executable fic-gui
+[100%] Built target fic-gui
+CMake Deprecation Warning at CMakeLists.txt:1 (cmake_minimum_required):
+  Compatibility with CMake < 3.10 will be removed from a future version of
+  CMake.
+
+  Update the VERSION argument <min> value.  Or, use the <min>...<max> syntax
+  to tell CMake that the project requires at least <min> but has been updated
+  to work with policies introduced by <max> or earlier.
+
+
+CMake Deprecation Warning at /src/fic-common/fic-ipc/CMakeLists.txt:1 (cmake_minimum_required):
+  Compatibility with CMake < 3.10 will be removed from a future version of
+  CMake.
+
+  Update the VERSION argument <min> value.  Or, use the <min>...<max> syntax
+  to tell CMake that the project requires at least <min> but has been updated
+  to work with policies introduced by <max> or earlier.
+
+
+CMake Deprecation Warning at /src/fic-common/fic-version/CMakeLists.txt:1 (cmake_minimum_required):
+  Compatibility with CMake < 3.10 will be removed from a future version of
+  CMake.
+
+  Update the VERSION argument <min> value.  Or, use the <min>...<max> syntax
+  to tell CMake that the project requires at least <min> but has been updated
+  to work with policies introduced by <max> or earlier.
+
+
+CMake Deprecation Warning at /src/fic-common/fic-core/CMakeLists.txt:1 (cmake_minimum_required):
+  Compatibility with CMake < 3.10 will be removed from a future version of
+  CMake.
+
+  Update the VERSION argument <min> value.  Or, use the <min>...<max> syntax
+  to tell CMake that the project requires at least <min> but has been updated
+  to work with policies introduced by <max> or earlier.
+
+
+Detected locale "C" with character encoding "ANSI_X3.4-1968", which is not UTF-8.
+Qt depends on a UTF-8 locale, and has switched to "C.UTF-8" instead.
+If this causes problems, reconfigure your locale. See the locale(1) manual
+for more information.
+-- Configuring done (0.1s)
+-- Generating done (0.0s)
+-- Build files have been written to: /build-packages/fic-prelogin
+[  3%] Building CXX object fic-ipc/CMakeFiles/fic-ipc.dir/src/FicIpcClient.cpp.o
+[  3%] Building CXX object fic-ipc/CMakeFiles/fic-ipc.dir/src/FicReadinessStatus.cpp.o
+[ 19%] Built target fic-prelogin-view
+[ 21%] Building CXX object fic-core/CMakeFiles/fic-core.dir/src/config/ConfigSchemaManager.cpp.o
+[ 25%] Built target fic-prelogin-frontend
+[ 26%] Building CXX object fic-ipc/CMakeFiles/fic-ipc.dir/src/FicIpcTransport.cpp.o
+[ 28%] Linking CXX static library libfic-core.a
+[ 78%] Built target fic-core
+[ 80%] Linking CXX static library libfic-ipc.a
+[ 82%] Built target fic-ipc
+[ 86%] Building CXX object CMakeFiles/fic-prelogin-core.dir/src/PreLoginController.cpp.o
+[ 86%] Building CXX object CMakeFiles/fic-prelogin-core.dir/src/FrontendProcess.cpp.o
+[ 90%] Building CXX object CMakeFiles/fic-prelogin-core.dir/src/PreLoginStatusProvider.cpp.o
+[ 90%] Building CXX object CMakeFiles/fic-prelogin-core.dir/src/PreLoginSystemdIntegration.cpp.o
+[ 92%] Linking CXX static library libfic-prelogin-core.a
+[ 92%] Built target fic-prelogin-core
+[ 94%] Linking CXX executable fic-prelogin-integration
+[ 96%] Building CXX object CMakeFiles/fic-prelogin.dir/src/main.cpp.o
+[ 98%] Built target fic-prelogin-integration
+[100%] Linking CXX executable fic-prelogin
+[100%] Built target fic-prelogin
+-- Install configuration: "Release"
+-- Installing: /tmp/fic-deb-moLPEC/fic-dick_0.0.0~g3.1_amd64/opt/fic/bin/fic-dick
+-- Installing: /tmp/fic-deb-moLPEC/fic-dick_0.0.0~g3.1_amd64/lib/systemd/system/fic-device.service
+-- Installing: /tmp/fic-deb-moLPEC/fic-dick_0.0.0~g3.1_amd64/lib/systemd/system/fic_get_device_info.service
+-- Installing: /tmp/fic-deb-moLPEC/fic-dick_0.0.0~g3.1_amd64/etc/udev/rules.d/99-fic-devices.rules
+dpkg-deb: building package 'fic-dick' in '/packages/fic-dick_0.0.0~g3.1_debian13_amd64.deb'.
+-- Install configuration: "Release"
+-- Installing: /tmp/fic-deb-moLPEC/fic_0.0.0~g3.1_amd64/opt/fic/bin/fic
+-- Installing: /tmp/fic-deb-moLPEC/fic_0.0.0~g3.1_amd64/lib/x86_64-linux-gnu/security/pam_fic_access.so
+-- Installing: /tmp/fic-deb-moLPEC/fic_0.0.0~g3.1_amd64/lib/x86_64-linux-gnu/security/pam_fic_ssh_stage.so
+-- Installing: /tmp/fic-deb-moLPEC/fic_0.0.0~g3.1_amd64/lib/x86_64-linux-gnu/security/pam_fic_unlock_totp.so
+-- Installing: /tmp/fic-deb-moLPEC/fic_0.0.0~g3.1_amd64/lib/x86_64-linux-gnu/security/pam_fic_mfa_session.so
+-- Installing: /tmp/fic-deb-moLPEC/fic_0.0.0~g3.1_amd64/lib/x86_64-linux-gnu/security/pam_fic_unlock_stage.so
+-- Installing: /tmp/fic-deb-moLPEC/fic_0.0.0~g3.1_amd64/usr/libexec/fic/fic-unlock-totp
+-- Installing: /tmp/fic-deb-moLPEC/fic_0.0.0~g3.1_amd64/opt/fic/share/unlock-pam/fic-unlock-totp
+-- Installing: /tmp/fic-deb-moLPEC/fic_0.0.0~g3.1_amd64/opt/fic/db/unlock-pam
+-- Installing: /tmp/fic-deb-moLPEC/fic_0.0.0~g3.1_amd64/opt/fic/db/unlock-pam-password
+-- Installing: /tmp/fic-deb-moLPEC/fic_0.0.0~g3.1_amd64/opt/fic/bin/fic-notify-dispatcher
+-- Installing: /tmp/fic-deb-moLPEC/fic_0.0.0~g3.1_amd64/opt/fic/bin/fic-udevadm-trigger
+-- Installing: /tmp/fic-deb-moLPEC/fic_0.0.0~g3.1_amd64/opt/fic/share/default-config
+-- Installing: /tmp/fic-deb-moLPEC/fic_0.0.0~g3.1_amd64/opt/fic/share/default-config/GLOBAL.conf
+-- Installing: /tmp/fic-deb-moLPEC/fic_0.0.0~g3.1_amd64/opt/fic/share/default-config/NET.conf
+-- Installing: /tmp/fic-deb-moLPEC/fic_0.0.0~g3.1_amd64/opt/fic/share/default-config/SYSCTL.conf
+-- Installing: /tmp/fic-deb-moLPEC/fic_0.0.0~g3.1_amd64/opt/fic/share/default-config/DC.conf
+-- Installing: /tmp/fic-deb-moLPEC/fic_0.0.0~g3.1_amd64/opt/fic/share/default-config/AUDIT.conf
+-- Installing: /tmp/fic-deb-moLPEC/fic_0.0.0~g3.1_amd64/opt/fic/share/default-config/OSS.conf
+-- Installing: /tmp/fic-deb-moLPEC/fic_0.0.0~g3.1_amd64/opt/fic/share/default-config/FIREWALL.conf
+-- Installing: /tmp/fic-deb-moLPEC/fic_0.0.0~g3.1_amd64/opt/fic/share/default-config/IDENTITY_ACCESS.conf
+-- Installing: /tmp/fic-deb-moLPEC/fic_0.0.0~g3.1_amd64/opt/fic/share/default-config/DAC.conf
+-- Installing: /tmp/fic-deb-moLPEC/fic_0.0.0~g3.1_amd64/opt/fic/lang
+-- Installing: /tmp/fic-deb-moLPEC/fic_0.0.0~g3.1_amd64/opt/fic/lang/en.lang
+-- Installing: /tmp/fic-deb-moLPEC/fic_0.0.0~g3.1_amd64/opt/fic/lang/ru.lang
+-- Installing: /tmp/fic-deb-moLPEC/fic_0.0.0~g3.1_amd64/lib/systemd/system/fic.service
+-- Installing: /tmp/fic-deb-moLPEC/fic_0.0.0~g3.1_amd64/lib/systemd/system/fic-notify.service
+-- Installing: /tmp/fic-deb-moLPEC/fic_0.0.0~g3.1_amd64/lib/systemd/system/fic_get_device_udev_info.service
+-- Installing: /tmp/fic-deb-moLPEC/fic_0.0.0~g3.1_amd64/usr/lib/tmpfiles.d/fic.conf
+-- Installing: /tmp/fic-deb-moLPEC/fic_0.0.0~g3.1_amd64/usr/lib/tmpfiles.d/fic-mfa-grace.conf
+-- Installing: /tmp/fic-deb-moLPEC/fic_0.0.0~g3.1_amd64/opt/fic/db/PCI_CLASS_ru.txt
+-- Installing: /tmp/fic-deb-moLPEC/fic_0.0.0~g3.1_amd64/opt/fic/db/USB_CLASS_ru.txt
+-- Installing: /tmp/fic-deb-moLPEC/fic_0.0.0~g3.1_amd64/opt/fic/image
+-- Installing: /tmp/fic-deb-moLPEC/fic_0.0.0~g3.1_amd64/opt/fic/image/FIC.jpg
+-- Installing: /tmp/fic-deb-moLPEC/fic_0.0.0~g3.1_amd64/opt/fic/bin/fic-package-infrastructure
+dpkg-shlibdeps: warning: diversions involved - output may be incorrect
+ diversion by libc6 from: /lib64/ld-linux-x86-64.so.2
+dpkg-shlibdeps: warning: diversions involved - output may be incorrect
+ diversion by libc6 to: /lib64/ld-linux-x86-64.so.2.usr-is-merged
+dpkg-deb: building package 'fic' in '/packages/fic_0.0.0~g3.1_debian13_amd64.deb'.
+-- Install configuration: "Release"
+-- Installing: /tmp/fic-deb-moLPEC/fic-session-agent_0.0.0~g3.1_amd64/usr/libexec/fic/fic-session-agent
+-- Installing: /tmp/fic-deb-moLPEC/fic-session-agent_0.0.0~g3.1_amd64/usr/libexec/fic/fic-xfconf-inspect
+-- Installing: /tmp/fic-deb-moLPEC/fic-session-agent_0.0.0~g3.1_amd64/etc/xdg/autostart/fic-session-agent.desktop
+dpkg-deb: building package 'fic-session-agent' in '/packages/fic-session-agent_0.0.0~g3.1_debian13_amd64.deb'.
+-- Install configuration: "Release"
+-- Installing: /tmp/fic-deb-moLPEC/fic-cli_0.0.0~g3.1_amd64/opt/fic/bin/fic-cli
+-- Installing: /tmp/fic-deb-moLPEC/fic-cli_0.0.0~g3.1_amd64/usr/share/bash-completion/completions/fic-cli
+dpkg-deb: building package 'fic-cli' in '/packages/fic-cli_0.0.0~g3.1_debian13_amd64.deb'.
+-- Install configuration: "Release"
+-- Installing: /tmp/fic-deb-moLPEC/fic-gui_0.0.0~g3.1_amd64/opt/fic/bin/fic-gui
+dpkg-deb: building package 'fic-gui' in '/packages/fic-gui_0.0.0~g3.1_debian13_amd64.deb'.
+-- Install configuration: "Release"
+-- Installing: /tmp/fic-deb-moLPEC/fic-gui-system-qt_0.0.0~g3.1_amd64/opt/fic/bin/fic-gui
+dpkg-deb: building package 'fic-gui-system-qt' in '/packages/fic-gui-system-qt_0.0.0~g3.1_debian13_amd64.deb'.
+-- Install configuration: "Release"
+-- Installing: /tmp/fic-deb-moLPEC/fic-prelogin_0.0.0~g3.1_amd64/opt/fic/bin/fic-prelogin
+-- Installing: /tmp/fic-deb-moLPEC/fic-prelogin_0.0.0~g3.1_amd64/lib/systemd/system/fic-prelogin.service
+-- Installing: /tmp/fic-deb-moLPEC/fic-prelogin_0.0.0~g3.1_amd64/opt/fic/share/prelogin/50-fic-prelogin.conf
+-- Installing: /tmp/fic-deb-moLPEC/fic-prelogin_0.0.0~g3.1_amd64/opt/fic/bin/fic-prelogin-integration
+-- Installing: /tmp/fic-deb-moLPEC/fic-prelogin_0.0.0~g3.1_amd64/usr/libexec/fic/fic-prelogin-frontend
+dpkg-deb: building package 'fic-prelogin' in '/packages/fic-prelogin_0.0.0~g3.1_debian13_amd64.deb'.
+Packages created:
+  /packages/fic-dick_0.0.0~g3.1_debian13_amd64.deb
+  /packages/fic_0.0.0~g3.1_debian13_amd64.deb
+  /packages/fic-session-agent_0.0.0~g3.1_debian13_amd64.deb
+  /packages/fic-cli_0.0.0~g3.1_debian13_amd64.deb
+  /packages/fic-gui_0.0.0~g3.1_debian13_amd64.deb
+  /packages/fic-gui-system-qt_0.0.0~g3.1_debian13_amd64.deb
+  /packages/fic-prelogin_0.0.0~g3.1_debian13_amd64.deb

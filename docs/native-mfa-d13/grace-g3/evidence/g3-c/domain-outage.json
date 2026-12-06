@@ -1,0 +1,25 @@
+{
+  "online": {
+    "prompts": [
+      "password",
+      "otp"
+    ],
+    "exit_code": 0,
+    "trust_unchanged": true
+  },
+  "provider_unavailable": {
+    "prompts": [
+      "password"
+    ],
+    "exit_code": 1,
+    "trust_unchanged": true
+  },
+  "recovered": {
+    "prompts": [
+      "password",
+      "otp"
+    ],
+    "exit_code": 0,
+    "trust_unchanged": true
+  }
+}

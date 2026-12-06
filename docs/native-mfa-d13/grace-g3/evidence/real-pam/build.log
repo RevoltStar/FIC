@@ -1,0 +1,25 @@
+[  0%] Built target fic-platform
+[ 33%] Built target fic-core
+[ 66%] Built target fic-policy
+[100%] Built target fic_system_mfa_core_driver
+Built target fic_mfa_auth_probe
+[  0%] Built target fic-platform
+[100%] Built target fic-core
+[100%] Built target fic-unlock-totp
+[100%] Built target fic-core
+[100%] Built target pam_fic_unlock_totp
+[100%] Built target fic-core
+[100%] Built target pam_fic_unlock_stage
+[  0%] Built target fic-platform
+[100%] Built target fic-core
+[100%] Building CXX object fic/CMakeFiles/pam_fic_mfa_session.dir/src/pam-modules/UnlockBridgeMode.cpp.o
+[100%] Building CXX object fic/CMakeFiles/pam_fic_mfa_session.dir/src/modules/identity_access/pam/PamRootDmLifecycle.cpp.o
+[100%] Building CXX object fic/CMakeFiles/pam_fic_mfa_session.dir/src/pam-modules/pam_fic_mfa_session.cpp.o
+[100%] Building CXX object fic/CMakeFiles/pam_fic_mfa_session.dir/src/modules/identity_access/pam/PamMfaActivationState.cpp.o
+[100%] Building CXX object fic/CMakeFiles/pam_fic_mfa_session.dir/src/modules/identity_access/pam/PamMfaAuthGraph.cpp.o
+[100%] Building CXX object fic/CMakeFiles/pam_fic_mfa_session.dir/src/modules/identity_access/pam/PamConfiguration.cpp.o
+[100%] Building CXX object fic/CMakeFiles/pam_fic_mfa_session.dir/src/modules/identity_access/pam/PamUnlockGraceDecision.cpp.o
+[100%] Building CXX object fic/CMakeFiles/pam_fic_mfa_session.dir/src/modules/identity_access/pam/PamUnlockGraceState.cpp.o
+[100%] Building CXX object fic/CMakeFiles/pam_fic_mfa_session.dir/src/modules/identity_access/pam/PamUnlockSessionBinding.cpp.o
+[100%] Linking CXX shared module pam_fic_mfa_session.so
+[100%] Built target pam_fic_mfa_session

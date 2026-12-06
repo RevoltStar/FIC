@@ -2,47 +2,36 @@
 
 ## Current base / task
 
-* main. G2-E base `fd0b497909713cef9b5c8d411620a947ed8ea34d`; accepted E2
-  `20dc3a24fdc98f474b1a4043720b042ce94cfb00`, locale fix `33bd98eb9c796b9f805c1a65e2933520d9fdabc1`.
-* Follow-up: invalid desired Grace must not block MFA release/uninstall or ordinary
-  SSH operations. Completed by the commit containing this snapshot. No push.
-  G2 complete within agreed scope; G3 remains a separate task.
+* main. G3-A/B/C Grace B на Debian 13 завершены в согласованном объёме.
+  Production snapshot `c8ba197274a0c3fe56abc0bae840f922d491fa9c` неизменен.
+  Локальные G3 commits содержат тестовую обвязку, evidence и документацию.
 
 ## Accepted architecture / invariants
 
-* Existing trusted capture retains optional parsed Grace: absent0, invalid nullopt.
-  No fallback, second reader or desired repair. Authority/MFA status/SSH values/CAS
-  remain mandatory independently. Full/companion MFA apply require valid Grace
-  immediately after capture, before any SSH/System effect. Release/SSH paths ignore
-  only Grace validity, retaining journal/ownership/phase/drain/fence proofs.
-* Earlier G2 ownership, approved graph, helpers/root DM, generation/revision/T and
-  System/SSH dual-owner contracts unchanged. Public registration still hidden.
+* Grace trust привязан к UID/SID/incarnation/boot/generation. PASSWORD
+  сохраняет timestamp. Revision проверяется на completion.
+* GDM использует DirectOnly. KDE/XFCE допускают ограниченный existing-session
+  fallback. Публичная регистрация скрыта.
+* Invalid desired Grace запрещает full/companion MFA apply, тогда как
+  release и ordinary SSH сохраняют независимые ownership, phase и drain proof.
 
 ## Completed / validation
 
-* Production D13 standard builder: seven real v10 DEB PASS, frozen source snapshot.
-  Root capture/coordinator/SSH regression PASS without internal SKIP. Relevant
-  CTest20:19PASS/1systemd-native SKIP. Same final MutationJournal binary PASS nobody.
-* Actual D12/U24/U26/ALTp11: changed dependency target built; root fixture PASS each.
-  Python compilation, source drift[], diffcheck PASS. No full DE/auth matrix rerun.
-* Native Debian13.8 VM: valid5 ENABLE, invalid61 apply/full-apply refusals preserve
-  applied bytes/gen/revision and PAM/SSH bytes/inodes/PID; active compatible CLI4 PASS.
-  Active invalid61 DISABLE PASS with drain; off-MFA CLI5 PASS with61 retained;
-  valid5 re-ENABLE then invalid61 ordinary daemon remove/purge PASS:97/97 release
-  groups, physicalfailed0; exact config/ENABLE/61+journal retained at remove and
-  purged afterwards. No emergency/override in final accepted operations.
-* Details, call-site table, tests/raw logs/source/package binding:
-  docs/native-mfa-d13/grace-invalid/audit.md. Existing G2-E evidence remains historical.
+* Native KDE/GNOME Wayland, X11 smoke KDE/GNOME/XFCE, wall-clock, reboot,
+  два guest s2idle, expiry во время PASSWORD, session/UID isolation и recreation.
+* Native LDAP/SSSD online и provider outage, SSH password/key + OTP, sudo/su,
+  pkexec. Штатный install/ENABLE/reapply/DISABLE/re-ENABLE/active remove/purge.
+* Семь production DEB. Полный CTest: 255 PASS под root, MutationJournal
+  отдельно PASS под nobody, четыре systemd SKIP в контейнере. Real PAM 74/74,
+  SSSD topology/faillock 56/56.
+* Матрица и границы доказательства: [G3 audit](native-mfa-d13/grace-g3/audit.md).
+  Предыдущее evidence для invalid Grace: [audit](native-mfa-d13/grace-invalid/audit.md).
 
-## VM / limitations
+## VM / remaining
 
-* VM192.168.1.195 debian13m2/D13.8 restored:86files exact, original GDMactive/default,
-  package lifecycleREMOVED/dpkgclean. libnotify-bin removed; no new accounts/task units,
-  taskdir removed. Independent password SSH+sudo PASS; own mux closed afterwards.
-  Original manual payload/TOTP and all old private baselines preserved.
-* Failed first drain required recovery and emergency fixture cleanup, excluded from
-  acceptance. User closed SSH; one residual old server session SIGTERM'd. A wrapper
-  guard-name error after successful DISABLE was fixed and active DISABLE repeated
-  successfully. Original FAIL evidence retained, full disclosure in audit.
-* No blocker for this fix. Full G3 acceptance/enrollment/alternative routes/public
-  registration remain outside this task. Do not start G3 without a new request.
+* Debian 13.8 VM `192.168.1.195` восстановлена: 86 исходных файлов совпадают,
+  GDM active/default, REMOVED, dpkg audit пуст, новые password SSH и sudo PASS.
+  Fixture accounts, units и рабочий каталог удалены. Private baseline сохранён.
+* RTC auto-resume на VM не сработал, обе границы проверены реальным
+  s2idle с QMP Shift. Границы native SSSD и modeled binding указаны в аудите.
+  Публичный rollout, enrollment и расширение поддерживаемых layouts вне G3.

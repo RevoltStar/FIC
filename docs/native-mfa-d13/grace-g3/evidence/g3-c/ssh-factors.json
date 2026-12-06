@@ -1,0 +1,47 @@
+{
+  "password-otp": {
+    "status": "PASS",
+    "returncode": 0,
+    "prompts": [
+      "password",
+      "otp"
+    ],
+    "graphical_trust_unchanged": true,
+    "graphical_trust_present": false
+  },
+  "wrong-otp": {
+    "status": "PASS",
+    "returncode": 255,
+    "prompts": [
+      "password",
+      "otp"
+    ],
+    "graphical_trust_unchanged": true,
+    "graphical_trust_present": false
+  },
+  "password-only": {
+    "status": "PASS",
+    "returncode": 255,
+    "prompts": [
+      "password"
+    ],
+    "graphical_trust_unchanged": true,
+    "graphical_trust_present": false
+  },
+  "publickey-otp": {
+    "status": "PASS",
+    "returncode": 0,
+    "prompts": [
+      "otp"
+    ],
+    "graphical_trust_unchanged": true,
+    "graphical_trust_present": false
+  },
+  "publickey-only": {
+    "status": "PASS",
+    "returncode": 255,
+    "prompts": [],
+    "graphical_trust_unchanged": true,
+    "graphical_trust_present": false
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "ldap-nss-admission.txt.gz": {
+    "original_bytes": 186,
+    "original_sha256": "607183d312369a2f85a25b725cdf8ec764a8f651e0dbb1e049624f146a0c3dcf"
+  },
+  "sssd-topology/common-auth.active.gz": {
+    "original_bytes": 2442,
+    "original_sha256": "91196d8269d8cfaf949567c1ceb4c3c224aa7ed2d948217dcae7712276788440"
+  },
+  "sssd-topology/common-auth.released.gz": {
+    "original_bytes": 1488,
+    "original_sha256": "332015fdee1f36180c0ce35183dd781316b39d43eac111260b2ef5e51d23e8b7"
+  },
+  "sssd-topology/native.log.gz": {
+    "original_bytes": 19406,
+    "original_sha256": "b48dd32cff7bd1af74c7be50c4797669e1be4e263c89f6174ec17333f031cf03"
+  },
+  "sssd-topology/run.log.gz": {
+    "original_bytes": 19450,
+    "original_sha256": "104355a9d9f00b4a5f65fe6ecb85e8ef6a276b55d2fb6d5560ce6f9eb1f7babb"
+  }
+}

@@ -1,0 +1,4 @@
+дек 06 19:55:04 debian13m2 su[66510]: pam_sss(su:auth): authentication success; logname= uid=65534 euid=0 tty=/dev/pts/0 ruser=nobody rhost= user=graceldap@grace.test
+дек 06 19:55:01 debian13m2 su[66479]: pam_sss(su:auth): received for user graceldap@grace.test: 9 (Authentication service cannot retrieve authentication info)
+дек 06 19:55:01 debian13m2 su[66479]: pam_sss(su:auth): authentication failure; logname= uid=65534 euid=0 tty=/dev/pts/0 ruser=nobody rhost= user=graceldap@grace.test
+дек 06 19:55:01 debian13m2 su[66470]: pam_sss(su:auth): authentication success; logname= uid=65534 euid=0 tty=/dev/pts/0 ruser=nobody rhost= user=graceldap@grace.test

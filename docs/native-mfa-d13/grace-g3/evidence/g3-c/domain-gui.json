@@ -1,0 +1,94 @@
+{
+  "domain-initial-full": {
+    "status": "PASS",
+    "record": {
+      "schema": "1",
+      "boot": "7ca086b6-8332-423e-826d-81083a547711",
+      "uid": "160001",
+      "sid": "129",
+      "incarnation": "17669898437",
+      "generation": "17595609710654",
+      "full": "17669821169956"
+    },
+    "worker_events": [
+      {
+        "MESSAGE": "pam_fic_mfa_session(lightdm:auth): root-dm begin uid=160001 attempt=1 operation=0 mode=1",
+        "_PID": "66078",
+        "_UID": "0",
+        "_GID": "0",
+        "_EXE": "/usr/sbin/lightdm",
+        "__MONOTONIC_TIMESTAMP": "17658313383"
+      },
+      {
+        "MESSAGE": "pam_fic_mfa_session(lightdm:auth): root-dm auth-tail attempt=1 receipt=1 stamp=17669821169956 accepted=1",
+        "_PID": "66078",
+        "_UID": "0",
+        "_GID": "0",
+        "_EXE": "/usr/sbin/lightdm",
+        "__MONOTONIC_TIMESTAMP": "17669821258"
+      },
+      {
+        "MESSAGE": "pam_fic_mfa_session(lightdm:setcred): root-dm setcred attempt=1 step=0 action=1",
+        "_PID": "66078",
+        "_UID": "0",
+        "_GID": "0",
+        "_EXE": "/usr/sbin/lightdm",
+        "__MONOTONIC_TIMESTAMP": "17669879909"
+      },
+      {
+        "MESSAGE": "pam_fic_mfa_session(lightdm:session): root-dm trust uid=160001 sid=129 result=0 detail=",
+        "_PID": "66078",
+        "_UID": "0",
+        "_GID": "0",
+        "_EXE": "/usr/sbin/lightdm",
+        "__MONOTONIC_TIMESTAMP": "17670078459"
+      }
+    ]
+  },
+  "domain-password-inside-window": {
+    "status": "PASS",
+    "before": {
+      "160001-129": "schema=1\nboot=7ca086b6-8332-423e-826d-81083a547711\nuid=160001\nsid=129\nincarnation=17669898437\ngeneration=17595609710654\nfull=17669821169956\n"
+    },
+    "after": {
+      "160001-129": "schema=1\nboot=7ca086b6-8332-423e-826d-81083a547711\nuid=160001\nsid=129\nincarnation=17669898437\ngeneration=17595609710654\nfull=17669821169956\n"
+    }
+  },
+  "domain-wrong-password": {
+    "status": "PASS",
+    "trust": {
+      "schema": "1",
+      "boot": "7ca086b6-8332-423e-826d-81083a547711",
+      "uid": "160001",
+      "sid": "129",
+      "incarnation": "17669898437",
+      "generation": "17595609710654",
+      "full": "17669821169956"
+    }
+  },
+  "expired-window-wrong-otp": {
+    "status": "PASS",
+    "trust": {
+      "schema": "1",
+      "boot": "7ca086b6-8332-423e-826d-81083a547711",
+      "uid": "160001",
+      "sid": "129",
+      "incarnation": "17669898437",
+      "generation": "17595609710654",
+      "full": "17669821169956"
+    }
+  },
+  "expired-window-full-retry": {
+    "status": "PASS",
+    "before": {
+      "160001-129": "schema=1\nboot=7ca086b6-8332-423e-826d-81083a547711\nuid=160001\nsid=129\nincarnation=17669898437\ngeneration=17595609710654\nfull=17669821169956\n"
+    },
+    "after": {
+      "160001-129": "schema=1\nboot=7ca086b6-8332-423e-826d-81083a547711\nuid=160001\nsid=129\nincarnation=17669898437\ngeneration=17595609710654\nfull=17875238168649\n"
+    }
+  },
+  "domain-logout-cleanup": {
+    "status": "PASS",
+    "trust": {}
+  }
+}

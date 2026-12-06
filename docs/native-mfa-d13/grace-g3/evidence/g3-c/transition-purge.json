@@ -1,0 +1,15 @@
+{
+  "action": "purge",
+  "status": "PASS",
+  "ssh_children_drained": true,
+  "normal_command_returncode": 0,
+  "emergency_used": false,
+  "remove_returncode": 0,
+  "remove_state": "REMOVED",
+  "journal_pair_retained": true,
+  "desired_ENABLE_retained": true,
+  "configuration_bytes_preserved": true,
+  "main_ELF_absent_before_purge": true,
+  "purge_returncode": 0,
+  "persistent_pair_purged": true
+}

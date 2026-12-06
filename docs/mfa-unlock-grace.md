@@ -8,7 +8,7 @@
 > G2-D добавляет initial-login seed и GDM reauthentication через штатные root workers.
 > Его отдельные acceptance и ограничения: [G2-D evidence](native-mfa-d13/grace-g2d/audit.md).
 > G2-E завершает package ownership и configuration/apply: [итог](native-mfa-d13/grace-g2e/audit.md).
-> Полная G3 native acceptance остаётся отдельной задачей.
+> G3 native acceptance на Debian 13 завершена в согласованном объёме. См. [итоговый аудит](native-mfa-d13/grace-g3/audit.md).
 
 ## Что такое Grace B
 
@@ -604,3 +604,6 @@ validated desired, а generation по-прежнему новая. Runtime modul
 исключительно applied state и никогда desired config. Все прежние route limits,
 in-flight revision refusal и расчёт окна от настоящей последней FULL сохраняются.
 Текущая реализация и фактически выполненные проверки: [G2-E audit](native-mfa-d13/grace-g2e/audit.md).
+
+Итоговые native и автоматизированные проверки, включая ограничения стенда, зафиксированы
+в [матрице G3](native-mfa-d13/grace-g3/acceptance-matrix.md).

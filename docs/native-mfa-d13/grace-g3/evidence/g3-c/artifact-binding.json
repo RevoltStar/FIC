@@ -1,0 +1,12 @@
+{
+  "status": "PASS",
+  "package": "fic_0.0.0~g3.1_debian13_amd64.deb",
+  "files": {
+    "/usr/lib/x86_64-linux-gnu/security/pam_fic_mfa_session.so": "197fa0fe05e799fe46ba5726399d836c1e0900f04fe49fe682a8ad89db151c26",
+    "/usr/lib/x86_64-linux-gnu/security/pam_fic_unlock_stage.so": "bacc8605b81398422d2f35e72fbc90c50efc81a83d14c035496abfd97f8955f2",
+    "/usr/lib/x86_64-linux-gnu/security/pam_fic_unlock_totp.so": "7ea9856231ca98733810a905a8194418f4869cf747990a41c9b21ee012398fc4",
+    "/opt/fic/bin/fic": "c2769491a59c194987a3b2aa61e0f3d69915f316ebbb9c57125751a0edf03ac4",
+    "/usr/libexec/fic/fic-unlock-totp": "a36098816e8d0915149fecb2d576f9381f9861e4e8d6ae46aaa9ff6b887076e9"
+  },
+  "usrmerge": "DEB /lib corresponds to installed /usr/lib"
+}

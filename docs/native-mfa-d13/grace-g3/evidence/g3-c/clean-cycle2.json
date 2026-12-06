@@ -1,0 +1,9 @@
+{
+  "status": "PASS",
+  "clean_cycle": 2,
+  "guard_marker_archived": true,
+  "desired": {
+    "enabled": false,
+    "grace": 0
+  }
+}

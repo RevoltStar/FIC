@@ -1,0 +1,10 @@
+{
+  "transition-remove.log.gz": {
+    "original_bytes": 38618,
+    "original_sha256": "d39ea7dd8dbcad2dab8a53f41c10f0ce25fad63b983b49de49fa6f3a02626f6e"
+  },
+  "transition-purge.log.gz": {
+    "original_bytes": 2615,
+    "original_sha256": "319820fa67dab285c9c6d06f332ed8bfb23714c541dce717a265231db1ea9060"
+  }
+}
