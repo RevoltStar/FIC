@@ -58,7 +58,7 @@ bool approvedUnlockEnvelopes(std::uint64_t id, const MfaAuthGraphPaths &paths, s
                 error = proof.detail;
                 return false;
             }
-        } else {
+        } else if(!route.rootDm) {
             for (const auto &entry : std::vector<std::pair<fs::path, std::string>>{
                      {paths.unlockEnvelopes / route.service, unlockFullEnvelopeBody},
                      {paths.unlockPasswordEnvelopes / route.service, unlockPasswordEnvelopeBody}}) {

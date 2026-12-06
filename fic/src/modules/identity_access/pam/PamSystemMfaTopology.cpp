@@ -791,8 +791,9 @@ bool projectVerifiedUnlockService(
     const fic::platform::PlatformProfile &platform, PamConfiguration &configuration,
     const std::string &service, std::string &error,
     std::optional<std::uint64_t> releasingUnlockOwner = std::nullopt) {
-    if (!unlock::controlsService(service))
-        return true;
+    const auto candidate=std::find_if(unlockEnvelopeRoutes().begin(),unlockEnvelopeRoutes().end(),
+        [&](const auto& route){return route.service==service;});
+    if(candidate==unlockEnvelopeRoutes().end())return true;
     const auto directory = platform.pam.configDirectories.front();
     auto routePaths = MfaAuthGraphPaths::production();
     routePaths.pamServices = directory;

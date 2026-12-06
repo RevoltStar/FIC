@@ -33,6 +33,7 @@ struct Change {
 bool proveReleasedPrivate(const UnlockEnvelopeRoute &route, const MfaAuthGraphPaths &paths,
                           const MfaAuthGraphOptions &options, std::vector<Change> &changes,
                           std::string &error) {
+    if(route.rootDm)return true;
     for (const auto &entry : std::vector<std::pair<std::filesystem::path, std::string>>{
              {paths.unlockEnvelopes / route.service, unlockFullEnvelopeBody},
              {paths.unlockPasswordEnvelopes / route.service, unlockPasswordEnvelopeBody}}) {
@@ -120,7 +121,7 @@ bool plan(std::uint64_t id, const MfaAuthGraphPaths &paths, bool releasing,
             return false;
         }
         std::vector<Change> privateChanges;
-        for (const auto &entry :
+        if(!route.rootDm)for (const auto &entry :
              std::vector<std::pair<std::filesystem::path, std::pair<std::string, std::string>>>{
                  {paths.unlockEnvelopes / route.service,
                   {unlockFullEnvelopeBody, rendered.fullBody}},

@@ -96,12 +96,18 @@ public:
         if (!proveStoreDirectory(paths, error, &directory)) return;
         if (directory >= 0) {
             descriptor_ = ::openat(directory, "lock",
-                                   O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC,
-                                   0600);
+                                   O_RDWR | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
+            created_ = descriptor_ >= 0;
+            if(descriptor_ < 0 && errno == EEXIST)
+                descriptor_ = ::openat(directory,"lock",O_RDWR|O_NOFOLLOW|O_CLOEXEC);
             ::close(directory);
         } else {
             descriptor_ = ::open((paths.directory / "lock").c_str(),
-                                 O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0600);
+                                 O_RDWR | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
+            created_ = descriptor_ >= 0;
+            if(descriptor_ < 0 && errno == EEXIST)
+                descriptor_ = ::open((paths.directory / "lock").c_str(),
+                                     O_RDWR|O_NOFOLLOW|O_CLOEXEC);
         }
         if (descriptor_ < 0) {
             error = std::string("unlock grace store lock is unavailable: ") +
@@ -111,6 +117,12 @@ public:
         struct stat info {};
         const uid_t owner = paths.expectation.owner.value_or(::geteuid());
         const gid_t group = paths.expectation.group.value_or(::getegid());
+        if (created_ && (::fchown(descriptor_,owner,group)!=0 ||
+                         ::fchmod(descriptor_,0600)!=0)) {
+            ::close(descriptor_);descriptor_=-1;
+            error="cannot set newly created grace lock metadata";
+            return;
+        }
         if (::fstat(descriptor_, &info) != 0 || !S_ISREG(info.st_mode) ||
             info.st_uid != owner || info.st_gid != group ||
             info.st_nlink != 1 || (info.st_mode & 07777) != 0600) {
@@ -143,6 +155,7 @@ public:
     explicit operator bool() const { return descriptor_ >= 0; }
 
 private:
+    bool created_ = false;
     int descriptor_ = -1;
 };
 

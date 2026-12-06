@@ -27,6 +27,8 @@ struct UnlockEnvelopeRoute {
     std::string service;
     // The route accepts one combined password+OTP field.
     bool singleInput = false;
+    // Root DM keeps the live common-auth and session path in its own handle.
+    bool rootDm = false;
 };
 
 const std::vector<UnlockEnvelopeRoute>& unlockEnvelopeRoutes();

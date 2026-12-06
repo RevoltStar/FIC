@@ -9,6 +9,7 @@
 #include <fic/core/integrity/ContentDigest.h>
 
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 #include <cstdlib>
@@ -53,6 +54,35 @@ void writeRaw(const std::filesystem::path& path, const std::string& body) {
     stream << body;
     stream.close();
     require(::chmod(path.c_str(), 0600) == 0, "fixture chmod failed");
+}
+
+void testContextLease(const std::filesystem::path& root) {
+    const auto directory=root/"context-lease";
+    std::filesystem::create_directory(directory);::chmod(directory.c_str(),0700);
+    const auto paths=fixturePaths(directory);
+    MfaActivationStore store(paths);
+    require(store.publishApplied(71,digestOf("context"),1).authoritative,"lease fixture apply");
+    const auto before=store.read().state;
+    std::string error;
+    {
+        MfaActivationContextLease first(paths,false,error);
+        require(first.held(),error);
+        MfaActivationContextLease second(paths,false,error);
+        require(second.held(),"parallel shared completion leases conflict");
+        require(!store.noteGracePeriod(2).authoritative,"publisher crossed a completion lease");
+        const pid_t child=::fork();require(child>=0,"lease fork");
+        if(child==0)::_exit(store.publishReleased(71).authoritative?1:0);
+        int status=0;require(::waitpid(child,&status,0)==child&&WIFEXITED(status)&&WEXITSTATUS(status)==0,
+                             "other process crossed a completion lease");
+        require(store.read().state->revision==before->revision,"busy publisher changed state");
+    }
+    require(store.noteGracePeriod(2).authoritative,"publisher failed after completion released");
+    const auto lock=paths.file.string()+".context-lock";
+    ::chmod(lock.c_str(),0644);
+    MfaActivationContextLease refused(paths,false,error);
+    require(!refused.held(),"untrusted context lock adopted");
+    struct stat info{};require(::stat(lock.c_str(),&info)==0&&(info.st_mode&07777)==0644,
+                               "existing foreign metadata silently repaired");
 }
 
 void testBodyContract() {
@@ -310,6 +340,7 @@ int main() {
     const std::filesystem::path root(created);
     try {
         testBodyContract();
+        testContextLease(root);
         testActivationLifecycle(root);
         testRecoveryFromLostOrCorruptState(root);
         testCasAndDurability(root);

@@ -13,6 +13,8 @@
 #include <limits>
 #include <optional>
 #include <sys/stat.h>
+#include <sys/file.h>
+#include <fcntl.h>
 #include <unistd.h>
 #include <utility>
 
@@ -247,6 +249,46 @@ MfaActivationStore::Raw MfaActivationStore::readRaw() const {
     return raw;
 }
 
+MfaActivationContextLease::MfaActivationContextLease(
+    const MfaActivationPaths& paths, bool exclusive, std::string& error) {
+    if (paths.file.empty()) { error="activation context path is empty"; return; }
+    const auto parent=paths.file.parent_path();
+    const int directory=paths.enforceRootControlledPath
+        ? ::fic::core::openRootControlledDirectory(parent,error)
+        : ::open(parent.c_str(),O_RDONLY|O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC);
+    if(directory<0) { error="activation context parent is unavailable: "+error; return; }
+    const std::string name=paths.file.filename().string()+".context-lock";
+    bool created=true;
+    int fd=::openat(directory,name.c_str(),O_RDWR|O_CREAT|O_EXCL|O_NOFOLLOW|O_CLOEXEC,0600);
+    if(fd<0&&errno==EEXIST) {
+        created=false;
+        fd=::openat(directory,name.c_str(),O_RDWR|O_NOFOLLOW|O_CLOEXEC);
+    }
+    const uid_t owner=paths.expectation.owner.value_or(0);
+    const gid_t group=paths.expectation.group.value_or(0);
+    struct stat info{},named{};
+    bool ok=fd>=0;
+    // Root DM may already have the target user's effective GID. Set metadata
+    // only on our exclusively created file; never adopt an existing object.
+    if(ok&&created) ok=::fchown(fd,owner,group)==0&&::fchmod(fd,0600)==0;
+    if(ok) ok=::fstat(fd,&info)==0&&S_ISREG(info.st_mode)&&info.st_uid==owner&&
+        info.st_gid==group&&info.st_nlink==1&&(info.st_mode&07777)==0600;
+    if(ok) ok=::flock(fd,(exclusive?LOCK_EX:LOCK_SH)|LOCK_NB)==0;
+    if(ok) ok=::fstatat(directory,name.c_str(),&named,AT_SYMLINK_NOFOLLOW)==0&&
+        named.st_dev==info.st_dev&&named.st_ino==info.st_ino;
+    ::close(directory);
+    if(!ok) {
+        if(fd>=0)::close(fd);
+        error="activation context lease is busy or untrusted";
+        return;
+    }
+    descriptor_=fd;
+    error.clear();
+}
+MfaActivationContextLease::~MfaActivationContextLease() {
+    if(descriptor_>=0) { ::flock(descriptor_,LOCK_UN);::close(descriptor_); }
+}
+
 MfaActivationReadResult MfaActivationStore::read() const {
     const Raw raw = readRaw();
     MfaActivationReadResult result;
@@ -368,6 +410,8 @@ MfaActivationPublishResult MfaActivationStore::publishApplied(
         result.detail = "applied grace value is outside -1..60";
         return result;
     }
+    MfaActivationContextLease lease(paths_, true, result.detail);
+    if (!lease.held()) return result;
     const Raw raw = readRaw();
     if (raw.status == MfaActivationReadStatus::Unreadable) {
         result.detail = "activation state cannot be proven: " + raw.detail;
@@ -427,6 +471,8 @@ MfaActivationPublishResult MfaActivationStore::noteGracePeriod(
         result.detail = "grace value is outside -1..60";
         return result;
     }
+    MfaActivationContextLease lease(paths_, true, result.detail);
+    if (!lease.held()) return result;
     const Raw raw = readRaw();
     if (raw.status == MfaActivationReadStatus::Unreadable) {
         result.detail = "activation state cannot be proven: " + raw.detail;
@@ -459,6 +505,8 @@ MfaActivationPublishResult MfaActivationStore::publishReleased(
         result.detail = "activation identity is required";
         return result;
     }
+    MfaActivationContextLease lease(paths_, true, result.detail);
+    if (!lease.held()) return result;
     const Raw raw = readRaw();
     if (raw.status == MfaActivationReadStatus::Unreadable) {
         result.detail = "activation state cannot be proven: " + raw.detail;

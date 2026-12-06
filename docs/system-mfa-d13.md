@@ -16,7 +16,7 @@
 * `mfa_required` не регистрируется в `PolicyRegistry` (см.
   `fic/src/daemon/main_function.cpp`);
 * `mfa_unlock_grace_period` (Grace B) не зарегистрирован: G1 принят; privileged unlock
-  G2-B/G2-C использует одну полную PAM transaction; текущие acceptance и
+  G2-B/G2-C использует одну полную PAM transaction, G2-D — штатный root DM handle; текущие acceptance и
   ограничения см. [`mfa-unlock-grace.md`](mfa-unlock-grace.md);
 * внутренние компоненты (`PamSystemMfaTopology`, `PamSystemMfaTransaction`,
   backend) компилируются; `PamMfaCoordinator` объединяет их с SSH backend для внутренних/native вызовов.
@@ -382,3 +382,26 @@ release удаляет свой override и сохраняет vendor. Подр�
 [stabilization audit](native-mfa-d13/grace-stabilization/audit.md).
 Исторические OTP-only результаты сохраняются в
 [privileged unlock gate](native-mfa-d13/privileged-unlock/README.md).
+
+## Root display-manager resources (G2-D)
+
+System owner также публикует bounded root projections существующих `sddm`,
+`lightdm`, `gdm-password`: begin/auth-tail и post-common-session hook
+`pam_fic_mfa_session.so`. Actual shared chain, обязательные service gates и
+не-auth sections сохраняются. FULL и GDM PASSWORD доказываются symbolic verifier;
+session control proof допускает stock priming/SELinux controls без произвольного
+skip через pam_systemd. Runtime fingerprint включает необходимые session dependencies
+и доверенные installed worker/module resources. Missing DM service остаётся missing.
+
+Root projections не имеют private envelopes: existing witness/CAS, preflight всего
+resource domain до writes, compensation и release принадлежат тому же System
+transaction. KDE vendor override остаётся отдельным ранее принятым bounded case.
+Нового journal owner, daemon, IPC или enrollment интерфейса нет. Applied-context
+publication использует EX lease, final trusted writers — короткую SH lease; before-
+mutation invalidation остаётся обязательной. Lifecycle и completion boundary GDM:
+[`mfa-unlock-grace.md`](mfa-unlock-grace.md#root-dm-lifecycle-g2-d-debian-13).
+
+Module устанавливается только Debian13 CMake target в стандартный PAM module dir;
+DEB использует эти component install rules. ALT RPM не включает Debian13 module.
+Native результаты и package lifecycle limitations G2-E:
+[`grace-g2d/audit.md`](native-mfa-d13/grace-g2d/audit.md).

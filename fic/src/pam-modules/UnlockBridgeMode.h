@@ -33,6 +33,8 @@ struct UnlockBridgeTransaction {
     uid_t callerUid = 0;
     pid_t callerPid = 0;
     bool fallbackBinding = false;
+    UnlockSessionBindingScope bindingScope = UnlockSessionBindingScope::OwnUidUnlockFallback;
+    UnlockSessionBindingStatus bindingStatus = UnlockSessionBindingStatus::Error;
     bool sessionBound = false;
     bool mfaApplied = false;
     std::uint64_t activationGeneration = 0;
@@ -57,7 +59,8 @@ UnlockBridgeModeResult resolveUnlockBridgeMode(
     uid_t callerUid, pid_t callerPid, UnlockSessionSource& sessions,
     const MfaActivationPaths& activationPaths,
     const UnlockGraceStorePaths& gracePaths, const MfaAuthGraphPaths& graphPaths,
-    const MfaAuthGraphOptions& graphOptions = {});
+    const MfaAuthGraphOptions& graphOptions = {},
+    UnlockSessionBindingScope bindingScope = UnlockSessionBindingScope::OwnUidUnlockFallback);
 
 struct UnlockBridgeRecheck {
     bool consistent = false;

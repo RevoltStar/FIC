@@ -116,6 +116,22 @@ if(FIC_TARGET_PLATFORM STREQUAL "debian-13")
     target_link_libraries(pam_fic_ssh_stage PRIVATE "${FIC_ACCESS_PAM_LIBRARY}")
     add_library(pam_fic_unlock_totp MODULE src/pam-modules/pam_fic_unlock_totp.cpp)
     set_target_properties(pam_fic_unlock_totp PROPERTIES PREFIX "" CXX_VISIBILITY_PRESET hidden)
+    add_library(pam_fic_mfa_session MODULE src/pam-modules/pam_fic_mfa_session.cpp
+        src/pam-modules/UnlockBridgeMode.cpp
+        src/modules/identity_access/pam/PamRootDmLifecycle.cpp
+        src/modules/identity_access/pam/PamMfaActivationState.cpp
+        src/modules/identity_access/pam/PamMfaAuthGraph.cpp
+        src/modules/identity_access/pam/PamConfiguration.cpp
+        src/modules/identity_access/pam/PamUnlockGraceDecision.cpp
+        src/modules/identity_access/pam/PamUnlockGraceState.cpp
+        src/modules/identity_access/pam/PamUnlockSessionBinding.cpp)
+    target_include_directories(pam_fic_mfa_session PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src"
+        "${FIC_ACCESS_PAM_INCLUDE_DIR}" "${FIC_GENERATED_INCLUDE_DIR}")
+    target_link_libraries(pam_fic_mfa_session PRIVATE fic-core fic-platform
+        PkgConfig::FIC_LIBSYSTEMD "${FIC_ACCESS_PAM_LIBRARY}")
+    set_target_properties(pam_fic_mfa_session PROPERTIES PREFIX "" CXX_VISIBILITY_PRESET hidden)
+    target_sources(pam_fic_unlock_totp PRIVATE src/modules/identity_access/pam/PamRootDmLifecycle.cpp)
+    add_dependencies(fic pam_fic_mfa_session)
     add_executable(fic-unlock-totp
         src/pam-modules/UnlockTotpHelper.cpp
         src/pam-modules/UnlockBridgeMode.cpp
@@ -247,7 +263,7 @@ if(TARGET pam_fic_ssh_stage)
         "${FIC_ACCESS_PAM_MODULE_DIR}" COMPONENT fic)
     install(TARGETS pam_fic_unlock_totp LIBRARY DESTINATION
         "${FIC_ACCESS_PAM_MODULE_DIR}" COMPONENT fic)
-    install(TARGETS pam_fic_unlock_stage LIBRARY DESTINATION
+    install(TARGETS pam_fic_mfa_session pam_fic_unlock_stage LIBRARY DESTINATION
         "${FIC_ACCESS_PAM_MODULE_DIR}" COMPONENT fic)
     install(TARGETS fic-unlock-totp RUNTIME DESTINATION "${FIC_UNLOCK_TOTP_BINDIR}"
         PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ GROUP_EXECUTE

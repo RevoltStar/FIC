@@ -3,6 +3,7 @@
 #include "modules/identity_access/pam/PamSystemMfaProfileNames.h"
 #include "modules/identity_access/pam/PamTrustedFile.h"
 #include "modules/identity_access/pam/PamUnlockEnvelopes.h"
+#include "modules/identity_access/pam/PamRootDmCatalog.h"
 #include "modules/identity_access/pam/PamConfiguration.h"
 #include "pam-modules/UnlockTotp.h"
 
@@ -201,7 +202,7 @@ bool readMfaAuthGraphSnapshot(const MfaAuthGraphPaths& paths,
                     options))
             return false;
     }
-    for (const char* name : {unlockEnvelopeKde, unlockEnvelopeXfce}) {
+    for (const char* name : {unlockEnvelopeKde, unlockEnvelopeXfce, "sddm", "lightdm", "gdm-password"}) {
         std::string readError;
         bool fromVendor = false;
         const auto route = readMfaUnlockService(paths, name, fromVendor, readError, options);
@@ -226,8 +227,25 @@ bool readMfaAuthGraphSnapshot(const MfaAuthGraphPaths& paths,
             error = std::string("untrusted installed route ") + name + ": " + readError;
             return false;
         }
-        if (route.content.rfind("# FIC unlock system=", 0) == 0)
-            snapshot.transactionServices.push_back(name);
+        const bool managed=route.content.rfind("# FIC unlock system=", 0) == 0;
+        if(managed)snapshot.transactionServices.push_back(name);
+        const auto* rootRoute=rootDmRoute(name);
+        if(rootRoute&&managed&&!paths.moduleDirectories.empty()) {
+            bool installed=false;
+            for(const auto& directory:paths.moduleDirectories) {
+                std::error_code ec;
+                const auto physical=std::filesystem::canonical(directory,ec);
+                if(ec)continue;
+                const auto module=physical/rootDmModule;
+                if(!std::filesystem::exists(module,ec))continue;
+                if(!unlock::trustedObject(module,0,error))return false;
+                snapshot.resources+="trusted-module:"+module.string()+'\n';
+                installed=true;break;
+            }
+            if(!installed) {error="root DM module is not installed/trusted";return false;}
+            if(!unlock::trustedObject(rootRoute->worker,0755,error))return false;
+            snapshot.resources+=std::string("trusted-root-worker:")+rootRoute->worker+'\n';
+        }
         snapshot.resources += fromVendor ? "vendor:" : "local:";
         snapshot.resources +=
             "present:" + std::to_string(route.content.size()) + '\n' + route.content + '\n';
@@ -236,6 +254,11 @@ bool readMfaAuthGraphSnapshot(const MfaAuthGraphPaths& paths,
         if (!configuration.collectRules(name, PamManagementGroup::Auth, routeRules, error,
                                         &routeSources))
             return false;
+        if(rootRoute&&managed) {
+            std::vector<PamRule> sessionRules;
+            if(!configuration.collectRules(name,PamManagementGroup::Session,sessionRules,error,&routeSources))
+                return false;
+        }
         if (routeSources.size() > 16) {
             error = "unlock route closure exceeds bound";
             return false;
@@ -254,8 +277,8 @@ bool readMfaAuthGraphSnapshot(const MfaAuthGraphPaths& paths,
                         options))
                 return false;
         }
-        if (!append(paths.unlockEnvelopes, name, snapshot.resources, error, options) ||
-            !append(paths.unlockPasswordEnvelopes, name, snapshot.resources, error, options))
+        if (!rootRoute && (!append(paths.unlockEnvelopes, name, snapshot.resources, error, options) ||
+            !append(paths.unlockPasswordEnvelopes, name, snapshot.resources, error, options)))
             return false;
     }
     if (!append(paths.unlockEnvelopes, unlockEnvelopeOtpOnly, snapshot.resources, error,

@@ -96,6 +96,20 @@ struct MfaActivationPaths {
     static MfaActivationPaths production();
 };
 
+// Short context lease: final trust writers hold SHARED while rechecking applied
+// context and writing G1 state; authoritative publishers hold EXCLUSIVE. Never
+// held while waiting for credentials. Acquisition is nonblocking/fail-closed.
+class MfaActivationContextLease {
+public:
+    MfaActivationContextLease(const MfaActivationPaths&, bool exclusive, std::string& error);
+    ~MfaActivationContextLease();
+    MfaActivationContextLease(const MfaActivationContextLease&) = delete;
+    MfaActivationContextLease& operator=(const MfaActivationContextLease&) = delete;
+    bool held() const { return descriptor_ >= 0; }
+private:
+    int descriptor_ = -1;
+};
+
 // Writers: only the single daemon instance (its exclusive instance lock
 // serializes them). Reads are lock-free and use the same secure-read proof
 // chain as the Grace store. Publication is an atomic replace; the first

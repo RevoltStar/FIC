@@ -378,6 +378,69 @@ void testVendorKdeOverride(const std::filesystem::path &base) {
             "exclusive creation did not preserve the foreign file");
 }
 
+void testRootDm(const std::filesystem::path& base) {
+    Fixture f(base);
+    Fixture::write(f.pam,"common-session","session required pam_unix.so\nsession optional pam_systemd.so\n");
+    const std::string original="auth requisite pam_nologin.so\nauth required pam_succeed_if.so user != root quiet_success\n@include common-auth\nauth optional pam_gnome_keyring.so\n@include common-account\n@include common-session\nsession required pam_env.so\n@include common-password\n";
+    for(const auto* name:{"sddm","lightdm","gdm-password"}) {
+        Fixture::write(f.pam,name,original);
+        const auto rendered=renderOwnedUnlockOuterEnvelope(f.route(name),original,f.pam,67);
+        require(rendered.ok,"root DM rendering: "+rendered.detail);
+        require(rendered.body.find("@include common-auth")!=std::string::npos,"lost live Primary");
+        require(rendered.body.find("role=session")>rendered.body.find("@include common-session"),"pre-systemd hook");
+        const auto proof=f.verify(name,rendered.body);
+        require(proof.ok,"root graph proof: "+proof.detail);
+        auto drift=rendered.body;drift.erase(drift.find("auth required pam_fic_mfa_session.so role=auth-tail"));
+        require(!f.verify(name,drift).ok,"root tail removal accepted");
+    }
+    std::string error;bool changed=false;
+    require(publishUnlockEnvelopes(67,f.paths,error,f.options),"root publication: "+error);
+    require(releaseUnlockEnvelopes(67,f.paths,changed,error,f.options),"root release: "+error);
+    require(f.body("lightdm")==original,"root original not restored");
+    const auto canonical=f.body("common-auth");
+    const auto replace=[](std::string& value,const std::string& from,const std::string& to) {
+        const auto at=value.find(from);require(at!=std::string::npos,"matrix replacement missing");
+        value.replace(at,from.size(),to);
+    };
+    for(bool sssd:{false,true})for(const auto* strategy:{"none","required","requisite"}) {
+        auto common=canonical;
+        if(sssd)replace(common,"[success=1 default=ignore] pam_unix.so nullok try_first_pass\n",
+            "[success=2 default=ignore] pam_unix.so nullok try_first_pass\n"
+            "auth [success=1 auth_err=ignore user_unknown=ignore default=die] pam_sss.so use_first_pass\n");
+        if(std::string(strategy)!="none") {
+            replace(common,sssd?"[success=2 default=ignore] pam_unix.so":"[success=1 default=ignore] pam_unix.so",
+                sssd?"[success=3 default=ignore] pam_unix.so":"[success=2 default=ignore] pam_unix.so");
+            if(sssd)replace(common,"[success=1 auth_err=ignore","[success=2 auth_err=ignore");
+            replace(common,"auth requisite pam_deny.so\n","auth [default=die] pam_faillock.so authfail\nauth requisite pam_deny.so\n");
+            common="auth "+std::string(strategy)+" pam_faillock.so preauth\n"+common;
+        }
+        Fixture::write(f.pam,"common-auth",common);
+        for(const auto* name:{"sddm","lightdm","gdm-password"}) {
+            require(proveUnlockEnvelopeGraphs(f.route(name),original,f.pam,error),
+                std::string("root UNIX/SSSD/faillock proof ")+name+"/"+strategy+": "+error);
+        }
+        auto unsafe=common;replace(unsafe,"[success=ok default=die] pam_google_authenticator.so",
+            "[success=ok default=ignore] pam_google_authenticator.so");
+        Fixture::write(f.pam,"common-auth",unsafe);
+        require(!proveUnlockEnvelopeGraphs(f.route("gdm-password"),original,f.pam,error),"weak FULL OTP accepted");
+    }
+    Fixture::write(f.pam,"common-auth",canonical);
+    Fixture::write(f.pam,"common-session","session required pam_unix.so\n");
+    require(!renderUnlockOuterEnvelope(f.route("gdm-password"),original,f.pam).ok,"missing systemd accepted");
+    for(const auto* unsafe:{"session sufficient pam_permit.so\nsession optional pam_systemd.so\n",
+        "session [default=1] pam_permit.so\nsession optional pam_systemd.so\n",
+        "session optional pam_exec.so /bin/true\nsession optional pam_systemd.so\n"}) {
+        Fixture::write(f.pam,"common-session",unsafe);
+        require(!renderUnlockOuterEnvelope(f.route("gdm-password"),original,f.pam).ok,"unproved session path accepted");
+    }
+    Fixture::write(f.pam,"common-session","session [default=1] pam_permit.so\nsession requisite pam_deny.so\nsession required pam_permit.so\nsession optional pam_systemd.so\n");
+    require(renderUnlockOuterEnvelope(f.route("gdm-password"),original,f.pam).ok,"stock session priming refused");
+    Fixture::write(f.pam,"common-session","session optional pam_systemd.so\nsession optional pam_systemd.so\n");
+    require(!renderUnlockOuterEnvelope(f.route("gdm-password"),original,f.pam).ok,"duplicate systemd accepted");
+    Fixture::write(f.pam,"common-session","session optional pam_systemd.so\nauth sufficient pam_permit.so\n");
+    require(!renderUnlockOuterEnvelope(f.route("gdm-password"),original,f.pam).ok,"auth bypass in session include accepted");
+}
+
 } // namespace
 
 int main() {
@@ -386,6 +449,7 @@ int main() {
     require(created != nullptr, "mkdtemp failed");
     const std::filesystem::path base(created);
     try {
+        testRootDm(base / "root");
         testRenderAndVerify(base / "render");
         testVerifierRejectsUnsafeEnvelopes(base / "reject");
         testVerifierRejectsUnapprovedPrivateEnvelopes(base / "private");

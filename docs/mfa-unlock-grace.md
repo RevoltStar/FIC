@@ -1,11 +1,12 @@
-# Grace B — G1 и privileged unlock G2-B/G2-C
+# Grace B — G1, privileged unlock и root DM G2-D
 
 > G1 принят. G2-B/G2-C стабилизированы для KDE X11 и XFCE X11:
 > одна полная privileged PAM transaction, service-specific checks, approved
 > closure и ownership publication. Текущие результаты и ограничения:
 > [stabilization evidence](native-mfa-d13/grace-stabilization/audit.md).
 > Публичные `mfa_required` и `mfa_unlock_grace_period` остаются скрытыми.
-> Initial login и GDM reauthentication (G2-D) в этот этап не входят.
+> G2-D добавляет initial-login seed и GDM reauthentication через штатные root workers.
+> Его отдельные acceptance и ограничения: [G2-D evidence](native-mfa-d13/grace-g2d/audit.md).
 
 ## Что такое Grace B
 
@@ -462,7 +463,66 @@ mode selection и completion. Mismatch запрещает неподтвержд
 
 Native результаты относятся к явно перечисленным сборкам, PAM и DE в
 [stabilization evidence](native-mfa-d13/grace-stabilization/audit.md).
-Они не означают завершения всего G2/G3. Initial login не создаёт Grace trust;
-GDM reauthentication, публичная регистрация политик и оставшиеся release gates
-требуют отдельных этапов. При скрытой политике applied Grace по умолчанию 0;
+Они не означают завершения всего G2/G3. Initial login и GDM reauthentication
+добавлены отдельным G2-D этапом ниже; публичная регистрация политик и оставшиеся
+release gates требуют следующих этапов. При скрытой политике applied Grace по умолчанию 0;
 native test driver вызывает внутренний store API и не поставляется в продукте.
+
+## Root DM lifecycle (G2-D, Debian 13)
+
+`pam_fic_mfa_session.so` работает в штатных root workers SDDM, LightDM и
+`gdm-password`. Это PAM module, не SUID application. Один `pam_set_data` context
+принадлежит handle; новая authentication сбрасывает attempt/receipt/candidate,
+сохраняя ownership уже созданной initial session. Допуск проверяет installed
+worker inode/metadata, root credentials, namespaces/root filesystem, service,
+canonical NSS UID и approved applied graph. Имя процесса, TTY и environment
+не являются самостоятельными доказательствами. Неизвестный клиент сохраняет
+обычную FULL цепочку; известный worker контролируемого non-root пользователя
+без approved authority/graph получает
+отказ. Ошибка session binding сама по себе допускает FULL без trust.
+
+Initial login всегда FULL, включая Grace `-1`. Actual common-auth gate отмечает
+OTP stage; обязательный outer auth-tail после доказанной strict Google цепочки
+создаёт receipt и candidate. Это ещё не aggregate success. Известный DM вызывает
+`PAM_ESTABLISH_CRED` только после успешных authentication/account stages. После
+`pam_systemd` session hook однократно потребляет candidate и использует только
+`DirectOnly`: собственный UID сессии, boot, SID, incarnation, native graphical
+class=user, local/live. UID enumeration fallback запрещён. Timestamp берётся из
+CLOCK_BOOTTIME в auth-tail; поздний session hook не начинает новое окно.
+
+Initial handle запоминает точную identity и удаляет её trust при close/end,
+включая `pam_end(..., 0)` после позднего session failure LightDM. Запись может
+кратковременно появиться внутри session phase до более позднего отказа: глобальная
+атомарность PAM login не обещается. Reauthentication handle этой ownership не
+имеет и не удаляет исходный trust. Принудительное убийство процесса без PAM
+callbacks может оставить физический orphan; G1 отказывает завершённой/чужой
+identity. Session monitor и глобальный GC не добавлены.
+
+Для `gdm-password` direct binding существующей пользовательской сессии отличает
+reauthentication от initial login. PASSWORD выполняет тот же обязательный Primary,
+не получает receipt и не продлевает timestamp. Completion повторно проверяет
+UID/binding, generation/revision, actual graph и положительное окно в auth-tail,
+до возврата `pam_authenticate`. Штатный GDM игнорирует authorization и setcred
+errors при reauthentication; эти callbacks не используются как обязательная
+граница отказа PASSWORD. FULL refresh после `PAM_REINITIALIZE_CRED` требует
+actual receipt и известного aggregate **authentication** success lifecycle.
+Существующая семантика account authorization GDM не изменяется.
+
+Короткая SH lease applied-context сериализует completion/recheck + G1 write с EX
+publication/invalidation. Ни одна lease не удерживается при вводе credentials.
+Optional G1 storage/clock/lease failure не делает правильную FULL ошибочной;
+нулевой timestamp запрещает write, сохраняя initial lifecycle ownership.
+Обязательные receipt/context proofs этим не отменяются. PASSWORD без completion
+lease либо после expiry/context change отклоняется; следующая попытка выбирает
+режим заново. Lock order: applied context → G1 store.
+
+Три bounded projections сохраняют live common-auth и штатные обязательные gates,
+account/session/password sections. Они используют существующий System owner,
+inline provenance, CAS/compensation/durable release; private Primary не создаётся.
+Отсутствующему DM service не синтезируется. Неизвестные session modules, jumps,
+sufficient/done/reset paths отвергаются; stock common-session priming jump допускается
+только вокруг его deny. Approved closure включает root services, session dependencies,
+installed module и worker metadata. Это package/root trust boundary, не binary attestation.
+
+Публичные MFA/Grace policies по-прежнему скрыты; G2-E/G3, альтернативные routes,
+другой GNOME protocol и suspend/resume этим этапом не объявлены готовыми.

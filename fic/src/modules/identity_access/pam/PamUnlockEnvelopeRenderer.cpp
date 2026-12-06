@@ -4,6 +4,7 @@
 #include "modules/identity_access/pam/PamSystemMfaTopology.h"
 #include "modules/identity_access/pam/PamTrustedFile.h"
 #include "modules/identity_access/pam/PamUnlockEnvelopes.h"
+#include "modules/identity_access/pam/PamRootDmCatalog.h"
 #include <algorithm>
 #include <charconv>
 #include <sstream>
@@ -59,10 +60,90 @@ std::string proxy(const UnlockEnvelopeRoute &route) {
     expectation.requireSingleLink = true;
     return ::fic::core::readSecureFileBounded(file, expectation, mfaAuthGraphFileMaxBytes);
 }
+UnlockEnvelopeRenderResult renderRoot(const UnlockEnvelopeRoute& route,
+                                      const std::string& body,const std::filesystem::path& directory) {
+    UnlockEnvelopeRenderResult result;
+    std::vector<PamRule> rules;
+    if(!PamConfiguration::parseRulesContent(directory/route.service,body,rules,result.detail))return result;
+    unsigned common=0,session=0;std::size_t first=0,last=0,sessionLine=0;
+    fic::platform::PamPlatformConfig platform;platform.configDirectories={directory.string()};
+    PamConfiguration configuration(platform);
+    for(const char* name:{"common-account","common-password","common-session"}) {
+        std::vector<PamRule> auth;
+        if(!configuration.collectRules(name,PamManagementGroup::Auth,auth,result.detail)||!auth.empty()) {
+            result.detail="non-auth root DM include contributes authentication rules";return result;
+        }
+    }
+    for(const auto& rule:rules) {
+        if(rule.includeKind==PamIncludeKind::IncludeAll &&
+           (rule.includeTarget=="common-account"||rule.includeTarget=="common-password"))continue;
+        if(rule.includeKind==PamIncludeKind::IncludeAll&&rule.includeTarget=="common-session") {
+            ++session;sessionLine=rule.line;continue;
+        }
+        if(rule.group!=PamManagementGroup::Auth)continue;
+        if(!first)first=rule.line;
+        last=rule.line;
+        if(shared(rule))++common;
+        else if(!gate(rule)&&!wallet(rule)) {
+            result.detail="unsupported root DM auth rule: "+rule.module;return result;
+        }
+    }
+    if(common!=1||session!=1) {
+        result.detail="root DM requires one common-auth and one common-session attachment";return result;
+    }
+    if(!configuration.projectService(route.service,body,result.detail))return result;
+    std::vector<PamRule> sessions;
+    if(!configuration.collectRules(route.service,PamManagementGroup::Session,sessions,result.detail))return result;
+    unsigned systemd=0;
+    const std::vector<std::string> sessionModules={"pam_env.so","pam_selinux.so","pam_keyinit.so",
+        "pam_limits.so","pam_loginuid.so","pam_permit.so","pam_deny.so","pam_umask.so",
+        "pam_unix.so","pam_sss.so","pam_systemd.so","pam_gnome_keyring.so",
+        "pam_kwallet5.so","pam_kwallet6.so"};
+    for(std::size_t index=0;index<sessions.size();++index) {
+        const auto& rule=sessions[index];
+        const auto control=normalized(rule.control);
+        const bool simple=control=="required"||control=="requisite"||control=="optional";
+        const bool selinux=rule.module=="pam_selinux.so"&&
+            control=="success=okignore=ignoremodule_unknown=ignoredefault=bad";
+        // The stock pam-auth-update priming jump skips exactly its deny, never
+        // pam_systemd or the lifecycle hook. No arbitrary jump/done/reset path.
+        const bool priming=rule.source==directory/"common-session"&&rule.module=="pam_permit.so"&&
+            rule.arguments.empty()&&control=="default=1"&&index+2<sessions.size()&&
+            sessions[index+1].source==rule.source&&sessions[index+1].module=="pam_deny.so"&&
+            normalized(sessions[index+1].control)=="requisite"&&sessions[index+1].arguments.empty()&&
+            sessions[index+2].source==rule.source&&sessions[index+2].module=="pam_permit.so"&&
+            normalized(sessions[index+2].control)=="required"&&sessions[index+2].arguments.empty();
+        if(rule.includeKind!=PamIncludeKind::None ||
+           std::find(sessionModules.begin(),sessionModules.end(),rule.module)==sessionModules.end()||
+           (!simple&&!selinux&&!priming)) {
+            result.detail="unsupported root DM session control/module: "+rule.module;return result;
+        }
+        if(rule.module==rootDmModule) {result.detail="unexpected existing root DM hook";return result;}
+        if(rule.module=="pam_systemd.so") {
+            if(rule.source!=directory/"common-session" ||
+               (normalized(rule.control)!="optional"&&normalized(rule.control)!="required")) {
+                result.detail="unsupported pam_systemd attachment";return result;
+            }
+            ++systemd;
+        }
+    }
+    if(systemd!=1) {result.detail="root DM session requires one actual common-session pam_systemd";return result;}
+    std::istringstream input(body);std::ostringstream output;std::string line;std::size_t number=0;
+    while(std::getline(input,line)) {
+        ++number;
+        if(number==first)output<<"auth required pam_fic_mfa_session.so role=begin\n";
+        output<<line<<'\n';
+        if(number==last)output<<"auth required pam_fic_mfa_session.so role=auth-tail\n";
+        if(number==sessionLine)output<<"session optional pam_fic_mfa_session.so role=session\n";
+    }
+    result.body=output.str();result.fullBody=result.body;result.passwordBody=result.body;
+    result.ok=true;return result;
+}
 } // namespace
 const std::vector<UnlockEnvelopeRoute> &unlockEnvelopeRoutes() {
     static const std::vector<UnlockEnvelopeRoute> routes = {{unlockEnvelopeKde, true},
-                                                            {unlockEnvelopeXfce, false}};
+                                                            {unlockEnvelopeXfce, false},
+        {"sddm",false,true},{"lightdm",false,true},{"gdm-password",false,true}};
     return routes;
 }
 UnlockEnvelopeRenderResult renderUnlockOuterEnvelope(const UnlockEnvelopeRoute &route,
@@ -71,13 +152,14 @@ UnlockEnvelopeRenderResult renderUnlockOuterEnvelope(const UnlockEnvelopeRoute &
     UnlockEnvelopeRenderResult result;
     const auto known = std::find_if(
         unlockEnvelopeRoutes().begin(), unlockEnvelopeRoutes().end(), [&](const auto &entry) {
-            return entry.service == route.service && entry.singleInput == route.singleInput;
+            return entry.service == route.service && entry.singleInput == route.singleInput && entry.rootDm == route.rootDm;
         });
     if (known == unlockEnvelopeRoutes().end() || currentBody.size() > 2048 ||
         currentBody.find("\\\n") != std::string::npos) {
         result.detail = "unsupported unlock service or physical body";
         return result;
     }
+    if(route.rootDm)return renderRoot(route,currentBody,pamDirectory);
     std::vector<PamRule> rules;
     if (!PamConfiguration::parseRulesContent(pamDirectory / route.service, currentBody, rules,
                                              result.detail))
@@ -272,6 +354,7 @@ bool proveUnlockEnvelopeGraphs(const UnlockEnvelopeRoute &route, const std::stri
         std::any_of(common.entries.begin(), common.entries.end(),
                     [](const auto &entry) { return entry.rule.module == "pam_sss.so"; });
     for (bool passwordOnly : {false, true}) {
+        if(route.rootDm&&passwordOnly&&route.service!="gdm-password")continue;
         std::vector<PamRule> rules;
         auto body = passwordOnly ? expected.passwordBody : expected.fullBody;
         // The generic parser deliberately rejects absolute service names. The
@@ -279,11 +362,11 @@ bool proveUnlockEnvelopeGraphs(const UnlockEnvelopeRoute &route, const std::stri
         // include to the previously read common stack, never to a host fallback.
         const std::string absolute = "@include /etc/pam.d/common-auth";
         const auto attachment = body.find(absolute);
-        if (attachment == std::string::npos) {
+        if (!route.rootDm && attachment == std::string::npos) {
             error = "missing fixed absolute include";
             return false;
         }
-        body.replace(attachment, absolute.size(), "@include common-auth");
+        if(attachment!=std::string::npos)body.replace(attachment, absolute.size(), "@include common-auth");
         const auto source = pamDirectory / route.service;
         if (!PamConfiguration::parseRulesContent(source, body, rules, error))
             return false;
@@ -296,7 +379,8 @@ bool proveUnlockEnvelopeGraphs(const UnlockEnvelopeRoute &route, const std::stri
             if (shared(rule))
                 effective.entries.insert(effective.entries.end(), common.entries.begin(),
                                          common.entries.end());
-            else if (rule.module != unlockEnvelopeStageModule)
+            else if (rule.group==PamManagementGroup::Auth && rule.includeKind==PamIncludeKind::None &&
+                     rule.module != unlockEnvelopeStageModule && rule.module != rootDmModule)
                 effective.entries.push_back({rule, {}});
             // Exact body proof above admits only the fixed skip head / receipt
             // tail. Runtime module proof supplies those same-handle facts.
@@ -330,7 +414,7 @@ UnlockEnvelopeVerification verifyUnlockOuterEnvelope(const UnlockEnvelopeRoute &
         result.detail = "outer envelope differs from the admitted route projection: " + error;
         return result;
     }
-    for (const auto &entry : std::vector<std::pair<std::filesystem::path, std::string>>{
+    if(!route.rootDm)for (const auto &entry : std::vector<std::pair<std::filesystem::path, std::string>>{
              {paths.unlockEnvelopes / route.service, expected.fullBody},
              {paths.unlockPasswordEnvelopes / route.service, expected.passwordBody}}) {
         std::string error;

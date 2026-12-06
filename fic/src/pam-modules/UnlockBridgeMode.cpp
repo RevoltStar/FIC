@@ -23,7 +23,7 @@ UnlockBridgeModeResult resolveUnlockBridgeMode(
     uid_t callerUid, pid_t callerPid, UnlockSessionSource& sessions,
     const MfaActivationPaths& activationPaths,
     const UnlockGraceStorePaths& gracePaths, const MfaAuthGraphPaths& graphPaths,
-    const MfaAuthGraphOptions& graphOptions) {
+    const MfaAuthGraphOptions& graphOptions, UnlockSessionBindingScope bindingScope) {
     if (callerUid == 0) {
         // Root-owned sessions never carry grace.
         return fullMfa(UnlockAuthenticationReason::NotExistingSessionUnlock,
@@ -68,9 +68,10 @@ UnlockBridgeModeResult resolveUnlockBridgeMode(
     transaction.transactionServices = snapshot.transactionServices;
     transaction.callerUid = callerUid;
     transaction.callerPid = callerPid;
+    transaction.bindingScope = bindingScope;
     const auto binding = resolveUnlockSessionBinding(
-        sessions, callerPid, callerUid,
-        UnlockSessionBindingScope::OwnUidUnlockFallback);
+        sessions, callerPid, callerUid, bindingScope);
+    transaction.bindingStatus = binding.status;
     if (binding.status != UnlockSessionBindingStatus::Bound) {
         // No usable session: the unlock still works, but with full MFA.
         return fullMfa(UnlockAuthenticationReason::SessionUnbound,
@@ -125,7 +126,7 @@ UnlockBridgeRecheck recheckUnlockBridgeContext(
     if (transaction.sessionBound) {
         const auto binding =
             resolveUnlockSessionBinding(sessions, transaction.callerPid, transaction.callerUid,
-                                        UnlockSessionBindingScope::OwnUidUnlockFallback);
+                                        transaction.bindingScope);
         const auto &original = transaction.identity;
         const auto &current = binding.identity;
         if (binding.status != UnlockSessionBindingStatus::Bound ||
@@ -178,6 +179,10 @@ UnlockBridgeRecheck completePasswordOnlyAttempt(
     const UnlockGraceStorePaths& gracePaths, const MfaAuthGraphPaths& graphPaths,
     const MfaAuthGraphOptions& graphOptions) {
     UnlockBridgeRecheck result;
+    std::string leaseError;
+    MfaActivationContextLease lease(activationPaths,false,leaseError);
+    if(!lease.held()) { result.detail="completion context lease unavailable: "+leaseError;return result; }
+
     if (transaction.decision.mode != UnlockAuthenticationMode::PasswordOnly) {
         result.detail = "the attempt was not a password-only attempt";
         return result;
@@ -194,7 +199,7 @@ UnlockBridgeRecheck completePasswordOnlyAttempt(
     // positive window are all re-evaluated with the CURRENT facts.
     const auto current = resolveUnlockBridgeMode(
         callerUid, callerPid, sessions, activationPaths, gracePaths, graphPaths,
-        graphOptions);
+        graphOptions, transaction.bindingScope);
     if (current.mode != UnlockAuthenticationMode::PasswordOnly) {
         result.detail = "grace is no longer applicable: " + current.detail;
         return result;
@@ -232,6 +237,7 @@ UnlockBridgeTrustResult publishUnlockBridgeTrust(
     const UnlockGraceStorePaths& gracePaths, const MfaAuthGraphPaths& graphPaths,
     const MfaAuthGraphOptions& graphOptions) {
     UnlockBridgeTrustResult result;
+
     if (transaction.decision.mode != UnlockAuthenticationMode::FullMfa) {
         // Password-only authentication never creates or extends trust.
         result.detail = "password-only attempts never publish unlock trust";
@@ -241,6 +247,14 @@ UnlockBridgeTrustResult publishUnlockBridgeTrust(
         // No actual OTP receipt of THIS attempt: nothing proves full MFA.
         result.detail = "no actual OTP receipt for this attempt";
         result.fatal = true;
+        return result;
+    }
+    std::string leaseError;
+    MfaActivationContextLease lease(activationPaths,false,leaseError);
+    if(!lease.held()) {
+        const auto checked=recheckUnlockBridgeContext(transaction,sessions,activationPaths,graphPaths,graphOptions);
+        result.fatal=!checked.consistent;
+        result.detail=checked.consistent?"optional trust context lease unavailable: "+leaseError:checked.detail;
         return result;
     }
     const auto context = recheckUnlockBridgeContext(

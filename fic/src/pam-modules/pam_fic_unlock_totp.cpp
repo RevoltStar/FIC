@@ -2,6 +2,7 @@
 #include "pam-modules/UnlockBridgeProtocol.h"
 #include "pam-modules/UnlockBridgeTransport.h"
 #include "pam-modules/UnlockPamContext.h"
+#include "pam-modules/RootDmPamContext.h"
 #include "pam-modules/UnlockStageGuard.h"
 #include "modules/identity_access/pam/PamUnlockEnvelopes.h"
 #include <fic/core/process/ProcessExecutor.h>
@@ -109,7 +110,14 @@ int transactionalAuthenticate(pam_handle_t* pamh) {
 // decision, or the established in-process Google path.
 int rootSide(pam_handle_t* pamh) {
     std::string error;
-    if (!bridge::trustedHelperProcess(error)) return PAM_IGNORE;
+    if (!bridge::trustedHelperProcess(error)) {
+        auto* root = fic::identity::pam::rootDmPamContext(pamh);
+        if (!root || !root->admitted) return PAM_IGNORE;
+        if (!fic::identity::pam::rootDmContextCurrent(pamh, *root)) return PAM_AUTH_ERR;
+        if (root->mode.mode == fic::identity::pam::UnlockAuthenticationMode::PasswordOnly)
+            return root->phase == fic::identity::pam::RootDmPhase::Begun ? PAM_SUCCESS : PAM_AUTH_ERR;
+        return root->markOtpStage() ? PAM_IGNORE : PAM_AUTH_ERR;
+    }
     auto *context = bridge::unlockPamContext(pamh);
     if (!context)
         return PAM_AUTH_ERR;

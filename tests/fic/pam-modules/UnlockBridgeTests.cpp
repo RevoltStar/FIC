@@ -12,6 +12,7 @@
 #include <sys/socket.h>
 
 #include <cstring>
+#include <algorithm>
 #include <utility>
 
 #include <sys/stat.h>
@@ -541,6 +542,89 @@ void testOptionalRoutesAndBinding(const std::filesystem::path &base) {
 
 // Level B composition: production transport AND production trust completion.
 // PAM credentials/receipt are dependency fixtures here, never a native-PAM claim.
+void testCompletionLease(const std::filesystem::path& base) {
+    Fixture fixture(base,"completion-lease");
+    FakeSource source;source.facts["7"]=desktopFacts(testUid,900);
+    fixture.apply(99,0);
+    auto mode=resolveUnlockBridgeMode(testUid,1000,source,fixture.activation,fixture.grace,fixture.pam,fixture.graph);
+    mode.transaction.otpReceipt=true;
+    std::string error;
+    {
+        MfaActivationContextLease publisher(fixture.activation,true,error);require(publisher.held(),error);
+        auto trust=publishUnlockBridgeTrust(mode.transaction,source,fixture.activation,fixture.grace,fixture.pam,fixture.graph);
+        require(!trust.fatal&&!trust.written,"optional busy lease rejected correct FULL");
+        mode.transaction.otpReceipt=false;
+        trust=publishUnlockBridgeTrust(mode.transaction,source,fixture.activation,fixture.grace,fixture.pam,fixture.graph);
+        require(trust.fatal&&!trust.written,"busy lease excused missing mandatory receipt");
+        mode.transaction.otpReceipt=true;
+        Fixture::write(fixture.pam.pamServices,"common-auth","auth required pam_deny.so\n");
+        trust=publishUnlockBridgeTrust(mode.transaction,source,fixture.activation,fixture.grace,fixture.pam,fixture.graph);
+        require(trust.fatal&&!trust.written,"busy lease excused mandatory graph drift");
+    }
+    fixture.apply(99,-1);
+    auto password=resolveUnlockBridgeMode(testUid,1000,source,fixture.activation,fixture.grace,fixture.pam,fixture.graph);
+    require(password.mode==UnlockAuthenticationMode::PasswordOnly,"lease PASSWORD fixture");
+    MfaActivationContextLease publisher(fixture.activation,true,error);require(publisher.held(),error);
+    require(!completePasswordOnlyAttempt(password.transaction,testUid,1000,source,fixture.activation,
+        fixture.grace,fixture.pam,fixture.graph).consistent,"PASSWORD crossed busy publisher");
+}
+
+void testRootSessionClosure(const std::filesystem::path &base) {
+  Fixture fixture(base, "root-session-closure");
+  const auto absent = fixture.digest();
+  Fixture::write(fixture.pam.pamServices, "gdm-password",
+                 "# FIC unlock system=101\nauth required "
+                 "pam_fic_mfa_session.so role=begin\n"
+                 "@include common-auth\nauth required pam_fic_mfa_session.so "
+                 "role=auth-tail\n"
+                 "@include common-session\nsession optional "
+                 "pam_fic_mfa_session.so role=session\n");
+  Fixture::write(fixture.pam.pamServices, "common-session",
+                 "session optional pam_systemd.so\n");
+  const auto installed = fixture.digest();
+  require(installed != absent, "root service installation not fingerprinted");
+  MfaAuthGraphSnapshot snapshot;
+  std::string error;
+  require(readMfaAuthGraphSnapshot(fixture.pam, snapshot, error, fixture.graph),
+          "root closure read: " + error);
+  require(std::find(snapshot.transactionServices.begin(),
+                    snapshot.transactionServices.end(),
+                    "gdm-password") != snapshot.transactionServices.end(),
+          "root role not approved");
+  Fixture::write(fixture.pam.pamServices, "common-session",
+                 "session optional pam_systemd.so debug\n");
+  require(fixture.digest() != installed,
+          "session dependency drift not fingerprinted");
+  std::filesystem::remove(fixture.pam.pamServices / "common-session");
+  require(
+      !readMfaAuthGraphSnapshot(fixture.pam, snapshot, error, fixture.graph),
+      "missing root session dependency accepted");
+}
+
+void testDirectOnlyRootMode(const std::filesystem::path &base) {
+    Fixture fixture(base, "direct-only-root");
+    fixture.apply(105, -1);
+    FakeSource source;
+    source.direct = UnlockSessionLookup::Absent;
+    source.facts["7"] = desktopFacts(testUid, 990);
+    const auto initial = resolveUnlockBridgeMode(testUid, 1000, source, fixture.activation,
+        fixture.grace, fixture.pam, fixture.graph, UnlockSessionBindingScope::DirectOnly);
+    require(initial.mode == UnlockAuthenticationMode::FullMfa &&
+                !initial.transaction.sessionBound &&
+                initial.transaction.bindingStatus == UnlockSessionBindingStatus::Unbound,
+            "root initial login used UID-only fallback");
+    source.direct = UnlockSessionLookup::Found;
+    const auto reauth = resolveUnlockBridgeMode(testUid, 1000, source, fixture.activation,
+        fixture.grace, fixture.pam, fixture.graph, UnlockSessionBindingScope::DirectOnly);
+    require(reauth.mode == UnlockAuthenticationMode::PasswordOnly &&
+                reauth.transaction.bindingScope == UnlockSessionBindingScope::DirectOnly,
+            "direct reauth did not preserve its binding scope");
+    source.direct = UnlockSessionLookup::Absent;
+    const auto completion = completePasswordOnlyAttempt(reauth.transaction, testUid, 1000,
+        source, fixture.activation, fixture.grace, fixture.pam, fixture.graph);
+    require(!completion.consistent, "root reauth completion accepted UID-only fallback");
+}
+
 void testProcessCompletion(const std::filesystem::path &base) {
     for (int scenario = 0; scenario < 4; ++scenario) {
         Fixture fixture(base, "process-completion-" + std::to_string(scenario));
@@ -605,6 +689,9 @@ int main() {
     try {
         testProtocolFraming();
         testModeSelection(base);
+        testCompletionLease(base);
+        testRootSessionClosure(base);
+        testDirectOnlyRootMode(base);
         testContextRecheckAndTrust(base);
         testStageMarkerRequiresHelperProcess();
         testPasswordOnlyCompletion(base);

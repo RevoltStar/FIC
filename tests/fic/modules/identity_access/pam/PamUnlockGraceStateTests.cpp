@@ -8,6 +8,7 @@
 #include <fic/core/runtime/FicPathDefaults.h>
 
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 #include <algorithm>
@@ -458,6 +459,24 @@ void testWriteRejectionsAndFailures(const std::filesystem::path& root) {
 // The store directory contract is proved before a lock file is created and
 // before a record is published: metadata mismatches are refused for every
 // process, including root (they are our own checks, not DAC).
+void testRootWriterWithUserGroup(const std::filesystem::path& root) {
+    if(::geteuid()!=0) { std::cout<<"SKIP root writer effective-group fixture\n";return; }
+    const auto directory=root/"root-user-group";
+    std::filesystem::create_directory(directory);::chmod(directory.c_str(),0700);
+    const auto paths=fixturePaths(directory);
+    const pid_t child=::fork();require(child>=0,"group fixture fork");
+    if(child==0) {
+        if(::setgid(12345)!=0)::_exit(2);
+        UnlockGraceStore store(paths);
+        const auto written=store.write(record(identity(1000,"gid-fixture",123),1,10));
+        ::_exit(written.status==UnlockGraceWriteStatus::Written?0:3);
+    }
+    int status=0;require(::waitpid(child,&status,0)==child&&WIFEXITED(status)&&WEXITSTATUS(status)==0,
+                         "root DM writer failed after changing effective group");
+    struct stat info{};require(::stat((directory/"lock").c_str(),&info)==0&&info.st_uid==0&&
+        info.st_gid==0&&(info.st_mode&07777)==0600,"new lock inherited root DM target group");
+}
+
 void testDirectoryMetadataContract(const std::filesystem::path& root) {
     const auto directory = root / "dir-metadata";
     std::filesystem::create_directory(directory);
@@ -623,6 +642,7 @@ int main() {
         testWriteMonotonicity(root);
         testWriteRejectionsAndFailures(root);
         testDirectoryMetadataContract(root);
+        testRootWriterWithUserGroup(root);
         testRemoveSemantics(root);
         testConcurrentCompletionOrdering(root);
     } catch (const std::exception& failure) {

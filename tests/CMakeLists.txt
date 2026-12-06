@@ -2467,6 +2467,13 @@ target_link_options(unlock_bridge_process_tests PRIVATE "-Wl,--wrap=send")
 add_test(NAME unlock_bridge_process_tests COMMAND unlock_bridge_process_tests)
 set_tests_properties(unlock_bridge_process_tests PROPERTIES LABELS integration TIMEOUT 20)
 
+add_executable(pam_root_dm_lifecycle_tests
+    fic/modules/identity_access/pam/PamRootDmLifecycleTests.cpp
+    ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PamRootDmLifecycle.cpp)
+target_include_directories(pam_root_dm_lifecycle_tests PRIVATE ${CMAKE_SOURCE_DIR}/fic/src)
+target_link_libraries(pam_root_dm_lifecycle_tests PRIVATE fic-core)
+add_test(NAME pam_root_dm_lifecycle_tests COMMAND pam_root_dm_lifecycle_tests)
+
 add_executable(unlock_bridge_tests
     fic/pam-modules/UnlockBridgeTests.cpp
     ${CMAKE_SOURCE_DIR}/fic/src/pam-modules/UnlockBridgeMode.cpp
@@ -4080,6 +4087,13 @@ if(FIC_TARGET_PLATFORM STREQUAL "debian-13")
     add_dependencies(d13_mfa_ssh_stage_tests pam_fic_ssh_stage)
     add_test(NAME d13_mfa_ssh_stage_tests
              COMMAND d13_mfa_ssh_stage_tests $<TARGET_FILE:pam_fic_ssh_stage>)
+    add_executable(d13_root_dm_module_tests integration/pam-mfa-d13/RootDmModuleTests.cpp)
+    target_include_directories(d13_root_dm_module_tests PRIVATE "${FIC_ACCESS_PAM_INCLUDE_DIR}")
+    target_link_libraries(d13_root_dm_module_tests PRIVATE "${FIC_ACCESS_PAM_LIBRARY}" "${CMAKE_DL_LIBS}")
+    add_dependencies(d13_root_dm_module_tests pam_fic_mfa_session)
+    add_test(NAME d13_root_dm_module_tests COMMAND d13_root_dm_module_tests
+        $<TARGET_FILE:pam_fic_mfa_session>)
+    set_tests_properties(d13_root_dm_module_tests PROPERTIES LABELS unit)
     add_executable(d13_unlock_totp_module_tests integration/pam-mfa-d13/UnlockTotpModuleTests.cpp)
     target_include_directories(d13_unlock_totp_module_tests PRIVATE "${FIC_ACCESS_PAM_INCLUDE_DIR}")
     target_link_libraries(d13_unlock_totp_module_tests PRIVATE "${FIC_ACCESS_PAM_LIBRARY}" "${CMAKE_DL_LIBS}")
