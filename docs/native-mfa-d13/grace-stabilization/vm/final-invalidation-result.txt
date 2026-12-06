@@ -1,0 +1,2 @@
+apply=1 error=
+{"status": "PASS", "fault": "real EACCES with DAC override capabilities dropped", "release_refused": true, "old_applied_record_preserved": true, "pam_unchanged": true, "diagnostic": "release=0 changed=0 error=PAM mutation was not started: previous applied proof could not be durably invalidated: could not create temporary file for /opt/fic/db/mfa-activation.state: Permission denied"}

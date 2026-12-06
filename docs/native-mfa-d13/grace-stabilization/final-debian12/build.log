@@ -1,0 +1,77 @@
+Building CXX object fic-common/fic-core/CMakeFiles/fic-core.dir/src/config/ConfigAuthority.cpp.o
+Building CXX object fic-common/fic-core/CMakeFiles/fic-core.dir/src/config/ConfigFileHandler.cpp.o
+Building CXX object fic-common/fic-core/CMakeFiles/fic-core.dir/src/config/ConfigSchemaManager.cpp.o
+Building CXX object fic-common/fic-core/CMakeFiles/fic-core.dir/src/config/ModuleConfigFileHandler.cpp.o
+Building CXX object fic-common/fic-core/CMakeFiles/fic-core.dir/src/config/MultilineConfigFileHandler.cpp.o
+Building CXX object fic-common/fic-core/CMakeFiles/fic-core.dir/src/config/PolicyConfig.cpp.o
+Building CXX object fic-common/fic-core/CMakeFiles/fic-core.dir/src/config/SectionConfigFileHandler.cpp.o
+Building CXX object fic-common/fic-core/CMakeFiles/fic-core.dir/src/config/SingleLineFileHandler.cpp.o
+Building CXX object fic-common/fic-core/CMakeFiles/fic-core.dir/src/fs/AtomicFileWriter.cpp.o
+Building CXX object fic-common/fic-core/CMakeFiles/fic-core.dir/src/fs/RootControlledDirectory.cpp.o
+Building CXX object fic-common/fic-core/CMakeFiles/fic-core.dir/src/fs/FileHandler.cpp.o
+Building CXX object fic-common/fic-core/CMakeFiles/fic-core.dir/src/fs/FileStats.cpp.o
+Building CXX object fic-common/fic-core/CMakeFiles/fic-core.dir/src/fs/SecureStateFile.cpp.o
+Building CXX object fic-common/fic-core/CMakeFiles/fic-core.dir/src/incident/IncidentSeverity.cpp.o
+Building CXX object fic-common/fic-core/CMakeFiles/fic-core.dir/src/fs/TrustedFileReader.cpp.o
+Building CXX object fic-common/fic-core/CMakeFiles/fic-core.dir/src/i18n/LocalizationManager.cpp.o
+Building CXX object fic-common/fic-core/CMakeFiles/fic-core.dir/src/integrity/CommandHashStore.cpp.o
+Building CXX object fic-common/fic-core/CMakeFiles/fic-core.dir/src/integrity/ContentDigest.cpp.o
+Building CXX object fic-common/fic-core/CMakeFiles/fic-core.dir/src/logging/Logger.cpp.o
+Building CXX object fic-common/fic-core/CMakeFiles/fic-core.dir/src/logging/SecurityAudit.cpp.o
+Building CXX object fic-common/fic-core/CMakeFiles/fic-core.dir/src/notification/NotifyUser.cpp.o
+Building CXX object fic-common/fic-core/CMakeFiles/fic-core.dir/src/process/ExclusivePidLock.cpp.o
+Building CXX object fic-common/fic-core/CMakeFiles/fic-core.dir/src/process/ProcessPipeIo.cpp.o
+Building CXX object fic-common/fic-core/CMakeFiles/fic-core.dir/src/process/ProcessExecutor.cpp.o
+Building CXX object fic-common/fic-core/CMakeFiles/fic-core.dir/src/process/VerifiedProcessExecutor.cpp.o
+Building CXX object fic-common/fic-core/CMakeFiles/fic-core.dir/src/runtime/FicRuntimePaths.cpp.o
+Building CXX object fic-common/fic-core/CMakeFiles/fic-core.dir/src/runtime/PackageState.cpp.o
+Linking CXX static library libfic-core.a
+Built target fic-core
+[  0%] Building CXX object fic/CMakeFiles/fic-platform.dir/src/platform/PlatformCompatibility.cpp.o
+[  0%] Building CXX object fic/CMakeFiles/fic-platform.dir/src/platform/ModeAndOwnerPlatform.cpp.o
+[  0%] Built target fic-core
+[  0%] Building CXX object fic/CMakeFiles/fic-platform.dir/src/platform/PlatformExecutableResolver.cpp.o
+[  0%] Building CXX object fic/CMakeFiles/fic-platform.dir/src/platform/PamFaillockStrategy.cpp.o
+[  0%] Building CXX object fic/CMakeFiles/fic-platform.dir/src/platform/PamProviderMetadata.cpp.o
+[  0%] Building CXX object fic/CMakeFiles/fic-platform.dir/src/platform/profiles/Debian12Profile.cpp.o
+[  0%] Linking CXX static library libfic-platform.a
+[  0%] Built target fic-platform
+[  0%] Building CXX object tests/CMakeFiles/unlock_bridge_tests.dir/__/fic/src/pam-modules/UnlockBridgeMode.cpp.o
+[  0%] Building CXX object tests/CMakeFiles/unlock_bridge_tests.dir/fic/pam-modules/UnlockBridgeTests.cpp.o
+[  0%] Building CXX object tests/CMakeFiles/unlock_bridge_tests.dir/__/fic/src/pam-modules/UnlockBridgeProtocol.cpp.o
+[  0%] Building CXX object tests/CMakeFiles/unlock_bridge_tests.dir/__/fic/src/pam-modules/UnlockBridgeTransport.cpp.o
+[  0%] Building CXX object tests/CMakeFiles/unlock_bridge_tests.dir/__/fic/src/modules/identity_access/pam/PamMfaActivationState.cpp.o
+[  0%] Building CXX object tests/CMakeFiles/unlock_bridge_tests.dir/__/fic/src/modules/identity_access/pam/PamMfaAuthGraph.cpp.o
+[100%] Building CXX object tests/CMakeFiles/unlock_bridge_tests.dir/__/fic/src/modules/identity_access/pam/PamConfiguration.cpp.o
+[100%] Building CXX object tests/CMakeFiles/unlock_bridge_tests.dir/__/fic/src/modules/identity_access/pam/PamUnlockGraceDecision.cpp.o
+[100%] Building CXX object tests/CMakeFiles/unlock_bridge_tests.dir/__/fic/src/modules/identity_access/pam/PamUnlockGraceState.cpp.o
+[100%] Building CXX object tests/CMakeFiles/unlock_bridge_tests.dir/__/fic/src/modules/identity_access/pam/PamUnlockSessionBinding.cpp.o
+[100%] Linking CXX executable unlock_bridge_tests
+[100%] Built target unlock_bridge_tests
+Building CXX object tests/CMakeFiles/unlock_bridge_process_tests.dir/fic/pam-modules/UnlockBridgeProcessTests.cpp.o
+Building CXX object tests/CMakeFiles/unlock_bridge_process_tests.dir/__/fic/src/pam-modules/UnlockBridgeTransport.cpp.o
+Building CXX object tests/CMakeFiles/unlock_bridge_process_tests.dir/__/fic/src/pam-modules/UnlockBridgeProtocol.cpp.o
+Linking CXX executable unlock_bridge_process_tests
+Built target unlock_bridge_process_tests
+Built target fic-core
+Building CXX object tests/CMakeFiles/pam_unlock_grace_state_tests.dir/__/fic/src/modules/identity_access/pam/PamUnlockGraceState.cpp.o
+Building CXX object tests/CMakeFiles/pam_unlock_grace_state_tests.dir/fic/modules/identity_access/pam/PamUnlockGraceStateTests.cpp.o
+Building CXX object tests/CMakeFiles/pam_unlock_grace_state_tests.dir/__/fic/src/modules/identity_access/pam/PamUnlockSessionBinding.cpp.o
+Linking CXX executable pam_unlock_grace_state_tests
+Built target pam_unlock_grace_state_tests
+Built target fic-core
+Building CXX object tests/CMakeFiles/pam_unlock_session_binding_tests.dir/fic/modules/identity_access/pam/PamUnlockSessionBindingTests.cpp.o
+Building CXX object tests/CMakeFiles/pam_unlock_session_binding_tests.dir/__/fic/src/modules/identity_access/pam/PamUnlockSessionBinding.cpp.o
+Linking CXX executable pam_unlock_session_binding_tests
+Built target pam_unlock_session_binding_tests
+Built target fic-core
+Building CXX object tests/CMakeFiles/pam_unlock_session_incarnation_tests.dir/fic/modules/identity_access/pam/PamUnlockSessionIncarnationTests.cpp.o
+Building CXX object tests/CMakeFiles/pam_unlock_session_incarnation_tests.dir/__/fic/src/modules/identity_access/pam/PamUnlockSessionBinding.cpp.o
+Linking CXX executable pam_unlock_session_incarnation_tests
+Built target pam_unlock_session_incarnation_tests
+Built target fic-core
+Building CXX object tests/CMakeFiles/pam_mfa_activation_state_tests.dir/__/fic/src/modules/identity_access/pam/PamUnlockGraceDecision.cpp.o
+Building CXX object tests/CMakeFiles/pam_mfa_activation_state_tests.dir/__/fic/src/modules/identity_access/pam/PamMfaActivationState.cpp.o
+Building CXX object tests/CMakeFiles/pam_mfa_activation_state_tests.dir/fic/modules/identity_access/pam/PamMfaActivationStateTests.cpp.o
+Linking CXX executable pam_mfa_activation_state_tests
+Built target pam_mfa_activation_state_tests

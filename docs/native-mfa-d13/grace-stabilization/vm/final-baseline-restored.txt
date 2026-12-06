@@ -1,0 +1,2 @@
+{"baseline_files": 77, "mismatch": [], "recovery_disarmed": true, "emergency": false}
+{"baseline_files": 77, "mismatch": [], "recovery_disarmed": true, "emergency": false, "fixture_user_absent": true, "generated_credentials_removed": true, "test_packages_installed": [], "gdm_active": true, "stock_alias_restored": true, "lifecycle": "REMOVED"}

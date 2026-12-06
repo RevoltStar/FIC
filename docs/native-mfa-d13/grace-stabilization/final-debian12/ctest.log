@@ -1,0 +1,24 @@
+Internal ctest changing into directory: /build
+Test project /build
+    Start 163: pam_unlock_grace_state_tests
+1/7 Test #163: pam_unlock_grace_state_tests .............   Passed    0.17 sec
+    Start 164: unlock_bridge_process_tests
+2/7 Test #164: unlock_bridge_process_tests ..............   Passed    1.39 sec
+    Start 165: unlock_bridge_tests
+3/7 Test #165: unlock_bridge_tests ......................   Passed    0.43 sec
+    Start 166: unlock_bridge_completion_process_tests
+4/7 Test #166: unlock_bridge_completion_process_tests ...   Passed    0.76 sec
+    Start 167: pam_unlock_session_binding_tests
+5/7 Test #167: pam_unlock_session_binding_tests .........   Passed    0.01 sec
+    Start 168: pam_unlock_session_incarnation_tests
+6/7 Test #168: pam_unlock_session_incarnation_tests .....   Passed    0.04 sec
+    Start 169: pam_mfa_activation_state_tests
+7/7 Test #169: pam_mfa_activation_state_tests ...........   Passed    0.07 sec
+
+100% tests passed, 0 tests failed out of 7
+
+Label Time Summary:
+integration    =   2.15 sec*proc (2 tests)
+unit           =   0.71 sec*proc (5 tests)
+
+Total Test time (real) =   2.94 sec

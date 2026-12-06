@@ -1,0 +1,11 @@
+Internal ctest changing into directory: /build
+Test project /build
+    Start 59: release_contract_tests
+1/1 Test #59: release_contract_tests ...........   Passed    0.79 sec
+
+100% tests passed, 0 tests failed out of 1
+
+Label Time Summary:
+static    =   0.79 sec*proc (1 test)
+
+Total Test time (real) =   0.79 sec

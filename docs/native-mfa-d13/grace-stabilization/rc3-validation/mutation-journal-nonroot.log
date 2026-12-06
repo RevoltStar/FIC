@@ -1,0 +1,91 @@
+PASS: PAM suppression journal
+PASS: System-only MFA faillock compatibility
+PASS: SSH MFA journal publication and release ordering
+PASS: SSH multi-file journal publication
+PASS: failed SSH transition cannot promote
+PASS: SSH release waits for DISABLE
+PASS: SSH offline release/no-effect abort
+PASS: SSH uncertain release stays pending
+PASS: SSH typed previous target/no-effect abort
+PASS: SSH typed publication runtime commit
+PASS: SSH legacy/failure boundary
+PASS: SSH typed persist failure
+PASS: SUDO global journal contract
+PASS: scope checkpoint lifecycle
+PASS: DE artifact creation contract
+PASS: scope crash and malformed provenance
+PASS: scope commit durability failure
+PASS: scope prepared persistence phase
+PASS: PAM journal contract
+PASS: missing file is empty journal
+PASS: prepare commit reload persistence
+PASS: prepare idempotency
+PASS: discard removes record
+PASS: set status persist failure restores record
+PASS: set status post-rename durability completes
+PASS: set status durability retry failure poisons journal
+PASS: reload restores healthy journal after indeterminate
+PASS: prepare post-rename durability failure poisons journal
+PASS: discard post-rename durability failure poisons journal
+PASS: prepare existing persist failure restores record
+PASS: discard persist failure restores state and order
+PASS: prepared record remains active after failed commit
+PASS: unreadable existing journal fails closed
+PASS: zero byte journal fails closed
+PASS: active records filtering
+PASS: malformed file fails closed
+PASS: unknown schema version fails closed
+PASS: broken document structure fails closed
+PASS: unknown enum value fails closed
+PASS: duplicate id fails closed
+PASS: status and backend string round trip
+PASS: user creation undo round trip
+PASS: user creation transition guards
+PASS: ssh undo payload round trip
+PASS: ssh undo malformed payloads fail closed
+PASS: grub undo payload round trip
+PASS: grub empty applied value round trip
+PASS: grub empty applied value loads directly
+PASS: grub undo malformed payloads fail closed
+PASS: grub resource/payload mismatch fails closed
+PASS: duplicate active logical identity fails closed
+PASS: sssd undo payload round trip
+PASS: kerberos undo payload round trip
+PASS: sssd undo malformed payloads fail closed
+PASS: kerberos undo malformed payloads fail closed
+PASS: sssd/kerberos writer loader parity
+PASS: resolved history with active record loads
+PASS: daemon journal override and helpers
+PASS: daemon journal fails closed on broken file
+PASS: load durability barrier failure and retry
+PASS: load race between capture and barrier
+PASS: daemon journal tryGet blocks indeterminate and recovers
+PASS: healthy reload missing journal fails closed
+PASS: indeterminate reload missing journal fails closed
+PASS: healthy malformed reload poisons journal
+PASS: daemon journal tryGet missing after indeterminate
+PASS: fresh bootstrap creates journal and witness
+PASS: restart after bootstrap keeps provenance
+PASS: journal deletion survives restart
+PASS: apply refused after provenance loss restart
+PASS: interrupted bootstrap recovers
+PASS: migration from pre-witness journal
+PASS: witness creation failure fails closed
+PASS: witness rename durability finish
+PASS: witness rename durability failure fails closed
+PASS: malformed witness fails closed
+PASS: symlink witness fails closed
+PASS: concurrent full bootstrap journal preserved
+PASS: concurrent journal-only bootstrap migrates
+PASS: virgin bootstrap journal disappears after witness fails closed
+PASS: migration journal disappears before final proof fails closed
+PASS: same-object retry after witness creation failure
+PASS: same-object malformed witness never bypassed
+PASS: successful lifecycle then journal deletion fails closed
+PASS: migration does not rewrite journal file
+PASS: empty records keep witness
+PASS: read-only validation accepts initialized state
+PASS: read-only validation virgin state creates no files
+PASS: read-only validation pending migration fails closed
+PASS: read-only validation malformed witness fails closed
+PASS: read-only validation missing journal fails closed

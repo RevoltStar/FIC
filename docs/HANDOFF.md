@@ -1,83 +1,69 @@
 # HANDOFF
 
-## Current base
+## Current base / task
 
-* branch: `main`
-* последний проверенный коммит-предок: `993a7389`
-* текущая работа: локальный коммит «full privileged unlock transaction»
-  (см. `git log -1`); push не выполнялся
-
-## Current task
-
-Grace B (MFA unlock grace) для Debian 13. Сделаны G2-A, G2-B, G2-C
-(private envelopes + renderer/verifier + approved graph), G2-E.1.
-Не сделаны: G2-D (initial login, GDM reauth), активация outer envelopes
-(ждёт native), внутреннее значение политики.
+* main. Implementation commits `2d86d82af39cc320fe2b661e170e6de8f2d59f59`
+  and `da3369de2095648833095301bd0688691d98b1d7`; validation/docs follow locally.
+  No push. Starting base was clean `4e8d77415603cf31e87f543989eac60b6c1d45e1`.
+* G2-B/G2-C stabilization completed, including user-approved policy-owned KDE override.
+  Public MFA/Grace registration stays hidden; G2-D excluded.
 
 ## Accepted architecture / invariants
 
-* Grace B = `IDENTITY_ACCESS/PAM/mfa_unlock_grace_period` (−1 / 0 / 1..60).
-  Пароль проверяется всегда; password-only не создаёт и не продлевает доверие;
-  доверие изолировано boot ID + UID + SID + incarnation + activation generation;
-  `0` не использует доверие; `-1` требует доказанного unlock существующей сессии.
-* Одна привилегированная транзакция на попытку: helper сам запускает
-  фиксированный private envelope с **абсолютным** `@include
-  /etc/pam.d/common-auth` и сам получает aggregate result. Private Primary clone
-  отсутствует. Adapter только проксирует conversation (один fork/exec).
-* Actual OTP receipt ставит root-only `pam_fic_unlock_stage.so role=receipt` в
-  tail full-envelope; skip decision — `role=skip` в head password-envelope. Оба
-  принимаются только от установленного SUID helper (`/proc/self/exe` inode).
-* Доверие пишется только при aggregate success + receipt + совпадении
-  generation/revision/identity/digest; ошибка записи — потеря окна, не отказ auth.
-* Approved graph digest покрывает реальные каталоги: `/usr/share/pam-configs`
-  (3 профиля), `/etc/pam.d` (common-auth, kde, xfce4-screensaver),
-  `<share>/unlock-pam*` (4 envelope + OTP-only).
-* Outer envelopes KDE/XFCE **не активированы**: renderer/verifier готовы, но
-  публикация в `/etc/pam.d` не выполняется до native-проверки.
-* Публичная регистрация `mfa_required`/`mfa_unlock_grace_period` остаётся скрытой.
+* One privileged full PAM transaction, live common-auth, G1 predicates/store,
+  activation identity/generation/revision/CAS, existing System/SSH owners and tmpfiles.
+* Existing common-auth gate stays OTP-only; new outer uses explicit transaction role.
+* Helper owns receipt/context through same-process PAM_CONV; Linux-PAM forbids
+  application pam_get_data. Root modules prove installed SUID inode/credentials.
+* Bounded KDE/XFCE service gates inside private graphs; symbolic FULL/PASSWORD proof.
+  Existing System owner publishes/restores projections through CAS. Stock vendor KDE
+  remains untouched; exclusive /etc override has provenance and conditional unlink.
+* Unknown closure denies transaction. Mandatory completion precedes result; optional
+  cache failure does not invalidate correct full authentication. OTP lane after input.
+* Durable invalidation before NEW activation/release. Missing/unmanaged outer requires
+  pristine private proof; private durability barrier precedes witness removal.
 
-## Completed
+## Completed / changed areas
 
-* G1 (`629d29c3`, `f209ca16`), G2-A (`2a740142`), G2-B/C.1 proto (`98a8bb82`,
-  `bb3e021a`), packaging runtime dir (`993a7389`).
-* Полная привилегированная транзакция (`UnlockTotpHelper`,
-  `pam_fic_unlock_totp`, новый `pam_fic_unlock_stage`), private envelopes +
-  install rules, `PamUnlockEnvelopeRenderer` (render+verify), approved graph по
-  реальным путям, `completePasswordOnlyAttempt`, честная диагностика
-  инвалидации applied state.
-* Wire-контракт унифицирован: `UnlockBridgeProtocol` — единственное описание
-  кадров (`formatBridgeControl`/`parseBridgeControl`/`validBridgeAnswer`),
-  его используют и helper, и adapter; устаревший параллельный API удалён.
-* Producer applied state доказывает утверждённые тела private envelopes
-  (`approvedUnlockEnvelopes`) до публикации fingerprint'а.
+* Adapter/helper/shared transport, receipt/completion/session provenance, bounded
+  renderer/publication, System semantic/lockout verifier and production coordinator.
+* Process/contract/native PAM tests; source manifests, DEB inspections, native GUI
+  results and audit: `docs/native-mfa-d13/grace-stabilization/audit.md`.
+* Updated `docs/mfa-unlock-grace.md` and `docs/system-mfa-d13.md`.
 
-## Validation (выполнено)
+## Validation
 
-* `cmake -S . -B build-check -DFIC_TARGET_PLATFORM=debian-13` — PASS.
-* `cmake --build build-check -j4` — PASS (0 ошибок).
-* `ctest --test-dir build-check -j4` — 255/256; единственный fail — известный
-  baseline `display_manager_transaction_tests` (нужен disposable root container).
-* `unlock_bridge_tests` — PASS (framing, mode selection, graph proof, recheck,
-  trust completion, password-only completion/expiry, helper-process guard).
-* `unlock_bridge_tests` — повторно PASS после унификации протокола.
-* `pam_unlock_envelope_renderer_tests` — PASS (render/verify, отказ при втором
-  Primary, include общей цепи, не-fail-closed proxy, потере wallet, двух proxy,
-  неутверждённых private envelopes).
-* `pam_mfa_activation_state_tests`, `pam_unlock_*`, `mutation_journal_tests`,
-  `rollback_executor_tests`, static/packaging suites — PASS.
+* Full Debian13 configure/build PASS; full CTest258: 253 root PASS, 4 systemd native
+  SKIP, one DAC-dependent Journal fixture fails as root and PASS as nobody.
+  Combined 254 PASS / 4 SKIP; logs rc3-validation. No unresolved production test failure.
+* 32 production client/server process exchanges + framing, 4 completion compositions PASS.
+* Final actual PAM: 59/59 observations PASS, 48 real auth verdicts, old/new topology,
+  disabled/preauth_required/preauth_requisite, retry after failure without external
+  reset, admission/registration/release/account-scope refusal. No invented XFCE account.
+* Native KDE X11/XFCE X11: rc1 full matrix17 each PASS; final .3 DEB smoke6 each PASS.
+  Native real-EACCES invalidation fence PASS, no PAM effects; .2→.3 package upgrade PASS.
+* Seven production .3 DEBs in ignored `dist/grace-stabilization-rc3`; metadata/hashes
+  rc3-packages. Exact code source manifest source-rc3.json. No credentials exported.
+* Debian12/libsystemd252 actual common/G1 build +7/7 PASS including private D-Bus.
+  Ubuntu26.04 actual common build +6 PASS, incarnation SKIP (no dbus-daemon).
+  These common sources did not change in the final System-release fix.
+* git diff --check PASS; host PAM untouched. Disposable containers/cache removed.
 
-## Not tested (native)
+## VM / limitations / remaining
 
-* Реальная разблокировка KDE/XFCE, GDM reauth, initial login: ВМ недоступна
-  (SSH host key не подтверждён), GUI-автоматизации нет. Активация new topology
-  на рабочей системе запрещена.
-* Debian 12 / Ubuntu / ALT сборки в этой сессии не выполнялись.
-
-## Remaining
-
-* G2-D: initial login session hook (`pam_systemd` + setcred eligibility) и GDM
-  reauthentication adapter (DirectOnly, receipt+aggregate gate).
-* Активация outer envelopes: публикация через существующий System owner +
-  native-приёмка.
-* Внутреннее значение политики (сейчас публикуется 0/последнее применённое).
-* Debian 12/libsystemd 252 совместимость общих компонентов, реальные DEB/RPM E2E.
+* VM192.168.1.195: final purge succeeded after97/97 resource groups released.
+  All77 baseline files match; original manual /opt/fic, /usr/libexec/fic and OLD
+  TOTP data restored. Test packages/user/generated credentials removed, GDM active,
+  original alias restored, recovery disarmed; lifecycle REMOVED intentionally remains.
+  Fresh independent SSH TCP login + sudo PASS. Private baseline never left VM.
+* Existing package inventory limitations, NOT fixed here: stock absolute gdm-smartcard
+  alternatives alias is rejected; pam-auth-update *.pam-old backups retain FIC refs.
+  Cleanup temporarily used same-target relative alias and quarantined only proven
+  unreferenced backups root-privately before ordinary purge, then restored baseline.
+  This is not a claim of unmodified stock-GDM package-remove acceptance.
+* Auto-review rejected recursive GUI evidence transfer. Exact JSON results were
+  schema-checked/scanned against actual private credentials before copying; screenshots
+  stayed on VM. No permission remains pending.
+* No new G2-D initial-login seed/GDM reauthentication, whole G2/G3 readiness, Wayland,
+  suspend/resume or ALT native claim. Remaining G2-E/G3 and public registration are
+  separate tasks. Native source/build artifacts remain in admsys's test directory.

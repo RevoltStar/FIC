@@ -1,12 +1,11 @@
-# Grace B — внутренний фундамент (этап G1)
+# Grace B — G1 и privileged unlock G2-B/G2-C
 
-> Статус: **G1 завершён**. Реализованы только внутренние компоненты: runtime
-> trust state, session binding, чистое решение PASSWORD/FULL и повторная
-> проверка. Пользовательская политика
-> `IDENTITY_ACCESS/PAM/mfa_unlock_grace_period` **не зарегистрирована**,
-> `mfa_required` остаётся скрытой, PAM topology, privileged helper protocol,
-> OTP receipt, initial-login hooks, GDM adapter и publication generation
-> относятся к G2/G3. Существующее поведение аутентификации не изменилось.
+> G1 принят. G2-B/G2-C стабилизированы для KDE X11 и XFCE X11:
+> одна полная privileged PAM transaction, service-specific checks, approved
+> closure и ownership publication. Текущие результаты и ограничения:
+> [stabilization evidence](native-mfa-d13/grace-stabilization/audit.md).
+> Публичные `mfa_required` и `mfa_unlock_grace_period` остаются скрытыми.
+> Initial login и GDM reauthentication (G2-D) в этот этап не входят.
 
 ## Что такое Grace B
 
@@ -205,7 +204,7 @@ UID вызывающего процесса: root-owned GDM worker разбло�
 |---|---|
 | `resolveUnlockSessionBinding()` | определить принадлежность процесса к сессии (direct binding либо разрешённый uniqueness fallback) |
 | `recheckUnlockSessionIdentity()` | проверить, что ранее установленная identity всё ещё актуальна |
-| будущий G2 helper | повторно доказать условия **исходного** binding (direct vs fallback, тот же живой вызывающий процесс в этой сессии) перед завершением аутентификации |
+| G2 helper | повторно доказать условия **исходного** binding (direct vs fallback, тот же живой вызывающий процесс в этой сессии) перед завершением аутентификации |
 
 `recheckUnlockSessionIdentity()` **не** заменяет повторное доказательство
 исходного binding: совпадение identity не доказывает, что caller по-прежнему
@@ -259,8 +258,8 @@ password-only attempt, этот attempt перестаёт удовлетвор�
 сравнивает две стадии попытки. Равенство activation generation, configuration
 revision и session binding между начальным и текущим состоянием обязан доказать
 доверенный вызывающий компонент G2; если он не может это доказать, повторная
-проверка считается неуспешной. Publication lifecycle, coordinator integration и
-новый transaction context в G1/G2-follow-up не вводятся.
+проверка считается неуспешной. Эти обязанности выполняет transaction context
+G2 helper; формат и чистая семантика G1 store/decision не меняются.
 
 ## Activation generation и конфигурация
 
@@ -284,7 +283,7 @@ Authoritative applied state публикуется существующим Syst
 | `applied` | MFA реально применена (не желаемое значение конфигурации) |
 | `generation` | поколение активации; сохраняется при идемпотентном reapply, растёт при новой активации |
 | `revision` | ревизия конфигурации; +1 при изменении applied grace value, generation не меняется |
-| `grace` | применённое значение `mfa_unlock_grace_period` (−1..60); пока публикуется 0 |
+| `grace` | применённое значение `mfa_unlock_grace_period` (−1..60); default 0, последнее applied значение сохраняется |
 | `graph` | sha256 fingerprint проверенных auth resources (три профиля + SSSD-флаг + имена профилей) |
 
 `activation` — это authoritative activation identity **существующей** System MFA
@@ -310,20 +309,21 @@ incarnation + UID + generation) при этом остаётся валидны�
 
 Свойства:
 
-* ошибка публикации state **не является** ошибкой apply: PAM-публикация и journal
-  остаются authoritative; единственное следствие — недоступность Grace
-  (обычная полная MFA);
+* невозможность подтвердить applied proof возвращается как ошибка; уже
+  выполненные PAM/journal effects не объявляются откатившимися. Helper не
+  запускает неподтверждённый граф даже в FULL. Видимая authoritative запись
+  после rename с неподтверждённым fsync отдельно обозначается WARN;
 * публикация не оставляет «полузаписанного» состояния:
   * conflict (в т.ч. `EEXIST` при первой exclusive-создании) — ничего не заменено;
   * отказ до физической установки — ничего не заменено;
   * fsync каталога после `rename` не подтверждён — запись видима и
     authoritative для работающей системы, но не durable: после crash Grace
     недоступна;
-* при неуспешной публикации applied state предыдущая запись **инвалидируется**
-  (`publishReleased`), иначе она могла бы продолжать выдавать Grace для
-  активации, которая не была доказана; если инвалидация тоже невозможна,
-  событие регистрируется в журнале FIC как ERROR, а Grace остаётся закрытой при
-  следующей публикации (digest/identity не совпадут);
+* перед NEW activation и release предыдущая запись **durably инвалидируется**
+  (`publishReleased`); если это невозможно, физическая PAM mutation не начинается.
+  Это fence перед изменением, а не обещание исправить две failed writes позднее.
+  Same-owner reapply сохраняет generation/revision; изменившийся digest сам
+  инвалидирует старый контекст;
 * `applied=0` или отсутствие записи означает «Grace недоступна», а не «MFA
   выключена»;
 * runtime Grace state в MutationJournal не входит, отдельного owner нет;
@@ -331,8 +331,8 @@ incarnation + UID + generation) при этом остаётся валидны�
   пустой ⇒ публикация пропускается.
 
 `state` — производная запись о доказанной публикации, не authentication ticket.
-`graph` — fingerprint ожидаемых профилей, а не полное доказательство
-production topology: approved graph proof относится к G2-C (см. ниже).
+`graph` — fingerprint фактической structurally approved closure. Digest не
+заменяет semantic verifier; producer и runtime reread описаны в G2-C ниже.
 
 ### Runtime store directory (packaging)
 
@@ -343,131 +343,126 @@ production topology: approved graph proof относится к G2-C (см. ни
 Существующий `fic.conf` (0755 root:root) не меняется: store требует
 собственный каталог 0700 root:root, а static check фиксирует оба контракта.
 
-### Approved graph proof (G2-C)
-
-`PamMfaAuthGraph.{h,cpp}` связывает applied state с **фактическими** auth
-ресурсами, а не с ожидаемым шаблоном профилей.
-
-* `readMfaAuthGraphSnapshot(pamDirectory)` читает через тот же trusted reader,
-  что и остальной PAM-код (root-controlled каталог, regular single-link файл,
-  точный режим 0644, bounded size): три System MFA профиля + live
-  `common-auth`.
-* `mfaAuthGraphDigest(snapshot)` — sha256 по length-prefixed framing; пустой
-  digest означает «нет proof».
-* Daemon публикует этот digest в applied state **после** структурной проверки
-  (`verifyDebian13SystemMfa`); при невозможности прочитать ресурсы публикация
-  инвалидируется (Grace закрыта), а не ослабляется.
-* Helper (`resolveUnlockBridgeMode`) перед любым Grace-решением заново читает
-  те же ресурсы и сравнивает digest с опубликованным. Изменённый или
-  нечитаемый граф → `AppliedStateUnproven` → обычная полная MFA.
-
-Границы: это proof о неизменности ресурсов, проверенных daemon'ом, а не
-доказательство корректности графа (authority остаётся за структурным
-verifier'ом daemon'а). Private envelopes KDE/XFCE и включение duplex-режима в
-production adapter остаются за G2-C.2: они меняют действующую auth topology и
-требуют native-проверки, которой в текущем окружении нет.
-
 ### Privileged authentication transaction (G2-B)
 
-Одна попытка = один процесс `fic-unlock-totp` (SUID), один PAM handle:
+Established `common-auth` gate использует OTP-only path. Новый outer proxy
+вызывает `pam_fic_unlock_totp.so transaction [forward_pass]`; роль задаётся
+утверждённым PAM service, а не caller. Отказ нового path не запускает старый.
 
-1. helper определяет режим **до** prompt из authoritative applied state, session
-   binding и G1-решения; CLI-стиль (`v2 style single|interactive`) — только формат
-   ввода, не право выбрать силу аутентификации;
-2. helper сам запускает фиксированный private envelope через
-   `pam_start_confdir(<share>/unlock-pam[-password]/<kde|xfce4-screensaver>)`;
-   envelope содержит **абсолютный** `@include /etc/pam.d/common-auth` (Debian
-   patch 031), поэтому Primary UNIX/SSSD, faillock и empty-password guard — те
-   же, что проверил daemon; private Primary clone отсутствует;
-3. helper получает **aggregate result** `pam_authenticate()` внутри root-процесса;
-4. receipt читается из того же handle (`pam_get_data`), после чего выполняется
-   recheck и `publishUnlockBridgeTrust`.
+Одна попытка — один SUID `fic-unlock-totp`, один PAM handle:
 
-Непривилегированный adapter (`pam_fic_unlock_totp.so`) делает один `fork` +
-`socketpair` + `execve` и только проксирует conversation: он не сообщает ни
-режим, ни результат и не является источником доверенных фактов.
+1. Helper проверяет applied activation, approved closure и native session
+   binding, выбирает FULL/PASSWORD до prompt. Недоказанный граф запрещает
+   transaction; отсутствие подходящей сессии допускает FULL без записи trust.
+2. Helper запускает fixed service `kde` или `xfce4-screensaver` через
+   `pam_start_confdir` в full/password каталоге. Внутри — перенесённые
+   обязательные service gates и **живой** `@include /etc/pam.d/common-auth`
+   (Debian patch 031). Клона Primary нет.
+3. Root gate отмечает фактический OTP stage. Receipt module достижим только
+   после строгого OTP rule. Helper проверяет aggregate `pam_authenticate`,
+   конечный PAM_USER/NSS UID и завершает PAM handle.
+4. Обязательные receipt/context/binding проверки выполняются до terminal
+   result. Ошибка optional clock/cache storage даёт успешную аутентификацию
+   без нового trust; mandatory failure — отказ.
+5. Adapter принимает один final result, EOF и нормальный exit(0). Только
+   после этого он возвращает PAM_SUCCESS и передаёт plain password optional
+   wallet consumer. Combined suffix снимается только с combined prompt;
+   PASSWORD сохраняет весь пароль, включая последние шесть цифр.
+
+Adapter использует `fork` + `socketpair` + `execve`, проксирует prompts и не
+передаёт helper доверенные UID/SID/mode/receipt. CLI style влияет только на UI.
 
 | Направление | Кадр |
 |---|---|
 | adapter → helper | `v2 mode` |
 | helper → adapter | `v2 mode password` / `v2 mode full` |
 | adapter → helper | `v2 style single` / `v2 style interactive` |
-| helper → adapter | `v2 prompt password` / `v2 prompt otp` |
-| adapter → helper | значение (пароль или OTP) |
+| helper → adapter | `v2 prompt combined` / `v2 prompt password` / `v2 prompt otp` |
+| adapter → helper | значение |
 | helper → adapter | `v2 result ok` / `v2 result fail` |
 
-Старый контракт (один кадр из шести цифр, молчание, exit status) сохранён без
-изменений; любой другой/лишний кадр, NUL/CR, превышение размера — отказ.
+Общий `UnlockBridgeTransport` владеет LF framing, bounded frames, absolute
+180 s deadline, partial IO/EINTR, MSG_NOSIGNAL и terminal EOF. Child wait
+ограничен; protocol failure приводит к прекращению child. Established OTP-only
+контракт: шесть цифр с LF, молчание и exit status. Никакого fallback на него
+после неуспешной transaction нет.
 
-### Actual OTP receipt и skip decision
+### Receipt, session binding и OTP admission
 
-Новый root-only модуль `pam_fic_unlock_stage.so`:
+Linux-PAM запрещает application вызывать `pam_get_data`: из helper после
+`pam_authenticate` этот вызов даёт PAM_SYSTEM_ERR. Поэтому receipt и stage
+живут в helper-owned `UnlockPamContext`, переданном через same-process
+`PAM_CONV.appdata_ptr`. Это не wire input и не caller assertion.
 
-* `role=receipt` — последняя строка full-envelope: достижима только после
-  строгого `[... default=die]` OTP-правила пакетного профиля, ставит
-  transaction-local receipt в этот handle;
-* `role=skip` — первая строка password-only envelope: ставит внутреннее решение
-  «OTP не требуется».
+`pam_fic_unlock_stage.so` принимает `role=skip` / `role=receipt` только после
+проверки kernel credentials и inode установленного root-owned SUID helper.
+Skip позволяет common-auth gate перепрыгнуть **только** Google rule. Primary,
+empty-password guard и faillock остаются обязательными. Receipt требует actual
+OTP stage; повторный receipt запрещён. Helper дополнительно требует OTP answer
+и захваченный admission lane. Lane захватывается после пользовательского
+ввода, перед actual OTP verification; ожидание ввода его не держит.
 
-Оба маркера принимаются только от установленного SUID helper (`/proc/self/exe`
-совпадает по inode с root-owned 04755 файлом, `euid==0 && ruid!=0`); иначе —
-`PAM_AUTH_ERR`. Skip не ослабляет Primary: FIC-gate в common-auth использует
-`[success=1 ignore=ignore default=die]`, поэтому `PAM_SUCCESS` от адаптера
-перепрыгивает только строку Google.
+FULL требует receipt даже без session binding. Для bound FULL completion
+повторяет исходный direct binding либо ENODATA/unique-local-session predicate,
+identity/incarnation, activation generation/revision и graph digest. PASSWORD
+повторяет своё исходное решение и фиксированный deadline. Неверный пароль,
+неверный OTP, отмена и PASSWORD не создают и не продлевают trust.
 
-Доверие пишется **только** при `pam_authenticate()==PAM_SUCCESS` + receipt +
-совпадении generation/revision/identity/digest. Password-only не создаёт и не
-продлевает доверие; попытка без receipt или с изменившимся контекстом
-отвергается (`fatal`), ошибка записи необязательного state — только потеря окна.
+### Bounded renderer и existing System ownership (G2-C)
 
-### Private envelopes и outer renderer/verifier (G2-C)
+Поддерживается ограниченный каталог KDE/XFCE. Renderer допускает ровно одно
+подключение common-auth, известные mandatory nologin/user!=root gates и
+optional wallet rules после authentication. Неизвестный auth control/module,
+неожиданный auth в non-auth include и неоднозначная topology дают отказ.
+Non-auth sections сохраняются. Mandatory service gates переносятся внутрь
+обоих private graphs; outer исполняет одну mandatory transaction proxy и
+optional wallet consumers, без второй проверки Primary.
 
-Фиксированные private envelopes (root-owned, `0644`, single link):
+Verifier проверяет exact bounded projection/private bodies и доказывает оба
+эффективных графа существующим System MFA symbolic interpreter: обязательный
+Primary, empty-password/faillock semantics; FULL требует положительный OTP,
+PASSWORD не получает OTP evidence. Runtime metadata модулей проверяется
+отдельно: configuration digest не является binary attestation.
 
-| Файл | Содержимое |
-|---|---|
-| `<share>/unlock-pam/kde`, `.../xfce4-screensaver` | `@include /etc/pam.d/common-auth` + `pam_fic_unlock_stage.so role=receipt` |
-| `<share>/unlock-pam-password/kde`, `.../xfce4-screensaver` | `pam_fic_unlock_stage.so role=skip` + `@include /etc/pam.d/common-auth` |
-| `<share>/unlock-pam/fic-unlock-totp` | OTP-only сервис установленного контракта |
+Пакет устанавливает pristine private templates; System backend публикует
+service-specific bodies и outer projection через существующий
+`PamConfigFileTransaction` CAS. Witness привязан к **existing System mutation
+id**, содержит origin и точные исходные bytes; третьего owner нет.
 
-Имена сервисов совпадают с каталогом System MFA (`kde` — single-input,
-`xfce4-screensaver` — interactive), потому что профили выбирают ветку по имени
-сервиса (`pam_succeed_if service in ...`); full и password-only различаются
-**каталогом**, а не именем.
+* Existing `/etc/pam.d` service восстанавливается по исходным bytes.
+* Если `/etc/pam.d/kde` отсутствует, stock `/usr/lib/pam.d/kde` служит источником
+  policy-owned override. Vendor никогда не записывается. Создание exclusive;
+  release условно удаляет только свой override, открывая vendor service.
+* Optional DE может отсутствовать. Presence/absence и vendor source входят в
+  closure. Исчезнувший vendor reconcile освобождает override; изменённый vendor
+  требует release/re-enable. Foreign file/race/drift не принимается во владение.
+* Весь bounded domain проверяется до первой записи. Durable witness публикуется
+  раньше private mutation, при release удаляется последним. Partial failure
+  сохраняет owner для штатного recovery; released route не воскрешается.
+  Missing/unmanaged outer требует exact pristine private proof. Уже видимое
+  pristine тело подтверждается CAS durability barrier до удаления witness.
 
-`PamUnlockEnvelopeRenderer` — согласованная пара render/verify для outer envelope
-DE: renderer удаляет из живого сервиса include общей цепи и все outer
-Primary/OTP-строки и вставляет ровно одну обязательную proxy-строку
-(`[success=ok default=die] pam_fic_unlock_totp.so [forward_pass]`), сохраняя
-pre-gates и optional wallet consumers и не трогая account/session/password;
-verifier доказывает: ровно один proxy с правильным control и flavour, отсутствие
-второго Primary/OTP и include общей цепи, сохранение каждого не-Primary правила
-исходного сервиса и точные утверждённые тела private envelopes. Проверки идут
-через существующий парсер PAM (`PamConfiguration::parseRulesContent`), а не
-поиском строк.
+Перед NEW activation и release старый applied proof **durably инвалидируется**.
+Если это невозможно, физическая PAM mutation не начинается. Повторный apply
+того же owner сохраняет generation/revision. Неудачная публикация derived
+proof после фактического PAM apply возвращает явную ошибку, а не обещание
+отката persistent state.
 
-**Активация выключена**: публикация outer envelopes в `/etc/pam.d` не
-выполняется, пока нет native-проверки KDE/XFCE. Поэтому действующая
-разблокировка не меняется.
+### Approved closure
 
-### Approved graph proof
+`PamMfaAuthGraph` читает root-controlled, single-link, bounded 0644 ресурсы:
+System profiles, transitive common-auth dependencies, optional actual outer
+services (local/vendor), service dependencies, четыре private envelope и
+legacy OTP-only service. Проверяются installed module metadata. Digest — SHA256
+length-framed configuration bytes с proven optional absence. Daemon публикует
+его только после semantic/ownership proof, helper перечитывает closure перед
+mode selection и completion. Mismatch запрещает неподтверждённую transaction.
 
-`PamMfaAuthGraph` считает sha256 по **фактическим** ресурсам из их реальных
-каталогов: три package profile (`/usr/share/pam-configs`), `common-auth` и два
-outer сервиса (`/etc/pam.d`), четыре private envelope
-(`<share>/unlock-pam*`) и OTP-only сервис. Daemon публикует digest в applied
-state после структурной проверки; helper перечитывает те же файлы и сравнивает —
-несовпадение/нечитаемость ⇒ `AppliedStateUnproven` ⇒ полная MFA. Это proof
-неизменности проверенных ресурсов, не доказательство корректности графа.
+### Границы этапа
 
-## Статус G2
-
-Реализовано: G2-A (activation identity, generation/revision, инвалидация,
-CAS/durability), G2-B (полная привилегированная транзакция, actual receipt,
-trust completion), G2-C (private envelopes, renderer/verifier, approved graph по
-реальным путям), G2-E.1 (runtime-каталог grace store).
-
-Не реализовано: активация new topology (ждёт native), initial login (G2-D),
-GDM reauthentication (G2-D), внутреннее значение политики (публикуется 0/последнее
-применённое). Публичная регистрация `mfa_required` и
-`mfa_unlock_grace_period` остаётся скрытой.
+Native результаты относятся к явно перечисленным сборкам, PAM и DE в
+[stabilization evidence](native-mfa-d13/grace-stabilization/audit.md).
+Они не означают завершения всего G2/G3. Initial login не создаёт Grace trust;
+GDM reauthentication, публичная регистрация политик и оставшиеся release gates
+требуют отдельных этапов. При скрытой политике applied Grace по умолчанию 0;
+native test driver вызывает внутренний store API и не поставляется в продукте.

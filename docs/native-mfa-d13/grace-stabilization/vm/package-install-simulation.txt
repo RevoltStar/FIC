@@ -1,0 +1,18 @@
+Чтение списков пакетов…
+Построение дерева зависимостей…
+Чтение информации о состоянии…
+Будут установлены следующие дополнительные пакеты:
+  libnotify-bin
+Следующие НОВЫЕ пакеты будут установлены:
+  fic fic-cli fic-dick fic-session-agent libnotify-bin
+Обновлено 0 пакетов, установлено 5 новых пакетов, для удаления отмечено 0 пакетов, и 24 пакетов не обновлено.
+Inst fic-dick (0.0.0~g2bc.1 local-deb [amd64])
+Inst libnotify-bin (0.8.6-1 Debian:13.8/stable [amd64])
+Inst fic (0.0.0~g2bc.1 local-deb [amd64])
+Inst fic-cli (0.0.0~g2bc.1 local-deb [amd64])
+Inst fic-session-agent (0.0.0~g2bc.1 local-deb [amd64])
+Conf fic-dick (0.0.0~g2bc.1 local-deb [amd64])
+Conf libnotify-bin (0.8.6-1 Debian:13.8/stable [amd64])
+Conf fic (0.0.0~g2bc.1 local-deb [amd64])
+Conf fic-cli (0.0.0~g2bc.1 local-deb [amd64])
+Conf fic-session-agent (0.0.0~g2bc.1 local-deb [amd64])

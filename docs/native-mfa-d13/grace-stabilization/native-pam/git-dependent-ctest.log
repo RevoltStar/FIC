@@ -1,0 +1,23 @@
+Internal ctest changing into directory: /build
+Test project /build
+    Start   9: path_layout_static_checks
+1/6 Test   #9: path_layout_static_checks ........   Passed    0.07 sec
+    Start 237: sssd_i1_evidence_checks
+2/6 Test #237: sssd_i1_evidence_checks ..........   Passed    0.08 sec
+    Start 239: sssd_i2_evidence_checks
+3/6 Test #239: sssd_i2_evidence_checks ..........   Passed    0.12 sec
+    Start 241: sssd_i3_evidence_checks
+4/6 Test #241: sssd_i3_evidence_checks ..........   Passed    0.22 sec
+    Start 243: sssd_i4_evidence_checks
+5/6 Test #243: sssd_i4_evidence_checks ..........   Passed    0.55 sec
+    Start 245: sssd_i5_evidence_checks
+6/6 Test #245: sssd_i5_evidence_checks ..........   Passed    0.80 sec
+
+100% tests passed, 0 tests failed out of 6
+
+Label Time Summary:
+integration    =   1.77 sec*proc (5 tests)
+static         =   0.07 sec*proc (1 test)
+unit           =   1.77 sec*proc (5 tests)
+
+Total Test time (real) =   1.85 sec

@@ -1,0 +1,85 @@
+{
+  "transform": "CR/CRLF to LF, trailing whitespace/extra final blank lines only; exact original bytes retained in deterministic gzip",
+  "files": {
+    "vm/rc3-package-upgrade.txt": {
+      "raw_sha256": "8da28073a00738cd55efbc13da1094bf5fb7d4577d498b10ecdaa9ed37c77057",
+      "normalized_sha256": "2843be88bb5f72160ce39046a2a444986fe0e5dff6485b23649988d634bdef4b",
+      "raw_backup": "vm/rc3-package-upgrade.txt.raw.gz"
+    },
+    "vm/first-package-remove-completed.txt": {
+      "raw_sha256": "a0f76bc7611ea63ac9c9b8350f8a61def2b50108927cf624e2c36559158a35a9",
+      "normalized_sha256": "2e975836522d5518022b7db29507ace4bc4c78e85b8b77d0a7e78fe640635a02",
+      "raw_backup": "vm/first-package-remove-completed.txt.raw.gz"
+    },
+    "vm/first-package-remove-verified.txt": {
+      "raw_sha256": "4ef8c93bcb592a77b1ed7a936ec90b18496383351c2cfc06cb94c1c473c316cf",
+      "normalized_sha256": "802d0f3898177bd066e24770f87a08e627b64d553e4b4093a41a11a0b5884aee",
+      "raw_backup": "vm/first-package-remove-verified.txt.raw.gz"
+    },
+    "vm/fresh-ssh-sudo.txt": {
+      "raw_sha256": "1a18d1fa1ecb46668a25172278cd1f7d40b81e1fdc928c9da7c0622f5121cde7",
+      "normalized_sha256": "e1da8c631cb5f4b3e7ace2cb5a8dc1b734c1e9b8578edcdfb667f2271619c4a2",
+      "raw_backup": "vm/fresh-ssh-sudo.txt.raw.gz"
+    },
+    "vm/first-package-remove-retry.txt": {
+      "raw_sha256": "d325ad2176a32d5382489a561b8853caa9c868ced153db70b6e6b31b529c1193",
+      "normalized_sha256": "a3eba31a5922a5b85efb016de2cd12ea5290459ea897317ad13ec236d1bb562e",
+      "raw_backup": "vm/first-package-remove-retry.txt.raw.gz"
+    },
+    "vm/rc3-package-remove-completed.txt": {
+      "raw_sha256": "0b562334e38171170bbf29f400b847c1e7d1cd2479c6e4c5adb80f99904c9e77",
+      "normalized_sha256": "598959149d2afa3f4b0f4275f4c5a199fed56edef6da865f927afbb02ee6129a",
+      "raw_backup": "vm/rc3-package-remove-completed.txt.raw.gz"
+    },
+    "vm/first-package-remove-success.txt": {
+      "raw_sha256": "521b439fa2e98c0a3e78b87c3f53875fc2cbbf8b227d0fd5a62bcfdb97a3ac63",
+      "normalized_sha256": "c67fc648aea8d56612073765e012754393a86c56155e7971483ad7b023788d05",
+      "raw_backup": "vm/first-package-remove-success.txt.raw.gz"
+    },
+    "vm/final-package-install-completed.txt": {
+      "raw_sha256": "5ee8358bcbc4bcfd4d0f792a8fff92a69f852217ed57a005bad74a28dd6f1e3f",
+      "normalized_sha256": "d8398be09b4325ea367d8cc30eed0b8f038786b50777c462ad1fcf0063c9363f",
+      "raw_backup": "vm/final-package-install-completed.txt.raw.gz"
+    },
+    "vm/first-package-remove.txt": {
+      "raw_sha256": "7f64b4f035c9ce1a816234656f408bd7e1ee1f274beb3794b1d01e87a9b6a8ff",
+      "normalized_sha256": "3347547eeaae8b8af324be7682703646acb39b72cca646a5c89b00e6a5bdb17b",
+      "raw_backup": "vm/first-package-remove.txt.raw.gz"
+    },
+    "vm/final-package-install.txt": {
+      "raw_sha256": "11ae3630b935e5e8850c6d7036ef6c8ee24bdbd8b0004520ce579ce6d47d7e1a",
+      "normalized_sha256": "97ad8609100e6fec72e50fbbeb22f468705ef701666f9d5c02a395df69c7705d",
+      "raw_backup": "vm/final-package-install.txt.raw.gz"
+    },
+    "vm/first-package-remove-final.txt": {
+      "raw_sha256": "a83d1e2cc08b1ad6cd704ff649b2e72eeea9754b71fb0cdd0ae198a0a1c8d424",
+      "normalized_sha256": "77e3e1ccee7ed365a05788d9d82feabef1d4c899f1b51947924b1b29518ecffe",
+      "raw_backup": "vm/first-package-remove-final.txt.raw.gz"
+    },
+    "vm/package-install.txt": {
+      "raw_sha256": "44f09d35bcfda0a9e56e24474c68180bfcd99072957a2a48ded7c45b96460109",
+      "normalized_sha256": "7dce7196ad20b2dae8d93820ed0628ae1a08fd43bd176f2041ae80481665585f",
+      "raw_backup": "vm/package-install.txt.raw.gz"
+    },
+    "vm/rc3-package-remove.txt": {
+      "raw_sha256": "201e5863e0492ee9d4fad5939a3e7e6f6b8e9f42ab5ef1776937975f9f12ef29",
+      "normalized_sha256": "f880be82a0bff9a160436012c12660f7394166f9d6361fcb302d75b7434001ca",
+      "raw_backup": "vm/rc3-package-remove.txt.raw.gz"
+    },
+    "debian12/configure.log": {
+      "raw_sha256": "d75b45e504142aca190c501b844c373555882d20a489a027767b7f318e7bf1f6",
+      "normalized_sha256": "0d725ae5273157b9d7f4e11f209dbc59128fcd4525094f8bd4794bde5a31a200",
+      "raw_backup": "debian12/configure.log.raw.gz"
+    },
+    "final-debian12/configure.log": {
+      "raw_sha256": "d75b45e504142aca190c501b844c373555882d20a489a027767b7f318e7bf1f6",
+      "normalized_sha256": "0d725ae5273157b9d7f4e11f209dbc59128fcd4525094f8bd4794bde5a31a200",
+      "raw_backup": "final-debian12/configure.log.raw.gz"
+    },
+    "final-debian12/dependencies.log": {
+      "raw_sha256": "15bf410f0978085ba94f33420c47b6660d24ecd2fddd8382cdde21bdd73578cc",
+      "normalized_sha256": "1c2b75fc0f001e65384f7eef85376a0fbb6381ea38ec611a71057382f4d63b6e",
+      "raw_backup": "final-debian12/dependencies.log.raw.gz"
+    }
+  }
+}

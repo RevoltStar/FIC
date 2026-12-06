@@ -1,0 +1,52 @@
+cy66oTa, 5 gekaOpa 2026r.
+ficg2vm
+>
+(CmeHuTb
+yuétHyio
+[=§ Buptyaneuas knasmatypa gg Anrnmiickaa (CLA)
+full-success: PASS
+cy66oTa, 5 gekaOpa 2026r.
+ficg2vm
+>
+(CmeHuTb
+yuétHyto
+[=§ Buptyaneuas Knasmatypa gg Anrnmiickas (CLA)
+wrong-primary: PASS
+cy66oTa, 5 gekaOpa 2026r.
+ficg2vm
+>
+(CmeHuTb
+yuétHyto
+[=§ Buptyaneuas Knasmatypa gg Anrnmiickas (CLA)
+wrong-otp: PASS
+cy66oTa, 5 gekaOpa 2026r.
+ficg2vm
+>
+(CmeHuTb
+yuétHyto
+[§ Buptyanuas Knasmatypa gag Anrnmiickaa (CLA)
+full-recovery: PASS
+cy66oTa, 5 gekaOpa 2026r.
+ficg2vm
+>
+(CmeHuTb
+yuétHyto
+[= Buptyaneuas Knasmatypa gg Anrnmiickaa (CLA)
+minus-one-password-only: PASS
+cy66oTa, 5 gekaOpa 2026r.
+ficg2vm
+>
+(CmeHuTb
+yuétHyto
+[§ Buptyaneuas Knasmatypa gg Anrnmiickaa (CLA)
+Traceback (most recent call last):
+  File "/home/admsys/fic-g2-stabilization/matrix_native.py", line 76, in <module>
+    if __name__=='__main__':main()
+                            ~~~~^^
+  File "/home/admsys/fic-g2-stabilization/matrix_native.py", line 58, in main
+    driver('grace','1');attempt('positive-seed-full')
+                        ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/admsys/fic-g2-stabilization/matrix_native.py", line 47, in attempt
+    assert g.locked()!=allow,label+': unexpected lock outcome'
+           ^^^^^^^^^^^^^^^^^
+AssertionError: positive-seed-full: unexpected lock outcome

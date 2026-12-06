@@ -1,0 +1,19 @@
+Test project /home/admsys/FIC_GIT/FIC/build-check
+    Start 145: pam_unlock_envelope_renderer_tests
+1/5 Test #145: pam_unlock_envelope_renderer_tests .......   Passed    0.83 sec
+    Start 164: unlock_bridge_process_tests
+2/5 Test #164: unlock_bridge_process_tests ..............   Passed    1.41 sec
+    Start 165: unlock_bridge_tests
+3/5 Test #165: unlock_bridge_tests ......................   Passed    0.49 sec
+    Start 166: unlock_bridge_completion_process_tests
+4/5 Test #166: unlock_bridge_completion_process_tests ...   Passed    0.83 sec
+    Start 167: pam_unlock_session_binding_tests
+5/5 Test #167: pam_unlock_session_binding_tests .........   Passed    0.01 sec
+
+100% tests passed, 0 tests failed out of 5
+
+Label Time Summary:
+integration    =   2.25 sec*proc (2 tests)
+unit           =   1.33 sec*proc (3 tests)
+
+Total Test time (real) =   3.69 sec

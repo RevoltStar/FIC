@@ -1,0 +1,7 @@
+{
+  "commit": "da3369de2095648833095301bd0688691d98b1d7",
+  "archive": "fic-g2-source-rc3.tar.gz",
+  "sha256": "cb78c1388b1b3ff531a97685aa63f4250791058e29cfe1c769aff62363c84dd2",
+  "source": "git archive HEAD",
+  "dirty": false
+}

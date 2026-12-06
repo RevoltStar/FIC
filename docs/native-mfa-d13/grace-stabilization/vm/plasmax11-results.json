@@ -1,0 +1,138 @@
+{
+  "full-success": {
+    "status": "PASS",
+    "sid": "11",
+    "locked": false,
+    "cache": {
+      "1002-11": "schema=1\nboot=645a94eb-d1b2-4e51-9c88-e432f4d18413\nuid=1002\nsid=11\nincarnation=16408937446\ngeneration=16370088377686\nfull=16717144894466\n"
+    }
+  },
+  "wrong-primary": {
+    "status": "PASS",
+    "sid": "11",
+    "locked": true,
+    "cache": {
+      "1002-11": "schema=1\nboot=645a94eb-d1b2-4e51-9c88-e432f4d18413\nuid=1002\nsid=11\nincarnation=16408937446\ngeneration=16370088377686\nfull=16717144894466\n"
+    }
+  },
+  "wrong-otp": {
+    "status": "PASS",
+    "sid": "11",
+    "locked": true,
+    "cache": {
+      "1002-11": "schema=1\nboot=645a94eb-d1b2-4e51-9c88-e432f4d18413\nuid=1002\nsid=11\nincarnation=16408937446\ngeneration=16370088377686\nfull=16717144894466\n"
+    }
+  },
+  "full-recovery": {
+    "status": "PASS",
+    "sid": "11",
+    "locked": false,
+    "cache": {
+      "1002-11": "schema=1\nboot=645a94eb-d1b2-4e51-9c88-e432f4d18413\nuid=1002\nsid=11\nincarnation=16408937446\ngeneration=16370088377686\nfull=16752285891437\n"
+    }
+  },
+  "minus-one-password-only": {
+    "status": "PASS",
+    "sid": "11",
+    "locked": false,
+    "cache": {
+      "1002-11": "schema=1\nboot=645a94eb-d1b2-4e51-9c88-e432f4d18413\nuid=1002\nsid=11\nincarnation=16408937446\ngeneration=16370088377686\nfull=16752285891437\n"
+    }
+  },
+  "positive-seed-full": {
+    "status": "PASS",
+    "sid": "11",
+    "locked": false,
+    "cache": {
+      "1002-11": "schema=1\nboot=645a94eb-d1b2-4e51-9c88-e432f4d18413\nuid=1002\nsid=11\nincarnation=16408937446\ngeneration=16370088377686\nfull=16779381762378\n"
+    }
+  },
+  "idempotent-reapply": {
+    "status": "PASS",
+    "sid": "11",
+    "locked": false,
+    "cache": {
+      "1002-11": "schema=1\nboot=645a94eb-d1b2-4e51-9c88-e432f4d18413\nuid=1002\nsid=11\nincarnation=16408937446\ngeneration=16370088377686\nfull=16779381762378\n"
+    }
+  },
+  "positive-password-repeat": {
+    "status": "PASS",
+    "sid": "11",
+    "locked": false,
+    "cache": {
+      "1002-11": "schema=1\nboot=645a94eb-d1b2-4e51-9c88-e432f4d18413\nuid=1002\nsid=11\nincarnation=16408937446\ngeneration=16370088377686\nfull=16779381762378\n"
+    }
+  },
+  "positive-wrong-password": {
+    "status": "PASS",
+    "sid": "11",
+    "locked": true,
+    "cache": {
+      "1002-11": "schema=1\nboot=645a94eb-d1b2-4e51-9c88-e432f4d18413\nuid=1002\nsid=11\nincarnation=16408937446\ngeneration=16370088377686\nfull=16779381762378\n"
+    }
+  },
+  "positive-password-recovery": {
+    "status": "PASS",
+    "sid": "11",
+    "locked": false,
+    "cache": {
+      "1002-11": "schema=1\nboot=645a94eb-d1b2-4e51-9c88-e432f4d18413\nuid=1002\nsid=11\nincarnation=16408937446\ngeneration=16370088377686\nfull=16779381762378\n"
+    }
+  },
+  "open-dialog-expired": {
+    "status": "PASS",
+    "sid": "11",
+    "locked": true,
+    "cache": {
+      "1002-11": "schema=1\nboot=645a94eb-d1b2-4e51-9c88-e432f4d18413\nuid=1002\nsid=11\nincarnation=16408937446\ngeneration=16370088377686\nfull=16779381762378\n"
+    }
+  },
+  "expired-full-recovery": {
+    "status": "PASS",
+    "sid": "11",
+    "locked": false,
+    "cache": {
+      "1002-11": "schema=1\nboot=645a94eb-d1b2-4e51-9c88-e432f4d18413\nuid=1002\nsid=11\nincarnation=16408937446\ngeneration=16370088377686\nfull=16906027432098\n"
+    }
+  },
+  "optional-cache-storage-failure": {
+    "status": "PASS",
+    "sid": "11",
+    "locked": false,
+    "cache": {
+      "1002-11": "schema=1\nboot=645a94eb-d1b2-4e51-9c88-e432f4d18413\nuid=1002\nsid=11\nincarnation=16408937446\ngeneration=16370088377686\nfull=16906027432098\n"
+    }
+  },
+  "disabled-password-only": {
+    "status": "PASS",
+    "sid": "11",
+    "locked": false,
+    "cache": {
+      "1002-11": "schema=1\nboot=645a94eb-d1b2-4e51-9c88-e432f4d18413\nuid=1002\nsid=11\nincarnation=16408937446\ngeneration=16370088377686\nfull=16906027432098\n"
+    }
+  },
+  "reenabled-old-trust-rejected": {
+    "status": "PASS",
+    "sid": "11",
+    "locked": true,
+    "cache": {
+      "1002-11": "schema=1\nboot=645a94eb-d1b2-4e51-9c88-e432f4d18413\nuid=1002\nsid=11\nincarnation=16408937446\ngeneration=16370088377686\nfull=16906027432098\n"
+    }
+  },
+  "reenabled-full-recovery": {
+    "status": "PASS",
+    "sid": "11",
+    "locked": false,
+    "cache": {
+      "1002-11": "schema=1\nboot=645a94eb-d1b2-4e51-9c88-e432f4d18413\nuid=1002\nsid=11\nincarnation=16408937446\ngeneration=16937265978175\nfull=16959479497245\n"
+    }
+  },
+  "reenabled-password-only": {
+    "status": "PASS",
+    "sid": "11",
+    "locked": false,
+    "cache": {
+      "1002-11": "schema=1\nboot=645a94eb-d1b2-4e51-9c88-e432f4d18413\nuid=1002\nsid=11\nincarnation=16408937446\ngeneration=16937265978175\nfull=16959479497245\n"
+    }
+  }
+}

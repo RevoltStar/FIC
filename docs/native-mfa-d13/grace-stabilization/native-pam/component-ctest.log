@@ -1,0 +1,18 @@
+Internal ctest changing into directory: /build
+Test project /build
+    Start 145: pam_unlock_envelope_renderer_tests
+1/4 Test #145: pam_unlock_envelope_renderer_tests .......   Passed    0.10 sec
+    Start 164: unlock_bridge_process_tests
+2/4 Test #164: unlock_bridge_process_tests ..............   Passed    1.39 sec
+    Start 165: unlock_bridge_tests
+3/4 Test #165: unlock_bridge_tests ......................   Passed    0.07 sec
+    Start 166: unlock_bridge_completion_process_tests
+4/4 Test #166: unlock_bridge_completion_process_tests ...   Passed    0.12 sec
+
+100% tests passed, 0 tests failed out of 4
+
+Label Time Summary:
+integration    =   1.51 sec*proc (2 tests)
+unit           =   0.17 sec*proc (2 tests)
+
+Total Test time (real) =   1.69 sec

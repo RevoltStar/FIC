@@ -1,0 +1,10 @@
+-rw-r--r-- root/root     26600 2026-12-06 07:49 ./lib/x86_64-linux-gnu/security/pam_fic_unlock_stage.so
+-rw-r--r-- root/root     81960 2026-12-06 07:49 ./lib/x86_64-linux-gnu/security/pam_fic_unlock_totp.so
+drwxr-xr-x root/root         0 2026-12-06 08:00 ./opt/fic/share/unlock-pam/
+-rw-r--r-- root/root       120 2026-12-06 07:45 ./opt/fic/share/unlock-pam/fic-unlock-totp
+-rw-r--r-- root/root        83 2026-12-06 07:45 ./opt/fic/share/unlock-pam/kde
+-rw-r--r-- root/root        83 2026-12-06 07:45 ./opt/fic/share/unlock-pam/xfce4-screensaver
+drwxr-xr-x root/root         0 2026-12-06 08:00 ./opt/fic/share/unlock-pam-password/
+-rw-r--r-- root/root        80 2026-12-06 07:45 ./opt/fic/share/unlock-pam-password/kde
+-rw-r--r-- root/root        80 2026-12-06 07:45 ./opt/fic/share/unlock-pam-password/xfce4-screensaver
+-rwsr-xr-x root/root    607744 2026-12-06 07:49 ./usr/libexec/fic/fic-unlock-totp

@@ -1,0 +1,34 @@
+{
+  "commit": "da3369de2095648833095301bd0688691d98b1d7",
+  "packages": [
+    {
+      "file": "fic-gui-system-qt_0.0.0~g2bc.3_debian13_amd64.deb",
+      "control": "Package: fic-gui-system-qt\nVersion: 0.0.0~g2bc.3\nArchitecture: amd64"
+    },
+    {
+      "file": "fic-gui_0.0.0~g2bc.3_debian13_amd64.deb",
+      "control": "Package: fic-gui\nVersion: 0.0.0~g2bc.3\nArchitecture: amd64"
+    },
+    {
+      "file": "fic_0.0.0~g2bc.3_debian13_amd64.deb",
+      "control": "Package: fic\nVersion: 0.0.0~g2bc.3\nArchitecture: amd64"
+    },
+    {
+      "file": "fic-cli_0.0.0~g2bc.3_debian13_amd64.deb",
+      "control": "Package: fic-cli\nVersion: 0.0.0~g2bc.3\nArchitecture: amd64"
+    },
+    {
+      "file": "fic-dick_0.0.0~g2bc.3_debian13_amd64.deb",
+      "control": "Package: fic-dick\nVersion: 0.0.0~g2bc.3\nArchitecture: amd64"
+    },
+    {
+      "file": "fic-prelogin_0.0.0~g2bc.3_debian13_amd64.deb",
+      "control": "Package: fic-prelogin\nVersion: 0.0.0~g2bc.3\nArchitecture: amd64"
+    },
+    {
+      "file": "fic-session-agent_0.0.0~g2bc.3_debian13_amd64.deb",
+      "control": "Package: fic-session-agent\nVersion: 0.0.0~g2bc.3\nArchitecture: amd64"
+    }
+  ],
+  "result": "PASS"
+}

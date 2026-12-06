@@ -1,0 +1,77 @@
+{
+  "none": {
+    "legacy/kde/correct": {
+      "status": "PASS",
+      "auth": 0,
+      "password_prompts": 1,
+      "otp_prompts": 0,
+      "exit": 0,
+      "tally": 0,
+      "no_trust": true
+    },
+    "legacy/kde/wrong-password": {
+      "status": "PASS",
+      "auth": 7,
+      "password_prompts": 1,
+      "otp_prompts": 0,
+      "exit": 1,
+      "tally": 0,
+      "no_trust": true
+    },
+    "legacy/kde/wrong-otp": {
+      "status": "PASS",
+      "auth": 7,
+      "password_prompts": 1,
+      "otp_prompts": 0,
+      "exit": 1,
+      "tally": 0,
+      "no_trust": true
+    },
+    "legacy/kde/retry": {
+      "status": "PASS",
+      "auth": 0,
+      "password_prompts": 1,
+      "otp_prompts": 0,
+      "exit": 0,
+      "tally": 0,
+      "no_trust": true
+    },
+    "legacy/xfce4-screensaver/correct": {
+      "status": "PASS",
+      "auth": 0,
+      "password_prompts": 1,
+      "otp_prompts": 1,
+      "exit": 0,
+      "tally": 0,
+      "no_trust": true
+    },
+    "legacy/xfce4-screensaver/wrong-password": {
+      "status": "PASS",
+      "auth": 7,
+      "password_prompts": 1,
+      "otp_prompts": 0,
+      "exit": 1,
+      "tally": 0,
+      "no_trust": true
+    },
+    "legacy/xfce4-screensaver/wrong-otp": {
+      "status": "PASS",
+      "auth": 7,
+      "password_prompts": 1,
+      "otp_prompts": 1,
+      "exit": 1,
+      "tally": 0,
+      "no_trust": true
+    },
+    "legacy/xfce4-screensaver/retry": {
+      "status": "PASS",
+      "auth": 0,
+      "password_prompts": 1,
+      "otp_prompts": 1,
+      "exit": 0,
+      "tally": 0,
+      "no_trust": true
+    }
+  },
+  "failure": "driver verify: verify=PRESENT error=\n "
+}

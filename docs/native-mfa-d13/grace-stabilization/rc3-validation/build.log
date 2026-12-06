@@ -1,0 +1,266 @@
+[  0%] Built target pam_fic_ssh_stage
+[  0%] Built target fic-xfconf-inspect
+[  1%] Built target fic-platform
+[  1%] Built target fic-ipc
+[  2%] Built target fic-core
+[  2%] Built target pam_native_consumer_probe
+[  2%] Built target prelogin_pam_probe
+[  2%] Built target module_descriptor_tests
+[  2%] Built target fic-prelogin-view
+[  2%] Built target policy_descriptor_tests
+[  2%] Built target policy_mutation_result_tests
+[  2%] Built target policy_service_tests
+[  2%] Built target cli_policy_set_tests
+[  2%] Built target cli_policy_severity_tests
+[  3%] Built target device_id_parser_tests
+[  3%] Built target gsettings_value_parser_tests
+[  3%] Built target session_event_server_tests
+[  3%] Built target kde_runtime_context_tests
+[  3%] Built target session_setting_reconciler_tests
+[  4%] Built target xfce_backend_tests
+[  4%] Built target session_ready_retry_tests
+[  4%] Built target session_ready_validation_tests
+[  4%] Built target exclusive_pid_lock_tests
+[  4%] Built target build_info_tests
+[  5%] Built target session_agent_client_tests
+[  5%] Built target session_identity_resolver_tests
+[  5%] Built target session_selection_tests
+[  5%] Built target static_proof_watch_tests
+[  5%] Built target static_inventory_proof_tests
+[  5%] Built target block_failure_obligation_tests
+[  5%] Built target device_enforcer_tests
+[  5%] Built target sudoers_managed_include_tests
+[  5%] Built target sudo_provider_capabilities_tests
+[  5%] Built target ipc_paths_tests
+[  5%] Built target ipc_protocol_validation_tests
+[  5%] Built target ipc_transport_tests
+[  5%] Built target admin_socket_tests
+[  5%] Built target sudoers_logical_entries_tests
+[  5%] Built target file_handler_options_tests
+[  5%] Built target trusted_file_reader_tests
+[  5%] Built target sysctl_configuration_tests
+[  5%] Built target pam_provider_managed_block_tests
+[  5%] Built target pam_provider_managed_block_file_tests
+[  5%] Built target atomic_file_writer_remove_tests
+[  5%] Built target incident_state_store_tests
+[  5%] Built target incident_controller_tests
+[  5%] Built target daemon_readiness_tests
+[  5%] Built target logind_session_containment_backend_tests
+[  5%] Built target incident_access_gate_core_tests
+[  5%] Built target udev_access_readiness_tests
+[  5%] Built target incident_response_mode_tests
+[  5%] Built target incident_mode_transition_tests
+[  5%] Built target incident_recovery_group_tests
+[  5%] Built target pam_incident_access_gate_verifier_tests
+[  5%] Built target incident_access_client_tests
+[  5%] Built target incident_recovery_config_reader_tests
+[  5%] Built target alt_incident_access_gate_topology_tests
+[  5%] Built target sddm_test_profile_AltP11
+[  5%] Building CXX object tests/CMakeFiles/pam_unlock_envelope_renderer_tests.dir/__/fic/src/modules/identity_access/pam/PamUnlockEnvelopePublication.cpp.o
+[  6%] Built target pam_configuration_tests
+[  6%] Built target sddm_test_profile_Debian12
+[  6%] Built target sddm_test_profile_Debian13
+[  6%] Building CXX object tests/CMakeFiles/pam_unlock_envelope_renderer_tests.dir/fic/modules/identity_access/pam/PamUnlockEnvelopeRendererTests.cpp.o
+[  6%] Built target sddm_test_profile_Ubuntu2404
+[  6%] Built target sddm_test_profile_Ubuntu2604
+[  6%] Built target fic_mfa_auth_probe
+[  6%] Built target pam_managed_password_slots_tests
+[  6%] Built target pam_password_topology_model_tests
+[  7%] Built target pam_auth_update_topology_tests
+[  7%] Built target pam_unlock_grace_state_tests
+[  7%] Built target pam_password_topology_planner_tests
+[  7%] Built target unlock_bridge_process_tests
+[  7%] Built target pam_unlock_session_binding_tests
+[  8%] Built target unlock_bridge_tests
+[  9%] Built target pam_unlock_session_incarnation_tests
+[  9%] Built target pam_mfa_activation_state_tests
+[  9%] Built target pam_unlock_grace_decision_tests
+[  9%] Built target passwdqc_config_file_tests
+[ 10%] Built target identity_configuration_transaction_tests
+[ 10%] Built target alt_pam_faillock_topology_tests
+[ 11%] Built target alt_pam_password_history_topology_tests
+[ 11%] Built target platform_profile_tests
+[ 11%] Built target identity_configuration_editors_tests
+[ 11%] Built target command_hash_batch_tests
+[ 11%] Built target content_digest_tests
+[ 12%] Built target command_hash_security_tests
+[ 12%] Built target verified_process_executor_tests
+[ 12%] Built target process_output_limit_tests
+[ 12%] Built target process_cancellation_tests
+[ 12%] Built target security_audit_tests
+[ 12%] Built target admin_audit_tests
+[ 13%] Built target log_records_reader_tests
+[ 13%] Built target device_audit_tests
+[ 13%] Built target permanent_device_incident_tests
+[ 14%] Built target permanent_device_incident_integration_tests
+[ 14%] Built target device_incident_event_tests
+[ 14%] Built target device_severity_config_upgrade_tests
+[ 14%] Built target permanent_device_retry_tests
+[ 14%] Built target device_incident_response_compat_tests
+[ 15%] Built target reconciliation_outcome_tests
+[ 15%] Built target calc_hash_command_tests
+[ 15%] Built target model_a_containment_tests
+[ 15%] Built target package_trust_selection_tests
+[ 15%] Built target incident_gui_tests_autogen_timestamp_deps
+[ 15%] Built target incident_history_tests_autogen_timestamp_deps
+[ 15%] Built target sudoers_authentication_tests
+[ 15%] Built target verified_config_service_tests
+[ 16%] Built target verified_config_service_native_tests
+[ 16%] Built target daemon_instance_lock_tests
+[ 17%] Built target ssh_verified_activation_tests
+[ 17%] Built target maintenance_admission_tests
+[ 17%] Built target stopped_writers_proof_tests
+[ 17%] Built target package_unknown_writer_fixture
+[ 17%] Built target package_pam_hooks_native_driver
+[ 17%] Built target uninstall_lifecycle_tests
+[ 17%] Built target uninstall_override_tests
+[ 17%] Built target uninstall_release_order_tests
+[ 17%] Built target package_state_store_tests
+[ 17%] Built target sssd_uninstall_inspection_tests
+[ 17%] Built target sssd_input_closure_tests
+[ 18%] Built target sssd_domain_semantics_tests
+[ 19%] Built target sssd_verified_activation_tests
+[ 19%] Built target sssd_proven_removal_tests
+[ 19%] Built target policy_no_default_editor_tests
+[ 20%] Built target device_startup_readiness_tests
+[ 20%] Built target policy_editor_severity_tests
+[ 20%] Built target d13_mfa_ssh_stage_tests
+[ 20%] Built target fic-device-db
+[ 20%] Built target fic-policy
+[ 20%] Built target pam_fic_unlock_stage
+[ 20%] Built target pam_fic_unlock_totp
+[ 20%] Built target fic-unlock-totp
+[ 20%] Built target pam_fic_access
+[ 21%] Built target fic-package-infrastructure
+[ 21%] Built target fic-session-agent
+[ 21%] Built target fic-cli
+[ 21%] Built target fic-prelogin-core
+[ 21%] Built target fic-prelogin-frontend
+[ 21%] Built target fic-dick
+[ 21%] Built target fic-gui_autogen_timestamp_deps
+[ 21%] Built target prelogin_controller_tests
+[ 21%] Built target prelogin_daemon_fixture
+[ 21%] Built target prelogin_frontend_process_tests
+[ 21%] Built target prelogin_qt_view_tests
+[ 22%] Built target module_registry_tests
+[ 22%] Built target policy_violation_severity_tests
+[ 22%] Built target policy_execution_planner_tests
+[ 22%] Built target firewall_tests
+[ 23%] Built target firewall_incident_profile_tests
+[ 23%] Built target controlled_desktop_environments_tests
+[ 23%] Built target firewall_legacy_proof_tests
+[ 23%] Built target session_aware_policy_tests
+[ 23%] Linking CXX executable pam_unlock_envelope_renderer_tests
+[ 23%] Built target desktop_global_config_reconciler_tests
+[ 24%] Built target gnome_journal_native_probe
+[ 24%] Built target gnome_system_backend_tests
+[ 24%] Built target fly_system_backend_tests
+[ 24%] Built target runtime_paths_tests
+[ 24%] Built target kde_media_controls_tests
+[ 25%] Built target screenlock_timeout_global_tests
+[ 25%] Built target device_tree_revision_tests
+[ 25%] Built target device_tree_snapshot_tests
+[ 25%] Built target device_category_policy_tests
+[ 25%] Built target device_policy_compiler_tests
+[ 25%] Built target device_rule_change_tests
+[ 25%] Built target static_inventory_parse_tests
+[ 25%] Built target static_inventory_run_tests
+[ 25%] Built target device_event_schema_tests
+[ 25%] Built target device_lifecycle_tests
+[ 25%] Built target sudoers_global_defaults_transaction_tests
+[ 25%] Built target sudo_secure_path_policy_type_value_tests
+[ 26%] Built target sudoers_configuration_tests
+[ 27%] Built target sudo_native_driver
+[ 28%] Built target sysctl_ownership_tests
+[ 28%] Built target mode_and_owner_tests
+[ 28%] Built target sysctl_native_driver
+[ 28%] Built target pam_provider_managed_entry_journal_tests
+[ 28%] Built target recovery_exemption_policy_tests
+[ 29%] Built target policy_incident_reporter_tests
+[ 30%] Built target pam_provider_rollback_tests
+[ 31%] Built target pam_provider_package_release_tests
+[ 31%] Built target pam_provider_managed_entry_executor_tests
+[ 31%] Built target mutation_journal_tests
+[ 32%] Built target session_ready_incident_tests
+[ 34%] Built target pam_provider_managed_flag_executor_tests
+[ 34%] Built target optional_owner_fixture
+[ 35%] Built target fic-sssd-integration-test-support
+[ 35%] Built target fic-pam-nopasswdlogin-test-support
+[ 35%] Built target grub_policy_tests
+[ 36%] Built target grub_rollback_journal_tests
+[ 37%] Built target pam_unlock_envelope_renderer_tests
+[ 37%] Built target pam_control_flow_analyzer_tests
+[ 37%] Building CXX object tests/CMakeFiles/pam_system_mfa_topology_tests.dir/__/fic/src/modules/identity_access/pam/PamUnlockEnvelopePublication.cpp.o
+[ 37%] Building CXX object tests/CMakeFiles/fic_system_mfa_core_driver.dir/__/fic/src/modules/identity_access/pam/PamUnlockEnvelopePublication.cpp.o
+[ 37%] Built target pam_managed_password_slot_writer_tests
+[ 38%] Built target pam_slot_attach_validator_tests
+[ 39%] Built target pam_password_slot_attach_validator_tests
+[ 39%] Built target pam_password_topology_executor_tests
+[ 40%] Built target pam_managed_password_slot_bootstrap_tests
+[ 41%] Built target pam_password_package_release_tests
+[ 41%] Built target pam_disable_nopasswdlogin_policy_tests
+[ 42%] Built target pam_disable_root_sddm_login_policy_tests
+[ 42%] Building CXX object tests/CMakeFiles/pam_password_wiring_tests.dir/__/fic/src/modules/identity_access/pam/PamUnlockEnvelopePublication.cpp.o
+[ 42%] Building CXX object tests/CMakeFiles/pam_capability_activation_policy_tests.dir/__/fic/src/modules/identity_access/pam/PamUnlockEnvelopePublication.cpp.o
+[ 42%] Building CXX object tests/CMakeFiles/identity_policy_hierarchy_tests.dir/__/fic/src/modules/identity_access/pam/PamUnlockEnvelopePublication.cpp.o
+[ 42%] Linking CXX executable pam_system_mfa_topology_tests
+[ 42%] Linking CXX executable fic_system_mfa_core_driver
+[ 42%] Linking CXX executable pam_capability_activation_policy_tests
+[ 42%] Linking CXX executable pam_password_wiring_tests
+[ 42%] Linking CXX executable identity_policy_hierarchy_tests
+[ 42%] Built target pam_system_mfa_topology_tests
+[ 42%] Built target password_aging_tests
+[ 42%] Built target user_creation_tests
+[ 42%] Building CXX object tests/CMakeFiles/identity_login_defs_tests.dir/__/fic/src/modules/identity_access/pam/PamUnlockEnvelopePublication.cpp.o
+[ 43%] Built target fic_system_mfa_core_driver
+[ 43%] Building CXX object tests/CMakeFiles/identity_concrete_policies_tests.dir/__/fic/src/modules/identity_access/pam/PamUnlockEnvelopePublication.cpp.o
+[ 44%] Built target pam_capability_activation_policy_tests
+[ 44%] Built target ssh_runtime_tests
+[ 44%] Building CXX object tests/CMakeFiles/ssh_apply_rollback_tests.dir/__/fic/src/modules/identity_access/pam/PamUnlockEnvelopePublication.cpp.o
+[ 44%] Linking CXX executable identity_login_defs_tests
+[ 46%] Built target identity_policy_hierarchy_tests
+[ 46%] Building CXX object tests/CMakeFiles/ssh_mfa_dependency_tests.dir/__/fic/src/modules/identity_access/pam/PamUnlockEnvelopePublication.cpp.o
+[ 46%] Linking CXX executable identity_concrete_policies_tests
+[ 50%] Built target pam_password_wiring_tests
+[ 50%] Built target checked_device_inventory_tests
+[ 50%] Built target schema_contract_tests
+[ 50%] Built target display_manager_transaction_tests
+[ 50%] Linking CXX executable ssh_apply_rollback_tests
+[ 51%] Built target policy_save_dependency_tests
+[ 51%] Built target display_manager_native_probe
+[ 51%] Built target incident_gui_tests_autogen
+[ 52%] Built target incident_history_tests_autogen
+[ 52%] Built target sudoers_authentication_transaction_tests
+[ 52%] Built target package_writer_processes_tests
+[ 53%] Built target package_pam_hooks_tests
+[ 53%] Built target package_release_support_tests
+[ 53%] Linking CXX executable ssh_mfa_dependency_tests
+[ 54%] Built target sssd_transaction_tests
+[ 54%] Built target sssd_production_policy_tests
+[ 54%] Building CXX object tests/CMakeFiles/pam_dependency_contract_tests.dir/__/fic/src/modules/identity_access/pam/PamUnlockEnvelopePublication.cpp.o
+[ 57%] Built target identity_login_defs_tests
+[ 57%] Built target periodic_apply_tests
+[ 58%] Built target d13_empty_password_ownership_tests
+[ 59%] Built target d13_mfa_probe
+[ 59%] Built target d13_unlock_totp_module_tests
+[ 59%] Built target pam_mfa_coordinator_tests
+[ 59%] Building CXX object fic/CMakeFiles/fic.dir/src/modules/identity_access/pam/PamUnlockEnvelopePublication.cpp.o
+[ 62%] Built target identity_concrete_policies_tests
+[ 62%] Built target fic-prelogin
+[ 62%] Built target fic-prelogin-integration
+[ 62%] Built target fic-gui_autogen
+[ 62%] Linking CXX executable pam_dependency_contract_tests
+[ 62%] Building CXX object tests/CMakeFiles/rollback_executor_tests.dir/__/fic/src/modules/identity_access/pam/PamUnlockEnvelopePublication.cpp.o
+[ 67%] Built target ssh_apply_rollback_tests
+[ 67%] Building CXX object tests/CMakeFiles/sudo_scoped_defaults_lifecycle_tests.dir/__/fic/src/modules/identity_access/pam/PamUnlockEnvelopePublication.cpp.o
+[ 67%] Linking CXX executable fic
+[ 70%] Built target ssh_mfa_dependency_tests
+[ 71%] Built target incident_gui_tests
+[ 71%] Built target incident_history_tests
+[ 71%] Linking CXX executable rollback_executor_tests
+[ 72%] Built target fic-gui
+[ 73%] Linking CXX executable sudo_scoped_defaults_lifecycle_tests
+[ 76%] Built target rollback_executor_tests
+[ 79%] Built target sudo_scoped_defaults_lifecycle_tests
+[ 89%] Built target pam_dependency_contract_tests
+[100%] Built target fic

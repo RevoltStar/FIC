@@ -1,0 +1,3 @@
+{"baseline_files": 77, "mismatch": [], "recovery_disarmed": true, "emergency": false}
+/etc/alternatives/gdm-smartcard
+active

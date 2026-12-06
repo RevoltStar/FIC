@@ -1,0 +1,1 @@
+{"plasmax11-final-results.json": {"cases": 6, "keys": ["cache", "locked", "sid", "status"], "credential_scan": "PASS"}, "xfce-final-results.json": {"cases": 6, "keys": ["cache", "locked", "sid", "status"], "credential_scan": "PASS"}, "release": {"kde_override_absent": true, "vendor_unchanged": true, "xfce_restored": true}}

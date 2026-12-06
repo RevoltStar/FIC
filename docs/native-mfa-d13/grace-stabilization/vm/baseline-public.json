@@ -1,0 +1,1 @@
+{"baseline_files": 77, "units": {"gdm.service": "active", "sddm.service": "inactive", "lightdm.service": "inactive", "fic.service": "inactive"}, "recovery_armed": true, "baseline_archive_private": "/root/fic-g2-baseline/system.tar"}

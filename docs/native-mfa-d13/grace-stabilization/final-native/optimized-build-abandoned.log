@@ -1,0 +1,778 @@
+[  0%] Building CXX object fic/CMakeFiles/fic-platform.dir/src/platform/ModeAndOwnerPlatform.cpp.o
+[  0%] Building CXX object fic-common/fic-ipc/CMakeFiles/fic-ipc.dir/src/FicAdminSocket.cpp.o
+[  0%] Building CXX object fic-common/fic-core/CMakeFiles/fic-core.dir/src/config/ConfigAuthority.cpp.o
+[  0%] Building C object fic/CMakeFiles/pam_fic_ssh_stage.dir/src/pam-modules/pam_fic_ssh_stage.c.o
+[  0%] Linking C shared module pam_fic_ssh_stage.so
+[  0%] Built target pam_fic_ssh_stage
+[  0%] Building CXX object fic-session-agent/CMakeFiles/fic-xfconf-inspect.dir/src/xfconf-inspect/main.cpp.o
+[  0%] Building CXX object fic-common/fic-core/CMakeFiles/fic-core.dir/src/config/ConfigFileHandler.cpp.o
+[  0%] Building CXX object fic-common/fic-ipc/CMakeFiles/fic-ipc.dir/src/FicIpcClient.cpp.o
+[  0%] Linking CXX executable fic-xfconf-inspect
+[  0%] Building CXX object fic/CMakeFiles/fic-platform.dir/src/platform/PlatformCompatibility.cpp.o
+[  0%] Built target fic-xfconf-inspect
+[  0%] Building CXX object fic-common/fic-core/CMakeFiles/fic-core.dir/src/config/ConfigSchemaManager.cpp.o
+[  0%] Generating src/moc_PreLoginStepsWidget.cpp
+[  0%] Generating src/moc_AnimatedButton.cpp
+[  0%] Building CXX object fic-prelogin/CMakeFiles/fic-prelogin-view.dir/src/QtPreLoginView.cpp.o
+[  0%] Building CXX object fic-common/fic-core/CMakeFiles/fic-core.dir/src/config/ModuleConfigFileHandler.cpp.o
+[  0%] Building CXX object fic-common/fic-core/CMakeFiles/fic-core.dir/src/config/MultilineConfigFileHandler.cpp.o
+[  0%] Building CXX object fic/CMakeFiles/fic-platform.dir/src/platform/PlatformExecutableResolver.cpp.o
+[  0%] Building CXX object fic-common/fic-core/CMakeFiles/fic-core.dir/src/config/PolicyConfig.cpp.o
+[  0%] Building CXX object fic-common/fic-ipc/CMakeFiles/fic-ipc.dir/src/FicReadinessStatus.cpp.o
+[  0%] Building CXX object fic-common/fic-core/CMakeFiles/fic-core.dir/src/config/SectionConfigFileHandler.cpp.o
+[  0%] Building CXX object fic/CMakeFiles/fic-platform.dir/src/platform/PamFaillockStrategy.cpp.o
+[  0%] Building CXX object fic-prelogin/CMakeFiles/fic-prelogin-view.dir/src/AnimatedButton.cpp.o
+[  0%] Building CXX object fic/CMakeFiles/fic-platform.dir/src/platform/PamProviderMetadata.cpp.o
+[  0%] Building CXX object fic-common/fic-core/CMakeFiles/fic-core.dir/src/config/SingleLineFileHandler.cpp.o
+[  0%] Building CXX object fic-common/fic-core/CMakeFiles/fic-core.dir/src/fs/AtomicFileWriter.cpp.o
+[  0%] Building CXX object fic/CMakeFiles/fic-platform.dir/src/platform/profiles/Debian13Profile.cpp.o
+[  0%] Building CXX object fic-prelogin/CMakeFiles/fic-prelogin-view.dir/src/PreLoginStepsWidget.cpp.o
+[  0%] Building CXX object fic-common/fic-ipc/CMakeFiles/fic-ipc.dir/src/FicIpcTransport.cpp.o
+[  0%] Building CXX object fic-common/fic-core/CMakeFiles/fic-core.dir/src/fs/RootControlledDirectory.cpp.o
+[  0%] Building CXX object fic-prelogin/CMakeFiles/fic-prelogin-view.dir/src/moc_AnimatedButton.cpp.o
+[  0%] Building CXX object fic-common/fic-core/CMakeFiles/fic-core.dir/src/fs/FileHandler.cpp.o
+[  0%] Building CXX object fic-common/fic-core/CMakeFiles/fic-core.dir/src/fs/FileStats.cpp.o
+[  1%] Linking CXX static library libfic-platform.a
+[  1%] Built target fic-platform
+[  1%] Building C object tests/CMakeFiles/pam_native_consumer_probe.dir/integration/pam-c2/fic_pam_probe.c.o
+[  1%] Linking C executable pam_native_consumer_probe
+[  1%] Built target pam_native_consumer_probe
+[  1%] Building CXX object fic-prelogin/CMakeFiles/fic-prelogin-view.dir/src/moc_PreLoginStepsWidget.cpp.o
+[  1%] Building CXX object tests/CMakeFiles/prelogin_pam_probe.dir/fic/incident/PreLoginPamProbe.cpp.o
+[  1%] Linking CXX executable prelogin_pam_probe
+[  1%] Built target prelogin_pam_probe
+[  1%] Building CXX object tests/CMakeFiles/module_descriptor_tests.dir/fic-gui/policies/ModuleDescriptorTests.cpp.o
+[  1%] Linking CXX static library libfic-ipc.a
+[  1%] Built target fic-ipc
+[  1%] Building CXX object tests/CMakeFiles/policy_descriptor_tests.dir/fic-gui/policies/PolicyDescriptorTests.cpp.o
+[  1%] Building CXX object fic-common/fic-core/CMakeFiles/fic-core.dir/src/fs/SecureStateFile.cpp.o
+[  1%] Linking CXX static library libfic-prelogin-view.a
+[  1%] Built target fic-prelogin-view
+[  1%] Building CXX object tests/CMakeFiles/policy_service_tests.dir/fic-gui/policies/PolicyServiceTests.cpp.o
+[  1%] Building CXX object fic-common/fic-core/CMakeFiles/fic-core.dir/src/incident/IncidentSeverity.cpp.o
+[  1%] Building CXX object fic-common/fic-core/CMakeFiles/fic-core.dir/src/fs/TrustedFileReader.cpp.o
+[  1%] Building CXX object tests/CMakeFiles/module_descriptor_tests.dir/__/fic-gui/src/features/policies/models/ModuleDescriptor.cpp.o
+[  1%] Building CXX object fic-common/fic-core/CMakeFiles/fic-core.dir/src/i18n/LocalizationManager.cpp.o
+[  1%] Building CXX object fic-common/fic-core/CMakeFiles/fic-core.dir/src/integrity/CommandHashStore.cpp.o
+[  1%] Linking CXX executable module_descriptor_tests
+[  1%] Built target module_descriptor_tests
+[  1%] Building CXX object tests/CMakeFiles/policy_mutation_result_tests.dir/fic/daemon/PolicyMutationResultTests.cpp.o
+[  1%] Building CXX object tests/CMakeFiles/policy_descriptor_tests.dir/__/fic-gui/src/features/policies/models/PolicyDescriptor.cpp.o
+[  1%] Building CXX object tests/CMakeFiles/policy_service_tests.dir/__/fic-gui/src/features/policies/services/PolicyService.cpp.o
+[  1%] Building CXX object fic-common/fic-core/CMakeFiles/fic-core.dir/src/integrity/ContentDigest.cpp.o
+[  1%] Building CXX object fic-common/fic-core/CMakeFiles/fic-core.dir/src/logging/Logger.cpp.o
+[  1%] Linking CXX executable policy_mutation_result_tests
+[  1%] Built target policy_mutation_result_tests
+[  1%] Building CXX object tests/CMakeFiles/cli_policy_set_tests.dir/fic-cli/PolicySetCommandTests.cpp.o
+[  1%] Building CXX object fic-common/fic-core/CMakeFiles/fic-core.dir/src/logging/SecurityAudit.cpp.o
+[  1%] Linking CXX executable policy_descriptor_tests
+[  1%] Built target policy_descriptor_tests
+[  1%] Building CXX object tests/CMakeFiles/cli_policy_severity_tests.dir/fic-cli/PolicySeverityCommandTests.cpp.o
+[  1%] Building CXX object tests/CMakeFiles/cli_policy_set_tests.dir/__/fic-cli/src/PolicySetCommand.cpp.o
+[  1%] Building CXX object tests/CMakeFiles/cli_policy_severity_tests.dir/__/fic-cli/src/PolicySetCommand.cpp.o
+[  1%] Building CXX object tests/CMakeFiles/policy_service_tests.dir/__/fic-gui/src/features/policies/models/ModuleDescriptor.cpp.o
+[  1%] Linking CXX executable cli_policy_set_tests
+[  1%] Built target cli_policy_set_tests
+[  1%] Building CXX object fic-common/fic-core/CMakeFiles/fic-core.dir/src/notification/NotifyUser.cpp.o
+[  1%] Building CXX object tests/CMakeFiles/device_id_parser_tests.dir/fic-cli/DeviceIdParserTests.cpp.o
+[  2%] Building CXX object tests/CMakeFiles/device_id_parser_tests.dir/__/fic-cli/src/DeviceIdParser.cpp.o
+[  2%] Linking CXX executable device_id_parser_tests
+[  2%] Built target device_id_parser_tests
+[  2%] Building CXX object tests/CMakeFiles/gsettings_value_parser_tests.dir/fic/modules/oss/desktop_environment/GSettingsValueParserTests.cpp.o
+[  2%] Linking CXX executable cli_policy_severity_tests
+[  2%] Building CXX object tests/CMakeFiles/policy_service_tests.dir/__/fic-gui/src/features/policies/models/PolicyDescriptor.cpp.o
+[  2%] Building CXX object fic-common/fic-core/CMakeFiles/fic-core.dir/src/process/ExclusivePidLock.cpp.o
+[  2%] Built target cli_policy_severity_tests
+[  2%] Building CXX object tests/CMakeFiles/session_event_server_tests.dir/fic/modules/oss/desktop_environment/SessionEventServerTests.cpp.o
+[  2%] Building CXX object tests/CMakeFiles/gsettings_value_parser_tests.dir/__/fic/src/modules/oss/desktop_environment/backends/GSettingsValueParser.cpp.o
+[  2%] Linking CXX executable gsettings_value_parser_tests
+[  3%] Building CXX object fic-common/fic-core/CMakeFiles/fic-core.dir/src/process/ProcessPipeIo.cpp.o
+[  3%] Built target gsettings_value_parser_tests
+[  3%] Building CXX object tests/CMakeFiles/session_ready_retry_tests.dir/fic-session-agent/SessionReadyRetryTests.cpp.o
+[  3%] Building CXX object fic-common/fic-core/CMakeFiles/fic-core.dir/src/process/ProcessExecutor.cpp.o
+[  3%] Linking CXX executable session_ready_retry_tests
+[  3%] Built target session_ready_retry_tests
+[  3%] Building CXX object tests/CMakeFiles/session_ready_validation_tests.dir/fic/modules/oss/desktop_environment/SessionReadyValidationTests.cpp.o
+[  3%] Building CXX object fic-common/fic-core/CMakeFiles/fic-core.dir/src/process/VerifiedProcessExecutor.cpp.o
+[  3%] Linking CXX executable session_ready_validation_tests
+[  3%] Building CXX object fic-common/fic-core/CMakeFiles/fic-core.dir/src/runtime/FicRuntimePaths.cpp.o
+[  3%] Built target session_ready_validation_tests
+[  3%] Building CXX object tests/CMakeFiles/build_info_tests.dir/common/version/BuildInfoTests.cpp.o
+[  3%] Linking CXX executable build_info_tests
+[  3%] Built target build_info_tests
+[  4%] Building CXX object tests/CMakeFiles/session_agent_client_tests.dir/fic/session/SessionAgentClientTests.cpp.o
+[  4%] Building CXX object fic-common/fic-core/CMakeFiles/fic-core.dir/src/runtime/PackageState.cpp.o
+[  4%] Linking CXX executable policy_service_tests
+[  4%] Built target policy_service_tests
+[  4%] Building CXX object tests/CMakeFiles/session_identity_resolver_tests.dir/fic-session-agent/SessionIdentityResolverTests.cpp.o
+[  4%] Linking CXX static library libfic-core.a
+[  4%] Built target fic-core
+[  4%] Building CXX object tests/CMakeFiles/session_selection_tests.dir/fic/session/SessionSelectionTests.cpp.o
+[  4%] Building CXX object tests/CMakeFiles/session_selection_tests.dir/__/fic/src/session/SessionSelection.cpp.o
+[  4%] Linking CXX executable session_selection_tests
+[  4%] Built target session_selection_tests
+[  4%] Building CXX object tests/CMakeFiles/static_inventory_proof_tests.dir/fic-dick/device/StaticInventoryProofTests.cpp.o
+[  4%] Building CXX object tests/CMakeFiles/session_identity_resolver_tests.dir/__/fic-session-agent/src/SessionIdentityResolver.cpp.o
+[  4%] Building CXX object tests/CMakeFiles/session_event_server_tests.dir/__/fic/src/session/SessionEventServer.cpp.o
+[  4%] Building CXX object tests/CMakeFiles/static_inventory_proof_tests.dir/__/fic-dick/src/device/StaticInventoryProof.cpp.o
+[  4%] Linking CXX executable session_identity_resolver_tests
+[  4%] Built target session_identity_resolver_tests
+[  4%] Building CXX object tests/CMakeFiles/static_proof_watch_tests.dir/fic-dick/daemon/StaticProofWatchTests.cpp.o
+[  4%] Building CXX object tests/CMakeFiles/session_agent_client_tests.dir/__/fic/src/session/SessionAgentClient.cpp.o
+[  4%] Linking CXX executable static_proof_watch_tests
+[  4%] Built target static_proof_watch_tests
+[  4%] Building CXX object tests/CMakeFiles/block_failure_obligation_tests.dir/fic-dick/daemon/BlockFailureObligationTests.cpp.o
+[  4%] Linking CXX executable session_event_server_tests
+[  4%] Built target session_event_server_tests
+[  4%] Building CXX object tests/CMakeFiles/device_enforcer_tests.dir/fic-dick/enforcement/DeviceEnforcerTests.cpp.o
+[  4%] Linking CXX executable static_inventory_proof_tests
+[  4%] Built target static_inventory_proof_tests
+[  4%] Building CXX object tests/CMakeFiles/device_enforcer_tests.dir/__/fic-dick/src/enforcement/DeviceEnforcerSysfs.cpp.o
+[  4%] Building CXX object tests/CMakeFiles/sudoers_managed_include_tests.dir/fic/modules/dac/SudoersManagedIncludeTests.cpp.o
+[  4%] Building CXX object tests/CMakeFiles/sudoers_managed_include_tests.dir/__/fic/src/modules/dac/sudo/SudoersManagedInclude.cpp.o
+[  4%] Linking CXX executable block_failure_obligation_tests
+[  4%] Built target block_failure_obligation_tests
+[  4%] Building CXX object tests/CMakeFiles/sudo_provider_capabilities_tests.dir/fic/modules/dac/SudoProviderCapabilitiesTests.cpp.o
+[  4%] Linking CXX executable device_enforcer_tests
+[  4%] Linking CXX executable sudoers_managed_include_tests
+[  4%] Built target device_enforcer_tests
+[  4%] Built target sudoers_managed_include_tests
+[  4%] Building CXX object tests/CMakeFiles/ipc_paths_tests.dir/common/ipc/IpcPathsTests.cpp.o
+[  4%] Building CXX object tests/CMakeFiles/ipc_protocol_validation_tests.dir/common/ipc/IpcProtocolValidationTests.cpp.o
+[  4%] Building CXX object tests/CMakeFiles/sudo_provider_capabilities_tests.dir/__/fic/src/modules/dac/sudo/SudoProviderCapabilities.cpp.o
+[  4%] Linking CXX executable session_agent_client_tests
+[  4%] Built target session_agent_client_tests
+[  4%] Building CXX object tests/CMakeFiles/ipc_transport_tests.dir/common/ipc/IpcTransportTests.cpp.o
+[  4%] Linking CXX executable ipc_paths_tests
+[  4%] Linking CXX executable sudo_provider_capabilities_tests
+[  4%] Built target ipc_paths_tests
+[  4%] Building CXX object tests/CMakeFiles/admin_socket_tests.dir/common/ipc/AdminSocketTests.cpp.o
+[  4%] Built target sudo_provider_capabilities_tests
+[  4%] Building CXX object tests/CMakeFiles/sudoers_logical_entries_tests.dir/fic/modules/dac/SudoersLogicalEntriesTests.cpp.o
+[  4%] Linking CXX executable admin_socket_tests
+[  4%] Built target admin_socket_tests
+[  4%] Building CXX object tests/CMakeFiles/file_handler_options_tests.dir/common/core/fs/FileHandlerOptionsTests.cpp.o
+[  4%] Building CXX object tests/CMakeFiles/sudoers_logical_entries_tests.dir/__/fic/src/modules/dac/sudo/SudoersLogicalEntries.cpp.o
+[  4%] Linking CXX executable file_handler_options_tests
+[  4%] Built target file_handler_options_tests
+[  4%] Building CXX object tests/CMakeFiles/trusted_file_reader_tests.dir/fic-common/fic-core/TrustedFileReaderTests.cpp.o
+[  4%] Building CXX object tests/CMakeFiles/sudoers_logical_entries_tests.dir/__/fic/src/modules/dac/sudo/SudoersDisabledWrapper.cpp.o
+[  4%] Linking CXX executable ipc_protocol_validation_tests
+[  4%] Built target ipc_protocol_validation_tests
+[  4%] Building CXX object tests/CMakeFiles/sysctl_configuration_tests.dir/fic/modules/sysctl/SysctlConfigurationTests.cpp.o
+[  4%] Linking CXX executable trusted_file_reader_tests
+[  4%] Built target trusted_file_reader_tests
+[  4%] Building CXX object tests/CMakeFiles/pam_provider_managed_block_tests.dir/fic/modules/identity_access/pam/PamProviderManagedBlockTests.cpp.o
+[  4%] Linking CXX executable ipc_transport_tests
+[  4%] Built target ipc_transport_tests
+[  4%] Building CXX object tests/CMakeFiles/pam_provider_managed_block_file_tests.dir/fic/modules/identity_access/pam/PamProviderManagedBlockFileTests.cpp.o
+[  4%] Building CXX object tests/CMakeFiles/pam_provider_managed_block_tests.dir/__/fic/src/modules/identity_access/pam/PamProviderManagedBlock.cpp.o
+[  4%] Building CXX object tests/CMakeFiles/sysctl_configuration_tests.dir/__/fic/src/modules/sysctl/SysctlConfiguration.cpp.o
+[  4%] Linking CXX executable sudoers_logical_entries_tests
+[  4%] Built target sudoers_logical_entries_tests
+[  4%] Building CXX object tests/CMakeFiles/atomic_file_writer_remove_tests.dir/fic/rollback/AtomicFileWriterRemoveTests.cpp.o
+[  4%] Building CXX object tests/CMakeFiles/pam_provider_managed_block_file_tests.dir/__/fic/src/modules/identity_access/pam/PamProviderManagedBlock.cpp.o
+[  4%] Linking CXX executable atomic_file_writer_remove_tests
+[  4%] Built target atomic_file_writer_remove_tests
+[  4%] Building CXX object tests/CMakeFiles/incident_state_store_tests.dir/fic/incident/IncidentStateStoreTests.cpp.o
+[  4%] Linking CXX executable pam_provider_managed_block_tests
+[  4%] Built target pam_provider_managed_block_tests
+[  4%] Building CXX object tests/CMakeFiles/pam_provider_managed_block_file_tests.dir/__/fic/src/modules/identity_access/pam/PamProviderManagedBlockFile.cpp.o
+[  4%] Building CXX object tests/CMakeFiles/incident_state_store_tests.dir/__/fic/src/incident/IncidentStateStore.cpp.o
+[  4%] Building CXX object tests/CMakeFiles/sysctl_configuration_tests.dir/__/fic/src/modules/sysctl/SysctlRuntime.cpp.o
+[  4%] Building CXX object tests/CMakeFiles/incident_controller_tests.dir/fic/incident/IncidentControllerTests.cpp.o
+[  4%] Linking CXX executable pam_provider_managed_block_file_tests
+[  4%] Built target pam_provider_managed_block_file_tests
+[  4%] Building CXX object tests/CMakeFiles/logind_session_containment_backend_tests.dir/fic/incident/LogindSessionContainmentBackendTests.cpp.o
+[  4%] Linking CXX executable incident_state_store_tests
+[  4%] Linking CXX executable sysctl_configuration_tests
+[  4%] Built target incident_state_store_tests
+[  4%] Building CXX object tests/CMakeFiles/incident_controller_tests.dir/__/fic/src/incident/IncidentStateStore.cpp.o
+[  4%] Built target sysctl_configuration_tests
+[  4%] Building CXX object tests/CMakeFiles/daemon_readiness_tests.dir/fic/incident/DaemonReadinessTests.cpp.o
+[  4%] Linking CXX executable daemon_readiness_tests
+[  4%] Built target daemon_readiness_tests
+[  4%] Building CXX object tests/CMakeFiles/incident_access_gate_core_tests.dir/fic/incident/IncidentAccessGateCoreTests.cpp.o
+[  4%] Building CXX object tests/CMakeFiles/logind_session_containment_backend_tests.dir/__/fic/src/session/LogindSessionContainmentBackend.cpp.o
+[  4%] Building CXX object tests/CMakeFiles/incident_access_gate_core_tests.dir/__/fic/src/incident/IncidentAccessGateCore.cpp.o
+[  4%] Building CXX object tests/CMakeFiles/incident_access_gate_core_tests.dir/__/fic/src/incident/IncidentAccessClient.cpp.o
+[  4%] Building CXX object tests/CMakeFiles/incident_controller_tests.dir/__/fic/src/incident/IncidentSessionTargetStore.cpp.o
+[  4%] Building CXX object tests/CMakeFiles/logind_session_containment_backend_tests.dir/__/fic/src/session/SystemLogindClient.cpp.o
+[  4%] Building CXX object tests/CMakeFiles/incident_access_gate_core_tests.dir/__/fic/src/incident/IncidentRecoveryConfigReader.cpp.o
+[  4%] Building CXX object tests/CMakeFiles/logind_session_containment_backend_tests.dir/__/fic/src/incident/IncidentController.cpp.o
+[  4%] Building CXX object tests/CMakeFiles/incident_access_gate_core_tests.dir/__/fic/src/incident/IncidentResponseMode.cpp.o
+[  4%] Building CXX object tests/CMakeFiles/incident_access_gate_core_tests.dir/__/fic/src/modules/identity_access/pam/PamEffectiveGroupMembership.cpp.o
+[  4%] Building CXX object tests/CMakeFiles/logind_session_containment_backend_tests.dir/__/fic/src/incident/IncidentStateStore.cpp.o
+[  4%] Linking CXX executable incident_access_gate_core_tests
+[  4%] Built target incident_access_gate_core_tests
+[  4%] Building CXX object tests/CMakeFiles/udev_access_readiness_tests.dir/fic/incident/UdevAccessReadinessTests.cpp.o
+[  4%] Building CXX object tests/CMakeFiles/logind_session_containment_backend_tests.dir/__/fic/src/incident/IncidentSessionTargetStore.cpp.o
+[  4%] Building CXX object tests/CMakeFiles/incident_controller_tests.dir/__/fic/src/incident/IncidentController.cpp.o
+[  4%] Building CXX object tests/CMakeFiles/logind_session_containment_backend_tests.dir/__/fic/src/incident/IncidentResponseMode.cpp.o
+[  4%] Building CXX object tests/CMakeFiles/logind_session_containment_backend_tests.dir/__/fic/src/incident/IncidentRecoveryConfigReader.cpp.o
+[  4%] Building CXX object tests/CMakeFiles/udev_access_readiness_tests.dir/__/fic/src/incident/UdevAccessReadiness.cpp.o
+[  4%] Building CXX object tests/CMakeFiles/logind_session_containment_backend_tests.dir/__/fic/src/modules/identity_access/pam/PamEffectiveGroupMembership.cpp.o
+[  4%] Building CXX object tests/CMakeFiles/incident_response_mode_tests.dir/fic/incident/IncidentResponseModeTests.cpp.o
+[  4%] Building CXX object tests/CMakeFiles/udev_access_readiness_tests.dir/__/fic/src/incident/IncidentAccessGateCore.cpp.o
+[  4%] Building CXX object tests/CMakeFiles/incident_controller_tests.dir/__/fic/src/incident/IncidentResponseMode.cpp.o
+[  4%] Building CXX object tests/CMakeFiles/incident_response_mode_tests.dir/__/fic/src/incident/IncidentResponseMode.cpp.o
+[  4%] Linking CXX executable logind_session_containment_backend_tests
+[  4%] Built target logind_session_containment_backend_tests
+[  4%] Building CXX object tests/CMakeFiles/incident_mode_transition_tests.dir/fic/incident/IncidentModeTransitionTests.cpp.o
+[  4%] Linking CXX executable incident_controller_tests
+[  4%] Built target incident_controller_tests
+[  4%] Building CXX object tests/CMakeFiles/incident_recovery_group_tests.dir/fic/incident/IncidentRecoveryGroupTests.cpp.o
+[  4%] Building CXX object tests/CMakeFiles/udev_access_readiness_tests.dir/__/fic/src/incident/IncidentAccessClient.cpp.o
+[  4%] Building CXX object tests/CMakeFiles/incident_recovery_group_tests.dir/__/fic/src/modules/identity_access/pam/PamEffectiveGroupMembership.cpp.o
+[  4%] Linking CXX executable incident_response_mode_tests
+[  4%] Built target incident_response_mode_tests
+[  4%] Building CXX object tests/CMakeFiles/pam_incident_access_gate_verifier_tests.dir/fic/incident/PamIncidentAccessGateVerifierTests.cpp.o
+[  4%] Linking CXX executable incident_recovery_group_tests
+[  4%] Built target incident_recovery_group_tests
+[  4%] Building CXX object tests/CMakeFiles/incident_access_client_tests.dir/fic/incident/IncidentAccessClientTests.cpp.o
+[  4%] Building CXX object tests/CMakeFiles/udev_access_readiness_tests.dir/__/fic/src/incident/IncidentRecoveryConfigReader.cpp.o
+[  4%] Building CXX object tests/CMakeFiles/pam_incident_access_gate_verifier_tests.dir/__/fic/src/incident/PamIncidentAccessGateVerifier.cpp.o
+[  4%] Building CXX object tests/CMakeFiles/udev_access_readiness_tests.dir/__/fic/src/incident/IncidentResponseMode.cpp.o
+[  4%] Building CXX object tests/CMakeFiles/udev_access_readiness_tests.dir/__/fic/src/modules/identity_access/pam/PamEffectiveGroupMembership.cpp.o
+[  4%] Linking CXX executable incident_mode_transition_tests
+[  4%] Built target incident_mode_transition_tests
+[  4%] Building CXX object tests/CMakeFiles/alt_incident_access_gate_topology_tests.dir/fic/incident/AltIncidentAccessGateTopologyTests.cpp.o
+[  4%] Linking CXX executable udev_access_readiness_tests
+[  4%] Building CXX object tests/CMakeFiles/alt_incident_access_gate_topology_tests.dir/__/fic/src/incident/AltIncidentAccessGateTopology.cpp.o
+[  4%] Built target udev_access_readiness_tests
+[  4%] Building CXX object tests/CMakeFiles/incident_recovery_config_reader_tests.dir/fic/incident/IncidentRecoveryConfigReaderTests.cpp.o
+[  4%] Building CXX object tests/CMakeFiles/incident_access_client_tests.dir/__/fic/src/incident/IncidentAccessClient.cpp.o
+[  4%] Building CXX object tests/CMakeFiles/pam_incident_access_gate_verifier_tests.dir/__/fic/src/modules/identity_access/pam/PamConfiguration.cpp.o
+[  4%] Building CXX object tests/CMakeFiles/alt_incident_access_gate_topology_tests.dir/__/fic/src/modules/identity_access/pam/PamConfigFileTransaction.cpp.o
+[  4%] Building CXX object tests/CMakeFiles/incident_recovery_config_reader_tests.dir/__/fic/src/incident/IncidentRecoveryConfigReader.cpp.o
+[  4%] Linking CXX executable incident_recovery_config_reader_tests
+[  4%] Built target incident_recovery_config_reader_tests
+[  4%] Building CXX object tests/CMakeFiles/pam_unlock_envelope_renderer_tests.dir/fic/modules/identity_access/pam/PamUnlockEnvelopeRendererTests.cpp.o
+[  4%] Building CXX object tests/CMakeFiles/alt_incident_access_gate_topology_tests.dir/__/fic/src/modules/identity_access/pam/PamConfiguration.cpp.o
+[  4%] Linking CXX executable incident_access_client_tests
+[  4%] Built target incident_access_client_tests
+[  4%] Building CXX object tests/CMakeFiles/pam_configuration_tests.dir/fic/modules/identity_access/pam/PamConfigurationTests.cpp.o
+[  4%] Building CXX object tests/CMakeFiles/pam_unlock_envelope_renderer_tests.dir/__/fic/src/modules/identity_access/pam/PamUnlockEnvelopeRenderer.cpp.o
+[  4%] Linking CXX executable pam_incident_access_gate_verifier_tests
+[  4%] Built target pam_incident_access_gate_verifier_tests
+[  4%] Building CXX object tests/CMakeFiles/sddm_test_profile_AltP11.dir/__/fic/src/platform/profiles/AltP11Profile.cpp.o
+[  4%] Linking CXX executable alt_incident_access_gate_topology_tests
+[  4%] Built target alt_incident_access_gate_topology_tests
+[  4%] Building CXX object tests/CMakeFiles/sddm_test_profile_Debian12.dir/__/fic/src/platform/profiles/Debian12Profile.cpp.o
+[  4%] Building CXX object tests/CMakeFiles/pam_unlock_envelope_renderer_tests.dir/__/fic/src/modules/identity_access/pam/PamSystemMfaTopology.cpp.o
+[  4%] Linking CXX static library libsddm_test_profile_AltP11.a
+[  4%] Built target sddm_test_profile_AltP11
+[  4%] Building CXX object tests/CMakeFiles/sddm_test_profile_Debian13.dir/__/fic/src/platform/profiles/Debian13Profile.cpp.o
+[  4%] Linking CXX static library libsddm_test_profile_Debian12.a
+[  4%] Built target sddm_test_profile_Debian12
+[  4%] Building CXX object tests/CMakeFiles/sddm_test_profile_Ubuntu2404.dir/__/fic/src/platform/profiles/Ubuntu2404Profile.cpp.o
+[  5%] Building CXX object tests/CMakeFiles/pam_unlock_envelope_renderer_tests.dir/__/fic/src/modules/identity_access/pam/PamMfaTopology.cpp.o
+[  5%] Building CXX object tests/CMakeFiles/pam_configuration_tests.dir/__/fic/src/modules/identity_access/pam/PamCapabilityVerifier.cpp.o
+[  5%] Linking CXX static library libsddm_test_profile_Debian13.a
+[  5%] Built target sddm_test_profile_Debian13
+[  5%] Building CXX object tests/CMakeFiles/sddm_test_profile_Ubuntu2604.dir/__/fic/src/platform/profiles/Ubuntu2604Profile.cpp.o
+[  5%] Linking CXX static library libsddm_test_profile_Ubuntu2404.a
+[  5%] Built target sddm_test_profile_Ubuntu2404
+[  5%] Building C object tests/CMakeFiles/fic_mfa_auth_probe.dir/integration/pam-mfa-d13/auth.c.o
+[  5%] Linking C executable fic_mfa_auth_probe
+[  5%] Built target fic_mfa_auth_probe
+[  5%] Building CXX object tests/CMakeFiles/pam_auth_update_topology_tests.dir/fic/modules/identity_access/pam/PamAuthUpdateTopologyManagerTests.cpp.o
+[  5%] Building CXX object tests/CMakeFiles/pam_configuration_tests.dir/__/fic/src/modules/identity_access/pam/PamManagedPasswordSlots.cpp.o
+[  5%] Building CXX object tests/CMakeFiles/pam_unlock_envelope_renderer_tests.dir/__/fic/src/incident/PamIncidentAccessGateVerifier.cpp.o
+[  5%] Linking CXX static library libsddm_test_profile_Ubuntu2604.a
+[  5%] Built target sddm_test_profile_Ubuntu2604
+[  5%] Building CXX object tests/CMakeFiles/pam_managed_password_slots_tests.dir/fic/modules/identity_access/pam/PamManagedPasswordSlotsTests.cpp.o
+[  5%] Building CXX object tests/CMakeFiles/pam_configuration_tests.dir/__/fic/src/modules/identity_access/pam/PamConfiguration.cpp.o
+[  5%] Building CXX object tests/CMakeFiles/pam_unlock_envelope_renderer_tests.dir/__/fic/src/modules/identity_access/sssd/SssdConfiguration.cpp.o
+[  5%] Building CXX object tests/CMakeFiles/pam_auth_update_topology_tests.dir/__/fic/src/modules/identity_access/pam/PamAuthUpdateTopologyManager.cpp.o
+[  5%] Building CXX object tests/CMakeFiles/pam_managed_password_slots_tests.dir/__/fic/src/modules/identity_access/pam/PamManagedPasswordSlots.cpp.o
+[  5%] Building CXX object tests/CMakeFiles/pam_configuration_tests.dir/__/fic/src/modules/identity_access/pam/PamConfigFileTransaction.cpp.o
+[  5%] Linking CXX executable pam_managed_password_slots_tests
+[  5%] Built target pam_managed_password_slots_tests
+[  5%] Building CXX object tests/CMakeFiles/pam_password_topology_model_tests.dir/fic/modules/identity_access/pam/PamPasswordTopologyModelTests.cpp.o
+[  5%] Building CXX object tests/CMakeFiles/pam_configuration_tests.dir/__/fic/src/modules/identity_access/pam/PamControlFlowAnalyzer.cpp.o
+[  5%] Building CXX object tests/CMakeFiles/pam_unlock_envelope_renderer_tests.dir/__/fic/src/modules/identity_access/shared/configuration/PreparedFileChange.cpp.o
+[  5%] Building CXX object tests/CMakeFiles/pam_password_topology_model_tests.dir/__/fic/src/modules/identity_access/pam/PamPasswordTopologyModel.cpp.o
+[  5%] Building CXX object tests/CMakeFiles/pam_auth_update_topology_tests.dir/__/fic/src/modules/identity_access/pam/PamTopologyManager.cpp.o
+[  5%] Linking CXX executable pam_password_topology_model_tests
+[  5%] Built target pam_password_topology_model_tests
+[  5%] Building CXX object tests/CMakeFiles/pam_password_topology_planner_tests.dir/fic/modules/identity_access/pam/PamPasswordTopologyPlannerTests.cpp.o
+[  5%] Building CXX object tests/CMakeFiles/pam_auth_update_topology_tests.dir/__/fic/src/modules/identity_access/pam/PamCapabilityVerifier.cpp.o
+[  5%] Building CXX object tests/CMakeFiles/pam_unlock_envelope_renderer_tests.dir/__/fic/src/modules/identity_access/composite/ConfigurationTransaction.cpp.o
+[  5%] Building CXX object tests/CMakeFiles/pam_password_topology_planner_tests.dir/__/fic/src/modules/identity_access/pam/PamPasswordTopologyPlanner.cpp.o
+[  5%] Building CXX object tests/CMakeFiles/pam_password_topology_planner_tests.dir/__/fic/src/modules/identity_access/pam/PamPasswordTopologyModel.cpp.o
+[  5%] Building CXX object tests/CMakeFiles/pam_unlock_envelope_renderer_tests.dir/__/fic/src/modules/identity_access/pam/PamCapabilityVerifier.cpp.o
+[  5%] Linking CXX executable pam_password_topology_planner_tests
+[  5%] Built target pam_password_topology_planner_tests
+[  5%] Building CXX object tests/CMakeFiles/pam_unlock_grace_state_tests.dir/fic/modules/identity_access/pam/PamUnlockGraceStateTests.cpp.o
+[  5%] Building CXX object tests/CMakeFiles/pam_auth_update_topology_tests.dir/__/fic/src/modules/identity_access/pam/PamManagedPasswordSlots.cpp.o
+[  5%] Building CXX object tests/CMakeFiles/pam_configuration_tests.dir/__/fic/src/modules/identity_access/pam/PamOptionFile.cpp.o
+[  5%] Building CXX object tests/CMakeFiles/pam_unlock_grace_state_tests.dir/__/fic/src/modules/identity_access/pam/PamUnlockGraceState.cpp.o
+[  5%] Building CXX object tests/CMakeFiles/pam_unlock_envelope_renderer_tests.dir/__/fic/src/modules/identity_access/pam/PamManagedPasswordSlots.cpp.o
+[  5%] Building CXX object tests/CMakeFiles/pam_configuration_tests.dir/__/fic/src/modules/identity_access/pam/PamOptionValueCodec.cpp.o
+[  5%] Building CXX object tests/CMakeFiles/pam_auth_update_topology_tests.dir/__/fic/src/modules/identity_access/pam/PamConfiguration.cpp.o
+[  5%] Building CXX object tests/CMakeFiles/pam_configuration_tests.dir/__/fic/src/modules/identity_access/pam/PamPlatformComposition.cpp.o
+[  5%] Building CXX object tests/CMakeFiles/pam_configuration_tests.dir/__/fic/src/modules/identity_access/pam/PamProviderCatalog.cpp.o
+[  5%] Building CXX object tests/CMakeFiles/pam_unlock_grace_state_tests.dir/__/fic/src/modules/identity_access/pam/PamUnlockSessionBinding.cpp.o
+[  5%] Building CXX object tests/CMakeFiles/pam_configuration_tests.dir/__/fic/src/modules/identity_access/pam/PamProviderInspector.cpp.o
+[  5%] Building CXX object tests/CMakeFiles/pam_unlock_envelope_renderer_tests.dir/__/fic/src/modules/identity_access/pam/PamConfiguration.cpp.o
+[  5%] Linking CXX executable pam_unlock_grace_state_tests
+[  5%] Built target pam_unlock_grace_state_tests
+[  5%] Building CXX object tests/CMakeFiles/unlock_bridge_process_tests.dir/fic/pam-modules/UnlockBridgeProcessTests.cpp.o
+[  5%] Building CXX object tests/CMakeFiles/pam_auth_update_topology_tests.dir/__/fic/src/modules/identity_access/pam/PamConfigFileTransaction.cpp.o
+[  5%] Building CXX object tests/CMakeFiles/unlock_bridge_process_tests.dir/__/fic/src/pam-modules/UnlockBridgeTransport.cpp.o
+[  5%] Building CXX object tests/CMakeFiles/unlock_bridge_process_tests.dir/__/fic/src/pam-modules/UnlockBridgeProtocol.cpp.o
+[  5%] Linking CXX executable unlock_bridge_process_tests
+[  5%] Built target unlock_bridge_process_tests
+[  5%] Building CXX object tests/CMakeFiles/unlock_bridge_tests.dir/fic/pam-modules/UnlockBridgeTests.cpp.o
+[  5%] Building CXX object tests/CMakeFiles/pam_auth_update_topology_tests.dir/__/fic/src/modules/identity_access/pam/PamControlFlowAnalyzer.cpp.o
+[  5%] Building CXX object tests/CMakeFiles/pam_configuration_tests.dir/__/fic/src/modules/identity_access/pam/PamProviderSemanticVerifier.cpp.o
+[  5%] Building CXX object tests/CMakeFiles/pam_unlock_envelope_renderer_tests.dir/__/fic/src/modules/identity_access/pam/PamConfigFileTransaction.cpp.o
+[  5%] Building CXX object tests/CMakeFiles/pam_unlock_envelope_renderer_tests.dir/__/fic/src/modules/identity_access/pam/PamControlFlowAnalyzer.cpp.o
+[  5%] Building CXX object tests/CMakeFiles/unlock_bridge_tests.dir/__/fic/src/pam-modules/UnlockBridgeMode.cpp.o
+[  5%] Building CXX object tests/CMakeFiles/unlock_bridge_tests.dir/__/fic/src/pam-modules/UnlockBridgeProtocol.cpp.o
+[  5%] Building CXX object tests/CMakeFiles/pam_configuration_tests.dir/__/fic/src/modules/identity_access/pam/PamProviderModuleArguments.cpp.o
+[  5%] Building CXX object tests/CMakeFiles/pam_auth_update_topology_tests.dir/__/fic/src/modules/identity_access/pam/PamOptionFile.cpp.o
+[  5%] Building CXX object tests/CMakeFiles/unlock_bridge_tests.dir/__/fic/src/pam-modules/UnlockBridgeTransport.cpp.o
+[  6%] Building CXX object tests/CMakeFiles/unlock_bridge_tests.dir/__/fic/src/modules/identity_access/pam/PamMfaActivationState.cpp.o
+[  6%] Building CXX object tests/CMakeFiles/pam_configuration_tests.dir/__/fic/src/modules/identity_access/pam/PamPwhistoryArguments.cpp.o
+[  6%] Building CXX object tests/CMakeFiles/pam_unlock_envelope_renderer_tests.dir/__/fic/src/modules/identity_access/pam/PamOptionFile.cpp.o
+[  6%] Building CXX object tests/CMakeFiles/pam_auth_update_topology_tests.dir/__/fic/src/modules/identity_access/pam/PamOptionValueCodec.cpp.o
+[  6%] Building CXX object tests/CMakeFiles/unlock_bridge_tests.dir/__/fic/src/modules/identity_access/pam/PamMfaAuthGraph.cpp.o
+[  6%] Building CXX object tests/CMakeFiles/pam_auth_update_topology_tests.dir/__/fic/src/modules/identity_access/pam/PamPlatformComposition.cpp.o
+[  6%] Building CXX object tests/CMakeFiles/pam_configuration_tests.dir/__/fic/src/modules/identity_access/pam/PasswdqcConfigFile.cpp.o
+[  6%] Building CXX object tests/CMakeFiles/pam_auth_update_topology_tests.dir/__/fic/src/modules/identity_access/pam/PamProviderCatalog.cpp.o
+[  6%] Building CXX object tests/CMakeFiles/pam_unlock_envelope_renderer_tests.dir/__/fic/src/modules/identity_access/pam/PamOptionValueCodec.cpp.o
+[  6%] Building CXX object tests/CMakeFiles/pam_auth_update_topology_tests.dir/__/fic/src/modules/identity_access/pam/PamProviderInspector.cpp.o
+[  6%] Building CXX object tests/CMakeFiles/pam_unlock_envelope_renderer_tests.dir/__/fic/src/modules/identity_access/pam/PamPlatformComposition.cpp.o
+[  6%] Building CXX object tests/CMakeFiles/pam_unlock_envelope_renderer_tests.dir/__/fic/src/modules/identity_access/pam/PamProviderCatalog.cpp.o
+[  6%] Building CXX object tests/CMakeFiles/unlock_bridge_tests.dir/__/fic/src/modules/identity_access/pam/PamConfiguration.cpp.o
+[  6%] Building CXX object tests/CMakeFiles/pam_unlock_envelope_renderer_tests.dir/__/fic/src/modules/identity_access/pam/PamProviderInspector.cpp.o
+[  6%] Building CXX object tests/CMakeFiles/pam_configuration_tests.dir/__/fic/src/modules/identity_access/pam/PwqualityConfigFile.cpp.o
+[  6%] Building CXX object tests/CMakeFiles/pam_auth_update_topology_tests.dir/__/fic/src/modules/identity_access/pam/PamProviderSemanticVerifier.cpp.o
+[  7%] Building CXX object tests/CMakeFiles/pam_configuration_tests.dir/__/fic/src/modules/identity_access/pam/PwhistoryConfigFile.cpp.o
+[  7%] Building CXX object tests/CMakeFiles/unlock_bridge_tests.dir/__/fic/src/modules/identity_access/pam/PamUnlockGraceDecision.cpp.o
+[  7%] Building CXX object tests/CMakeFiles/pam_unlock_envelope_renderer_tests.dir/__/fic/src/modules/identity_access/pam/PamProviderSemanticVerifier.cpp.o
+[  7%] Building CXX object tests/CMakeFiles/unlock_bridge_tests.dir/__/fic/src/modules/identity_access/pam/PamUnlockGraceState.cpp.o
+[  7%] Building CXX object tests/CMakeFiles/pam_auth_update_topology_tests.dir/__/fic/src/modules/identity_access/pam/PwhistoryConfigFile.cpp.o
+[  7%] Linking CXX executable pam_configuration_tests
+[  7%] Built target pam_configuration_tests
+[  7%] Building CXX object tests/CMakeFiles/pam_unlock_session_binding_tests.dir/fic/modules/identity_access/pam/PamUnlockSessionBindingTests.cpp.o
+[  7%] Building CXX object tests/CMakeFiles/unlock_bridge_tests.dir/__/fic/src/modules/identity_access/pam/PamUnlockSessionBinding.cpp.o
+[  7%] Linking CXX executable unlock_bridge_tests
+[  7%] Building CXX object tests/CMakeFiles/pam_unlock_envelope_renderer_tests.dir/__/fic/src/modules/identity_access/pam/PamProviderModuleArguments.cpp.o
+[  7%] Built target unlock_bridge_tests
+[  7%] Building CXX object tests/CMakeFiles/pam_unlock_session_incarnation_tests.dir/fic/modules/identity_access/pam/PamUnlockSessionIncarnationTests.cpp.o
+[  7%] Building CXX object tests/CMakeFiles/pam_auth_update_topology_tests.dir/__/fic/src/modules/identity_access/pam/PamProviderModuleArguments.cpp.o
+[  7%] Building CXX object tests/CMakeFiles/pam_unlock_session_binding_tests.dir/__/fic/src/modules/identity_access/pam/PamUnlockSessionBinding.cpp.o
+[  8%] Building CXX object tests/CMakeFiles/pam_unlock_session_incarnation_tests.dir/__/fic/src/modules/identity_access/pam/PamUnlockSessionBinding.cpp.o
+[  8%] Building CXX object tests/CMakeFiles/pam_unlock_envelope_renderer_tests.dir/__/fic/src/modules/identity_access/pam/PamPwhistoryArguments.cpp.o
+[  9%] Building CXX object tests/CMakeFiles/pam_auth_update_topology_tests.dir/__/fic/src/modules/identity_access/pam/PamPwhistoryArguments.cpp.o
+[  9%] Linking CXX executable pam_unlock_session_binding_tests
+[  9%] Built target pam_unlock_session_binding_tests
+[  9%] Building CXX object tests/CMakeFiles/pam_mfa_activation_state_tests.dir/fic/modules/identity_access/pam/PamMfaActivationStateTests.cpp.o
+[  9%] Linking CXX executable pam_unlock_session_incarnation_tests
+[  9%] Built target pam_unlock_session_incarnation_tests
+[  9%] Building CXX object tests/CMakeFiles/pam_mfa_activation_state_tests.dir/__/fic/src/modules/identity_access/pam/PamMfaActivationState.cpp.o
+[  9%] Building CXX object tests/CMakeFiles/pam_unlock_envelope_renderer_tests.dir/__/fic/src/modules/identity_access/pam/PasswdqcConfigFile.cpp.o
+[  9%] Building CXX object tests/CMakeFiles/pam_mfa_activation_state_tests.dir/__/fic/src/modules/identity_access/pam/PamUnlockGraceDecision.cpp.o
+[  9%] Building CXX object tests/CMakeFiles/pam_auth_update_topology_tests.dir/__/fic/src/modules/identity_access/pam/PasswdqcConfigFile.cpp.o
+[  9%] Building CXX object tests/CMakeFiles/pam_unlock_envelope_renderer_tests.dir/__/fic/src/modules/identity_access/pam/PwqualityConfigFile.cpp.o
+[  9%] Linking CXX executable pam_mfa_activation_state_tests
+[  9%] Built target pam_mfa_activation_state_tests
+[  9%] Building CXX object tests/CMakeFiles/pam_unlock_grace_decision_tests.dir/fic/modules/identity_access/pam/PamUnlockGraceDecisionTests.cpp.o
+[  9%] Building CXX object tests/CMakeFiles/pam_unlock_grace_decision_tests.dir/__/fic/src/modules/identity_access/pam/PamUnlockGraceDecision.cpp.o
+[  9%] Building CXX object tests/CMakeFiles/pam_unlock_envelope_renderer_tests.dir/__/fic/src/modules/identity_access/pam/PwhistoryConfigFile.cpp.o
+[  9%] Linking CXX executable pam_unlock_grace_decision_tests
+[  9%] Built target pam_unlock_grace_decision_tests
+[  9%] Building CXX object tests/CMakeFiles/passwdqc_config_file_tests.dir/fic/modules/identity_access/pam/PasswdqcConfigFileTests.cpp.o
+[  9%] Building CXX object tests/CMakeFiles/pam_unlock_envelope_renderer_tests.dir/__/fic/src/modules/identity_access/pam/PamUnlockEnvelopePublication.cpp.o
+[  9%] Building CXX object tests/CMakeFiles/pam_auth_update_topology_tests.dir/__/fic/src/modules/identity_access/pam/PwqualityConfigFile.cpp.o
+[  9%] Building CXX object tests/CMakeFiles/pam_unlock_envelope_renderer_tests.dir/__/fic/src/modules/identity_access/pam/PamMfaAuthGraph.cpp.o
+[  9%] Building CXX object tests/CMakeFiles/passwdqc_config_file_tests.dir/__/fic/src/modules/identity_access/pam/PamOptionValueCodec.cpp.o
+[  9%] Building CXX object tests/CMakeFiles/passwdqc_config_file_tests.dir/__/fic/src/modules/identity_access/pam/PamPlatformComposition.cpp.o
+[  9%] Linking CXX executable pam_auth_update_topology_tests
+[  9%] Built target pam_auth_update_topology_tests
+[  9%] Building CXX object tests/CMakeFiles/alt_pam_faillock_topology_tests.dir/fic/modules/identity_access/pam/AltPamFaillockTopologyManagerTests.cpp.o
+[  9%] Building CXX object tests/CMakeFiles/passwdqc_config_file_tests.dir/__/fic/src/modules/identity_access/pam/PamProviderCatalog.cpp.o
+[  9%] Building CXX object tests/CMakeFiles/passwdqc_config_file_tests.dir/__/fic/src/modules/identity_access/pam/PasswdqcConfigFile.cpp.o
+[  9%] Building CXX object tests/CMakeFiles/alt_pam_password_history_topology_tests.dir/fic/modules/identity_access/pam/AltPamPasswordHistoryTopologyManagerTests.cpp.o
+[  9%] Linking CXX executable pam_unlock_envelope_renderer_tests
+[  9%] Built target pam_unlock_envelope_renderer_tests
+[  9%] Building CXX object tests/CMakeFiles/identity_configuration_transaction_tests.dir/fic/modules/identity_access/composite/ConfigurationTransactionTests.cpp.o
+[ 10%] Building CXX object tests/CMakeFiles/identity_configuration_transaction_tests.dir/__/fic/src/modules/identity_access/composite/ConfigurationTransaction.cpp.o
+[ 10%] Linking CXX executable passwdqc_config_file_tests
+[ 10%] Built target passwdqc_config_file_tests
+[ 10%] Building CXX object tests/CMakeFiles/identity_configuration_editors_tests.dir/fic/modules/identity_access/IdentityConfigurationEditorsTests.cpp.o
+[ 10%] Building CXX object tests/CMakeFiles/alt_pam_password_history_topology_tests.dir/__/fic/src/modules/identity_access/pam/AltPamPasswordHistoryTopologyManager.cpp.o
+[ 10%] Linking CXX executable identity_configuration_transaction_tests
+[ 10%] Built target identity_configuration_transaction_tests
+[ 10%] Building CXX object tests/CMakeFiles/platform_profile_tests.dir/fic/platform/PlatformProfileTests.cpp.o
+[ 10%] Building CXX object tests/CMakeFiles/identity_configuration_editors_tests.dir/__/fic/src/modules/identity_access/shared/configuration/PreparedFileChange.cpp.o
+[ 10%] Building CXX object tests/CMakeFiles/alt_pam_faillock_topology_tests.dir/__/fic/src/modules/identity_access/pam/AltPamFaillockTopologyManager.cpp.o
+[ 10%] Building CXX object tests/CMakeFiles/alt_pam_password_history_topology_tests.dir/__/fic/src/modules/identity_access/pam/PamTopologyManager.cpp.o
+[ 10%] Building CXX object tests/CMakeFiles/identity_configuration_editors_tests.dir/__/fic/src/modules/identity_access/composite/ConfigurationTransaction.cpp.o
+[ 10%] Building CXX object tests/CMakeFiles/alt_pam_password_history_topology_tests.dir/__/fic/src/modules/identity_access/pam/PamConfiguration.cpp.o
+[ 10%] Building CXX object tests/CMakeFiles/identity_configuration_editors_tests.dir/__/fic/src/modules/identity_access/kerberos/KerberosConfiguration.cpp.o
+[ 10%] Building CXX object tests/CMakeFiles/alt_pam_faillock_topology_tests.dir/__/fic/src/modules/identity_access/pam/AltPamPasswordHistoryTopologyManager.cpp.o
+[ 11%] Building CXX object tests/CMakeFiles/alt_pam_password_history_topology_tests.dir/__/fic/src/modules/identity_access/pam/PamConfigFileTransaction.cpp.o
+[ 11%] Building CXX object tests/CMakeFiles/identity_configuration_editors_tests.dir/__/fic/src/modules/identity_access/nss/NssConfiguration.cpp.o
+[ 11%] Building CXX object tests/CMakeFiles/alt_pam_password_history_topology_tests.dir/__/fic/src/modules/identity_access/pam/PamControlFlowAnalyzer.cpp.o
+[ 11%] Linking CXX executable platform_profile_tests
+[ 11%] Built target platform_profile_tests
+[ 11%] Building CXX object tests/CMakeFiles/alt_pam_password_history_topology_tests.dir/__/fic/src/modules/identity_access/pam/PamCapabilityVerifier.cpp.o
+[ 11%] Building CXX object tests/CMakeFiles/alt_pam_faillock_topology_tests.dir/__/fic/src/modules/identity_access/pam/PamTopologyManager.cpp.o
+[ 11%] Building CXX object tests/CMakeFiles/identity_configuration_editors_tests.dir/__/fic/src/modules/identity_access/sssd/SssdConfiguration.cpp.o
+[ 11%] Building CXX object tests/CMakeFiles/alt_pam_faillock_topology_tests.dir/__/fic/src/modules/identity_access/pam/PamConfiguration.cpp.o
+[ 11%] Building CXX object tests/CMakeFiles/alt_pam_password_history_topology_tests.dir/__/fic/src/modules/identity_access/pam/PamManagedPasswordSlots.cpp.o
+[ 11%] Building CXX object tests/CMakeFiles/alt_pam_password_history_topology_tests.dir/__/fic/src/modules/identity_access/pam/PamOptionFile.cpp.o
+[ 11%] Building CXX object tests/CMakeFiles/alt_pam_faillock_topology_tests.dir/__/fic/src/modules/identity_access/pam/PamConfigFileTransaction.cpp.o
+[ 11%] Building CXX object tests/CMakeFiles/alt_pam_password_history_topology_tests.dir/__/fic/src/modules/identity_access/pam/PamOptionValueCodec.cpp.o
+[ 11%] Linking CXX executable identity_configuration_editors_tests
+[ 11%] Building CXX object tests/CMakeFiles/alt_pam_password_history_topology_tests.dir/__/fic/src/modules/identity_access/pam/PamPlatformComposition.cpp.o
+[ 11%] Built target identity_configuration_editors_tests
+[ 11%] Building CXX object tests/CMakeFiles/command_hash_batch_tests.dir/common/core/integrity/CommandHashBatchTests.cpp.o
+[ 11%] Building CXX object tests/CMakeFiles/alt_pam_password_history_topology_tests.dir/__/fic/src/modules/identity_access/pam/PamProviderCatalog.cpp.o
+[ 11%] Building CXX object tests/CMakeFiles/alt_pam_password_history_topology_tests.dir/__/fic/src/modules/identity_access/pam/PamProviderInspector.cpp.o
+[ 11%] Building CXX object tests/CMakeFiles/alt_pam_faillock_topology_tests.dir/__/fic/src/modules/identity_access/pam/PamControlFlowAnalyzer.cpp.o
+[ 11%] Linking CXX executable command_hash_batch_tests
+[ 11%] Building CXX object tests/CMakeFiles/alt_pam_password_history_topology_tests.dir/__/fic/src/modules/identity_access/pam/PamProviderSemanticVerifier.cpp.o
+[ 11%] Built target command_hash_batch_tests
+[ 11%] Building CXX object tests/CMakeFiles/content_digest_tests.dir/common/core/integrity/ContentDigestTests.cpp.o
+[ 11%] Linking CXX executable content_digest_tests
+[ 11%] Built target content_digest_tests
+[ 12%] Building CXX object tests/CMakeFiles/command_hash_security_tests.dir/common/core/integrity/CommandHashSecurityTests.cpp.o
+[ 12%] Linking CXX executable command_hash_security_tests
+[ 12%] Built target command_hash_security_tests
+[ 12%] Building CXX object tests/CMakeFiles/verified_process_executor_tests.dir/common/core/process/VerifiedProcessExecutorTests.cpp.o
+[ 12%] Building CXX object tests/CMakeFiles/alt_pam_password_history_topology_tests.dir/__/fic/src/modules/identity_access/pam/PwhistoryConfigFile.cpp.o
+[ 12%] Building CXX object tests/CMakeFiles/alt_pam_password_history_topology_tests.dir/__/fic/src/modules/identity_access/pam/PamProviderModuleArguments.cpp.o
+[ 12%] Linking CXX executable verified_process_executor_tests
+[ 12%] Built target verified_process_executor_tests
+[ 12%] Building CXX object tests/CMakeFiles/process_output_limit_tests.dir/common/core/process/ProcessOutputLimitTests.cpp.o
+[ 12%] Building CXX object tests/CMakeFiles/alt_pam_faillock_topology_tests.dir/__/fic/src/modules/identity_access/pam/PamCapabilityVerifier.cpp.o
+[ 12%] Building CXX object tests/CMakeFiles/alt_pam_password_history_topology_tests.dir/__/fic/src/modules/identity_access/pam/PamPwhistoryArguments.cpp.o
+[ 12%] Linking CXX executable process_output_limit_tests
+[ 12%] Building CXX object tests/CMakeFiles/alt_pam_password_history_topology_tests.dir/__/fic/src/modules/identity_access/pam/PasswdqcConfigFile.cpp.o
+[ 12%] Built target process_output_limit_tests
+[ 12%] Building CXX object tests/CMakeFiles/process_cancellation_tests.dir/common/core/process/ProcessCancellationTests.cpp.o
+[ 12%] Building CXX object tests/CMakeFiles/alt_pam_password_history_topology_tests.dir/__/fic/src/modules/identity_access/pam/PwqualityConfigFile.cpp.o
+[ 12%] Linking CXX executable process_cancellation_tests
+[ 12%] Building CXX object tests/CMakeFiles/alt_pam_faillock_topology_tests.dir/__/fic/src/modules/identity_access/pam/PamManagedPasswordSlots.cpp.o
+[ 12%] Built target process_cancellation_tests
+[ 12%] Building CXX object tests/CMakeFiles/security_audit_tests.dir/common/core/logging/SecurityAuditTests.cpp.o
+[ 12%] Building CXX object tests/CMakeFiles/admin_audit_tests.dir/fic/daemon/AdminAuditTests.cpp.o
+[ 12%] Linking CXX executable alt_pam_password_history_topology_tests
+[ 12%] Built target alt_pam_password_history_topology_tests
+[ 12%] Building CXX object tests/CMakeFiles/log_records_reader_tests.dir/fic/daemon/LogRecordsReaderTests.cpp.o
+[ 12%] Building CXX object tests/CMakeFiles/alt_pam_faillock_topology_tests.dir/__/fic/src/modules/identity_access/pam/PamOptionFile.cpp.o
+[ 12%] Building CXX object tests/CMakeFiles/alt_pam_faillock_topology_tests.dir/__/fic/src/modules/identity_access/pam/PamOptionValueCodec.cpp.o
+[ 12%] Linking CXX executable security_audit_tests
+[ 12%] Built target security_audit_tests
+[ 12%] Building CXX object tests/CMakeFiles/alt_pam_faillock_topology_tests.dir/__/fic/src/modules/identity_access/pam/PamPlatformComposition.cpp.o
+[ 12%] Building CXX object tests/CMakeFiles/device_audit_tests.dir/fic-dick/daemon/DeviceAuditTests.cpp.o
+[ 12%] Building CXX object tests/CMakeFiles/alt_pam_faillock_topology_tests.dir/__/fic/src/modules/identity_access/pam/PamProviderCatalog.cpp.o
+[ 12%] Building CXX object tests/CMakeFiles/log_records_reader_tests.dir/__/fic/src/daemon/LogRecordsReader.cpp.o
+[ 12%] Building CXX object tests/CMakeFiles/alt_pam_faillock_topology_tests.dir/__/fic/src/modules/identity_access/pam/PamProviderInspector.cpp.o
+[ 12%] Building CXX object tests/CMakeFiles/admin_audit_tests.dir/__/fic/src/daemon/AdminAudit.cpp.o
+[ 12%] Linking CXX executable admin_audit_tests
+[ 12%] Building CXX object tests/CMakeFiles/device_audit_tests.dir/__/fic-dick/src/daemon/DeviceAudit.cpp.o
+[ 12%] Built target admin_audit_tests
+[ 12%] Building CXX object tests/CMakeFiles/permanent_device_incident_tests.dir/fic-dick/daemon/PermanentDeviceIncidentTests.cpp.o
+[ 12%] Building CXX object tests/CMakeFiles/alt_pam_faillock_topology_tests.dir/__/fic/src/modules/identity_access/pam/PamProviderSemanticVerifier.cpp.o
+[ 13%] Linking CXX executable log_records_reader_tests
+[ 13%] Built target log_records_reader_tests
+[ 13%] Building CXX object tests/CMakeFiles/permanent_device_incident_integration_tests.dir/fic-dick/daemon/PermanentDeviceIncidentIntegrationTests.cpp.o
+[ 13%] Linking CXX executable device_audit_tests
+[ 13%] Built target device_audit_tests
+[ 13%] Building CXX object tests/CMakeFiles/device_incident_event_tests.dir/fic/daemon/DeviceIncidentEventTests.cpp.o
+[ 13%] Building CXX object tests/CMakeFiles/alt_pam_faillock_topology_tests.dir/__/fic/src/modules/identity_access/pam/PwhistoryConfigFile.cpp.o
+[ 13%] Building CXX object tests/CMakeFiles/permanent_device_incident_tests.dir/__/fic-dick/src/daemon/PermanentDeviceIncident.cpp.o
+[ 13%] Building CXX object tests/CMakeFiles/device_incident_event_tests.dir/__/fic/src/daemon/DeviceIncidentEvent.cpp.o
+[ 13%] Building CXX object tests/CMakeFiles/alt_pam_faillock_topology_tests.dir/__/fic/src/modules/identity_access/pam/PamProviderModuleArguments.cpp.o
+[ 13%] Building CXX object tests/CMakeFiles/permanent_device_incident_integration_tests.dir/__/fic-dick/src/daemon/PermanentDeviceIncident.cpp.o
+[ 13%] Building CXX object tests/CMakeFiles/alt_pam_faillock_topology_tests.dir/__/fic/src/modules/identity_access/pam/PamPwhistoryArguments.cpp.o
+[ 13%] Linking CXX executable permanent_device_incident_tests
+[ 13%] Built target permanent_device_incident_tests
+[ 13%] Building CXX object tests/CMakeFiles/alt_pam_faillock_topology_tests.dir/__/fic/src/modules/identity_access/pam/PasswdqcConfigFile.cpp.o
+[ 13%] Building CXX object tests/CMakeFiles/device_incident_event_tests.dir/__/fic/src/modules/dc/DC.cpp.o
+[ 13%] Building CXX object tests/CMakeFiles/alt_pam_faillock_topology_tests.dir/__/fic/src/modules/identity_access/pam/PwqualityConfigFile.cpp.o
+[ 14%] Building CXX object tests/CMakeFiles/permanent_device_incident_integration_tests.dir/__/fic-dick/src/daemon/DeviceIncidentSender.cpp.o
+[ 14%] Building CXX object tests/CMakeFiles/device_incident_event_tests.dir/__/fic-common/fic-policy/src/Policy.cpp.o
+[ 14%] Linking CXX executable alt_pam_faillock_topology_tests
+[ 14%] Building CXX object tests/CMakeFiles/device_incident_event_tests.dir/__/fic-common/fic-policy/src/PolicyTypeValue.cpp.o
+[ 14%] Built target alt_pam_faillock_topology_tests
+[ 14%] Building CXX object tests/CMakeFiles/device_severity_config_upgrade_tests.dir/fic/daemon/DeviceSeverityConfigUpgradeTests.cpp.o
+[ 14%] Building CXX object tests/CMakeFiles/permanent_device_incident_integration_tests.dir/__/fic-common/fic-ipc/src/FicIpcClient.cpp.o
+[ 14%] Building CXX object tests/CMakeFiles/permanent_device_incident_integration_tests.dir/__/fic/src/incident/IncidentController.cpp.o
+[ 14%] Building CXX object tests/CMakeFiles/device_severity_config_upgrade_tests.dir/__/fic/src/daemon/DeviceIncidentEvent.cpp.o
+[ 14%] Linking CXX executable device_incident_event_tests
+[ 14%] Building CXX object tests/CMakeFiles/permanent_device_incident_integration_tests.dir/__/fic/src/incident/IncidentSessionTargetStore.cpp.o
+[ 14%] Built target device_incident_event_tests
+[ 14%] Building CXX object tests/CMakeFiles/device_incident_response_compat_tests.dir/fic/daemon/DeviceIncidentResponseCompatTests.cpp.o
+[ 14%] Building CXX object tests/CMakeFiles/permanent_device_incident_integration_tests.dir/__/fic/src/incident/IncidentStateStore.cpp.o
+[ 14%] Building CXX object tests/CMakeFiles/device_severity_config_upgrade_tests.dir/__/fic/src/modules/dc/DC.cpp.o
+[ 14%] Building CXX object tests/CMakeFiles/permanent_device_incident_integration_tests.dir/__/fic/src/incident/IncidentResponseMode.cpp.o
+[ 14%] Building CXX object tests/CMakeFiles/permanent_device_retry_tests.dir/fic-dick/daemon/PermanentDeviceRetryTests.cpp.o
+[ 14%] Linking CXX executable permanent_device_retry_tests
+[ 14%] Built target permanent_device_retry_tests
+[ 14%] Building CXX object tests/CMakeFiles/reconciliation_outcome_tests.dir/fic-dick/daemon/ReconciliationOutcomeTests.cpp.o
+[ 14%] Building CXX object tests/CMakeFiles/device_severity_config_upgrade_tests.dir/__/fic-common/fic-policy/src/Policy.cpp.o
+[ 14%] Building CXX object tests/CMakeFiles/device_incident_response_compat_tests.dir/__/fic/src/daemon/DeviceIncidentEvent.cpp.o
+[ 15%] Linking CXX executable reconciliation_outcome_tests
+[ 15%] Built target reconciliation_outcome_tests
+[ 15%] Building CXX object tests/CMakeFiles/model_a_containment_tests.dir/fic/incident/ModelAContainmentTests.cpp.o
+[ 15%] Linking CXX executable permanent_device_incident_integration_tests
+[ 15%] Built target permanent_device_incident_integration_tests
+[ 15%] Building CXX object tests/CMakeFiles/device_severity_config_upgrade_tests.dir/__/fic-common/fic-policy/src/PolicyTypeValue.cpp.o
+[ 15%] Building CXX object tests/CMakeFiles/calc_hash_command_tests.dir/fic/daemon/CalcHashCommandTests.cpp.o
+[ 15%] Building CXX object tests/CMakeFiles/device_incident_response_compat_tests.dir/__/fic-dick/src/daemon/PermanentDeviceIncident.cpp.o
+[ 15%] Building CXX object tests/CMakeFiles/calc_hash_command_tests.dir/__/fic/src/daemon/CalcHashCommand.cpp.o
+[ 15%] Building CXX object tests/CMakeFiles/model_a_containment_tests.dir/__/fic/src/session/LogindSessionContainmentBackend.cpp.o
+[ 15%] Linking CXX executable calc_hash_command_tests
+[ 15%] Built target calc_hash_command_tests
+[ 15%] Building CXX object tests/CMakeFiles/package_trust_selection_tests.dir/fic/trust/PackageTrustSelectionTests.cpp.o
+[ 15%] Building CXX object tests/CMakeFiles/device_incident_response_compat_tests.dir/__/fic/src/incident/IncidentController.cpp.o
+[ 15%] Linking CXX executable device_severity_config_upgrade_tests
+[ 15%] Built target device_severity_config_upgrade_tests
+[ 15%] Building CXX object tests/CMakeFiles/device_incident_response_compat_tests.dir/__/fic/src/incident/IncidentSessionTargetStore.cpp.o
+[ 15%] Building CXX object tests/CMakeFiles/package_trust_selection_tests.dir/__/fic/src/trust/PackageTrustSelection.cpp.o
+[ 15%] Linking CXX executable package_trust_selection_tests
+[ 15%] Built target package_trust_selection_tests
+[ 15%] Built target incident_gui_tests_autogen_timestamp_deps
+[ 15%] Built target incident_history_tests_autogen_timestamp_deps
+[ 15%] Building CXX object tests/CMakeFiles/sudoers_authentication_tests.dir/fic/modules/dac/SudoersAuthenticationTests.cpp.o
+[ 15%] Building CXX object tests/CMakeFiles/model_a_containment_tests.dir/__/fic/src/session/SystemLogindClient.cpp.o
+[ 15%] Building CXX object tests/CMakeFiles/sudoers_authentication_tests.dir/__/fic/src/modules/dac/sudo/SudoersAuthenticationGrammar.cpp.o
+[ 15%] Building CXX object tests/CMakeFiles/model_a_containment_tests.dir/__/fic/src/incident/IncidentController.cpp.o
+[ 15%] Building CXX object tests/CMakeFiles/sudoers_authentication_tests.dir/__/fic/src/modules/dac/sudo/SudoersAuthenticationWrapper.cpp.o
+[ 15%] Building CXX object tests/CMakeFiles/device_incident_response_compat_tests.dir/__/fic/src/incident/IncidentStateStore.cpp.o
+[ 15%] Building CXX object tests/CMakeFiles/sudoers_authentication_tests.dir/__/fic/src/modules/dac/sudo/SudoersLogicalEntries.cpp.o
+[ 15%] Building CXX object tests/CMakeFiles/device_incident_response_compat_tests.dir/__/fic/src/incident/IncidentResponseMode.cpp.o
+[ 15%] Building CXX object tests/CMakeFiles/device_incident_response_compat_tests.dir/__/fic-common/fic-policy/src/Policy.cpp.o
+[ 15%] Building CXX object tests/CMakeFiles/verified_config_service_tests.dir/fic/service/VerifiedConfigServiceTests.cpp.o
+[ 15%] Building CXX object tests/CMakeFiles/sudoers_authentication_tests.dir/__/fic/src/modules/dac/sudo/SudoersDisabledWrapper.cpp.o
+[ 15%] Building CXX object tests/CMakeFiles/model_a_containment_tests.dir/__/fic/src/incident/IncidentSessionTargetStore.cpp.o
+[ 15%] Building CXX object tests/CMakeFiles/device_incident_response_compat_tests.dir/__/fic-common/fic-policy/src/PolicyTypeValue.cpp.o
+[ 15%] Building CXX object tests/CMakeFiles/sudoers_authentication_tests.dir/__/fic/src/modules/dac/sudo/SudoersScopedDefaults.cpp.o
+[ 15%] Linking CXX executable sudoers_authentication_tests
+[ 15%] Building CXX object tests/CMakeFiles/verified_config_service_tests.dir/__/fic/src/service/VerifiedConfigServiceActivator.cpp.o
+[ 15%] Built target sudoers_authentication_tests
+[ 15%] Building CXX object tests/CMakeFiles/verified_config_service_native_tests.dir/fic/service/VerifiedConfigServiceNativeTests.cpp.o
+[ 15%] Linking CXX executable device_incident_response_compat_tests
+[ 15%] Built target device_incident_response_compat_tests
+[ 15%] Building CXX object tests/CMakeFiles/verified_config_service_native_tests.dir/__/fic/src/service/VerifiedConfigServiceActivator.cpp.o
+[ 15%] Building CXX object tests/CMakeFiles/model_a_containment_tests.dir/__/fic/src/incident/IncidentStateStore.cpp.o
+[ 15%] Building CXX object tests/CMakeFiles/model_a_containment_tests.dir/__/fic/src/incident/IncidentResponseMode.cpp.o
+[ 15%] Building CXX object tests/CMakeFiles/verified_config_service_tests.dir/__/fic/src/service/VerifiedConfigMountSupport.cpp.o
+[ 15%] Building CXX object tests/CMakeFiles/model_a_containment_tests.dir/__/fic/src/incident/IncidentRecoveryConfigReader.cpp.o
+[ 15%] Building CXX object tests/CMakeFiles/verified_config_service_native_tests.dir/__/fic/src/service/VerifiedConfigMountSupport.cpp.o
+[ 15%] Building CXX object tests/CMakeFiles/model_a_containment_tests.dir/__/fic/src/modules/identity_access/pam/PamEffectiveGroupMembership.cpp.o
+[ 15%] Linking CXX executable model_a_containment_tests
+[ 15%] Built target model_a_containment_tests
+[ 15%] Building CXX object tests/CMakeFiles/ssh_verified_activation_tests.dir/fic/service/SshVerifiedActivationTests.cpp.o
+[ 15%] Building CXX object tests/CMakeFiles/verified_config_service_tests.dir/__/fic/src/service/VerifiedConfigSystemd.cpp.o
+[ 15%] Building CXX object tests/CMakeFiles/verified_config_service_native_tests.dir/__/fic/src/service/VerifiedConfigSystemd.cpp.o
+[ 15%] Building CXX object tests/CMakeFiles/verified_config_service_tests.dir/__/fic/src/service/VerifiedConfigLaunchContract.cpp.o
+[ 15%] Building CXX object tests/CMakeFiles/verified_config_service_native_tests.dir/__/fic/src/service/VerifiedConfigLaunchContract.cpp.o
+[ 16%] Building CXX object tests/CMakeFiles/ssh_verified_activation_tests.dir/__/fic/src/incident/PamIncidentAccessGateVerifier.cpp.o
+[ 16%] Building CXX object tests/CMakeFiles/verified_config_service_native_tests.dir/__/fic/src/incident/PamIncidentAccessGateVerifier.cpp.o
+[ 16%] Linking CXX executable verified_config_service_tests
+[ 16%] Built target verified_config_service_tests
+[ 16%] Building CXX object tests/CMakeFiles/daemon_instance_lock_tests.dir/fic/daemon/DaemonInstanceLockTests.cpp.o
+[ 16%] Building CXX object tests/CMakeFiles/daemon_instance_lock_tests.dir/__/fic/src/daemon/DaemonInstanceLock.cpp.o
+[ 16%] Building CXX object tests/CMakeFiles/verified_config_service_native_tests.dir/__/fic/src/modules/identity_access/pam/PamConfiguration.cpp.o
+[ 16%] Building CXX object tests/CMakeFiles/ssh_verified_activation_tests.dir/__/fic/src/modules/identity_access/pam/PamConfiguration.cpp.o
+[ 16%] Linking CXX executable daemon_instance_lock_tests
+[ 16%] Built target daemon_instance_lock_tests
+[ 16%] Building CXX object tests/CMakeFiles/maintenance_admission_tests.dir/fic/daemon/MaintenanceAdmissionTests.cpp.o
+[ 16%] Building CXX object tests/CMakeFiles/verified_config_service_native_tests.dir/__/fic/src/modules/identity_access/pam/PamConfigFileTransaction.cpp.o
+[ 16%] Linking CXX executable maintenance_admission_tests
+[ 16%] Built target maintenance_admission_tests
+[ 16%] Building CXX object tests/CMakeFiles/stopped_writers_proof_tests.dir/fic/daemon/StoppedWritersProofTests.cpp.o
+[ 16%] Building CXX object tests/CMakeFiles/stopped_writers_proof_tests.dir/__/fic/src/daemon/StoppedWritersProof.cpp.o
+[ 16%] Building CXX object tests/CMakeFiles/verified_config_service_native_tests.dir/__/fic/src/modules/identity_access/pam/PamControlFlowAnalyzer.cpp.o
+[ 16%] Linking CXX executable stopped_writers_proof_tests
+[ 16%] Built target stopped_writers_proof_tests
+[ 16%] Building CXX object tests/CMakeFiles/package_unknown_writer_fixture.dir/fic/daemon/PackageUnknownWriterFixture.cpp.o
+[ 16%] Linking CXX executable package_unknown_writer_fixture
+[ 16%] Built target package_unknown_writer_fixture
+[ 16%] Building CXX object tests/CMakeFiles/package_pam_hooks_native_driver.dir/integration/maintenance-lifecycle/PackagePamHooksDriver.cpp.o
+[ 16%] Building CXX object tests/CMakeFiles/verified_config_service_native_tests.dir/__/fic/src/modules/identity_access/pam/PamMfaTopology.cpp.o
+[ 16%] Building CXX object tests/CMakeFiles/ssh_verified_activation_tests.dir/__/fic/src/modules/identity_access/pam/PamConfigFileTransaction.cpp.o
+[ 16%] Building CXX object tests/CMakeFiles/package_pam_hooks_native_driver.dir/__/fic/src/daemon/PackagePamHooks.cpp.o
+[ 16%] Building CXX object tests/CMakeFiles/ssh_verified_activation_tests.dir/__/fic/src/modules/identity_access/pam/PamControlFlowAnalyzer.cpp.o
+[ 16%] Building CXX object tests/CMakeFiles/verified_config_service_native_tests.dir/__/fic/src/modules/identity_access/pam/PamOptionFile.cpp.o
+[ 16%] Building CXX object tests/CMakeFiles/package_pam_hooks_native_driver.dir/__/fic/src/daemon/DaemonInstanceLock.cpp.o
+[ 17%] Building CXX object tests/CMakeFiles/verified_config_service_native_tests.dir/__/fic/src/modules/identity_access/pam/PamProviderCatalog.cpp.o
+[ 17%] Building CXX object tests/CMakeFiles/package_pam_hooks_native_driver.dir/__/fic/src/incident/PamIncidentAccessGateVerifier.cpp.o
+[ 17%] Building CXX object tests/CMakeFiles/verified_config_service_native_tests.dir/__/fic/src/modules/identity_access/pam/PamProviderInspector.cpp.o
+[ 17%] Building CXX object tests/CMakeFiles/verified_config_service_native_tests.dir/__/fic/src/modules/identity_access/pam/PamProviderSemanticVerifier.cpp.o
+[ 17%] Building CXX object tests/CMakeFiles/ssh_verified_activation_tests.dir/__/fic/src/modules/identity_access/pam/PamMfaTopology.cpp.o
+[ 17%] Building CXX object tests/CMakeFiles/package_pam_hooks_native_driver.dir/__/fic/src/incident/AltIncidentAccessGateTopology.cpp.o
+[ 17%] Building CXX object tests/CMakeFiles/verified_config_service_native_tests.dir/__/fic/src/modules/identity_access/pam/PamOptionValueCodec.cpp.o
+[ 17%] Building CXX object tests/CMakeFiles/verified_config_service_native_tests.dir/__/fic/src/modules/identity_access/pam/PamPlatformComposition.cpp.o
+[ 17%] Building CXX object tests/CMakeFiles/verified_config_service_native_tests.dir/__/fic/src/modules/identity_access/pam/PamPwhistoryArguments.cpp.o
+[ 17%] Building CXX object tests/CMakeFiles/package_pam_hooks_native_driver.dir/__/fic/src/modules/identity_access/pam/PamConfiguration.cpp.o
+[ 17%] Building CXX object tests/CMakeFiles/verified_config_service_native_tests.dir/__/fic/src/modules/identity_access/pam/PasswdqcConfigFile.cpp.o
+[ 17%] Building CXX object tests/CMakeFiles/ssh_verified_activation_tests.dir/__/fic/src/modules/identity_access/pam/PamOptionFile.cpp.o
+[ 17%] Building CXX object tests/CMakeFiles/verified_config_service_native_tests.dir/__/fic/src/modules/identity_access/pam/PwhistoryConfigFile.cpp.o
+[ 17%] Building CXX object tests/CMakeFiles/ssh_verified_activation_tests.dir/__/fic/src/modules/identity_access/pam/PamProviderCatalog.cpp.o
+[ 17%] Building CXX object tests/CMakeFiles/verified_config_service_native_tests.dir/__/fic/src/modules/identity_access/pam/PwqualityConfigFile.cpp.o
+[ 17%] Building CXX object tests/CMakeFiles/ssh_verified_activation_tests.dir/__/fic/src/modules/identity_access/pam/PamProviderInspector.cpp.o
+[ 17%] Building CXX object tests/CMakeFiles/package_pam_hooks_native_driver.dir/__/fic/src/modules/identity_access/pam/PamConfigFileTransaction.cpp.o
+[ 17%] Building CXX object tests/CMakeFiles/verified_config_service_native_tests.dir/__/fic/src/modules/identity_access/sssd/SssdConfiguration.cpp.o
+[ 17%] Linking CXX executable package_pam_hooks_native_driver
+[ 17%] Built target package_pam_hooks_native_driver
+[ 17%] Building CXX object tests/CMakeFiles/uninstall_lifecycle_tests.dir/fic/daemon/UninstallLifecycleTests.cpp.o
+[ 17%] Building CXX object tests/CMakeFiles/uninstall_override_tests.dir/fic/daemon/UninstallOverrideTests.cpp.o
+[ 17%] Building CXX object tests/CMakeFiles/uninstall_lifecycle_tests.dir/__/fic/src/daemon/UninstallLifecycle.cpp.o
+[ 17%] Building CXX object tests/CMakeFiles/uninstall_override_tests.dir/__/fic/src/daemon/UninstallOverride.cpp.o
+[ 17%] Building CXX object tests/CMakeFiles/uninstall_lifecycle_tests.dir/__/fic/src/daemon/PackageLifecycleAdmission.cpp.o
+[ 17%] Building CXX object tests/CMakeFiles/ssh_verified_activation_tests.dir/__/fic/src/modules/identity_access/pam/PamProviderSemanticVerifier.cpp.o
+[ 17%] Building CXX object tests/CMakeFiles/uninstall_lifecycle_tests.dir/__/fic/src/daemon/DaemonInstanceLock.cpp.o
+[ 17%] Linking CXX executable uninstall_override_tests
+[ 17%] Built target uninstall_override_tests
+[ 17%] Building CXX object tests/CMakeFiles/uninstall_release_order_tests.dir/fic/daemon/UninstallReleaseOrderTests.cpp.o
+[ 17%] Building CXX object tests/CMakeFiles/verified_config_service_native_tests.dir/__/fic/src/modules/identity_access/shared/configuration/PreparedFileChange.cpp.o
+[ 17%] Linking CXX executable uninstall_lifecycle_tests
+[ 17%] Built target uninstall_lifecycle_tests
+[ 17%] Building CXX object tests/CMakeFiles/package_state_store_tests.dir/fic/daemon/PackageStateStoreTests.cpp.o
+[ 17%] Building CXX object tests/CMakeFiles/package_state_store_tests.dir/__/fic/src/daemon/PackageStateStore.cpp.o
+[ 17%] Linking CXX executable uninstall_release_order_tests
+[ 17%] Building CXX object tests/CMakeFiles/verified_config_service_native_tests.dir/__/fic/src/modules/identity_access/composite/ConfigurationTransaction.cpp.o
+[ 17%] Built target uninstall_release_order_tests
+[ 17%] Building CXX object tests/CMakeFiles/package_state_store_tests.dir/__/fic/src/daemon/DaemonInstanceLock.cpp.o
+[ 17%] Building CXX object tests/CMakeFiles/ssh_verified_activation_tests.dir/__/fic/src/modules/identity_access/pam/PamOptionValueCodec.cpp.o
+[ 17%] Building CXX object tests/CMakeFiles/ssh_verified_activation_tests.dir/__/fic/src/modules/identity_access/pam/PamPlatformComposition.cpp.o
+[ 17%] Building CXX object tests/CMakeFiles/ssh_verified_activation_tests.dir/__/fic/src/modules/identity_access/pam/PamPwhistoryArguments.cpp.o
+[ 17%] Linking CXX executable package_state_store_tests
+[ 17%] Built target package_state_store_tests
+[ 17%] Building CXX object tests/CMakeFiles/sssd_uninstall_inspection_tests.dir/fic/daemon/SssdUninstallInspectionTests.cpp.o
+[ 17%] Building CXX object tests/CMakeFiles/verified_config_service_native_tests.dir/__/fic/src/service/ssh/SshVerifiedActivationAdapter.cpp.o
+[ 17%] Building CXX object tests/CMakeFiles/ssh_verified_activation_tests.dir/__/fic/src/modules/identity_access/pam/PasswdqcConfigFile.cpp.o
+[ 17%] Building CXX object tests/CMakeFiles/sssd_uninstall_inspection_tests.dir/__/fic/src/modules/identity_access/sssd/SssdConfiguration.cpp.o
+[ 17%] Building CXX object tests/CMakeFiles/verified_config_service_native_tests.dir/__/fic/src/service/ssh/SshVerifiedInputClosure.cpp.o
+[ 17%] Building CXX object tests/CMakeFiles/ssh_verified_activation_tests.dir/__/fic/src/modules/identity_access/pam/PwhistoryConfigFile.cpp.o
+[ 17%] Building CXX object tests/CMakeFiles/sssd_uninstall_inspection_tests.dir/__/fic/src/modules/identity_access/shared/configuration/PreparedFileChange.cpp.o
+[ 17%] Building CXX object tests/CMakeFiles/verified_config_service_native_tests.dir/__/fic/src/service/ssh/UbuntuSshSocketFlow.cpp.o
+[ 17%] Building CXX object tests/CMakeFiles/ssh_verified_activation_tests.dir/__/fic/src/modules/identity_access/pam/PwqualityConfigFile.cpp.o
+[ 17%] Building CXX object tests/CMakeFiles/sssd_uninstall_inspection_tests.dir/__/fic/src/modules/identity_access/composite/ConfigurationTransaction.cpp.o
+[ 17%] Linking CXX executable sssd_uninstall_inspection_tests
+[ 17%] Built target sssd_uninstall_inspection_tests
+[ 17%] Building CXX object tests/CMakeFiles/sssd_input_closure_tests.dir/fic/service/SssdInputClosureTests.cpp.o
+[ 17%] Building CXX object tests/CMakeFiles/ssh_verified_activation_tests.dir/__/fic/src/modules/identity_access/sssd/SssdConfiguration.cpp.o
+[ 17%] Building CXX object tests/CMakeFiles/ssh_verified_activation_tests.dir/__/fic/src/modules/identity_access/shared/configuration/PreparedFileChange.cpp.o
+[ 17%] Building CXX object tests/CMakeFiles/verified_config_service_native_tests.dir/__/fic/src/service/ssh/SshListenerProof.cpp.o
+[ 17%] Building CXX object tests/CMakeFiles/verified_config_service_native_tests.dir/__/fic/src/service/ssh/AltSshServiceFlow.cpp.o
+[ 17%] Building CXX object tests/CMakeFiles/ssh_verified_activation_tests.dir/__/fic/src/modules/identity_access/composite/ConfigurationTransaction.cpp.o
+[ 17%] Building CXX object tests/CMakeFiles/ssh_verified_activation_tests.dir/__/fic/src/service/ssh/SshVerifiedActivationAdapter.cpp.o
+[ 17%] Building CXX object tests/CMakeFiles/sssd_input_closure_tests.dir/__/fic/src/service/sssd/SssdServiceAdmission.cpp.o
+[ 17%] Building CXX object tests/CMakeFiles/verified_config_service_native_tests.dir/__/fic/src/modules/net/ssh/SshRuntime.cpp.o
+[ 17%] Building CXX object tests/CMakeFiles/verified_config_service_native_tests.dir/__/fic/src/modules/net/ssh/SshConfigAudit.cpp.o
+[ 17%] Building CXX object tests/CMakeFiles/sssd_input_closure_tests.dir/__/fic/src/service/sssd/SssdVerifiedInputClosure.cpp.o
+[ 17%] Building CXX object tests/CMakeFiles/verified_config_service_native_tests.dir/__/fic/src/modules/net/ssh/SshConfigSyntax.cpp.o
+[ 17%] Building CXX object tests/CMakeFiles/verified_config_service_native_tests.dir/__/fic/src/modules/net/ssh/SshManagedBlock.cpp.o
+[ 17%] Building CXX object tests/CMakeFiles/sssd_input_closure_tests.dir/__/fic/src/service/VerifiedConfigServiceActivator.cpp.o
+[ 17%] Building CXX object tests/CMakeFiles/sssd_input_closure_tests.dir/__/fic/src/service/VerifiedConfigMountSupport.cpp.o
+[ 17%] Linking CXX executable verified_config_service_native_tests
+[ 17%] Built target verified_config_service_native_tests
+[ 17%] Building CXX object tests/CMakeFiles/sssd_domain_semantics_tests.dir/fic/service/SssdDomainSemanticsTests.cpp.o
+[ 17%] Building CXX object tests/CMakeFiles/sssd_domain_semantics_tests.dir/__/fic/src/service/sssd/SssdDomainScope.cpp.o
+[ 17%] Building CXX object tests/CMakeFiles/sssd_input_closure_tests.dir/__/fic/src/service/VerifiedConfigSystemd.cpp.o
+[ 17%] Building CXX object tests/CMakeFiles/ssh_verified_activation_tests.dir/__/fic/src/service/ssh/SshVerifiedInputClosure.cpp.o
+[ 17%] Building CXX object tests/CMakeFiles/ssh_verified_activation_tests.dir/__/fic/src/service/ssh/UbuntuSshSocketFlow.cpp.o
+[ 17%] Building CXX object tests/CMakeFiles/sssd_input_closure_tests.dir/__/fic/src/service/VerifiedConfigLaunchContract.cpp.o
+[ 17%] Building CXX object tests/CMakeFiles/ssh_verified_activation_tests.dir/__/fic/src/service/ssh/SshListenerProof.cpp.o
+[ 17%] Building CXX object tests/CMakeFiles/sssd_domain_semantics_tests.dir/__/fic/src/service/sssd/SssdEffectiveConfiguration.cpp.o
+[ 17%] Building CXX object tests/CMakeFiles/ssh_verified_activation_tests.dir/__/fic/src/service/ssh/AltSshServiceFlow.cpp.o
+[ 18%] Building CXX object tests/CMakeFiles/sssd_domain_semantics_tests.dir/__/fic/src/service/sssd/SssdRelationValidator.cpp.o
+[ 18%] Building CXX object tests/CMakeFiles/ssh_verified_activation_tests.dir/__/fic/src/modules/net/ssh/SshRuntime.cpp.o
+[ 18%] Building CXX object tests/CMakeFiles/sssd_domain_semantics_tests.dir/__/fic/src/service/sssd/SssdServiceAdmission.cpp.o
+[ 18%] Linking CXX executable sssd_input_closure_tests
+[ 18%] Built target sssd_input_closure_tests
+[ 18%] Building CXX object tests/CMakeFiles/ssh_verified_activation_tests.dir/__/fic/src/modules/net/ssh/SshConfigAudit.cpp.o
+[ 18%] Building CXX object tests/CMakeFiles/ssh_verified_activation_tests.dir/__/fic/src/modules/net/ssh/SshConfigSyntax.cpp.o
+[ 18%] Building CXX object tests/CMakeFiles/sssd_verified_activation_tests.dir/fic/service/SssdVerifiedActivationTests.cpp.o
+[ 18%] Building CXX object tests/CMakeFiles/ssh_verified_activation_tests.dir/__/fic/src/modules/net/ssh/SshManagedBlock.cpp.o
+[ 18%] Building CXX object tests/CMakeFiles/sssd_domain_semantics_tests.dir/__/fic/src/service/sssd/SssdVerifiedInputClosure.cpp.o
+[ 18%] Building CXX object tests/CMakeFiles/ssh_verified_activation_tests.dir/__/fic/src/service/VerifiedConfigServiceActivator.cpp.o
+[ 18%] Building CXX object tests/CMakeFiles/sssd_verified_activation_tests.dir/__/fic/src/service/sssd/SssdVerifiedActivationAdapter.cpp.o
+[ 18%] Building CXX object tests/CMakeFiles/sssd_domain_semantics_tests.dir/__/fic/src/service/VerifiedConfigServiceActivator.cpp.o
+[ 18%] Building CXX object tests/CMakeFiles/sssd_proven_removal_tests.dir/fic/service/SssdProvenRemovalTests.cpp.o
+[ 18%] Building CXX object tests/CMakeFiles/ssh_verified_activation_tests.dir/__/fic/src/service/VerifiedConfigMountSupport.cpp.o
+[ 18%] Building CXX object tests/CMakeFiles/sssd_proven_removal_tests.dir/__/fic/src/modules/identity_access/sssd/SssdConfiguration.cpp.o
+[ 18%] Building CXX object tests/CMakeFiles/sssd_domain_semantics_tests.dir/__/fic/src/service/VerifiedConfigMountSupport.cpp.o
+[ 18%] Building CXX object tests/CMakeFiles/sssd_verified_activation_tests.dir/__/fic/src/service/sssd/SssdRuntimeProof.cpp.o
+[ 18%] Building CXX object tests/CMakeFiles/ssh_verified_activation_tests.dir/__/fic/src/service/VerifiedConfigSystemd.cpp.o
+[ 18%] Building CXX object tests/CMakeFiles/sssd_proven_removal_tests.dir/__/fic/src/modules/identity_access/shared/configuration/PreparedFileChange.cpp.o
+[ 18%] Building CXX object tests/CMakeFiles/sssd_domain_semantics_tests.dir/__/fic/src/service/VerifiedConfigSystemd.cpp.o
+[ 18%] Building CXX object tests/CMakeFiles/ssh_verified_activation_tests.dir/__/fic/src/service/VerifiedConfigLaunchContract.cpp.o
+[ 18%] Building CXX object tests/CMakeFiles/sssd_proven_removal_tests.dir/__/fic/src/modules/identity_access/composite/ConfigurationTransaction.cpp.o
+[ 18%] Linking CXX executable sssd_proven_removal_tests
+[ 18%] Built target sssd_proven_removal_tests
+[ 18%] Building CXX object tests/CMakeFiles/policy_no_default_editor_tests.dir/fic-gui/policies/PolicyNoDefaultEditorTests.cpp.o
+[ 18%] Building CXX object tests/CMakeFiles/sssd_domain_semantics_tests.dir/__/fic/src/service/VerifiedConfigLaunchContract.cpp.o
+[ 18%] Building CXX object tests/CMakeFiles/policy_no_default_editor_tests.dir/__/fic-gui/src/features/policies/widgets/PolicyEditorWidget.cpp.o
+[ 18%] Building CXX object tests/CMakeFiles/sssd_verified_activation_tests.dir/__/fic/src/service/sssd/SssdDomainScope.cpp.o
+[ 18%] Linking CXX executable ssh_verified_activation_tests
+[ 18%] Built target ssh_verified_activation_tests
+[ 18%] Building CXX object tests/CMakeFiles/policy_editor_severity_tests.dir/fic-gui/policies/PolicyEditorSeverityTests.cpp.o
+[ 18%] Linking CXX executable sssd_domain_semantics_tests
+[ 18%] Built target sssd_domain_semantics_tests
+[ 18%] Building CXX object tests/CMakeFiles/policy_editor_severity_tests.dir/__/fic-gui/src/features/policies/widgets/PolicyEditorWidget.cpp.o
+[ 18%] Building CXX object tests/CMakeFiles/device_startup_readiness_tests.dir/fic/daemon/DeviceStartupReadinessTests.cpp.o
+[ 18%] Building CXX object tests/CMakeFiles/policy_no_default_editor_tests.dir/__/fic-gui/src/features/policies/models/PolicyDescriptor.cpp.o
+[ 18%] Building CXX object tests/CMakeFiles/sssd_verified_activation_tests.dir/__/fic/src/service/sssd/SssdEffectiveConfiguration.cpp.o
+[ 18%] Building CXX object tests/CMakeFiles/policy_no_default_editor_tests.dir/__/fic-gui/src/features/policies/models/ModuleDescriptor.cpp.o
+[ 19%] Building CXX object tests/CMakeFiles/device_startup_readiness_tests.dir/__/fic/src/daemon/DeviceStartupReadiness.cpp.o
+[ 19%] Building CXX object tests/CMakeFiles/policy_editor_severity_tests.dir/__/fic-gui/src/features/policies/models/PolicyDescriptor.cpp.o
+[ 19%] Building CXX object tests/CMakeFiles/sssd_verified_activation_tests.dir/__/fic/src/service/sssd/SssdRelationValidator.cpp.o
+[ 19%] Building CXX object tests/CMakeFiles/policy_no_default_editor_tests.dir/__/fic-gui/src/features/policies/services/PolicyService.cpp.o
+[ 19%] Building CXX object tests/CMakeFiles/sssd_verified_activation_tests.dir/__/fic/src/service/sssd/SssdServiceAdmission.cpp.o
+[ 19%] Linking CXX executable device_startup_readiness_tests
+[ 19%] Built target device_startup_readiness_tests
+[ 19%] Building CXX object tests/CMakeFiles/sssd_verified_activation_tests.dir/__/fic/src/service/sssd/SssdVerifiedInputClosure.cpp.o
+[ 19%] Building CXX object tests/CMakeFiles/policy_editor_severity_tests.dir/__/fic-gui/src/features/policies/models/ModuleDescriptor.cpp.o
+[ 19%] Building CXX object tests/CMakeFiles/policy_no_default_editor_tests.dir/__/fic-gui/src/shared/i18n/QLocalizationManager.cpp.o
+[ 19%] Building CXX object tests/CMakeFiles/sssd_verified_activation_tests.dir/__/fic/src/service/VerifiedConfigServiceActivator.cpp.o
+[ 19%] Building CXX object tests/CMakeFiles/policy_editor_severity_tests.dir/__/fic-gui/src/features/policies/services/PolicyService.cpp.o
+[ 19%] Building CXX object tests/CMakeFiles/policy_editor_severity_tests.dir/__/fic-gui/src/shared/i18n/QLocalizationManager.cpp.o
+[ 19%] Building CXX object tests/CMakeFiles/sssd_verified_activation_tests.dir/__/fic/src/service/VerifiedConfigMountSupport.cpp.o
+[ 19%] Building CXX object tests/CMakeFiles/d13_mfa_ssh_stage_tests.dir/integration/pam-mfa-d13/SshStageTests.cpp.o
+[ 19%] Linking CXX executable policy_no_default_editor_tests
+[ 19%] Linking CXX executable d13_mfa_ssh_stage_tests
+[ 19%] Built target d13_mfa_ssh_stage_tests
+[ 19%] Building CXX object fic-common/fic-device-db/CMakeFiles/fic-device-db.dir/src/DB.cpp.o
+[ 19%] Built target policy_no_default_editor_tests
+[ 19%] Building CXX object fic-common/fic-policy/CMakeFiles/fic-policy.dir/src/Policy.cpp.o
+[ 19%] Building CXX object tests/CMakeFiles/sssd_verified_activation_tests.dir/__/fic/src/service/VerifiedConfigSystemd.cpp.o
+[ 19%] Building CXX object fic-common/fic-policy/CMakeFiles/fic-policy.dir/src/PolicyApplyResult.cpp.o
+[ 19%] Linking CXX executable policy_editor_severity_tests
+[ 19%] Building CXX object fic-common/fic-policy/CMakeFiles/fic-policy.dir/src/PolicyDependency.cpp.o
+[ 19%] Built target policy_editor_severity_tests
+[ 19%] Building CXX object fic/CMakeFiles/pam_fic_unlock_stage.dir/src/pam-modules/pam_fic_unlock_stage.cpp.o
+[ 19%] Building CXX object fic-common/fic-policy/CMakeFiles/fic-policy.dir/src/PolicyDependencyConditionEvaluator.cpp.o
+[ 19%] Linking CXX static library libfic-device-db.a
+[ 19%] Built target fic-device-db
+[ 19%] Building CXX object tests/CMakeFiles/sssd_verified_activation_tests.dir/__/fic/src/service/VerifiedConfigLaunchContract.cpp.o
+[ 19%] Linking CXX shared module pam_fic_unlock_stage.so
+[ 19%] Building CXX object fic/CMakeFiles/pam_fic_unlock_totp.dir/src/pam-modules/pam_fic_unlock_totp.cpp.o
+[ 19%] Built target pam_fic_unlock_stage
+[ 19%] Building CXX object fic/CMakeFiles/fic-unlock-totp.dir/src/pam-modules/UnlockTotpHelper.cpp.o
+[ 19%] Building CXX object fic-common/fic-policy/CMakeFiles/fic-policy.dir/src/PolicyTypeValue.cpp.o
+[ 19%] Building CXX object fic/CMakeFiles/pam_fic_unlock_totp.dir/src/pam-modules/UnlockBridgeProtocol.cpp.o
+[ 19%] Building CXX object fic/CMakeFiles/pam_fic_unlock_totp.dir/src/pam-modules/UnlockBridgeTransport.cpp.o
+[ 19%] Building CXX object fic/CMakeFiles/fic-unlock-totp.dir/src/pam-modules/UnlockBridgeMode.cpp.o
+[ 19%] Linking CXX shared module pam_fic_unlock_totp.so
+[ 19%] Built target pam_fic_unlock_totp
+[ 19%] Building CXX object fic/CMakeFiles/fic-unlock-totp.dir/src/pam-modules/UnlockBridgeProtocol.cpp.o
+[ 19%] Building CXX object fic/CMakeFiles/pam_fic_access.dir/src/pam-modules/pam_fic_access.cpp.o
+[ 19%] Building CXX object fic/CMakeFiles/fic-unlock-totp.dir/src/pam-modules/UnlockBridgeTransport.cpp.o
+[ 19%] Building CXX object fic/CMakeFiles/pam_fic_access.dir/src/incident/IncidentAccessGateCore.cpp.o
+[ 19%] Building CXX object fic/CMakeFiles/fic-unlock-totp.dir/src/modules/identity_access/pam/PamMfaActivationState.cpp.o
+[ 19%] Building CXX object fic/CMakeFiles/pam_fic_access.dir/src/incident/IncidentAccessClient.cpp.o
+[ 19%] Building CXX object fic/CMakeFiles/fic-unlock-totp.dir/src/modules/identity_access/pam/PamMfaAuthGraph.cpp.o
+[ 19%] Linking CXX static library libfic-policy.a
+[ 19%] Built target fic-policy
+[ 19%] Building CXX object fic/CMakeFiles/fic-unlock-totp.dir/src/modules/identity_access/pam/PamConfiguration.cpp.o

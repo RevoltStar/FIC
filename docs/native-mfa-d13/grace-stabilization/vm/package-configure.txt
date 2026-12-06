@@ -1,0 +1,38 @@
+Настраивается пакет fic (0.0.0~g2bc.1) …
+
+Устанавливается новая версия файла настройки /etc/pam.d/fic-faillock-preauth …
+Файл настройки «/etc/pam.d/fic-faillock-preauth»
+ ==> Файл, созданный вами или сценарием.
+ ==> Также, файл в пакете, предоставленный сопровождающим пакета.
+ ==> По вашему указанию используется новый файл.
+Устанавливается новая версия файла настройки /etc/pam.d/fic-faillock-authfail …
+
+Файл настройки «/etc/pam.d/fic-faillock-authfail»
+ ==> Файл, созданный вами или сценарием.
+ ==> Также, файл в пакете, предоставленный сопровождающим пакета.
+ ==> По вашему указанию используется новый файл.
+Устанавливается новая версия файла настройки /etc/pam.d/fic-faillock-authsucc …
+
+Файл настройки «/etc/pam.d/fic-faillock-authsucc»
+ ==> Файл, созданный вами или сценарием.
+ ==> Также, файл в пакете, предоставленный сопровождающим пакета.
+ ==> По вашему указанию используется новый файл.
+
+Файл настройки «/etc/pam.d/fic-faillock-account»
+Устанавливается новая версия файла настройки /etc/pam.d/fic-faillock-account …
+ ==> Файл, созданный вами или сценарием.
+ ==> Также, файл в пакете, предоставленный сопровождающим пакета.
+ ==> По вашему указанию используется новый файл.
+INSTALLING: writers stopped; normal startup denied until infrastructure proofs
+working configuration is present
+FIC incident state proven UNLOCKED
+device database schema is initialized: 2
+package trust sync completed: updated=21, unavailable=3
+managed password slots are provisioned
+safe to attach
+Created symlink '/etc/systemd/system/multi-user.target.wants/fic.service' → '/usr/lib/systemd/system/fic.service'.
+Created symlink '/etc/systemd/system/multi-user.target.wants/fic-device.service' → '/usr/lib/systemd/system/fic-device.service'.
+Created symlink '/etc/systemd/system/multi-user.target.wants/fic-notify.service' → '/usr/lib/systemd/system/fic-notify.service'.
+Created symlink '/etc/systemd/system/multi-user.target.wants/fic_get_device_info.service' → '/usr/lib/systemd/system/fic_get_device_info.service'.
+FIC: installation infrastructure verified; policy apply results are available in the daemon journal
+Настраивается пакет fic-cli (0.0.0~g2bc.1) …

@@ -1,0 +1,47 @@
+-- The CXX compiler identification is GNU 12.2.0
+-- Detecting CXX compiler ABI info
+-- Detecting CXX compiler ABI info - done
+-- Check for working CXX compiler: /usr/bin/c++ - skipped
+-- Detecting CXX compile features
+-- Detecting CXX compile features - done
+-- Found OpenSSL: /usr/lib/x86_64-linux-gnu/libcrypto.so (found version "3.0.22")
+-- Performing Test CMAKE_HAVE_LIBC_PTHREAD
+-- Performing Test CMAKE_HAVE_LIBC_PTHREAD - Success
+-- Found Threads: TRUE
+-- Found nlohmann_json: /usr/share/cmake/nlohmann_json/nlohmann_jsonConfig.cmake (found version "3.11.2")
+-- Found SQLite3: /usr/include (found version "3.40.1")
+-- FIC target platform: debian-12
+-- Found PkgConfig: /usr/bin/pkg-config (found version "1.8.1")
+-- Checking for module 'libsystemd'
+--   Found libsystemd, version 252
+-- Checking for module 'glib-2.0'
+--   Found glib-2.0, version 2.74.6
+-- Performing Test HAVE_STDATOMIC
+-- Performing Test HAVE_STDATOMIC - Success
+-- Found WrapAtomic: TRUE
+-- Checking for module 'libsystemd'
+--   Found libsystemd, version 252
+-- Checking for module 'gio-2.0'
+--   Found gio-2.0, version 2.74.6
+-- Checking for module 'libsystemd'
+--   Found libsystemd, version 252
+-- Found OpenGL: /usr/lib/x86_64-linux-gnu/libOpenGL.so
+-- Found WrapOpenGL: TRUE
+-- Found XKB: /usr/lib/x86_64-linux-gnu/libxkbcommon.so (found suitable version "1.5.0", minimum required is "0.5.0")
+-- Found WrapVulkanHeaders: /usr/include
+-- Checking for module 'libsystemd'
+--   Found libsystemd, version 252
+-- Found Python3: /usr/bin/python3 (found version "3.11.2") found components: Interpreter
+-- The C compiler identification is GNU 12.2.0
+-- Detecting C compiler ABI info
+-- Detecting C compiler ABI info - done
+-- Check for working C compiler: /usr/bin/cc - skipped
+-- Detecting C compile features
+-- Detecting C compile features - done
+-- Checking for module 'libsystemd'
+--   Found libsystemd, version 252
+-- Checking for module 'libsystemd'
+--   Found libsystemd, version 252
+-- Configuring done
+-- Generating done
+-- Build files have been written to: /build

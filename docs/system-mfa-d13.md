@@ -15,10 +15,9 @@
 
 * `mfa_required` не регистрируется в `PolicyRegistry` (см.
   `fic/src/daemon/main_function.cpp`);
-* `mfa_unlock_grace_period` (Grace B) не зарегистрирован: реализован только
-  внутренний фундамент G1 (runtime trust state, session binding, решение
-  PASSWORD/FULL, повторная проверка) —
-  см. [`mfa-unlock-grace.md`](mfa-unlock-grace.md); PAM integration остаётся G2;
+* `mfa_unlock_grace_period` (Grace B) не зарегистрирован: G1 принят; privileged unlock
+  G2-B/G2-C использует одну полную PAM transaction; текущие acceptance и
+  ограничения см. [`mfa-unlock-grace.md`](mfa-unlock-grace.md);
 * внутренние компоненты (`PamSystemMfaTopology`, `PamSystemMfaTransaction`,
   backend) компилируются; `PamMfaCoordinator` объединяет их с SSH backend для внутренних/native вызовов.
 
@@ -364,18 +363,22 @@ bash tests/integration/pam-mfa-d13/run-system-mfa-native.sh
 
 ## Privileged unlock Debian 13
 
-KDE/XFCE используют общий `pam_fic_unlock_totp.so` и узкий setuid helper
-`/usr/libexec/fic/fic-unlock-totp`. Helper получает только OTP, самостоятельно
-определяет собственную real UID identity и использует прежний root-private
-Google TOTP store. Primary остаётся в исходном PAM transaction. GDM сохраняет
-штатный root worker и не использует bridge.
+KDE/XFCE используют `pam_fic_unlock_totp.so transaction [forward_pass]` и
+SUID `/usr/libexec/fic/fic-unlock-totp`. Helper выполняет весь approved private
+PAM graph: mandatory service gates, live common-auth, actual OTP receipt и
+aggregate result. Existing common-auth gate сохраняет отдельный OTP-only path;
+новая transaction не запускается из него. GDM сохраняет root worker, его
+reauthentication/initial-login integration не входит в G2-B/G2-C.
 
-KDE использует SingleInput (пароль + шесть цифр OTP), XFCE/GDM — последовательные
-prompts. Две mutually-exclusive gate rules пропускают соответствующий Google
-rule только при доказанном успехе helper; ошибка завершается отказом. Никакого
-кеша успешной MFA, третьего owner или нового daemon API нет.
+KDE FULL использует один combined prompt, PASSWORD — полный пароль без снятия
+суффикса. XFCE FULL использует Primary → OTP. Grace относится только к доказанной
+существующей сессии. Optional cache failure не отменяет корректную полную MFA;
+mandatory proof failure всегда запрещает transaction.
 
-Readiness verdict: PASS для KDE X11/Wayland, XFCE X11 и GNOME/GDM
-Wayland/Xorg со штатной password-аутентификацией. Исследование, trust contract,
-ограничения и реальные результаты:
+Service-specific outer/private bodies публикует существующий System owner через
+CAS. Stock vendor KDE service может иметь policy-owned `/etc/pam.d/kde` override;
+release удаляет свой override и сохраняет vendor. Подробнее —
+[`mfa-unlock-grace.md`](mfa-unlock-grace.md); текущие native evidence —
+[stabilization audit](native-mfa-d13/grace-stabilization/audit.md).
+Исторические OTP-only результаты сохраняются в
 [privileged unlock gate](native-mfa-d13/privileged-unlock/README.md).

@@ -1,0 +1,84 @@
+Чтение списков пакетов…
+Построение дерева зависимостей…
+Чтение информации о состоянии…
+Исправление зависимостей… Готово
+Уже установлен пакет fic-dick самой новой версии (0.0.0~g2bc.2).
+Уже установлен пакет fic-cli самой новой версии (0.0.0~g2bc.2).
+Уже установлен пакет fic-session-agent самой новой версии (0.0.0~g2bc.2).
+Следующие НОВЫЕ пакеты будут установлены:
+  fic
+Обновлено 0 пакетов, установлено 1 новых пакетов, для удаления отмечено 0 пакетов, и 24 пакетов не обновлено.
+Установлено или удалено не до конца 4 пакетов.
+Необходимо скачать 0 B/6 474 kB архивов.
+После данной операции объём занятого дискового пространства возрастёт на 16,3 MB.
+Пол:1 /home/admsys/fic-g2-stabilization/fic_0.0.0~g2bc.2_debian13_amd64.deb fic amd64 0.0.0~g2bc.2 [6 474 kB]
+(Чтение базы данных …
+(Чтение базы данных … 5%
+(Чтение базы данных … 10%
+(Чтение базы данных … 15%
+(Чтение базы данных … 20%
+(Чтение базы данных … 25%
+(Чтение базы данных … 30%
+(Чтение базы данных … 35%
+(Чтение базы данных … 40%
+(Чтение базы данных … 45%
+(Чтение базы данных … 50%
+(Чтение базы данных … 55%
+(Чтение базы данных … 60%
+(Чтение базы данных … 65%
+(Чтение базы данных … 70%
+(Чтение базы данных … 75%
+(Чтение базы данных … 80%
+(Чтение базы данных … 85%
+(Чтение базы данных … 90%
+(Чтение базы данных … 95%
+(Чтение базы данных … 100%
+(Чтение базы данных … на данный момент установлено 131211 файлов и каталогов.)
+Подготовка к распаковке …/fic_0.0.0~g2bc.2_debian13_amd64.deb …
+INSTALLING: writers stopped; normal startup denied until infrastructure proofs
+Распаковывается fic (0.0.0~g2bc.2) …
+Настраивается пакет fic-session-agent (0.0.0~g2bc.2) …
+Настраивается пакет libnotify-bin (0.8.6-1) …
+Настраивается пакет fic-dick (0.0.0~g2bc.2) …
+Настраивается пакет fic (0.0.0~g2bc.2) …
+
+Файл настройки «/etc/pam.d/fic-faillock-preauth»
+ ==> Файл, созданный вами или сценарием.
+ ==> Также, файл в пакете, предоставленный сопровождающим пакета.
+ ==> По вашему указанию используется новый файл.
+Устанавливается новая версия файла настройки /etc/pam.d/fic-faillock-preauth …
+
+Файл настройки «/etc/pam.d/fic-faillock-authfail»
+ ==> Файл, созданный вами или сценарием.
+ ==> Также, файл в пакете, предоставленный сопровождающим пакета.
+ ==> По вашему указанию используется новый файл.
+Устанавливается новая версия файла настройки /etc/pam.d/fic-faillock-authfail …
+
+Файл настройки «/etc/pam.d/fic-faillock-authsucc»
+ ==> Файл, созданный вами или сценарием.
+ ==> Также, файл в пакете, предоставленный сопровождающим пакета.
+ ==> По вашему указанию используется новый файл.
+Устанавливается новая версия файла настройки /etc/pam.d/fic-faillock-authsucc …
+
+Файл настройки «/etc/pam.d/fic-faillock-account»
+ ==> Файл, созданный вами или сценарием.
+ ==> Также, файл в пакете, предоставленный сопровождающим пакета.
+ ==> По вашему указанию используется новый файл.
+Устанавливается новая версия файла настройки /etc/pam.d/fic-faillock-account …
+INSTALLING: writers stopped; normal startup denied until infrastructure proofs
+working configuration is present
+FIC incident state proven UNLOCKED
+device database schema is initialized: 2
+package trust sync completed: updated=21, unavailable=3
+managed password slots are provisioned
+safe to attach
+Created symlink '/etc/systemd/system/multi-user.target.wants/fic.service' → '/usr/lib/systemd/system/fic.service'.
+
+Created symlink '/etc/systemd/system/multi-user.target.wants/fic-device.service' → '/usr/lib/systemd/system/fic-device.service'.
+
+Created symlink '/etc/systemd/system/multi-user.target.wants/fic-notify.service' → '/usr/lib/systemd/system/fic-notify.service'.
+
+Created symlink '/etc/systemd/system/multi-user.target.wants/fic_get_device_info.service' → '/usr/lib/systemd/system/fic_get_device_info.service'.
+
+FIC: installation infrastructure verified; policy apply results are available in the daemon journal
+Настраивается пакет fic-cli (0.0.0~g2bc.2) …

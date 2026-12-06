@@ -1,0 +1,42 @@
+{
+  "packages": [
+    {
+      "file": "fic-cli_0.0.0~g2bc.2_debian13_amd64.deb",
+      "control": "Package: fic-cli\nVersion: 0.0.0~g2bc.2\nArchitecture: amd64"
+    },
+    {
+      "file": "fic-dick_0.0.0~g2bc.2_debian13_amd64.deb",
+      "control": "Package: fic-dick\nVersion: 0.0.0~g2bc.2\nArchitecture: amd64"
+    },
+    {
+      "file": "fic-prelogin_0.0.0~g2bc.2_debian13_amd64.deb",
+      "control": "Package: fic-prelogin\nVersion: 0.0.0~g2bc.2\nArchitecture: amd64"
+    },
+    {
+      "file": "fic_0.0.0~g2bc.2_debian13_amd64.deb",
+      "control": "Package: fic\nVersion: 0.0.0~g2bc.2\nArchitecture: amd64"
+    },
+    {
+      "file": "fic-session-agent_0.0.0~g2bc.2_debian13_amd64.deb",
+      "control": "Package: fic-session-agent\nVersion: 0.0.0~g2bc.2\nArchitecture: amd64"
+    },
+    {
+      "file": "fic-gui_0.0.0~g2bc.2_debian13_amd64.deb",
+      "control": "Package: fic-gui\nVersion: 0.0.0~g2bc.2\nArchitecture: amd64"
+    },
+    {
+      "file": "fic-gui-system-qt_0.0.0~g2bc.2_debian13_amd64.deb",
+      "control": "Package: fic-gui-system-qt\nVersion: 0.0.0~g2bc.2\nArchitecture: amd64"
+    }
+  ],
+  "required_unlock_resources": [
+    "pam_fic_unlock_totp.so",
+    "pam_fic_unlock_stage.so",
+    "fic-unlock-totp",
+    "share/unlock-pam/kde",
+    "share/unlock-pam/xfce4-screensaver",
+    "share/unlock-pam-password/kde",
+    "share/unlock-pam-password/xfce4-screensaver"
+  ],
+  "result": "PASS"
+}

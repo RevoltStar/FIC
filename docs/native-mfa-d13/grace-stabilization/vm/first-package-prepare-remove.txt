@@ -1,0 +1,2 @@
+release=1 changed=0 error=
+FIC находится в процессе удаления.

@@ -1,0 +1,22 @@
+Internal ctest changing into directory: /build
+Test project /build
+    Start 163: pam_unlock_grace_state_tests
+1/5 Test #163: pam_unlock_grace_state_tests ...........   Passed    0.01 sec
+    Start 165: unlock_bridge_tests
+2/5 Test #165: unlock_bridge_tests ....................   Passed    0.03 sec
+    Start 166: pam_unlock_session_binding_tests
+3/5 Test #166: pam_unlock_session_binding_tests .......   Passed    0.00 sec
+    Start 167: pam_unlock_session_incarnation_tests
+4/5 Test #167: pam_unlock_session_incarnation_tests ...***Skipped   0.00 sec
+    Start 168: pam_mfa_activation_state_tests
+5/5 Test #168: pam_mfa_activation_state_tests .........   Passed    0.01 sec
+
+100% tests passed, 0 tests failed out of 5
+
+Label Time Summary:
+unit    =   0.05 sec*proc (5 tests)
+
+Total Test time (real) =   0.06 sec
+
+The following tests did not run:
+	167 - pam_unlock_session_incarnation_tests (Skipped)

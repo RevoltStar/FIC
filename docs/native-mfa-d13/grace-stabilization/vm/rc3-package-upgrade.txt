@@ -1,0 +1,61 @@
+Чтение списков пакетов…
+Построение дерева зависимостей…
+Чтение информации о состоянии…
+Следующие пакеты будут обновлены:
+  fic fic-cli fic-dick fic-session-agent
+Обновлено 4 пакетов, установлено 0 новых пакетов, для удаления отмечено 0 пакетов, и 24 пакетов не обновлено.
+Необходимо скачать 0 B/7 863 kB архивов.
+После данной операции объём занятого дискового пространства возрастёт на 8 192 B.
+Пол:1 /home/admsys/fic-g2-stabilization/fic-cli_0.0.0~g2bc.3_debian13_amd64.deb fic-cli amd64 0.0.0~g2bc.3 [110 kB]
+Пол:2 /home/admsys/fic-g2-stabilization/fic_0.0.0~g2bc.3_debian13_amd64.deb fic amd64 0.0.0~g2bc.3 [6 477 kB]
+Пол:3 /home/admsys/fic-g2-stabilization/fic-session-agent_0.0.0~g2bc.3_debian13_amd64.deb fic-session-agent amd64 0.0.0~g2bc.3 [96,2 kB]
+Пол:4 /home/admsys/fic-g2-stabilization/fic-dick_0.0.0~g2bc.3_debian13_amd64.deb fic-dick amd64 0.0.0~g2bc.3 [1 180 kB]
+(Чтение базы данных …
+(Чтение базы данных … 5%
+(Чтение базы данных … 10%
+(Чтение базы данных … 15%
+(Чтение базы данных … 20%
+(Чтение базы данных … 25%
+(Чтение базы данных … 30%
+(Чтение базы данных … 35%
+(Чтение базы данных … 40%
+(Чтение базы данных … 45%
+(Чтение базы данных … 50%
+(Чтение базы данных … 55%
+(Чтение базы данных … 60%
+(Чтение базы данных … 65%
+(Чтение базы данных … 70%
+(Чтение базы данных … 75%
+(Чтение базы данных … 80%
+(Чтение базы данных … 85%
+(Чтение базы данных … 90%
+(Чтение базы данных … 95%
+(Чтение базы данных … 100%
+(Чтение базы данных … на данный момент установлено 131298 файлов и каталогов.)
+Подготовка к распаковке …/fic-cli_0.0.0~g2bc.3_debian13_amd64.deb …
+Распаковывается fic-cli (0.0.0~g2bc.3) на замену (0.0.0~g2bc.2) …
+Подготовка к распаковке …/fic_0.0.0~g2bc.3_debian13_amd64.deb …
+INSTALLING: writers stopped; normal startup denied until infrastructure proofs
+INSTALLING: writers stopped; normal startup denied until infrastructure proofs
+Распаковывается fic (0.0.0~g2bc.3) на замену (0.0.0~g2bc.2) …
+Подготовка к распаковке …/fic-session-agent_0.0.0~g2bc.3_debian13_amd64.deb …
+Распаковывается fic-session-agent (0.0.0~g2bc.3) на замену (0.0.0~g2bc.2) …
+Подготовка к распаковке …/fic-dick_0.0.0~g2bc.3_debian13_amd64.deb …
+INSTALLING: writers stopped; normal startup denied until infrastructure proofs
+INSTALLING: writers stopped; normal startup denied until infrastructure proofs
+Распаковывается fic-dick (0.0.0~g2bc.3) на замену (0.0.0~g2bc.2) …
+Настраивается пакет fic-session-agent (0.0.0~g2bc.3) …
+Настраивается пакет fic-dick (0.0.0~g2bc.3) …
+Настраивается пакет fic (0.0.0~g2bc.3) …
+INSTALLING: writers stopped; normal startup denied until infrastructure proofs
+working configuration is present
+FIC incident state already exists (proven); leaving it untouched
+device database schema is initialized: 2
+package trust sync completed: updated=21, unavailable=3
+managed password slots are provisioned
+safe to attach
+FIC: installation infrastructure verified; policy apply results are available in the daemon journal
+Настраивается пакет fic-cli (0.0.0~g2bc.3) …
+[100%] Building CXX object tests/CMakeFiles/fic_system_mfa_core_driver.dir/__/fic/src/modules/identity_access/pam/PamUnlockEnvelopePublication.cpp.o
+[100%] Linking CXX executable fic_system_mfa_core_driver
+[100%] Built target fic_system_mfa_core_driver

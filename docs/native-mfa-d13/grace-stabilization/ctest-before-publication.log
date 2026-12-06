@@ -1,0 +1,550 @@
+Test project /home/admsys/FIC_GIT/FIC/build-check
+        Start 190: process_cancellation_tests
+        Start 203: model_a_containment_tests
+        Start 211: incident_history_tests
+        Start   4: prelogin_frontend_process_tests
+  1/257 Test   #4: prelogin_frontend_process_tests ..................   Passed    3.36 sec
+        Start  46: gnome_system_backend_tests
+  2/257 Test #203: model_a_containment_tests ........................   Passed    4.04 sec
+        Start 171: alt_pam_faillock_topology_tests
+  3/257 Test  #46: gnome_system_backend_tests .......................   Passed    1.86 sec
+        Start 249: sssd_i6_historical_evidence_regression
+  4/257 Test #190: process_cancellation_tests .......................   Passed    6.14 sec
+        Start  84: ipc_transport_tests
+  5/257 Test #211: incident_history_tests ...........................   Passed    6.36 sec
+        Start 144: grub_rollback_journal_tests
+  6/257 Test #249: sssd_i6_historical_evidence_regression ...........   Passed    1.91 sec
+        Start 110: incident_access_client_tests
+  7/257 Test #144: grub_rollback_journal_tests ......................   Passed    1.93 sec
+        Start 193: log_records_reader_tests
+  8/257 Test #193: log_records_reader_tests .........................   Passed    0.31 sec
+        Start 174: identity_policy_hierarchy_tests
+  9/257 Test  #84: ipc_transport_tests ..............................   Passed    2.49 sec
+        Start   5: prelogin_qt_view_tests
+ 10/257 Test #174: identity_policy_hierarchy_tests ..................   Passed    0.21 sec
+        Start  59: release_contract_tests
+ 11/257 Test #171: alt_pam_faillock_topology_tests ..................   Passed    5.04 sec
+        Start 116: session_ready_incident_tests
+ 12/257 Test #110: incident_access_client_tests .....................   Passed    2.21 sec
+        Start 164: unlock_bridge_process_tests
+ 13/257 Test #116: session_ready_incident_tests .....................   Passed    0.72 sec
+        Start 189: process_output_limit_tests
+ 14/257 Test  #59: release_contract_tests ...........................   Passed    1.51 sec
+        Start 121: rollback_executor_tests
+ 15/257 Test   #5: prelogin_qt_view_tests ...........................   Passed    1.92 sec
+        Start 250: pam_dependency_contract_tests
+ 16/257 Test #164: unlock_bridge_process_tests ......................   Passed    1.37 sec
+        Start 241: sssd_transaction_tests
+ 17/257 Test #121: rollback_executor_tests ..........................   Passed    0.49 sec
+        Start 244: sssd_i5_evidence_checks
+ 18/257 Test #189: process_output_limit_tests .......................   Passed    1.29 sec
+        Start  58: version_contract_tests
+ 19/257 Test #241: sssd_transaction_tests ...........................   Passed    0.73 sec
+        Start 142: sudo_scoped_defaults_lifecycle_tests
+ 20/257 Test #142: sudo_scoped_defaults_lifecycle_tests .............   Passed    0.16 sec
+        Start 153: pam_password_slot_attach_validator_tests
+ 21/257 Test #244: sssd_i5_evidence_checks ..........................   Passed    0.89 sec
+        Start 177: user_creation_tests
+ 22/257 Test #153: pam_password_slot_attach_validator_tests .........   Passed    0.14 sec
+        Start 181: ssh_apply_rollback_tests
+ 23/257 Test  #58: version_contract_tests ...........................   Passed    0.74 sec
+        Start 242: sssd_i4_evidence_checks
+ 24/257 Test #177: user_creation_tests ..............................   Passed    0.13 sec
+        Start 102: logind_session_containment_backend_tests
+ 25/257 Test #181: ssh_apply_rollback_tests .........................   Passed    0.14 sec
+        Start  57: deb_binary_depends_tests
+ 26/257 Test #250: pam_dependency_contract_tests ....................   Passed    1.43 sec
+        Start 158: pam_password_wiring_tests
+ 27/257 Test #158: pam_password_wiring_tests ........................   Passed    0.17 sec
+        Start  18: corresponding_source_contract_tests
+ 28/257 Test #242: sssd_i4_evidence_checks ..........................   Passed    0.57 sec
+        Start 157: pam_password_topology_executor_tests
+ 29/257 Test  #57: deb_binary_depends_tests .........................   Passed    0.54 sec
+        Start 188: verified_process_executor_tests
+ 30/257 Test #157: pam_password_topology_executor_tests .............   Passed    0.08 sec
+        Start  23: desktop_environment_architecture_static_checks
+ 31/257 Test #102: logind_session_containment_backend_tests .........   Passed    0.73 sec
+        Start 213: sudoers_authentication_transaction_tests
+ 32/257 Test  #23: desktop_environment_architecture_static_checks ...   Passed    0.09 sec
+        Start 178: identity_login_defs_tests
+ 33/257 Test  #18: corresponding_source_contract_tests ..............   Passed    0.49 sec
+        Start 146: pam_configuration_tests
+ 34/257 Test #178: identity_login_defs_tests ........................   Passed    0.07 sec
+        Start 162: pam_capability_activation_policy_tests
+ 35/257 Test #213: sudoers_authentication_transaction_tests .........   Passed    0.24 sec
+        Start   2: prelogin_controller_tests
+ 36/257 Test #188: verified_process_executor_tests ..................   Passed    0.44 sec
+        Start  63: session_agent_client_tests
+ 37/257 Test #146: pam_configuration_tests ..........................   Passed    0.24 sec
+        Start 179: identity_concrete_policies_tests
+ 38/257 Test #162: pam_capability_activation_policy_tests ...........   Passed    0.25 sec
+        Start 208: policy_save_dependency_tests
+ 39/257 Test #179: identity_concrete_policies_tests .................   Passed    0.05 sec
+        Start 159: pam_password_package_release_tests
+ 40/257 Test #159: pam_password_package_release_tests ...............   Passed    0.05 sec
+        Start 240: sssd_i3_evidence_checks
+ 41/257 Test #208: policy_save_dependency_tests .....................   Passed    0.11 sec
+        Start  80: sudoers_global_defaults_transaction_tests
+ 42/257 Test  #80: sudoers_global_defaults_transaction_tests ........   Passed    0.05 sec
+        Start 196: permanent_device_incident_integration_tests
+ 43/257 Test   #2: prelogin_controller_tests ........................   Passed    0.39 sec
+        Start  17: gui_runtime_compliance_static_checks
+ 44/257 Test #240: sssd_i3_evidence_checks ..........................   Passed    0.24 sec
+        Start 149: pam_auth_update_topology_tests
+ 45/257 Test #149: pam_auth_update_topology_tests ...................   Passed    0.08 sec
+        Start 147: pam_control_flow_analyzer_tests
+ 46/257 Test  #63: session_agent_client_tests .......................   Passed    0.45 sec
+        Start  93: sysctl_ownership_tests
+ 47/257 Test #196: permanent_device_incident_integration_tests ......   Passed    0.31 sec
+        Start  11: platform_profile_static_checks
+ 48/257 Test  #93: sysctl_ownership_tests ...........................   Passed    0.10 sec
+        Start 172: alt_pam_password_history_topology_tests
+ 49/257 Test #147: pam_control_flow_analyzer_tests ..................   Passed    0.29 sec
+        Start  37: firewall_incident_profile_tests
+ 50/257 Test  #11: platform_profile_static_checks ...................   Passed    0.22 sec
+        Start 120: mutation_journal_tests
+ 51/257 Test #172: alt_pam_password_history_topology_tests ..........   Passed    0.23 sec
+        Start 209: incident_gui_tests
+ 52/257 Test  #17: gui_runtime_compliance_static_checks .............   Passed    0.50 sec
+        Start 118: pam_provider_managed_entry_executor_tests
+ 53/257 Test #120: mutation_journal_tests ...........................   Passed    0.13 sec
+        Start  43: session_event_server_tests
+ 54/257 Test  #37: firewall_incident_profile_tests ..................   Passed    0.14 sec
+        Start 150: pam_slot_attach_validator_tests
+ 55/257 Test #150: pam_slot_attach_validator_tests ..................   Passed    0.03 sec
+        Start 206: schema_contract_tests
+ 56/257 Test #118: pam_provider_managed_entry_executor_tests ........   Passed    0.08 sec
+        Start  90: mode_and_owner_tests
+ 57/257 Test #206: schema_contract_tests ............................   Passed    0.02 sec
+        Start 101: incident_controller_tests
+ 58/257 Test  #90: mode_and_owner_tests .............................   Passed    0.02 sec
+        Start 152: pam_managed_password_slot_writer_tests
+ 59/257 Test #101: incident_controller_tests ........................   Passed    0.03 sec
+        Start   9: path_layout_static_checks
+ 60/257 Test #152: pam_managed_password_slot_writer_tests ...........   Passed    0.03 sec
+        Start 238: sssd_i2_evidence_checks
+ 61/257 Test #209: incident_gui_tests ...............................   Passed    0.20 sec
+        Start  27: policy_execution_planner_tests
+ 62/257 Test  #27: policy_execution_planner_tests ...................   Passed    0.02 sec
+        Start  69: device_policy_compiler_tests
+ 63/257 Test   #9: path_layout_static_checks ........................   Passed    0.07 sec
+        Start  56: private_client_permissions_tests
+ 64/257 Test #238: sssd_i2_evidence_checks ..........................   Passed    0.14 sec
+        Start  47: fly_system_backend_tests
+ 65/257 Test  #43: session_event_server_tests .......................   Passed    0.25 sec
+        Start 248: sssd_i6_evidence_checks
+ 66/257 Test  #47: fly_system_backend_tests .........................   Passed    0.03 sec
+        Start  15: hardware_inventory_packaging_checks
+ 67/257 Test  #56: private_client_permissions_tests .................   Passed    0.13 sec
+        Start  45: desktop_global_config_reconciler_tests
+ 68/257 Test  #69: device_policy_compiler_tests .....................   Passed    0.15 sec
+        Start  97: pam_provider_rollback_tests
+ 69/257 Test  #45: desktop_global_config_reconciler_tests ...........   Passed    0.04 sec
+        Start 176: password_aging_tests
+ 70/257 Test  #97: pam_provider_rollback_tests ......................   Passed    0.04 sec
+        Start  75: static_inventory_run_tests
+ 71/257 Test #176: password_aging_tests .............................   Passed    0.02 sec
+        Start 143: grub_policy_tests
+ 72/257 Test  #75: static_inventory_run_tests .......................   Passed    0.02 sec
+        Start   7: prelogin_package_lifecycle_tests
+ 73/257 Test #143: grub_policy_tests ................................   Passed    0.02 sec
+        Start  98: pam_provider_package_release_tests
+ 74/257 Test #248: sssd_i6_evidence_checks ..........................   Passed    0.13 sec
+        Start   6: sssd_research_evidence_checks
+ 75/257 Test  #98: pam_provider_package_release_tests ...............   Passed    0.03 sec
+        Start 236: sssd_i1_evidence_checks
+ 76/257 Test  #15: hardware_inventory_packaging_checks ..............   Passed    0.14 sec
+        Start 180: ssh_runtime_tests
+ 77/257 Test #180: ssh_runtime_tests ................................   Passed    0.02 sec
+        Start 119: pam_provider_managed_flag_executor_tests
+ 78/257 Test   #6: sssd_research_evidence_checks ....................   Passed    0.07 sec
+        Start 237: sssd_domain_semantics_tests
+ 79/257 Test #119: pam_provider_managed_flag_executor_tests .........   Passed    0.02 sec
+        Start  87: sudoers_configuration_tests
+ 80/257 Test   #7: prelogin_package_lifecycle_tests .................   Passed    0.11 sec
+        Start 114: incident_recovery_config_reader_tests
+ 81/257 Test  #87: sudoers_configuration_tests ......................   Passed    0.02 sec
+        Start 100: incident_state_store_tests
+ 82/257 Test #114: incident_recovery_config_reader_tests ............   Passed    0.02 sec
+        Start 145: pam_unlock_envelope_renderer_tests
+ 83/257 Test #100: incident_state_store_tests .......................   Passed    0.01 sec
+        Start 217: ssh_verified_activation_tests
+ 84/257 Test #236: sssd_i1_evidence_checks ..........................   Passed    0.09 sec
+        Start 216: openssh_native_harness_contract
+ 85/257 Test #145: pam_unlock_envelope_renderer_tests ...............   Passed    0.01 sec
+        Start 252: periodic_apply_tests
+ 86/257 Test #252: periodic_apply_tests .............................   Passed    0.01 sec
+        Start  24: cli_device_id_argument_tests
+ 87/257 Test #237: sssd_domain_semantics_tests ......................   Passed    0.09 sec
+        Start  13: desktop_package_release_checks
+ 88/257 Test #216: openssh_native_harness_contract ..................   Passed    0.06 sec
+        Start 154: pam_managed_password_slot_bootstrap_tests
+ 89/257 Test #217: ssh_verified_activation_tests ....................   Passed    0.07 sec
+        Start  92: sysctl_configuration_tests
+ 90/257 Test  #24: cli_device_id_argument_tests .....................   Passed    0.06 sec
+        Start 235: sssd_input_closure_tests
+ 91/257 Test #154: pam_managed_password_slot_bootstrap_tests ........   Passed    0.01 sec
+        Start 170: passwdqc_config_file_tests
+ 92/257 Test #170: passwdqc_config_file_tests .......................   Passed    0.01 sec
+        Start 245: sssd_production_policy_tests
+ 93/257 Test #245: sssd_production_policy_tests .....................   Passed    0.01 sec
+        Start 254: d13_mfa_topology_tests
+ 94/257 Test  #92: sysctl_configuration_tests .......................   Passed    0.03 sec
+        Start 175: identity_configuration_editors_tests
+ 95/257 Test #175: identity_configuration_editors_tests .............   Passed    0.01 sec
+        Start  68: device_category_policy_tests
+ 96/257 Test  #13: desktop_package_release_checks ...................   Passed    0.06 sec
+        Start 197: device_incident_event_tests
+ 97/257 Test #197: device_incident_event_tests ......................   Passed    0.01 sec
+        Start 227: ubuntu_ssh_socket_research_guard
+ 98/257 Test #235: sssd_input_closure_tests .........................   Passed    0.06 sec
+        Start 167: pam_unlock_session_incarnation_tests
+ 99/257 Test  #68: device_category_policy_tests .....................   Passed    0.03 sec
+        Start 247: policy_editor_severity_tests
+100/257 Test #254: d13_mfa_topology_tests ...........................   Passed    0.07 sec
+        Start 228: alt_p11_ssh_research_guard
+101/257 Test #227: ubuntu_ssh_socket_research_guard .................   Passed    0.04 sec
+        Start 125: firewall_provenance_R4
+102/257 Test #167: pam_unlock_session_incarnation_tests .............   Passed    0.03 sec
+        Start 161: pam_disable_root_sddm_login_policy_tests
+103/257 Test #247: policy_editor_severity_tests .....................   Passed    0.04 sec
+        Start 148: pam_system_mfa_topology_tests
+104/257 Test #161: pam_disable_root_sddm_login_policy_tests .........   Passed    0.01 sec
+        Start 246: policy_no_default_editor_tests
+105/257 Test #125: firewall_provenance_R4 ...........................   Passed    0.03 sec
+        Start 210: incident_gui_static_checks
+106/257 Test #228: alt_p11_ssh_research_guard .......................   Passed    0.04 sec
+        Start  25: fic_gui_license_info
+107/257 Test #246: policy_no_default_editor_tests ...................   Passed    0.04 sec
+        Start 253: periodic_apply_contract_checks
+108/257 Test  #25: fic_gui_license_info .............................   Passed    0.04 sec
+        Start 134: firewall_provenance_R13
+109/257 Test #253: periodic_apply_contract_checks ...................   Passed    0.03 sec
+        Start  96: pam_provider_managed_entry_journal_tests
+110/257 Test #148: pam_system_mfa_topology_tests ....................   Passed    0.08 sec
+        Start 183: platform_profile_tests
+111/257 Test  #96: pam_provider_managed_entry_journal_tests .........   Passed    0.02 sec
+        Start 112: recovery_exemption_policy_tests
+112/257 Test #134: firewall_provenance_R13 ..........................   Passed    0.02 sec
+        Start 113: recovery_exemption_routing_checks
+113/257 Test #112: recovery_exemption_policy_tests ..................   Passed    0.01 sec
+        Start  36: firewall_tests
+114/257 Test #210: incident_gui_static_checks .......................   Passed    0.08 sec
+        Start 109: pam_incident_access_gate_verifier_tests
+115/257 Test #109: pam_incident_access_gate_verifier_tests ..........   Passed    0.01 sec
+        Start  14: incident_state_lifecycle_static_checks
+116/257 Test #183: platform_profile_tests ...........................   Passed    0.03 sec
+        Start 198: device_severity_config_upgrade_tests
+117/257 Test #198: device_severity_config_upgrade_tests .............   Passed    0.01 sec
+        Start 136: firewall_provenance_R15
+118/257 Test #113: recovery_exemption_routing_checks ................   Passed    0.03 sec
+119/257 Test  #36: firewall_tests ...................................   Passed    0.03 sec
+        Start  48: screenlock_timeout_global_tests
+        Start 168: pam_mfa_activation_state_tests
+120/257 Test #168: pam_mfa_activation_state_tests ...................   Passed    0.01 sec
+        Start 139: firewall_provenance_R18
+121/257 Test  #48: screenlock_timeout_global_tests ..................   Passed    0.01 sec
+        Start 163: pam_unlock_grace_state_tests
+122/257 Test #163: pam_unlock_grace_state_tests .....................   Passed    0.01 sec
+        Start 239: sssd_verified_activation_tests
+123/257 Test #136: firewall_provenance_R15 ..........................   Passed    0.02 sec
+        Start  26: module_registry_tests
+124/257 Test  #26: module_registry_tests ............................   Passed    0.01 sec
+        Start 137: firewall_provenance_R16
+125/257 Test #139: firewall_provenance_R18 ..........................   Passed    0.02 sec
+        Start 192: admin_audit_tests
+126/257 Test  #14: incident_state_lifecycle_static_checks ...........   Passed    0.05 sec
+        Start  70: device_rule_change_tests
+127/257 Test #137: firewall_provenance_R16 ..........................   Passed    0.01 sec
+        Start  32: policy_violation_severity_tests
+128/257 Test #239: sssd_verified_activation_tests ...................   Passed    0.02 sec
+        Start 200: checked_device_inventory_tests
+129/257 Test  #32: policy_violation_severity_tests ..................   Passed    0.00 sec
+        Start 135: firewall_provenance_R14
+130/257 Test #192: admin_audit_tests ................................   Passed    0.02 sec
+        Start 132: firewall_provenance_R11
+131/257 Test #135: firewall_provenance_R14 ..........................   Passed    0.01 sec
+        Start  42: controlled_desktop_environments_tests
+132/257 Test  #70: device_rule_change_tests .........................   Passed    0.02 sec
+        Start  22: session_agent_install_layout_tests
+133/257 Test #200: checked_device_inventory_tests ...................   Passed    0.02 sec
+        Start 140: firewall_provenance_R19
+134/257 Test  #42: controlled_desktop_environments_tests ............   Passed    0.01 sec
+        Start 122: firewall_provenance_R1
+135/257 Test #132: firewall_provenance_R11 ..........................   Passed    0.01 sec
+        Start 123: firewall_provenance_R2
+136/257 Test #140: firewall_provenance_R19 ..........................   Passed    0.01 sec
+        Start  89: file_handler_options_tests
+137/257 Test #122: firewall_provenance_R1 ...........................   Passed    0.01 sec
+        Start 124: firewall_provenance_R3
+138/257 Test  #89: file_handler_options_tests .......................   Passed    0.01 sec
+        Start 130: firewall_provenance_R9
+139/257 Test #123: firewall_provenance_R2 ...........................   Passed    0.02 sec
+        Start  20: module_ui_static_checks
+140/257 Test #130: firewall_provenance_R9 ...........................   Passed    0.01 sec
+        Start   8: device_control_static_checks
+141/257 Test #124: firewall_provenance_R3 ...........................   Passed    0.02 sec
+        Start 128: firewall_provenance_R7
+142/257 Test  #22: session_agent_install_layout_tests ...............   Passed    0.04 sec
+        Start 131: firewall_provenance_R10
+143/257 Test #128: firewall_provenance_R7 ...........................   Passed    0.01 sec
+        Start 187: command_hash_security_tests
+144/257 Test #187: command_hash_security_tests ......................   Passed    0.01 sec
+        Start  19: firewall_static_checks
+145/257 Test #131: firewall_provenance_R10 ..........................   Passed    0.01 sec
+        Start 138: firewall_provenance_R17
+146/257 Test  #20: module_ui_static_checks ..........................   Passed    0.03 sec
+        Start  12: pam_packaging_static_checks
+147/257 Test #138: firewall_provenance_R17 ..........................   Passed    0.01 sec
+        Start 133: firewall_provenance_R12
+148/257 Test   #8: device_control_static_checks .....................   Passed    0.03 sec
+        Start 141: firewall_provenance_R20
+149/257 Test #133: firewall_provenance_R12 ..........................   Passed    0.01 sec
+        Start 129: firewall_provenance_R8
+150/257 Test #141: firewall_provenance_R20 ..........................   Passed    0.01 sec
+        Start  67: device_tree_snapshot_tests
+151/257 Test  #19: firewall_static_checks ...........................   Passed    0.03 sec
+        Start  29: policy_descriptor_tests
+152/257 Test #129: firewall_provenance_R8 ...........................   Passed    0.01 sec
+        Start  21: session_agent_static_checks
+153/257 Test  #12: pam_packaging_static_checks ......................   Passed    0.03 sec
+        Start 106: incident_response_mode_tests
+154/257 Test  #29: policy_descriptor_tests ..........................   Passed    0.01 sec
+        Start  99: atomic_file_writer_remove_tests
+155/257 Test #106: incident_response_mode_tests .....................   Passed    0.00 sec
+        Start  10: ssh_policy_static_checks
+156/257 Test  #67: device_tree_snapshot_tests .......................   Passed    0.01 sec
+157/257 Test  #99: atomic_file_writer_remove_tests ..................   Passed    0.00 sec
+        Start  66: device_tree_revision_tests
+        Start  16: notification_packaging_static_checks
+158/257 Test  #66: device_tree_revision_tests .......................   Passed    0.01 sec
+        Start  38: firewall_legacy_proof_C14
+159/257 Test  #38: firewall_legacy_proof_C14 ........................   Passed    0.01 sec
+        Start 219: daemon_singleton_startup_static_checks
+160/257 Test  #21: session_agent_static_checks ......................   Passed    0.03 sec
+        Start 126: firewall_provenance_R5
+161/257 Test #126: firewall_provenance_R5 ...........................   Passed    0.01 sec
+        Start 214: verified_config_service_tests
+162/257 Test  #16: notification_packaging_static_checks .............   Passed    0.03 sec
+        Start 117: incident_apply_routing_static_checks
+163/257 Test  #10: ssh_policy_static_checks .........................   Passed    0.04 sec
+        Start 111: alt_incident_access_gate_topology_tests
+164/257 Test #214: verified_config_service_tests ....................   Passed    0.01 sec
+        Start  83: ipc_protocol_validation_tests
+165/257 Test #111: alt_incident_access_gate_topology_tests ..........   Passed    0.00 sec
+        Start 127: firewall_provenance_R6
+166/257 Test  #83: ipc_protocol_validation_tests ....................   Passed    0.01 sec
+        Start  71: static_inventory_proof_tests
+167/257 Test #219: daemon_singleton_startup_static_checks ...........   Passed    0.03 sec
+        Start 204: calc_hash_command_tests
+168/257 Test  #71: static_inventory_proof_tests .....................   Passed    0.00 sec
+        Start  95: pam_provider_managed_block_file_tests
+169/257 Test #127: firewall_provenance_R6 ...........................   Passed    0.01 sec
+        Start  76: device_event_schema_tests
+170/257 Test #204: calc_hash_command_tests ..........................   Passed    0.01 sec
+        Start  44: session_aware_policy_tests
+171/257 Test  #95: pam_provider_managed_block_file_tests ............   Passed    0.01 sec
+        Start 115: policy_incident_reporter_tests
+172/257 Test  #44: session_aware_policy_tests .......................   Passed    0.00 sec
+        Start 191: security_audit_tests
+173/257 Test #115: policy_incident_reporter_tests ...................   Passed    0.01 sec
+        Start  61: runtime_paths_tests
+174/257 Test  #76: device_event_schema_tests ........................   Passed    0.01 sec
+        Start  77: device_lifecycle_tests
+175/257 Test #117: incident_apply_routing_static_checks .............   Passed    0.03 sec
+        Start 107: incident_mode_transition_tests
+176/257 Test #191: security_audit_tests .............................   Passed    0.01 sec
+        Start 199: device_incident_response_compat_tests
+177/257 Test  #61: runtime_paths_tests ..............................   Passed    0.01 sec
+178/257 Test #107: incident_mode_transition_tests ...................   Passed    0.00 sec
+        Start  30: policy_service_tests
+        Start 105: udev_access_readiness_tests
+179/257 Test  #77: device_lifecycle_tests ...........................   Passed    0.01 sec
+180/257 Test #199: device_incident_response_compat_tests ............   Passed    0.01 sec
+        Start 104: incident_access_gate_core_tests
+        Start  78: device_enforcer_tests
+181/257 Test  #30: policy_service_tests .............................   Passed    0.01 sec
+182/257 Test #104: incident_access_gate_core_tests ..................   Passed    0.00 sec
+        Start  81: sudo_provider_capabilities_tests
+        Start  91: trusted_file_reader_tests
+183/257 Test #105: udev_access_readiness_tests ......................   Passed    0.01 sec
+184/257 Test  #78: device_enforcer_tests ............................   Passed    0.01 sec
+185/257 Test  #81: sudo_provider_capabilities_tests .................   Passed    0.00 sec
+        Start 160: pam_disable_nopasswdlogin_policy_tests
+        Start  31: policy_mutation_result_tests
+        Start 194: device_audit_tests
+186/257 Test  #91: trusted_file_reader_tests ........................   Passed    0.01 sec
+187/257 Test #160: pam_disable_nopasswdlogin_policy_tests ...........   Passed    0.01 sec
+188/257 Test  #31: policy_mutation_result_tests .....................   Passed    0.00 sec
+        Start 255: d13_mfa_ssh_stage_tests
+        Start  33: cli_policy_set_tests
+        Start 212: sudoers_authentication_tests
+189/257 Test #194: device_audit_tests ...............................   Passed    0.01 sec
+190/257 Test #255: d13_mfa_ssh_stage_tests ..........................   Passed    0.01 sec
+191/257 Test  #33: cli_policy_set_tests .............................   Passed    0.00 sec
+        Start  55: packaging_build_resource_tests
+        Start  49: kde_runtime_context_tests
+        Start  28: module_descriptor_tests
+192/257 Test #212: sudoers_authentication_tests .....................   Passed    0.01 sec
+        Start  86: sudoers_logical_entries_tests
+193/257 Test  #49: kde_runtime_context_tests ........................   Passed    0.01 sec
+194/257 Test  #28: module_descriptor_tests ..........................   Passed    0.00 sec
+        Start  88: sudo_secure_path_policy_type_value_tests
+        Start 222: maintenance_admission_tests
+195/257 Test  #86: sudoers_logical_entries_tests ....................   Passed    0.01 sec
+196/257 Test  #88: sudo_secure_path_policy_type_value_tests .........   Passed    0.00 sec
+        Start  62: exclusive_pid_lock_tests
+        Start 182: ssh_mfa_dependency_tests
+197/257 Test #222: maintenance_admission_tests ......................   Passed    0.01 sec
+198/257 Test  #62: exclusive_pid_lock_tests .........................   Passed    0.00 sec
+        Start 232: package_release_support_tests
+        Start  82: ipc_paths_tests
+199/257 Test  #55: packaging_build_resource_tests ...................   Passed    0.02 sec
+        Start 184: pam_policy_defaults_tests
+200/257 Test #182: ssh_mfa_dependency_tests .........................   Passed    0.01 sec
+201/257 Test #232: package_release_support_tests ....................   Passed    0.01 sec
+202/257 Test  #82: ipc_paths_tests ..................................   Passed    0.00 sec
+        Start  34: cli_policy_severity_tests
+        Start  73: block_failure_obligation_tests
+        Start 108: incident_recovery_group_tests
+203/257 Test  #34: cli_policy_severity_tests ........................   Passed    0.01 sec
+        Start  40: firewall_legacy_proof_F13
+204/257 Test #184: pam_policy_defaults_tests ........................   Passed    0.01 sec
+205/257 Test  #73: block_failure_obligation_tests ...................   Passed    0.01 sec
+        Start  39: firewall_legacy_proof_C15
+        Start 173: identity_configuration_transaction_tests
+206/257 Test #108: incident_recovery_group_tests ....................   Passed    0.01 sec
+207/257 Test  #40: firewall_legacy_proof_F13 ........................   Passed    0.01 sec
+        Start 195: permanent_device_incident_tests
+        Start 186: content_digest_tests
+208/257 Test  #39: firewall_legacy_proof_C15 ........................   Passed    0.01 sec
+209/257 Test #173: identity_configuration_transaction_tests .........   Passed    0.01 sec
+210/257 Test #195: permanent_device_incident_tests ..................   Passed    0.00 sec
+        Start  35: device_id_parser_tests
+        Start 151: pam_managed_password_slots_tests
+        Start 231: uninstall_release_order_tests
+211/257 Test #186: content_digest_tests .............................   Passed    0.01 sec
+212/257 Test  #35: device_id_parser_tests ...........................   Passed    0.01 sec
+        Start  50: kde_media_controls_tests
+        Start  54: session_ready_validation_tests
+213/257 Test #151: pam_managed_password_slots_tests .................   Passed    0.01 sec
+214/257 Test #231: uninstall_release_order_tests ....................   Passed    0.01 sec
+215/257 Test  #50: kde_media_controls_tests .........................   Passed    0.00 sec
+        Start  79: sudoers_managed_include_tests
+        Start  52: xfce_backend_tests
+        Start  74: static_inventory_parse_tests
+216/257 Test  #54: session_ready_validation_tests ...................   Passed    0.01 sec
+217/257 Test  #79: sudoers_managed_include_tests ....................   Passed    0.01 sec
+218/257 Test  #52: xfce_backend_tests ...............................   Passed    0.01 sec
+        Start 223: stopped_writers_proof_tests
+        Start 202: reconciliation_outcome_tests
+        Start  51: session_setting_reconciler_tests
+219/257 Test  #74: static_inventory_parse_tests .....................   Passed    0.01 sec
+220/257 Test #223: stopped_writers_proof_tests ......................   Passed    0.01 sec
+221/257 Test #202: reconciliation_outcome_tests .....................   Passed    0.00 sec
+        Start  85: admin_socket_tests
+        Start 201: permanent_device_retry_tests
+        Start  60: build_info_tests
+222/257 Test  #51: session_setting_reconciler_tests .................   Passed    0.01 sec
+223/257 Test  #85: admin_socket_tests ...............................   Passed    0.01 sec
+224/257 Test #201: permanent_device_retry_tests .....................   Passed    0.00 sec
+        Start  94: pam_provider_managed_block_tests
+        Start   1: fic_xfconf_inspect_self_test
+        Start  41: gsettings_value_parser_tests
+225/257 Test  #60: build_info_tests .................................   Passed    0.01 sec
+226/257 Test  #94: pam_provider_managed_block_tests .................   Passed    0.01 sec
+        Start  53: session_ready_retry_tests
+        Start 257: pam_mfa_coordinator_tests
+227/257 Test   #1: fic_xfconf_inspect_self_test .....................   Passed    0.01 sec
+228/257 Test  #41: gsettings_value_parser_tests .....................   Passed    0.01 sec
+229/257 Test  #53: session_ready_retry_tests ........................   Passed    0.00 sec
+        Start  64: session_identity_resolver_tests
+        Start 103: daemon_readiness_tests
+        Start   3: pam_native_consumer_conversation_tests
+230/257 Test #257: pam_mfa_coordinator_tests ........................   Passed    0.01 sec
+231/257 Test  #64: session_identity_resolver_tests ..................   Passed    0.01 sec
+232/257 Test #103: daemon_readiness_tests ...........................   Passed    0.00 sec
+        Start 205: package_trust_selection_tests
+        Start  72: static_proof_watch_tests
+        Start  65: session_selection_tests
+233/257 Test   #3: pam_native_consumer_conversation_tests ...........   Passed    0.01 sec
+234/257 Test #205: package_trust_selection_tests ....................   Passed    0.01 sec
+235/257 Test  #72: static_proof_watch_tests .........................   Passed    0.00 sec
+        Start 156: pam_password_topology_planner_tests
+        Start 166: pam_unlock_session_binding_tests
+        Start 256: d13_unlock_totp_module_tests
+236/257 Test  #65: session_selection_tests ..........................   Passed    0.01 sec
+237/257 Test #156: pam_password_topology_planner_tests ..............   Passed    0.01 sec
+238/257 Test #166: pam_unlock_session_binding_tests .................   Passed    0.00 sec
+        Start 155: pam_password_topology_model_tests
+        Start 169: pam_unlock_grace_decision_tests
+        Start 165: unlock_bridge_tests
+239/257 Test #256: d13_unlock_totp_module_tests .....................   Passed    0.01 sec
+240/257 Test #155: pam_password_topology_model_tests ................   Passed    0.01 sec
+241/257 Test #169: pam_unlock_grace_decision_tests ..................   Passed    0.00 sec
+        Start 185: command_hash_batch_tests
+        Start 207: display_manager_transaction_tests
+        Start 215: verified_config_service_native_tests
+242/257 Test #185: command_hash_batch_tests .........................***Skipped   0.01 sec
+        Start 218: daemon_instance_lock_tests
+243/257 Test #207: display_manager_transaction_tests ................***Failed    0.01 sec
+DM filesystem tests require disposable root container
+
+        Start 220: daemon_singleton_startup_native
+244/257 Test #215: verified_config_service_native_tests .............***Skipped   0.01 sec
+245/257 Test #218: daemon_instance_lock_tests .......................***Skipped   0.00 sec
+        Start 221: maintenance_preflight_native
+        Start 224: package_writer_processes_tests
+246/257 Test #224: package_writer_processes_tests ...................***Skipped   0.00 sec
+        Start 225: package_pam_hooks_tests
+247/257 Test #165: unlock_bridge_tests ..............................   Passed    0.02 sec
+        Start 226: package_pam_hooks_native
+248/257 Test #225: package_pam_hooks_tests ..........................***Skipped   0.00 sec
+        Start 229: uninstall_lifecycle_tests
+249/257 Test #229: uninstall_lifecycle_tests ........................***Skipped   0.00 sec
+        Start 230: uninstall_override_tests
+250/257 Test #230: uninstall_override_tests .........................***Skipped   0.00 sec
+        Start 233: package_state_store_tests
+251/257 Test #233: package_state_store_tests ........................***Skipped   0.00 sec
+        Start 234: sssd_uninstall_inspection_tests
+252/257 Test #234: sssd_uninstall_inspection_tests ..................***Skipped   0.00 sec
+        Start 243: sssd_proven_removal_tests
+253/257 Test #243: sssd_proven_removal_tests ........................***Skipped   0.00 sec
+        Start 251: device_startup_readiness_tests
+254/257 Test #251: device_startup_readiness_tests ...................***Skipped   0.00 sec
+255/257 Test #221: maintenance_preflight_native .....................***Skipped   0.04 sec
+256/257 Test #220: daemon_singleton_startup_native ..................***Skipped   0.04 sec
+257/257 Test #226: package_pam_hooks_native .........................***Skipped   0.04 sec
+
+99% tests passed, 1 tests failed out of 257
+
+Label Time Summary:
+historical-evidence    =   0.13 sec*proc (1 test)
+integration            =  10.19 sec*proc (19 tests)
+native                 =   0.05 sec*proc (2 tests)
+packaging              =   0.14 sec*proc (1 test)
+root                   =   0.06 sec*proc (5 tests)
+static                 =   4.57 sec*proc (18 tests)
+unit                   =  25.19 sec*proc (110 tests)
+
+Total Test time (real) =  14.94 sec
+
+The following tests did not run:
+	185 - command_hash_batch_tests (Skipped)
+	215 - verified_config_service_native_tests (Skipped)
+	218 - daemon_instance_lock_tests (Skipped)
+	220 - daemon_singleton_startup_native (Skipped)
+	221 - maintenance_preflight_native (Skipped)
+	224 - package_writer_processes_tests (Skipped)
+	225 - package_pam_hooks_tests (Skipped)
+	226 - package_pam_hooks_native (Skipped)
+	229 - uninstall_lifecycle_tests (Skipped)
+	230 - uninstall_override_tests (Skipped)
+	233 - package_state_store_tests (Skipped)
+	234 - sssd_uninstall_inspection_tests (Skipped)
+	243 - sssd_proven_removal_tests (Skipped)
+	251 - device_startup_readiness_tests (Skipped)
+
+The following tests FAILED:
+	207 - display_manager_transaction_tests (Failed)        root unit
+Errors while running CTest
