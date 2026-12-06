@@ -1,0 +1,14 @@
+{
+  "context": "forced DM/scope termination, no PAM callback observed",
+  "record": {
+    "schema": "1",
+    "boot": "d22170e2-27b6-4085-ac93-84a64d0e1d78",
+    "uid": "1002",
+    "sid": "88",
+    "incarnation": "14505982092",
+    "generation": "12784442904824",
+    "full": "14505936221393"
+  },
+  "session_lookup": "Call failed: No session '88' known",
+  "normal_cleanup_acceptance": false
+}

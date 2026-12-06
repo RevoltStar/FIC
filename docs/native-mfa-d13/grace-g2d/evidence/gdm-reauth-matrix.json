@@ -1,0 +1,424 @@
+{
+  "initial": {
+    "status": "PASS",
+    "record": {
+      "schema": "1",
+      "boot": "d22170e2-27b6-4085-ac93-84a64d0e1d78",
+      "uid": "1002",
+      "sid": "133",
+      "incarnation": "17656743362",
+      "generation": "17143684911649",
+      "full": "17656726041729"
+    },
+    "worker_events": [
+      {
+        "MESSAGE": "pam_fic_mfa_session(gdm-password:auth): root-dm begin uid=1002 attempt=1 operation=0 mode=1",
+        "_PID": "56855",
+        "_UID": "0",
+        "_GID": "0",
+        "_EXE": "/usr/libexec/gdm-session-worker",
+        "__MONOTONIC_TIMESTAMP": "17644203281"
+      },
+      {
+        "MESSAGE": "pam_fic_mfa_session(gdm-password:auth): root-dm auth-tail attempt=1 receipt=1 stamp=17656726041729 accepted=1",
+        "_PID": "56855",
+        "_UID": "0",
+        "_GID": "0",
+        "_EXE": "/usr/libexec/gdm-session-worker",
+        "__MONOTONIC_TIMESTAMP": "17656726100"
+      },
+      {
+        "MESSAGE": "pam_fic_mfa_session(gdm-password:setcred): root-dm setcred attempt=1 step=0 action=1",
+        "_PID": "56855",
+        "_UID": "0",
+        "_GID": "1002",
+        "_EXE": "/usr/libexec/gdm-session-worker",
+        "__MONOTONIC_TIMESTAMP": "17656729000"
+      },
+      {
+        "MESSAGE": "pam_fic_mfa_session(gdm-password:session): root-dm trust uid=1002 sid=133 result=0 detail=",
+        "_PID": "56855",
+        "_UID": "0",
+        "_GID": "1002",
+        "_EXE": "/usr/libexec/gdm-session-worker",
+        "__MONOTONIC_TIMESTAMP": "17656930006"
+      }
+    ]
+  },
+  "wrong-password": {
+    "status": "PASS",
+    "before": {
+      "1002-133": "schema=1\nboot=d22170e2-27b6-4085-ac93-84a64d0e1d78\nuid=1002\nsid=133\nincarnation=17656743362\ngeneration=17143684911649\nfull=17656726041729\n"
+    },
+    "after": {
+      "1002-133": "schema=1\nboot=d22170e2-27b6-4085-ac93-84a64d0e1d78\nuid=1002\nsid=133\nincarnation=17656743362\ngeneration=17143684911649\nfull=17656726041729\n"
+    },
+    "worker_events": [
+      {
+        "MESSAGE": "pam_fic_mfa_session(gdm-password:auth): root-dm begin uid=1002 attempt=1 operation=1 mode=0",
+        "_PID": "57533",
+        "_UID": "0",
+        "_GID": "1002",
+        "_EXE": "/usr/libexec/gdm-session-worker",
+        "__MONOTONIC_TIMESTAMP": "17664375489"
+      }
+    ]
+  },
+  "password-retry-no-extension": {
+    "status": "PASS",
+    "before": {
+      "1002-133": "schema=1\nboot=d22170e2-27b6-4085-ac93-84a64d0e1d78\nuid=1002\nsid=133\nincarnation=17656743362\ngeneration=17143684911649\nfull=17656726041729\n"
+    },
+    "after": {
+      "1002-133": "schema=1\nboot=d22170e2-27b6-4085-ac93-84a64d0e1d78\nuid=1002\nsid=133\nincarnation=17656743362\ngeneration=17143684911649\nfull=17656726041729\n"
+    },
+    "worker_events": [
+      {
+        "MESSAGE": "pam_fic_mfa_session(gdm-password:auth): root-dm begin uid=1002 attempt=1 operation=1 mode=0",
+        "_PID": "57779",
+        "_UID": "0",
+        "_GID": "1002",
+        "_EXE": "/usr/libexec/gdm-session-worker",
+        "__MONOTONIC_TIMESTAMP": "17682199278"
+      }
+    ]
+  },
+  "wrong-otp": {
+    "status": "PASS",
+    "before": {
+      "1002-133": "schema=1\nboot=d22170e2-27b6-4085-ac93-84a64d0e1d78\nuid=1002\nsid=133\nincarnation=17656743362\ngeneration=17143684911649\nfull=17656726041729\n"
+    },
+    "after": {
+      "1002-133": "schema=1\nboot=d22170e2-27b6-4085-ac93-84a64d0e1d78\nuid=1002\nsid=133\nincarnation=17656743362\ngeneration=17143684911649\nfull=17656726041729\n"
+    },
+    "worker_events": [
+      {
+        "MESSAGE": "pam_fic_mfa_session(gdm-password:auth): root-dm begin uid=1002 attempt=1 operation=1 mode=1",
+        "_PID": "57904",
+        "_UID": "0",
+        "_GID": "1002",
+        "_EXE": "/usr/libexec/gdm-session-worker",
+        "__MONOTONIC_TIMESTAMP": "17700883821"
+      }
+    ]
+  },
+  "cancel-reauth-otp": {
+    "status": "PASS",
+    "before": {
+      "1002-133": "schema=1\nboot=d22170e2-27b6-4085-ac93-84a64d0e1d78\nuid=1002\nsid=133\nincarnation=17656743362\ngeneration=17143684911649\nfull=17656726041729\n"
+    },
+    "after": {
+      "1002-133": "schema=1\nboot=d22170e2-27b6-4085-ac93-84a64d0e1d78\nuid=1002\nsid=133\nincarnation=17656743362\ngeneration=17143684911649\nfull=17656726041729\n"
+    },
+    "worker_events": [
+      {
+        "MESSAGE": "pam_fic_mfa_session(gdm-password:auth): root-dm begin uid=1002 attempt=1 operation=1 mode=1",
+        "_PID": "58169",
+        "_UID": "0",
+        "_GID": "1002",
+        "_EXE": "/usr/libexec/gdm-session-worker",
+        "__MONOTONIC_TIMESTAMP": "17725038937"
+      }
+    ]
+  },
+  "full-recovery-refresh": {
+    "status": "PASS",
+    "before": {
+      "1002-133": "schema=1\nboot=d22170e2-27b6-4085-ac93-84a64d0e1d78\nuid=1002\nsid=133\nincarnation=17656743362\ngeneration=17143684911649\nfull=17656726041729\n"
+    },
+    "after": {
+      "1002-133": "schema=1\nboot=d22170e2-27b6-4085-ac93-84a64d0e1d78\nuid=1002\nsid=133\nincarnation=17656743362\ngeneration=17143684911649\nfull=17769508816093\n"
+    },
+    "worker_events": [
+      {
+        "MESSAGE": "pam_fic_mfa_session(gdm-password:auth): root-dm begin uid=1002 attempt=1 operation=1 mode=1",
+        "_PID": "58433",
+        "_UID": "0",
+        "_GID": "1002",
+        "_EXE": "/usr/libexec/gdm-session-worker",
+        "__MONOTONIC_TIMESTAMP": "17751729500"
+      },
+      {
+        "MESSAGE": "pam_fic_mfa_session(gdm-password:auth): root-dm auth-tail attempt=1 receipt=1 stamp=17769508816093 accepted=1",
+        "_PID": "58433",
+        "_UID": "0",
+        "_GID": "1002",
+        "_EXE": "/usr/libexec/gdm-session-worker",
+        "__MONOTONIC_TIMESTAMP": "17769508862"
+      },
+      {
+        "MESSAGE": "pam_fic_mfa_session(gdm-password:setcred): root-dm setcred attempt=1 step=1 action=2",
+        "_PID": "58433",
+        "_UID": "0",
+        "_GID": "1002",
+        "_EXE": "/usr/libexec/gdm-session-worker",
+        "__MONOTONIC_TIMESTAMP": "17769514805"
+      },
+      {
+        "MESSAGE": "pam_fic_mfa_session(gdm-password:setcred): root-dm trust uid=1002 sid=133 result=0 detail=",
+        "_PID": "58433",
+        "_UID": "0",
+        "_GID": "1002",
+        "_EXE": "/usr/libexec/gdm-session-worker",
+        "__MONOTONIC_TIMESTAMP": "17769519984"
+      }
+    ]
+  },
+  "minus-one-no-cache-no-write": {
+    "status": "PASS",
+    "before": {},
+    "after": {},
+    "worker_events": [
+      {
+        "MESSAGE": "pam_fic_mfa_session(gdm-password:auth): root-dm begin uid=1002 attempt=1 operation=1 mode=0",
+        "_PID": "58564",
+        "_UID": "0",
+        "_GID": "1002",
+        "_EXE": "/usr/libexec/gdm-session-worker",
+        "__MONOTONIC_TIMESTAMP": "17777785292"
+      },
+      {
+        "MESSAGE": "pam_fic_mfa_session(gdm-password:auth): root-dm auth-tail attempt=1 receipt=0 stamp=0 accepted=1",
+        "_PID": "58564",
+        "_UID": "0",
+        "_GID": "1002",
+        "_EXE": "/usr/libexec/gdm-session-worker",
+        "__MONOTONIC_TIMESTAMP": "17783985203"
+      },
+      {
+        "MESSAGE": "pam_fic_mfa_session(gdm-password:setcred): root-dm setcred attempt=1 step=1 action=0",
+        "_PID": "58564",
+        "_UID": "0",
+        "_GID": "1002",
+        "_EXE": "/usr/libexec/gdm-session-worker",
+        "__MONOTONIC_TIMESTAMP": "17783988321"
+      }
+    ]
+  },
+  "restore-full-trust": {
+    "status": "PASS",
+    "before": {},
+    "after": {
+      "1002-133": "schema=1\nboot=d22170e2-27b6-4085-ac93-84a64d0e1d78\nuid=1002\nsid=133\nincarnation=17656743362\ngeneration=17143684911649\nfull=17806154915245\n"
+    },
+    "worker_events": [
+      {
+        "MESSAGE": "pam_fic_mfa_session(gdm-password:auth): root-dm begin uid=1002 attempt=1 operation=1 mode=1",
+        "_PID": "58652",
+        "_UID": "0",
+        "_GID": "1002",
+        "_EXE": "/usr/libexec/gdm-session-worker",
+        "__MONOTONIC_TIMESTAMP": "17794235109"
+      },
+      {
+        "MESSAGE": "pam_fic_mfa_session(gdm-password:auth): root-dm auth-tail attempt=1 receipt=1 stamp=17806154915245 accepted=1",
+        "_PID": "58652",
+        "_UID": "0",
+        "_GID": "1002",
+        "_EXE": "/usr/libexec/gdm-session-worker",
+        "__MONOTONIC_TIMESTAMP": "17806155037"
+      },
+      {
+        "MESSAGE": "pam_fic_mfa_session(gdm-password:setcred): root-dm setcred attempt=1 step=1 action=2",
+        "_PID": "58652",
+        "_UID": "0",
+        "_GID": "1002",
+        "_EXE": "/usr/libexec/gdm-session-worker",
+        "__MONOTONIC_TIMESTAMP": "17806158712"
+      },
+      {
+        "MESSAGE": "pam_fic_mfa_session(gdm-password:setcred): root-dm trust uid=1002 sid=133 result=0 detail=",
+        "_PID": "58652",
+        "_UID": "0",
+        "_GID": "1002",
+        "_EXE": "/usr/libexec/gdm-session-worker",
+        "__MONOTONIC_TIMESTAMP": "17806162718"
+      }
+    ]
+  },
+  "positive-window-expired-in-flight": {
+    "status": "PASS",
+    "before": {
+      "1002-133": "schema=1\nboot=d22170e2-27b6-4085-ac93-84a64d0e1d78\nuid=1002\nsid=133\nincarnation=17656743362\ngeneration=17143684911649\nfull=17806154915245\n"
+    },
+    "after": {
+      "1002-133": "schema=1\nboot=d22170e2-27b6-4085-ac93-84a64d0e1d78\nuid=1002\nsid=133\nincarnation=17656743362\ngeneration=17143684911649\nfull=17806154915245\n"
+    },
+    "worker_events": [
+      {
+        "MESSAGE": "pam_fic_mfa_session(gdm-password:auth): root-dm begin uid=1002 attempt=1 operation=1 mode=0",
+        "_PID": "58774",
+        "_UID": "0",
+        "_GID": "1002",
+        "_EXE": "/usr/libexec/gdm-session-worker",
+        "__MONOTONIC_TIMESTAMP": "17814399292"
+      },
+      {
+        "MESSAGE": "pam_fic_mfa_session(gdm-password:auth): root-dm completion refused: grace is no longer applicable: full MFA is required",
+        "_PID": "58774",
+        "_UID": "0",
+        "_GID": "1002",
+        "_EXE": "/usr/libexec/gdm-session-worker",
+        "__MONOTONIC_TIMESTAMP": "17874166306"
+      }
+    ]
+  },
+  "expired-next-full-refresh": {
+    "status": "PASS",
+    "before": {
+      "1002-133": "schema=1\nboot=d22170e2-27b6-4085-ac93-84a64d0e1d78\nuid=1002\nsid=133\nincarnation=17656743362\ngeneration=17143684911649\nfull=17806154915245\n"
+    },
+    "after": {
+      "1002-133": "schema=1\nboot=d22170e2-27b6-4085-ac93-84a64d0e1d78\nuid=1002\nsid=133\nincarnation=17656743362\ngeneration=17143684911649\nfull=17902970668322\n"
+    },
+    "worker_events": [
+      {
+        "MESSAGE": "pam_fic_mfa_session(gdm-password:auth): root-dm begin uid=1002 attempt=1 operation=1 mode=1",
+        "_PID": "59091",
+        "_UID": "0",
+        "_GID": "1002",
+        "_EXE": "/usr/libexec/gdm-session-worker",
+        "__MONOTONIC_TIMESTAMP": "17888468989"
+      }
+    ]
+  },
+  "revision-changed-in-flight": {
+    "status": "PASS",
+    "before": {
+      "1002-133": "schema=1\nboot=d22170e2-27b6-4085-ac93-84a64d0e1d78\nuid=1002\nsid=133\nincarnation=17656743362\ngeneration=17143684911649\nfull=17902970668322\n"
+    },
+    "after": {
+      "1002-133": "schema=1\nboot=d22170e2-27b6-4085-ac93-84a64d0e1d78\nuid=1002\nsid=133\nincarnation=17656743362\ngeneration=17143684911649\nfull=17902970668322\n"
+    },
+    "worker_events": [
+      {
+        "MESSAGE": "pam_fic_mfa_session(gdm-password:auth): root-dm begin uid=1002 attempt=1 operation=1 mode=0",
+        "_PID": "59227",
+        "_UID": "0",
+        "_GID": "1002",
+        "_EXE": "/usr/libexec/gdm-session-worker",
+        "__MONOTONIC_TIMESTAMP": "17911223855"
+      },
+      {
+        "MESSAGE": "pam_fic_mfa_session(gdm-password:auth): root-dm completion refused: the applied configuration revision changed during the attempt",
+        "_PID": "59227",
+        "_UID": "0",
+        "_GID": "1002",
+        "_EXE": "/usr/libexec/gdm-session-worker",
+        "__MONOTONIC_TIMESTAMP": "17917458921"
+      }
+    ]
+  },
+  "revision-next-password-no-extension": {
+    "status": "PASS",
+    "before": {
+      "1002-133": "schema=1\nboot=d22170e2-27b6-4085-ac93-84a64d0e1d78\nuid=1002\nsid=133\nincarnation=17656743362\ngeneration=17143684911649\nfull=17902970668322\n"
+    },
+    "after": {
+      "1002-133": "schema=1\nboot=d22170e2-27b6-4085-ac93-84a64d0e1d78\nuid=1002\nsid=133\nincarnation=17656743362\ngeneration=17143684911649\nfull=17902970668322\n"
+    },
+    "worker_events": [
+      {
+        "MESSAGE": "pam_fic_mfa_session(gdm-password:auth): root-dm begin uid=1002 attempt=1 operation=1 mode=0",
+        "_PID": "59456",
+        "_UID": "0",
+        "_GID": "1002",
+        "_EXE": "/usr/libexec/gdm-session-worker",
+        "__MONOTONIC_TIMESTAMP": "17931796129"
+      }
+    ]
+  },
+  "generation-changed-in-flight": {
+    "status": "PASS",
+    "before": {
+      "1002-133": "schema=1\nboot=d22170e2-27b6-4085-ac93-84a64d0e1d78\nuid=1002\nsid=133\nincarnation=17656743362\ngeneration=17143684911649\nfull=17902970668322\n"
+    },
+    "after": {
+      "1002-133": "schema=1\nboot=d22170e2-27b6-4085-ac93-84a64d0e1d78\nuid=1002\nsid=133\nincarnation=17656743362\ngeneration=17143684911649\nfull=17902970668322\n"
+    },
+    "worker_events": [
+      {
+        "MESSAGE": "pam_fic_mfa_session(gdm-password:auth): root-dm begin uid=1002 attempt=1 operation=1 mode=1",
+        "_PID": "59558",
+        "_UID": "0",
+        "_GID": "1002",
+        "_EXE": "/usr/libexec/gdm-session-worker",
+        "__MONOTONIC_TIMESTAMP": "17950207539"
+      },
+      {
+        "MESSAGE": "pam_fic_mfa_session(gdm-password:auth): root-dm completion refused: the MFA activation generation changed during the attempt",
+        "_PID": "59558",
+        "_UID": "0",
+        "_GID": "1002",
+        "_EXE": "/usr/libexec/gdm-session-worker",
+        "__MONOTONIC_TIMESTAMP": "17962626272"
+      }
+    ]
+  },
+  "new-generation-full-recovery": {
+    "status": "PASS",
+    "before": {
+      "1002-133": "schema=1\nboot=d22170e2-27b6-4085-ac93-84a64d0e1d78\nuid=1002\nsid=133\nincarnation=17656743362\ngeneration=17143684911649\nfull=17902970668322\n"
+    },
+    "after": {
+      "1002-133": "schema=1\nboot=d22170e2-27b6-4085-ac93-84a64d0e1d78\nuid=1002\nsid=133\nincarnation=17656743362\ngeneration=17959181983459\nfull=17989578191462\n"
+    },
+    "worker_events": [
+      {
+        "MESSAGE": "pam_fic_mfa_session(gdm-password:auth): root-dm begin uid=1002 attempt=1 operation=1 mode=1",
+        "_PID": "59839",
+        "_UID": "0",
+        "_GID": "1002",
+        "_EXE": "/usr/libexec/gdm-session-worker",
+        "__MONOTONIC_TIMESTAMP": "17975123814"
+      }
+    ]
+  },
+  "full-optional-storage-failure": {
+    "status": "PASS",
+    "before": {
+      "1002-133": "schema=1\nboot=d22170e2-27b6-4085-ac93-84a64d0e1d78\nuid=1002\nsid=133\nincarnation=17656743362\ngeneration=17959181983459\nfull=17989578191462\n"
+    },
+    "after": {
+      "1002-133": "schema=1\nboot=d22170e2-27b6-4085-ac93-84a64d0e1d78\nuid=1002\nsid=133\nincarnation=17656743362\ngeneration=17959181983459\nfull=17989578191462\n"
+    },
+    "worker_events": [
+      {
+        "MESSAGE": "pam_fic_mfa_session(gdm-password:auth): root-dm begin uid=1002 attempt=1 operation=1 mode=1",
+        "_PID": "59977",
+        "_UID": "0",
+        "_GID": "1002",
+        "_EXE": "/usr/libexec/gdm-session-worker",
+        "__MONOTONIC_TIMESTAMP": "17997838589"
+      },
+      {
+        "MESSAGE": "pam_fic_mfa_session(gdm-password:auth): root-dm auth-tail attempt=1 receipt=1 stamp=18009697768977 accepted=1",
+        "_PID": "59977",
+        "_UID": "0",
+        "_GID": "1002",
+        "_EXE": "/usr/libexec/gdm-session-worker",
+        "__MONOTONIC_TIMESTAMP": "18009697810"
+      },
+      {
+        "MESSAGE": "pam_fic_mfa_session(gdm-password:setcred): root-dm setcred attempt=1 step=1 action=2",
+        "_PID": "59977",
+        "_UID": "0",
+        "_GID": "1002",
+        "_EXE": "/usr/libexec/gdm-session-worker",
+        "__MONOTONIC_TIMESTAMP": "18009700787"
+      },
+      {
+        "MESSAGE": "pam_fic_mfa_session(gdm-password:setcred): root-dm trust uid=1002 sid=133 result=3 detail=parent directory has unsafe mode: /run/fic-mfa-grace",
+        "_PID": "59977",
+        "_UID": "0",
+        "_GID": "1002",
+        "_EXE": "/usr/libexec/gdm-session-worker",
+        "__MONOTONIC_TIMESTAMP": "18009705244"
+      }
+    ]
+  },
+  "initial-owner-cleanup-after-reauth": {
+    "status": "PASS",
+    "state": {}
+  }
+}

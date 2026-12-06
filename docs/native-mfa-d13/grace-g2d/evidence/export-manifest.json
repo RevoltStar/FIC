@@ -1,0 +1,67 @@
+{
+  "files": [
+    {
+      "file": "sddm-g2d-initial.json",
+      "bytes": 8093,
+      "sha256": "429ee00708272883d132ad1c34f78f89659e69fbe553af8dc26b7573d08f1ad1"
+    },
+    {
+      "file": "lightdm-g2d-initial.json",
+      "bytes": 7716,
+      "sha256": "04f284566c49333a8f092b157d9ed9ca70d38d07547e918b074bb69645f6e1a2"
+    },
+    {
+      "file": "gdm-g2d-initial.json",
+      "bytes": 10619,
+      "sha256": "e0a34c12f1f7c204a7ed36e04a577354e1e851b1cc098ecc277c8c418dc0dcf4"
+    },
+    {
+      "file": "gdm-reauth-matrix.json",
+      "bytes": 16137,
+      "sha256": "543a0eb184f177668a455d610a6a89d37b3f3d0110ed189ad758ad04f3c18c91"
+    },
+    {
+      "file": "gdm-authority-matrix.json",
+      "bytes": 3050,
+      "sha256": "230b5a3e3236260976dc016a9c6d7d6d0faa8b323a4cd7728661024fc9eb12a3"
+    },
+    {
+      "file": "gdm-first-full-reauth.json",
+      "bytes": 403,
+      "sha256": "6bf98ea47315fc090931dcedebafa3671d1434727f5afa167d021395a4be19e4"
+    },
+    {
+      "file": "forced-stop-orphan.json",
+      "bytes": 394,
+      "sha256": "06f98cb99325bc70dfb0c9d037469966eacf0f568f4f06adb37d488ed25b7075"
+    },
+    {
+      "file": "plasmax11-final-results.json",
+      "bytes": 1695,
+      "sha256": "ea3414e7d867989770fa7f1fe30250819d6e26bfd2374c15ae0e0ba192ed63c4"
+    },
+    {
+      "file": "xfce-final-results.json",
+      "bytes": 1695,
+      "sha256": "544b0c2e9a1a05bcb2c9a82f7065d2022ca40b40c0aed90058b7b5878eee37ef"
+    },
+    {
+      "file": "rc2-final-initial-smoke.json",
+      "bytes": 3804,
+      "sha256": "7119f041957612575f45469bb7b133c23b3908f9625d12f70f7865ef20c9c4ef"
+    },
+    {
+      "file": "root-worker-traces.json",
+      "bytes": 82077,
+      "sha256": "a57efc050c3e7e6fad96098cb55701c938de3298868f8b8900e0c2a566fdd311"
+    },
+    {
+      "file": "native-packages.json",
+      "bytes": 859,
+      "sha256": "6eb993a38912e278ab2f952e867f137756bda1596703c750306c1557de2a9967"
+    }
+  ],
+  "private_credentials_scanned": true,
+  "screenshots_exported": false,
+  "baseline_exported": false
+}

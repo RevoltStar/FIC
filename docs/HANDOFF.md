@@ -2,68 +2,81 @@
 
 ## Current base / task
 
-* main. Implementation commits `2d86d82af39cc320fe2b661e170e6de8f2d59f59`
-  and `da3369de2095648833095301bd0688691d98b1d7`; validation/docs follow locally.
-  No push. Starting base was clean `4e8d77415603cf31e87f543989eac60b6c1d45e1`.
-* G2-B/G2-C stabilization completed, including user-approved policy-owned KDE override.
-  Public MFA/Grace registration stays hidden; G2-D excluded.
+* Branch main; implementation commit `808d9fd9` (base `2d3703ab8129d5f3bb32ae47de255e5f3dfcf318`).
+  G2-D implementation/native acceptance completed within documented scope.
+  Evidence/HANDOFF follow in a separate local commit. No push.
+* Authoritative result: `docs/native-mfa-d13/grace-g2d/audit.md`, exact code inputs
+  `source-final.json`, seven final production DEBs `rc2-packages.json`.
 
 ## Accepted architecture / invariants
 
-* One privileged full PAM transaction, live common-auth, G1 predicates/store,
-  activation identity/generation/revision/CAS, existing System/SSH owners and tmpfiles.
-* Existing common-auth gate stays OTP-only; new outer uses explicit transaction role.
-* Helper owns receipt/context through same-process PAM_CONV; Linux-PAM forbids
-  application pam_get_data. Root modules prove installed SUID inode/credentials.
-* Bounded KDE/XFCE service gates inside private graphs; symbolic FULL/PASSWORD proof.
-  Existing System owner publishes/restores projections through CAS. Stock vendor KDE
-  remains untouched; exclusive /etc override has provenance and conditional unlink.
-* Unknown closure denies transaction. Mandatory completion precedes result; optional
-  cache failure does not invalidate correct full authentication. OTP lane after input.
-* Durable invalidation before NEW activation/release. Missing/unmanaged outer requires
-  pristine private proof; private durability barrier precedes witness removal.
+* Existing G1/context/System+SSH owners and live common-auth; root DM same-handle
+  PAM data, no new daemon/helper/owner/DB. Public MFA/Grace policies remain hidden.
+* Initial FULL → actual OTP receipt/auth-tail BOOTTIME candidate → known DM
+  ESTABLISH after aggregate success → one-shot post-pam_systemd DirectOnly seed.
+  Candidate/receipt alone are not aggregate success. No UID fallback.
+* Initial handle owns exact boot/UID/SID/incarnation, removes on close/end even
+  LightDM pam_end status0. Reauth handle never owns/deletes initial trust.
+* GDM ignores reauth account/setcred failures: mandatory PW completion in auth-tail
+  before pam_authenticate returns. FULL REINITIALIZE optional refresh proves
+  aggregate authentication; no new account authorization semantics.
+* Short context SH completion/write lease, EX activation publication/invalidation.
+  Optional IO/clock/lease failure → FULL succeeds without trust; stamp0 preserves
+  initial lifecycle ownership but forbids write. Never hold lease during input.
+* Bounded existing service projections, original gates, symbolic FULL/GDM PASSWORD,
+  session closure proof, existing provenance/CAS/witness/compensation/release.
 
 ## Completed / changed areas
 
-* Adapter/helper/shared transport, receipt/completion/session provenance, bounded
-  renderer/publication, System semantic/lockout verifier and production coordinator.
-* Process/contract/native PAM tests; source manifests, DEB inspections, native GUI
-  results and audit: `docs/native-mfa-d13/grace-stabilization/audit.md`.
-* Updated `docs/mfa-unlock-grace.md` and `docs/system-mfa-d13.md`.
+* Root PAM module/lifecycle/catalog and existing common-auth adapter; DirectOnly
+  retained through bridge rechecks; G1 lock metadata set only on new owned inode.
+* System renderer/verifier/publication/auth graph for sddm/lightdm/gdm-password;
+  root worker/module and session closure checks, known-worker graph drift denial.
+* D13-only module build/install; actual DEB staging; module installed hash verified.
+  Source/contracts/tests in fic, tests, docs/mfa-unlock-grace.md, system-mfa-d13.md.
+* Native scripts/results/raw compressed logs/source/package manifests in grace-g2d.
 
 ## Validation
 
-* Full Debian13 configure/build PASS; full CTest258: 253 root PASS, 4 systemd native
-  SKIP, one DAC-dependent Journal fixture fails as root and PASS as nobody.
-  Combined 254 PASS / 4 SKIP; logs rc3-validation. No unresolved production test failure.
-* 32 production client/server process exchanges + framing, 4 completion compositions PASS.
-* Final actual PAM: 59/59 observations PASS, 48 real auth verdicts, old/new topology,
-  disabled/preauth_required/preauth_requisite, retry after failure without external
-  reset, admission/registration/release/account-scope refusal. No invented XFCE account.
-* Native KDE X11/XFCE X11: rc1 full matrix17 each PASS; final .3 DEB smoke6 each PASS.
-  Native real-EACCES invalidation fence PASS, no PAM effects; .2→.3 package upgrade PASS.
-* Seven production .3 DEBs in ignored `dist/grace-stabilization-rc3`; metadata/hashes
-  rc3-packages. Exact code source manifest source-rc3.json. No credentials exported.
-* Debian12/libsystemd252 actual common/G1 build +7/7 PASS including private D-Bus.
-  Ubuntu26.04 actual common build +6 PASS, incarnation SKIP (no dbus-daemon).
-  These common sources did not change in the final System-release fix.
-* git diff --check PASS; host PAM untouched. Disposable containers/cache removed.
+* Actual Debian13 full configure/build PASS; full CTest260:255 root PASS/4 native
+  SKIP/one DAC-dependent MutationJournal FAIL root, same binary PASS nobody.
+  Combined appropriate contexts256 PASS/4 SKIP. Assertions enabled (-O1, no NDEBUG).
+  Production Release seven rc2 DEBs built separately by standard packaging script.
+* Actual Debian12/libsystemd252 seven common/G1/bridge/root lifecycle tests PASS,
+  including private D-Bus incarnation. Existing real-libpam Level C59/59 PASS.
+* Host full build PASS; nonroot CTest259:244 PASS/14 SKIP/one root-only fixture
+  refuses nonroot (root counterpart passed actual D13). git diff --check PASS.
+* Actual SDDM/KDE, LightDM/XFCE, GDM/GNOME X11: initial -1/0/1 +unlock+cleanup27
+  observations PASS; wrong factors/account/cache/late session failure15 PASS.
+  Cancellation x3 PASS, but SDDM cancellation is pre-submit only.
+* Final rc2 GDM/GNOME16 reauth cases +four authority cases PASS (real workers,
+  factors, direct native session; no fabricated receipt/context). Final rc2 SDDM/
+  LightDM initial seed PASS and six-case KDE/XFCE helper smoke each PASS.
+* Exact final inputs and 14 rc1/rc2 DEB hashes checked; native credential-scanned
+  export hashes verified. Raw compressed logs in evidence; no screenshot export.
 
-## VM / limitations / remaining
+## VM state
 
-* VM192.168.1.195: final purge succeeded after97/97 resource groups released.
-  All77 baseline files match; original manual /opt/fic, /usr/libexec/fic and OLD
-  TOTP data restored. Test packages/user/generated credentials removed, GDM active,
-  original alias restored, recovery disarmed; lifecycle REMOVED intentionally remains.
-  Fresh independent SSH TCP login + sudo PASS. Private baseline never left VM.
-* Existing package inventory limitations, NOT fixed here: stock absolute gdm-smartcard
-  alternatives alias is rejected; pam-auth-update *.pam-old backups retain FIC refs.
-  Cleanup temporarily used same-target relative alias and quarantined only proven
-  unreferenced backups root-privately before ordinary purge, then restored baseline.
-  This is not a claim of unmodified stock-GDM package-remove acceptance.
-* Auto-review rejected recursive GUI evidence transfer. Exact JSON results were
-  schema-checked/scanned against actual private credentials before copying; screenshots
-  stayed on VM. No permission remains pending.
-* No new G2-D initial-login seed/GDM reauthentication, whole G2/G3 readiness, Wayland,
-  suspend/resume or ALT native claim. Remaining G2-E/G3 and public registration are
-  separate tasks. Native source/build artifacts remain in admsys's test directory.
+* Verified VM192.168.1.195/debian13m2 restored. Normal backend release, then real
+  package rollback97/97 groups and normal purge; seven added deps removed.
+* All77 baseline files match bytes/metadata; original GDM/stock alias restored;
+  fixture user/credentials/new root module/PAM refs absent; dpkg audit empty;
+  recovery disarmed, lifecycle REMOVED. Fresh independent TCP SSH and sudo PASS.
+* Original manual FIC payload/OLD TOTP and prior private baseline preserved.
+  Root-private baseline never exported; host PAM/SSH/DE untouched.
+* No manual approval pending. Auto-review rejected screenshot transfer; continued
+  with VM-local OCR +actual worker traces, image not transferred.
+
+## Remaining / known bounds
+
+* G2-E: stock absolute gdm-smartcard alias and unreferenced common-*.pam-old block
+  package inventory. Cleanup used same-target relative alias and private quarantine,
+  then restarted fenced UNINSTALLING daemon for ordinary purge retry. Original
+  alias restored. Automatic uninstall without interventions NOT accepted.
+* Additional G2-E: active rc1→rc2 upgrade overwrites private KDE/XFCE envelopes;
+  reapply correctly fails partial graph, ordinary backend release/reapply recovers.
+  Automatic active-MFA upgrade acceptance NOT passed; no force/adoption added.
+* SIGKILL without PAM callbacks can leave physical orphan (forced fixture SID88);
+  dead session fails G1. Preserved evidence; not normal cleanup acceptance/no GC.
+* No full G2/G3 readiness, public registration, enrollment, Wayland/suspend/ALT
+  native acceptance or alternative-route acceptance. Do not expand completed G2-D.

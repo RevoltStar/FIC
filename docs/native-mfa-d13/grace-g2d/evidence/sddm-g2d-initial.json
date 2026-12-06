@@ -1,0 +1,248 @@
+{
+  "initial-grace--1": {
+    "status": "PASS",
+    "record": {
+      "schema": "1",
+      "boot": "d22170e2-27b6-4085-ac93-84a64d0e1d78",
+      "uid": "1002",
+      "sid": "77",
+      "incarnation": "14393545335",
+      "generation": "12784442904824",
+      "full": "14393531519049"
+    },
+    "worker_events": [
+      {
+        "MESSAGE": "pam_fic_mfa_session(sddm:auth): root-dm begin uid=1002 attempt=1 operation=0 mode=1",
+        "_PID": "38045",
+        "_UID": "0",
+        "_GID": "0",
+        "_EXE": "/usr/lib/x86_64-linux-gnu/sddm/sddm-helper",
+        "__MONOTONIC_TIMESTAMP": "14393439017"
+      },
+      {
+        "MESSAGE": "pam_fic_mfa_session(sddm:auth): root-dm auth-tail attempt=1 receipt=1 stamp=14393531519049 accepted=1",
+        "_PID": "38045",
+        "_UID": "0",
+        "_GID": "0",
+        "_EXE": "/usr/lib/x86_64-linux-gnu/sddm/sddm-helper",
+        "__MONOTONIC_TIMESTAMP": "14393531627"
+      },
+      {
+        "MESSAGE": "pam_fic_mfa_session(sddm:setcred): root-dm setcred attempt=1 step=0 action=1",
+        "_PID": "38045",
+        "_UID": "0",
+        "_GID": "0",
+        "_EXE": "/usr/lib/x86_64-linux-gnu/sddm/sddm-helper",
+        "__MONOTONIC_TIMESTAMP": "14393534787"
+      },
+      {
+        "MESSAGE": "pam_fic_mfa_session(sddm:session): root-dm trust uid=1002 sid=77 result=0 detail=",
+        "_PID": "38045",
+        "_UID": "0",
+        "_GID": "0",
+        "_EXE": "/usr/lib/x86_64-linux-gnu/sddm/sddm-helper",
+        "__MONOTONIC_TIMESTAMP": "14393740294"
+      }
+    ]
+  },
+  "initial-grace--1-unlock": {
+    "status": "PASS",
+    "before": {
+      "1002-77": "schema=1\nboot=d22170e2-27b6-4085-ac93-84a64d0e1d78\nuid=1002\nsid=77\nincarnation=14393545335\ngeneration=12784442904824\nfull=14393531519049\n"
+    },
+    "after": {
+      "1002-77": "schema=1\nboot=d22170e2-27b6-4085-ac93-84a64d0e1d78\nuid=1002\nsid=77\nincarnation=14393545335\ngeneration=12784442904824\nfull=14393531519049\n"
+    }
+  },
+  "initial-grace--1-cleanup": {
+    "status": "PASS",
+    "state": {}
+  },
+  "initial-grace-0": {
+    "status": "PASS",
+    "record": {
+      "schema": "1",
+      "boot": "d22170e2-27b6-4085-ac93-84a64d0e1d78",
+      "uid": "1002",
+      "sid": "81",
+      "incarnation": "14425075815",
+      "generation": "12784442904824",
+      "full": "14425064077182"
+    },
+    "worker_events": [
+      {
+        "MESSAGE": "pam_fic_mfa_session(sddm:auth): root-dm begin uid=1002 attempt=1 operation=0 mode=1",
+        "_PID": "38704",
+        "_UID": "0",
+        "_GID": "0",
+        "_EXE": "/usr/lib/x86_64-linux-gnu/sddm/sddm-helper",
+        "__MONOTONIC_TIMESTAMP": "14424981895"
+      },
+      {
+        "MESSAGE": "pam_fic_mfa_session(sddm:auth): root-dm auth-tail attempt=1 receipt=1 stamp=14425064077182 accepted=1",
+        "_PID": "38704",
+        "_UID": "0",
+        "_GID": "0",
+        "_EXE": "/usr/lib/x86_64-linux-gnu/sddm/sddm-helper",
+        "__MONOTONIC_TIMESTAMP": "14425064158"
+      },
+      {
+        "MESSAGE": "pam_fic_mfa_session(sddm:setcred): root-dm setcred attempt=1 step=0 action=1",
+        "_PID": "38704",
+        "_UID": "0",
+        "_GID": "0",
+        "_EXE": "/usr/lib/x86_64-linux-gnu/sddm/sddm-helper",
+        "__MONOTONIC_TIMESTAMP": "14425066850"
+      },
+      {
+        "MESSAGE": "pam_fic_mfa_session(sddm:session): root-dm trust uid=1002 sid=81 result=0 detail=",
+        "_PID": "38704",
+        "_UID": "0",
+        "_GID": "0",
+        "_EXE": "/usr/lib/x86_64-linux-gnu/sddm/sddm-helper",
+        "__MONOTONIC_TIMESTAMP": "14425266180"
+      }
+    ]
+  },
+  "initial-grace-0-unlock": {
+    "status": "PASS",
+    "before": {
+      "1002-81": "schema=1\nboot=d22170e2-27b6-4085-ac93-84a64d0e1d78\nuid=1002\nsid=81\nincarnation=14425075815\ngeneration=12784442904824\nfull=14425064077182\n"
+    },
+    "after": {
+      "1002-81": "schema=1\nboot=d22170e2-27b6-4085-ac93-84a64d0e1d78\nuid=1002\nsid=81\nincarnation=14425075815\ngeneration=12784442904824\nfull=14440983987598\n"
+    }
+  },
+  "initial-grace-0-cleanup": {
+    "status": "PASS",
+    "state": {}
+  },
+  "initial-grace-1": {
+    "status": "PASS",
+    "record": {
+      "schema": "1",
+      "boot": "d22170e2-27b6-4085-ac93-84a64d0e1d78",
+      "uid": "1002",
+      "sid": "85",
+      "incarnation": "14460890370",
+      "generation": "12784442904824",
+      "full": "14460880066374"
+    },
+    "worker_events": [
+      {
+        "MESSAGE": "pam_fic_mfa_session(sddm:auth): root-dm begin uid=1002 attempt=1 operation=0 mode=1",
+        "_PID": "39373",
+        "_UID": "0",
+        "_GID": "0",
+        "_EXE": "/usr/lib/x86_64-linux-gnu/sddm/sddm-helper",
+        "__MONOTONIC_TIMESTAMP": "14460801423"
+      },
+      {
+        "MESSAGE": "pam_fic_mfa_session(sddm:auth): root-dm auth-tail attempt=1 receipt=1 stamp=14460880066374 accepted=1",
+        "_PID": "39373",
+        "_UID": "0",
+        "_GID": "0",
+        "_EXE": "/usr/lib/x86_64-linux-gnu/sddm/sddm-helper",
+        "__MONOTONIC_TIMESTAMP": "14460880125"
+      },
+      {
+        "MESSAGE": "pam_fic_mfa_session(sddm:setcred): root-dm setcred attempt=1 step=0 action=1",
+        "_PID": "39373",
+        "_UID": "0",
+        "_GID": "0",
+        "_EXE": "/usr/lib/x86_64-linux-gnu/sddm/sddm-helper",
+        "__MONOTONIC_TIMESTAMP": "14460882802"
+      },
+      {
+        "MESSAGE": "pam_fic_mfa_session(sddm:session): root-dm trust uid=1002 sid=85 result=0 detail=",
+        "_PID": "39373",
+        "_UID": "0",
+        "_GID": "0",
+        "_EXE": "/usr/lib/x86_64-linux-gnu/sddm/sddm-helper",
+        "__MONOTONIC_TIMESTAMP": "14461099628"
+      }
+    ]
+  },
+  "initial-grace-1-unlock": {
+    "status": "PASS",
+    "before": {
+      "1002-85": "schema=1\nboot=d22170e2-27b6-4085-ac93-84a64d0e1d78\nuid=1002\nsid=85\nincarnation=14460890370\ngeneration=12784442904824\nfull=14460880066374\n"
+    },
+    "after": {
+      "1002-85": "schema=1\nboot=d22170e2-27b6-4085-ac93-84a64d0e1d78\nuid=1002\nsid=85\nincarnation=14460890370\ngeneration=12784442904824\nfull=14460880066374\n"
+    }
+  },
+  "initial-grace-1-cleanup": {
+    "status": "PASS",
+    "state": {}
+  },
+  "wrong-primary": {
+    "status": "PASS",
+    "state": {}
+  },
+  "wrong-otp": {
+    "status": "PASS",
+    "state": {}
+  },
+  "auth-without-session-expired-account": {
+    "status": "PASS",
+    "state": {}
+  },
+  "optional-cache-failure": {
+    "status": "PASS",
+    "sid": "113",
+    "state": {}
+  },
+  "late-session-failure": {
+    "status": "PASS",
+    "state": {},
+    "worker_events": [
+      {
+        "MESSAGE": "pam_fic_mfa_session(sddm:auth): root-dm begin uid=1002 attempt=1 operation=0 mode=1",
+        "_PID": "49161",
+        "_UID": "0",
+        "_GID": "0",
+        "_EXE": "/usr/lib/x86_64-linux-gnu/sddm/sddm-helper",
+        "__MONOTONIC_TIMESTAMP": "15850954129"
+      },
+      {
+        "MESSAGE": "pam_fic_mfa_session(sddm:auth): root-dm auth-tail attempt=1 receipt=1 stamp=15851033973710 accepted=1",
+        "_PID": "49161",
+        "_UID": "0",
+        "_GID": "0",
+        "_EXE": "/usr/lib/x86_64-linux-gnu/sddm/sddm-helper",
+        "__MONOTONIC_TIMESTAMP": "15851034051"
+      },
+      {
+        "MESSAGE": "pam_fic_mfa_session(sddm:setcred): root-dm setcred attempt=1 step=0 action=1",
+        "_PID": "49161",
+        "_UID": "0",
+        "_GID": "0",
+        "_EXE": "/usr/lib/x86_64-linux-gnu/sddm/sddm-helper",
+        "__MONOTONIC_TIMESTAMP": "15851036742"
+      },
+      {
+        "MESSAGE": "pam_fic_mfa_session(sddm:session): root-dm trust uid=1002 sid=117 result=0 detail=",
+        "_PID": "49161",
+        "_UID": "0",
+        "_GID": "0",
+        "_EXE": "/usr/lib/x86_64-linux-gnu/sddm/sddm-helper",
+        "__MONOTONIC_TIMESTAMP": "15851248614"
+      },
+      {
+        "MESSAGE": "PAM root-dm cleanup uid=1002 sid=117 removed=1",
+        "_PID": "49161",
+        "_UID": "0",
+        "_GID": "0",
+        "_EXE": "/usr/lib/x86_64-linux-gnu/sddm/sddm-helper",
+        "__MONOTONIC_TIMESTAMP": "15851249174"
+      }
+    ]
+  },
+  "cancel-initial": {
+    "status": "PASS",
+    "stage": "single-field-pre-submit",
+    "state": {},
+    "worker_events": []
+  }
+}

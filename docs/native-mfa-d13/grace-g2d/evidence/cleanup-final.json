@@ -1,0 +1,16 @@
+{
+  "baseline_files": 77,
+  "mismatch": [],
+  "recovery_disarmed": true,
+  "emergency": false,
+  "gdm_active": true,
+  "stock_alias_restored": true,
+  "fixture_user_absent": true,
+  "fixture_secrets_absent": true,
+  "root_module_absent": true,
+  "pam_fic_refs": [],
+  "package_check": "",
+  "lifecycle_status": "REMOVED",
+  "test_fic_packages_absent": true,
+  "fresh_independent_ssh_and_sudo": "PASS"
+}

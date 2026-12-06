@@ -1,0 +1,92 @@
+{
+  "initial-full-busy-lease-no-trust": {
+    "status": "PASS",
+    "sid": "136",
+    "state": {},
+    "worker_events": [
+      {
+        "MESSAGE": "pam_fic_mfa_session(gdm-password:auth): root-dm begin uid=1002 attempt=1 operation=0 mode=1",
+        "_PID": "60728",
+        "_UID": "0",
+        "_GID": "0",
+        "_EXE": "/usr/libexec/gdm-session-worker",
+        "__MONOTONIC_TIMESTAMP": "18023843559"
+      },
+      {
+        "MESSAGE": "pam_fic_mfa_session(gdm-password:auth): root-dm auth-tail attempt=1 receipt=1 stamp=0 accepted=1",
+        "_PID": "60728",
+        "_UID": "0",
+        "_GID": "0",
+        "_EXE": "/usr/libexec/gdm-session-worker",
+        "__MONOTONIC_TIMESTAMP": "18036395864"
+      },
+      {
+        "MESSAGE": "pam_fic_mfa_session(gdm-password:setcred): root-dm setcred attempt=1 step=0 action=1",
+        "_PID": "60728",
+        "_UID": "0",
+        "_GID": "1002",
+        "_EXE": "/usr/libexec/gdm-session-worker",
+        "__MONOTONIC_TIMESTAMP": "18036403252"
+      }
+    ]
+  },
+  "later-full-reauth-real-refresh": {
+    "status": "PASS",
+    "before": {},
+    "after": {
+      "1002-136": "schema=1\nboot=d22170e2-27b6-4085-ac93-84a64d0e1d78\nuid=1002\nsid=136\nincarnation=18036418077\ngeneration=17959181983459\nfull=18055694529927\n"
+    },
+    "worker_events": [
+      {
+        "MESSAGE": "pam_fic_mfa_session(gdm-password:auth): root-dm begin uid=1002 attempt=1 operation=1 mode=1",
+        "_PID": "61392",
+        "_UID": "0",
+        "_GID": "1002",
+        "_EXE": "/usr/libexec/gdm-session-worker",
+        "__MONOTONIC_TIMESTAMP": "18043894418"
+      },
+      {
+        "MESSAGE": "pam_fic_mfa_session(gdm-password:auth): root-dm auth-tail attempt=1 receipt=1 stamp=18055694529927 accepted=1",
+        "_PID": "61392",
+        "_UID": "0",
+        "_GID": "1002",
+        "_EXE": "/usr/libexec/gdm-session-worker",
+        "__MONOTONIC_TIMESTAMP": "18055694566"
+      },
+      {
+        "MESSAGE": "pam_fic_mfa_session(gdm-password:setcred): root-dm setcred attempt=1 step=1 action=2",
+        "_PID": "61392",
+        "_UID": "0",
+        "_GID": "1002",
+        "_EXE": "/usr/libexec/gdm-session-worker",
+        "__MONOTONIC_TIMESTAMP": "18055697910"
+      },
+      {
+        "MESSAGE": "pam_fic_mfa_session(gdm-password:setcred): root-dm trust uid=1002 sid=136 result=0 detail=",
+        "_PID": "61392",
+        "_UID": "0",
+        "_GID": "1002",
+        "_EXE": "/usr/libexec/gdm-session-worker",
+        "__MONOTONIC_TIMESTAMP": "18055702023"
+      }
+    ]
+  },
+  "no-cache-initial-owner-cleans-later-refresh": {
+    "status": "PASS",
+    "state": {}
+  },
+  "unapproved-graph-denies-known-worker": {
+    "status": "PASS",
+    "state": {},
+    "worker_events": [
+      {
+        "MESSAGE": "pam_fic_mfa_session(gdm-password:auth): root-dm no applied proof: root DM authentication context is unproven",
+        "_PID": "62228",
+        "_UID": "0",
+        "_GID": "0",
+        "_EXE": "/usr/libexec/gdm-session-worker",
+        "__MONOTONIC_TIMESTAMP": "18087581066"
+      }
+    ]
+  }
+}

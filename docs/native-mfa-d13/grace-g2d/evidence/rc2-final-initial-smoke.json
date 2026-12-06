@@ -1,0 +1,110 @@
+{
+  "sddm": {
+    "status": "PASS",
+    "record": {
+      "schema": "1",
+      "boot": "d22170e2-27b6-4085-ac93-84a64d0e1d78",
+      "uid": "1002",
+      "sid": "142",
+      "incarnation": "18536593512",
+      "generation": "17959181983459",
+      "full": "18536583360165"
+    },
+    "worker_events": [
+      {
+        "MESSAGE": "pam_fic_mfa_session(sddm:auth): root-dm begin uid=1002 attempt=1 operation=0 mode=1",
+        "_PID": "62889",
+        "_UID": "0",
+        "_GID": "0",
+        "_EXE": "/usr/lib/x86_64-linux-gnu/sddm/sddm-helper",
+        "__MONOTONIC_TIMESTAMP": "18536497208"
+      },
+      {
+        "MESSAGE": "pam_fic_mfa_session(sddm:auth): root-dm auth-tail attempt=1 receipt=1 stamp=18536583360165 accepted=1",
+        "_PID": "62889",
+        "_UID": "0",
+        "_GID": "0",
+        "_EXE": "/usr/lib/x86_64-linux-gnu/sddm/sddm-helper",
+        "__MONOTONIC_TIMESTAMP": "18536583430"
+      },
+      {
+        "MESSAGE": "pam_fic_mfa_session(sddm:setcred): root-dm setcred attempt=1 step=0 action=1",
+        "_PID": "62889",
+        "_UID": "0",
+        "_GID": "0",
+        "_EXE": "/usr/lib/x86_64-linux-gnu/sddm/sddm-helper",
+        "__MONOTONIC_TIMESTAMP": "18536585878"
+      },
+      {
+        "MESSAGE": "pam_fic_mfa_session(sddm:session): root-dm trust uid=1002 sid=142 result=0 detail=",
+        "_PID": "62889",
+        "_UID": "0",
+        "_GID": "0",
+        "_EXE": "/usr/lib/x86_64-linux-gnu/sddm/sddm-helper",
+        "__MONOTONIC_TIMESTAMP": "18536780677"
+      }
+    ],
+    "first_password_unlock": {
+      "before": {
+        "1002-142": "schema=1\nboot=d22170e2-27b6-4085-ac93-84a64d0e1d78\nuid=1002\nsid=142\nincarnation=18536593512\ngeneration=17959181983459\nfull=18536583360165\n"
+      },
+      "after": {
+        "1002-142": "schema=1\nboot=d22170e2-27b6-4085-ac93-84a64d0e1d78\nuid=1002\nsid=142\nincarnation=18536593512\ngeneration=17959181983459\nfull=18536583360165\n"
+      }
+    }
+  },
+  "lightdm": {
+    "status": "PASS",
+    "record": {
+      "schema": "1",
+      "boot": "d22170e2-27b6-4085-ac93-84a64d0e1d78",
+      "uid": "1002",
+      "sid": "145",
+      "incarnation": "18659558396",
+      "generation": "18638401578601",
+      "full": "18659513209516"
+    },
+    "worker_events": [
+      {
+        "MESSAGE": "pam_fic_mfa_session(lightdm:auth): root-dm begin uid=1002 attempt=1 operation=0 mode=1",
+        "_PID": "64437",
+        "_UID": "0",
+        "_GID": "0",
+        "_EXE": "/usr/sbin/lightdm",
+        "__MONOTONIC_TIMESTAMP": "18647780724"
+      },
+      {
+        "MESSAGE": "pam_fic_mfa_session(lightdm:auth): root-dm auth-tail attempt=1 receipt=1 stamp=18659513209516 accepted=1",
+        "_PID": "64437",
+        "_UID": "0",
+        "_GID": "0",
+        "_EXE": "/usr/sbin/lightdm",
+        "__MONOTONIC_TIMESTAMP": "18659515221"
+      },
+      {
+        "MESSAGE": "pam_fic_mfa_session(lightdm:setcred): root-dm setcred attempt=1 step=0 action=1",
+        "_PID": "64437",
+        "_UID": "0",
+        "_GID": "0",
+        "_EXE": "/usr/sbin/lightdm",
+        "__MONOTONIC_TIMESTAMP": "18659546903"
+      },
+      {
+        "MESSAGE": "pam_fic_mfa_session(lightdm:session): root-dm trust uid=1002 sid=145 result=0 detail=",
+        "_PID": "64437",
+        "_UID": "0",
+        "_GID": "0",
+        "_EXE": "/usr/sbin/lightdm",
+        "__MONOTONIC_TIMESTAMP": "18659760496"
+      }
+    ],
+    "first_password_unlock": {
+      "before": {
+        "1002-145": "schema=1\nboot=d22170e2-27b6-4085-ac93-84a64d0e1d78\nuid=1002\nsid=145\nincarnation=18659558396\ngeneration=18638401578601\nfull=18659513209516\n"
+      },
+      "after": {
+        "1002-145": "schema=1\nboot=d22170e2-27b6-4085-ac93-84a64d0e1d78\nuid=1002\nsid=145\nincarnation=18659558396\ngeneration=18638401578601\nfull=18659513209516\n"
+      }
+    }
+  }
+}

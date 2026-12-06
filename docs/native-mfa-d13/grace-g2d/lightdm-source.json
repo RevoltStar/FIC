@@ -1,0 +1,6 @@
+{
+  "source": "https://security.debian.org/debian-security/pool/updates/main/l/lightdm/lightdm_1.32.0-6+deb13u1.debian.tar.xz",
+  "version": "1.32.0-6+deb13u1",
+  "debian_tar_sha256": "237e9947c934a7140bb4c71b7dc6b031cb09cb9b619dbaca1bd54ca584d2e1df",
+  "retrieved": true
+}

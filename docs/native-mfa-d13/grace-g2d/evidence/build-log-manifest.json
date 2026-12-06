@@ -1,0 +1,26 @@
+{
+  "d13-configure": {
+    "original_bytes": 4988,
+    "original_sha256": "e7812c7cdce817d691ea6e77cf2646113884efa87e307b94408252ef2830a68e"
+  },
+  "d13-build": {
+    "original_bytes": 14165,
+    "original_sha256": "f36a9d8d5ed585b62088b3db1be93fc612991ed8a45e300a81206e4b1b8c1c8e"
+  },
+  "d13-ctest-root": {
+    "original_bytes": 41381,
+    "original_sha256": "e65fe7aaa2326235e843704ad7168b29c63c579bc501411b3d7b793f566f794e"
+  },
+  "d13-journal-nobody": {
+    "original_bytes": 4105,
+    "original_sha256": "abdc633fde4e02421b2cceeb7c2c2ab83c4887830b5a24b5f28d3641a3774545"
+  },
+  "d12-systemd252-ctest": {
+    "original_bytes": 1059,
+    "original_sha256": "d687052082a0c935987fc3435a5420034f9a3a465aaab52ee34bbf68fb594859"
+  },
+  "real-pam": {
+    "original_bytes": 51,
+    "original_sha256": "b8291acefeb1fb7980d6fff173867ed3971de44a423babcba080b4a03de759bb"
+  }
+}

@@ -1,0 +1,40 @@
+[
+  {
+    "file": "fic-cli_0.0.0~g2d.2_debian13_amd64.deb",
+    "sha256": "578b344d74ba9aa4392124b7c38bc7523e541f120378e34c5ed6d9848a61ff7d",
+    "metadata": "Package: fic-cli\nVersion: 0.0.0~g2d.2\nArchitecture: amd64\n"
+  },
+  {
+    "file": "fic-dick_0.0.0~g2d.2_debian13_amd64.deb",
+    "sha256": "a8657a74f7cf3f3117fb28a3bedcba63e1aa5d2a7b10c7f5ce396a36b25f936d",
+    "metadata": "Package: fic-dick\nVersion: 0.0.0~g2d.2\nArchitecture: amd64\n"
+  },
+  {
+    "file": "fic-gui-system-qt_0.0.0~g2d.2_debian13_amd64.deb",
+    "sha256": "c0dfb04b48c349881ad3125e5259ec17c8019b6b14e82306b86c0ec0eb465628",
+    "metadata": "Package: fic-gui-system-qt\nVersion: 0.0.0~g2d.2\nArchitecture: amd64\n"
+  },
+  {
+    "file": "fic-gui_0.0.0~g2d.2_debian13_amd64.deb",
+    "sha256": "6027ecaabe3e34e0579e5f2aac6e01cc83848247243c8ea7a3889ab6ad0d0ff9",
+    "metadata": "Package: fic-gui\nVersion: 0.0.0~g2d.2\nArchitecture: amd64\n"
+  },
+  {
+    "file": "fic-prelogin_0.0.0~g2d.2_debian13_amd64.deb",
+    "sha256": "9b1352a5261c912c88c57f24a514f3bba5e9d3a901d2e04a2a58b22fd672f015",
+    "metadata": "Package: fic-prelogin\nVersion: 0.0.0~g2d.2\nArchitecture: amd64\n"
+  },
+  {
+    "file": "fic-session-agent_0.0.0~g2d.2_debian13_amd64.deb",
+    "sha256": "93905f0b803ca8cdcf2e54fb961196b3ab8d79f6398faaace3324ef50c35cb22",
+    "metadata": "Package: fic-session-agent\nVersion: 0.0.0~g2d.2\nArchitecture: amd64\n"
+  },
+  {
+    "file": "fic_0.0.0~g2d.2_debian13_amd64.deb",
+    "sha256": "c1662a025b5f111021fb35ad2279bd53d573322b509ec3375dfb57b7f7fe1e23",
+    "metadata": "Package: fic\nVersion: 0.0.0~g2d.2\nArchitecture: amd64\n",
+    "root_module": [
+      "-rw-r--r-- root/root    630216 2026-12-06 11:51 ./lib/x86_64-linux-gnu/security/pam_fic_mfa_session.so"
+    ]
+  }
+]

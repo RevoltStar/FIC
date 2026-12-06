@@ -1,0 +1,13 @@
+{
+  "source_manifest": "source-final.json",
+  "package_manifest": "rc2-packages.json",
+  "package_source_mount": "/home/admsys/FIC_GIT/FIC -> /src (read-only)",
+  "full_build_source_mount": "/home/admsys/FIC_GIT/FIC -> /src (read-only)",
+  "native_installed_root_module_matches_package_build": true,
+  "root_module_sha256": "a8dbb720cfc337b10bae7ed64d9e44da4f65a157f396eb78cc251290ea286677",
+  "production_module_source_mtime": "2026-12-06T11:47:33+03:00",
+  "package_module_mtime": "2026-12-06T11:51:03+03:00",
+  "final_ctest_module_mtime": "2026-12-06T11:58:39+03:00",
+  "note": "Packages carry base development commit metadata; exact final inputs are identified by source-final.json, not by the embedded base commit.",
+  "code_commit": "808d9fd998b2922a77e0dce54e7a7db11a11194c"
+}

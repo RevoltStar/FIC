@@ -1,0 +1,50 @@
+{
+  "final-full-success": {
+    "status": "PASS",
+    "sid": "145",
+    "locked": false,
+    "cache": {
+      "1002-145": "schema=1\nboot=d22170e2-27b6-4085-ac93-84a64d0e1d78\nuid=1002\nsid=145\nincarnation=18659558396\ngeneration=18638401578601\nfull=18687849163409\n"
+    }
+  },
+  "final-wrong-primary": {
+    "status": "PASS",
+    "sid": "145",
+    "locked": true,
+    "cache": {
+      "1002-145": "schema=1\nboot=d22170e2-27b6-4085-ac93-84a64d0e1d78\nuid=1002\nsid=145\nincarnation=18659558396\ngeneration=18638401578601\nfull=18687849163409\n"
+    }
+  },
+  "final-full-recovery": {
+    "status": "PASS",
+    "sid": "145",
+    "locked": false,
+    "cache": {
+      "1002-145": "schema=1\nboot=d22170e2-27b6-4085-ac93-84a64d0e1d78\nuid=1002\nsid=145\nincarnation=18659558396\ngeneration=18638401578601\nfull=18722493777011\n"
+    }
+  },
+  "final-password-only": {
+    "status": "PASS",
+    "sid": "145",
+    "locked": false,
+    "cache": {
+      "1002-145": "schema=1\nboot=d22170e2-27b6-4085-ac93-84a64d0e1d78\nuid=1002\nsid=145\nincarnation=18659558396\ngeneration=18638401578601\nfull=18722493777011\n"
+    }
+  },
+  "final-idempotent-reapply": {
+    "status": "PASS",
+    "sid": "145",
+    "locked": false,
+    "cache": {
+      "1002-145": "schema=1\nboot=d22170e2-27b6-4085-ac93-84a64d0e1d78\nuid=1002\nsid=145\nincarnation=18659558396\ngeneration=18638401578601\nfull=18722493777011\n"
+    }
+  },
+  "final-disabled-password-only": {
+    "status": "PASS",
+    "sid": "145",
+    "locked": false,
+    "cache": {
+      "1002-145": "schema=1\nboot=d22170e2-27b6-4085-ac93-84a64d0e1d78\nuid=1002\nsid=145\nincarnation=18659558396\ngeneration=18638401578601\nfull=18722493777011\n"
+    }
+  }
+}

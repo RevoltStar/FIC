@@ -1,0 +1,3 @@
+Independent TCP SSH (ControlMaster=no, ControlPath=none) to verified VM 192.168.1.195: PASS
+hostname=debian13m2
+sudo -n true: PASS

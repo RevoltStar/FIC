@@ -1,0 +1,24 @@
+{
+  "packages": "fic\t0.0.0~g2d.2\nfic-cli\t0.0.0~g2d.2\nfic-dick\t0.0.0~g2d.2\nfic-session-agent\t0.0.0~g2d.2\ngdm3\t48.0-2\nlightdm\t1.32.0-6+deb13u1\nsddm\t0.21.0+git20250502.4fe234b-2\n",
+  "worker_files": {
+    "/usr/libexec/gdm-session-worker": {
+      "sha256": "14764f104342971b342037a70416638b77f8a8fbb09fcdcf2dbc7d42724542c6",
+      "mode": "0o755",
+      "uid": 0,
+      "gid": 0
+    },
+    "/usr/sbin/lightdm": {
+      "sha256": "63ec46b6ce6fca2e3d3cce0a10dab13c0285fe6bfdb5fac537b82a8ca7d40eb6",
+      "mode": "0o755",
+      "uid": 0,
+      "gid": 0
+    },
+    "/usr/lib/x86_64-linux-gnu/sddm/sddm-helper": {
+      "sha256": "067277b05c4a3294d1d5b7e1bd07fa6eb85b982dad587b5f6684f7bf9bef1cf8",
+      "mode": "0o755",
+      "uid": 0,
+      "gid": 0
+    }
+  },
+  "module_sha256": "a8dbb720cfc337b10bae7ed64d9e44da4f65a157f396eb78cc251290ea286677"
+}
