@@ -1,0 +1,15 @@
+{
+  "activation": {
+    "generation": 2009774038563,
+    "grace": 5,
+    "revision": 31
+  },
+  "applied": true,
+  "desired": {
+    "enabled": true,
+    "grace": 5
+  },
+  "detail": "",
+  "ok": true,
+  "saved": true
+}

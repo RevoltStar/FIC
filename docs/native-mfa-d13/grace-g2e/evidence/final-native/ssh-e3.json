@@ -1,0 +1,37 @@
+{
+  "full": {
+    "status": "PASS",
+    "returncode": 0,
+    "prompts": [
+      "password",
+      "otp"
+    ],
+    "graphical_trust_absent": true
+  },
+  "wrong-otp": {
+    "status": "PASS",
+    "returncode": 255,
+    "prompts": [
+      "password",
+      "otp"
+    ],
+    "graphical_trust_absent": true
+  },
+  "password-only": {
+    "status": "PASS",
+    "returncode": 255,
+    "prompts": [
+      "password"
+    ],
+    "graphical_trust_absent": true
+  },
+  "full-again-positive-grace": {
+    "status": "PASS",
+    "returncode": 0,
+    "prompts": [
+      "password",
+      "otp"
+    ],
+    "graphical_trust_absent": true
+  }
+}

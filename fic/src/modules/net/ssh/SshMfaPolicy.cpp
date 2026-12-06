@@ -1,4 +1,5 @@
 #include "modules/net/ssh/SshMfaPolicy.h"
+#include "modules/identity_access/pam/PamUnlockGraceDecision.h"
 
 #include "modules/identity_access/pam/PamMfaTopology.h"
 #include "modules/net/ssh/SshConfigTransaction.h"
@@ -10,6 +11,7 @@
 
 #include <fic/core/config/ConfigAuthority.h>
 #include <fic/core/config/ConfigFileHandler.h>
+#include <fic/core/config/ModuleConfigFileHandler.h>
 #include <fic/core/integrity/ContentDigest.h>
 #include <fic/core/runtime/FicRuntimePaths.h>
 #include <algorithm>
@@ -77,6 +79,14 @@ MfaConfiguration captureConfiguration() {
         result.enabled = value == "ENABLE";
     }
     require(statuses == 1, "MFA status declaration is missing");
+    ModuleConfigFileHandler identity("IDENTITY_ACCESS");
+    require(identity.loadConfig(), "MFA authoritative IDENTITY_ACCESS configuration load failed");
+    require(AtomicFileWriter::targetStateMatches(result.identityPath, result.identity, &error), error);
+    if (identity.hasConfiguredValue("mfa_unlock_grace_period")) {
+        const auto grace = parseUnlockGracePeriod(identity.getPolicyValue("mfa_unlock_grace_period"));
+        require(grace.has_value(), "invalid internal mfa_unlock_grace_period: expected canonical -1..60");
+        result.unlockGraceMinutes = *grace;
+    }
     ConfigFileHandler net(result.netPath, "=");
     require(net.loadConfig() && AtomicFileWriter::targetStateMatches(result.netPath, result.net, &error), error);
     for (const auto* id : {"ssh_root_login", "ssh_pubkey_auth", "ssh_use_pam", "ssh_max_auth_tries", "ssh_port"}) {

@@ -80,6 +80,7 @@ Result applyMfa(const fic::platform::PlatformProfile& platform,
             PamSystemMfaTransactionOptions options;
             options.activationStateFile = MfaActivationPaths::production().file;
             options.publishUnlockTransactions = true;
+            options.unlockGraceMinutes = configuration.unlockGraceMinutes;
             return applySystemMfa(platform, executables, journal, options, detail);
         };
         operations.verifyPam = [&](auto& detail) { return verifyDebian13SystemMfa(platform, "/usr/share/pam-configs", "/var/lib/pam", detail); };
@@ -89,6 +90,42 @@ Result applyMfa(const fic::platform::PlatformProfile& platform,
         operations.verifySsh=nativeStep("final-ssh",operations.verifySsh);
         return runMfaEnable(operations);
     } catch (const std::exception& exception) { return failure(exception); }
+}
+
+Result applyMfaUnlockGracePeriod(const fic::platform::PlatformProfile& platform,
+                                 MutationJournal& journal) {
+    bool published = false;
+    try {
+        if (platform.id != "debian-13") throw std::runtime_error("MFA coordinator is Debian 13 only");
+        std::string error; Locks locks(error);
+        const auto configuration = fic::ssh::captureMfaConfiguration();
+        if (!configuration.enabled) {
+            Result result; result.ok = true;
+            result.detail = "Grace desired value validated; MFA disabled, no effects requested";
+            return result;
+        }
+        // Existing physical SSH ownership/input proof, never runtime activation.
+        // A companion value does not claim that a new SSH listener was verified.
+        if (!fic::ssh::proveSshMfaPrepareUninstall(journal, error))
+            throw std::runtime_error(error);
+        std::optional<AtomicTargetState> identity = configuration.identity;
+        if (!fic::ssh::requiredMfaForOperation(journal, configuration.netPath,
+                                              configuration.net, &identity))
+            throw std::runtime_error("Grace apply requires existing SSH MFA ownership");
+        if (!fic::ssh::mfaConfigurationMatches(configuration, error) ||
+            !reviseSystemMfaUnlockGrace(platform, journal, configuration.unlockGraceMinutes, error))
+            throw std::runtime_error(error);
+        published = true;
+        if (!fic::ssh::mfaConfigurationMatches(configuration, error))
+            throw std::runtime_error(error);
+        Result result; result.ok = result.applied = true;
+        result.detail = "Grace value applied to existing MFA activation; SSH reconciliation not requested";
+        return result;
+    } catch (const std::exception& exception) {
+        auto result = failure(exception);
+        if (published) result.detail = "Grace was published, but final desired authority proof failed: " + result.detail;
+        return result;
+    }
 }
 
 Result disableMfa(const fic::platform::PlatformProfile& platform,

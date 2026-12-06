@@ -1,0 +1,26 @@
+{
+  "baseline_files": 86,
+  "mismatch": [],
+  "recovery_disarmed": true,
+  "emergency": false,
+  "removed_task_packages": [
+    "libayatana-ido3-0.4-0:amd64",
+    "libayatana-indicator3-7:amd64",
+    "liblightdm-gobject-1-0:amd64",
+    "libnotify-bin",
+    "lightdm",
+    "lightdm-gtk-greeter",
+    "tesseract-ocr-rus"
+  ],
+  "fixture_account_absent": true,
+  "dpkg_audit_empty": true,
+  "lifecycle": "REMOVED",
+  "default_display_manager": "/usr/sbin/gdm3",
+  "display_manager_alias": "/usr/lib/systemd/system/gdm.service",
+  "gdm_active": "active",
+  "independent_password_ssh_and_sudo": "PASS",
+  "task_directory_removed": true,
+  "lightdm_fixture_data_removed": true,
+  "old_private_baselines_preserved": true,
+  "fixture_totp_absent": true
+}

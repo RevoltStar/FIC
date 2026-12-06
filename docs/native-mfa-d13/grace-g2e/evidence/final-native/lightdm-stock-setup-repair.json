@@ -1,0 +1,10 @@
+{
+  "status": "PASS",
+  "purpose": "optional stock DM setup repair before XFCE acceptance",
+  "package": "lightdm",
+  "version": "1.32.0-6+deb13u1",
+  "exact_version_reinstall": true,
+  "force_confmiss": true,
+  "manual_PAM_write": false,
+  "ordinary_uninstall_acceptance": false
+}

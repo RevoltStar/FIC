@@ -1,0 +1,8 @@
+{
+  "status": "PASS",
+  "activation": "schema=1\nactivation=3\napplied=0\ngeneration=2009774038563\nrevision=31\ngrace=5\ngraph=\n",
+  "module_inode": 1653683,
+  "module_sha256": "7ea9856231ca98733810a905a8194418f4869cf747990a41c9b21ee012398fc4",
+  "stock_alias": "/etc/alternatives/gdm-smartcard",
+  "mfa_inactive": true
+}

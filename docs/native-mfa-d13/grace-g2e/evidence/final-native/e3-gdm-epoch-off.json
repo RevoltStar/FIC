@@ -1,0 +1,38 @@
+{
+  "off-latest-desired": {
+    "status": "PASS",
+    "result": {
+      "activation": {
+        "generation": 2009774038563,
+        "grace": 5,
+        "revision": 31
+      },
+      "applied": false,
+      "desired": {
+        "enabled": false,
+        "grace": 60
+      },
+      "detail": "Grace desired value validated; MFA disabled, no effects requested",
+      "ok": true,
+      "saved": true
+    },
+    "trust_unchanged": true,
+    "applied": {
+      "schema": "1",
+      "activation": "3",
+      "applied": "0",
+      "generation": "2009774038563",
+      "revision": "31",
+      "grace": "5",
+      "graph": ""
+    },
+    "ordinary_password_unlock": {
+      "before": {
+        "1002-28": "schema=1\nboot=7ca086b6-8332-423e-826d-81083a547711\nuid=1002\nsid=28\nincarnation=4390740703\ngeneration=2009774038563\nfull=4390720950258\n"
+      },
+      "after": {
+        "1002-28": "schema=1\nboot=7ca086b6-8332-423e-826d-81083a547711\nuid=1002\nsid=28\nincarnation=4390740703\ngeneration=2009774038563\nfull=4390720950258\n"
+      }
+    }
+  }
+}

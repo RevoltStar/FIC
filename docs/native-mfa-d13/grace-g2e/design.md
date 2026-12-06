@@ -55,5 +55,6 @@ private payload overlap was introduced by 8c607ec7 privileged unlock transaction
 Current VM verified independently: debian13m2, Debian13.4, REMOVED, GDM active,
 stock absolute gdm-smartcard chain intact. Old/new Debian13 isolated binary reproductions now confirm both inventory defects
 and their fixes, including an actually included backup and a reference through the
-stock alternative. Final real-package active upgrade and off-MFA upgrade PASS. Active remove/purge
-acceptance is blocked by SSH access loss; see audit.md.
+stock alternative. Final real-package active upgrade and off-MFA upgrade PASS. Final active remove/purge
+passed through the actual daemon and ordinary package scripts; see audit.md for
+the separate failed first cycle and accepted clean cycle2.

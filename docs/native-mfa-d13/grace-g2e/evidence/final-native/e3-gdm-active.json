@@ -1,0 +1,519 @@
+{
+  "new-login-full-with-positive-grace": {
+    "status": "PASS",
+    "record": {
+      "schema": "1",
+      "boot": "7ca086b6-8332-423e-826d-81083a547711",
+      "uid": "1002",
+      "sid": "22",
+      "incarnation": "3618442887",
+      "generation": "2009774038563",
+      "full": "3618424770758"
+    },
+    "worker_events": [
+      {
+        "MESSAGE": "pam_fic_mfa_session(gdm-password:auth): root-dm begin uid=1002 attempt=1 operation=0 mode=1",
+        "_PID": "11525",
+        "_UID": "0",
+        "_GID": "0",
+        "_EXE": "/usr/libexec/gdm-session-worker",
+        "__MONOTONIC_TIMESTAMP": "3605911176"
+      },
+      {
+        "MESSAGE": "pam_fic_mfa_session(gdm-password:auth): root-dm auth-tail attempt=1 receipt=1 stamp=3618424770758 accepted=1",
+        "_PID": "11525",
+        "_UID": "0",
+        "_GID": "0",
+        "_EXE": "/usr/libexec/gdm-session-worker",
+        "__MONOTONIC_TIMESTAMP": "3618424829"
+      },
+      {
+        "MESSAGE": "pam_fic_mfa_session(gdm-password:setcred): root-dm setcred attempt=1 step=0 action=1",
+        "_PID": "11525",
+        "_UID": "0",
+        "_GID": "1002",
+        "_EXE": "/usr/libexec/gdm-session-worker",
+        "__MONOTONIC_TIMESTAMP": "3618430885"
+      },
+      {
+        "MESSAGE": "pam_fic_mfa_session(gdm-password:session): root-dm trust uid=1002 sid=22 result=0 detail=",
+        "_PID": "11525",
+        "_UID": "0",
+        "_GID": "1002",
+        "_EXE": "/usr/libexec/gdm-session-worker",
+        "__MONOTONIC_TIMESTAMP": "3618639346"
+      }
+    ]
+  },
+  "configure-0-17": {
+    "status": "PASS",
+    "before": {
+      "schema": "1",
+      "activation": "3",
+      "applied": "1",
+      "generation": "2009774038563",
+      "revision": "16",
+      "grace": "5",
+      "graph": "f86d9e3e64a37c97fa715fb1ff02bff54caaae5b12bd45d3ddeea9f2493f9a4f"
+    },
+    "after": {
+      "schema": "1",
+      "activation": "3",
+      "applied": "1",
+      "generation": "2009774038563",
+      "revision": "17",
+      "grace": "0",
+      "graph": "f86d9e3e64a37c97fa715fb1ff02bff54caaae5b12bd45d3ddeea9f2493f9a4f"
+    },
+    "result": {
+      "activation": {
+        "generation": 2009774038563,
+        "grace": 0,
+        "revision": 17
+      },
+      "applied": true,
+      "desired": {
+        "enabled": true,
+        "grace": 0
+      },
+      "detail": "Grace value applied to existing MFA activation; SSH reconciliation not requested",
+      "ok": true,
+      "saved": true
+    },
+    "trust_unchanged": true,
+    "PAM_bytes_inodes_SSH_PID_unchanged": true
+  },
+  "zero-full": {
+    "status": "PASS",
+    "before": {
+      "1002-22": "schema=1\nboot=7ca086b6-8332-423e-826d-81083a547711\nuid=1002\nsid=22\nincarnation=3618442887\ngeneration=2009774038563\nfull=3618424770758\n"
+    },
+    "after": {
+      "1002-22": "schema=1\nboot=7ca086b6-8332-423e-826d-81083a547711\nuid=1002\nsid=22\nincarnation=3618442887\ngeneration=2009774038563\nfull=3636950168444\n"
+    }
+  },
+  "configure--1-18": {
+    "status": "PASS",
+    "before": {
+      "schema": "1",
+      "activation": "3",
+      "applied": "1",
+      "generation": "2009774038563",
+      "revision": "17",
+      "grace": "0",
+      "graph": "f86d9e3e64a37c97fa715fb1ff02bff54caaae5b12bd45d3ddeea9f2493f9a4f"
+    },
+    "after": {
+      "schema": "1",
+      "activation": "3",
+      "applied": "1",
+      "generation": "2009774038563",
+      "revision": "18",
+      "grace": "-1",
+      "graph": "f86d9e3e64a37c97fa715fb1ff02bff54caaae5b12bd45d3ddeea9f2493f9a4f"
+    },
+    "result": {
+      "activation": {
+        "generation": 2009774038563,
+        "grace": -1,
+        "revision": 18
+      },
+      "applied": true,
+      "desired": {
+        "enabled": true,
+        "grace": -1
+      },
+      "detail": "Grace value applied to existing MFA activation; SSH reconciliation not requested",
+      "ok": true,
+      "saved": true
+    },
+    "trust_unchanged": true,
+    "PAM_bytes_inodes_SSH_PID_unchanged": true
+  },
+  "minus-one-password": {
+    "status": "PASS",
+    "before": {
+      "1002-22": "schema=1\nboot=7ca086b6-8332-423e-826d-81083a547711\nuid=1002\nsid=22\nincarnation=3618442887\ngeneration=2009774038563\nfull=3636950168444\n"
+    },
+    "after": {
+      "1002-22": "schema=1\nboot=7ca086b6-8332-423e-826d-81083a547711\nuid=1002\nsid=22\nincarnation=3618442887\ngeneration=2009774038563\nfull=3636950168444\n"
+    }
+  },
+  "configure-5-19": {
+    "status": "PASS",
+    "before": {
+      "schema": "1",
+      "activation": "3",
+      "applied": "1",
+      "generation": "2009774038563",
+      "revision": "18",
+      "grace": "-1",
+      "graph": "f86d9e3e64a37c97fa715fb1ff02bff54caaae5b12bd45d3ddeea9f2493f9a4f"
+    },
+    "after": {
+      "schema": "1",
+      "activation": "3",
+      "applied": "1",
+      "generation": "2009774038563",
+      "revision": "19",
+      "grace": "5",
+      "graph": "f86d9e3e64a37c97fa715fb1ff02bff54caaae5b12bd45d3ddeea9f2493f9a4f"
+    },
+    "result": {
+      "activation": {
+        "generation": 2009774038563,
+        "grace": 5,
+        "revision": 19
+      },
+      "applied": true,
+      "desired": {
+        "enabled": true,
+        "grace": 5
+      },
+      "detail": "Grace value applied to existing MFA activation; SSH reconciliation not requested",
+      "ok": true,
+      "saved": true
+    },
+    "trust_unchanged": true,
+    "PAM_bytes_inodes_SSH_PID_unchanged": true
+  },
+  "positive-from-existing-timestamp": {
+    "status": "PASS",
+    "before": {
+      "1002-22": "schema=1\nboot=7ca086b6-8332-423e-826d-81083a547711\nuid=1002\nsid=22\nincarnation=3618442887\ngeneration=2009774038563\nfull=3636950168444\n"
+    },
+    "after": {
+      "1002-22": "schema=1\nboot=7ca086b6-8332-423e-826d-81083a547711\nuid=1002\nsid=22\nincarnation=3618442887\ngeneration=2009774038563\nfull=3636950168444\n"
+    }
+  },
+  "configure-10-20": {
+    "status": "PASS",
+    "before": {
+      "schema": "1",
+      "activation": "3",
+      "applied": "1",
+      "generation": "2009774038563",
+      "revision": "19",
+      "grace": "5",
+      "graph": "f86d9e3e64a37c97fa715fb1ff02bff54caaae5b12bd45d3ddeea9f2493f9a4f"
+    },
+    "after": {
+      "schema": "1",
+      "activation": "3",
+      "applied": "1",
+      "generation": "2009774038563",
+      "revision": "20",
+      "grace": "10",
+      "graph": "f86d9e3e64a37c97fa715fb1ff02bff54caaae5b12bd45d3ddeea9f2493f9a4f"
+    },
+    "result": {
+      "activation": {
+        "generation": 2009774038563,
+        "grace": 10,
+        "revision": 20
+      },
+      "applied": true,
+      "desired": {
+        "enabled": true,
+        "grace": 10
+      },
+      "detail": "Grace value applied to existing MFA activation; SSH reconciliation not requested",
+      "ok": true,
+      "saved": true
+    },
+    "trust_unchanged": true,
+    "PAM_bytes_inodes_SSH_PID_unchanged": true
+  },
+  "increased-from-existing-timestamp": {
+    "status": "PASS",
+    "before": {
+      "1002-22": "schema=1\nboot=7ca086b6-8332-423e-826d-81083a547711\nuid=1002\nsid=22\nincarnation=3618442887\ngeneration=2009774038563\nfull=3636950168444\n"
+    },
+    "after": {
+      "1002-22": "schema=1\nboot=7ca086b6-8332-423e-826d-81083a547711\nuid=1002\nsid=22\nincarnation=3618442887\ngeneration=2009774038563\nfull=3636950168444\n"
+    }
+  },
+  "configure-1-21": {
+    "status": "PASS",
+    "before": {
+      "schema": "1",
+      "activation": "3",
+      "applied": "1",
+      "generation": "2009774038563",
+      "revision": "20",
+      "grace": "10",
+      "graph": "f86d9e3e64a37c97fa715fb1ff02bff54caaae5b12bd45d3ddeea9f2493f9a4f"
+    },
+    "after": {
+      "schema": "1",
+      "activation": "3",
+      "applied": "1",
+      "generation": "2009774038563",
+      "revision": "21",
+      "grace": "1",
+      "graph": "f86d9e3e64a37c97fa715fb1ff02bff54caaae5b12bd45d3ddeea9f2493f9a4f"
+    },
+    "result": {
+      "activation": {
+        "generation": 2009774038563,
+        "grace": 1,
+        "revision": 21
+      },
+      "applied": true,
+      "desired": {
+        "enabled": true,
+        "grace": 1
+      },
+      "detail": "Grace value applied to existing MFA activation; SSH reconciliation not requested",
+      "ok": true,
+      "saved": true
+    },
+    "trust_unchanged": true,
+    "PAM_bytes_inodes_SSH_PID_unchanged": true
+  },
+  "decreased-expired-window-full": {
+    "status": "PASS",
+    "before": {
+      "1002-22": "schema=1\nboot=7ca086b6-8332-423e-826d-81083a547711\nuid=1002\nsid=22\nincarnation=3618442887\ngeneration=2009774038563\nfull=3636950168444\n"
+    },
+    "after": {
+      "1002-22": "schema=1\nboot=7ca086b6-8332-423e-826d-81083a547711\nuid=1002\nsid=22\nincarnation=3618442887\ngeneration=2009774038563\nfull=3715630671165\n"
+    }
+  },
+  "publisher-refusal-preserves-old-applied": {
+    "status": "PASS",
+    "saved": {
+      "activation": {
+        "generation": 2009774038563,
+        "grace": 1,
+        "revision": 21
+      },
+      "applied": false,
+      "desired": {
+        "enabled": true,
+        "grace": 0
+      },
+      "detail": "validated desired value; no apply requested while MFA disabled",
+      "ok": true,
+      "saved": true
+    },
+    "refused": {
+      "activation": {
+        "generation": 2009774038563,
+        "grace": 1,
+        "revision": 21
+      },
+      "applied": false,
+      "desired": {
+        "enabled": true,
+        "grace": 0
+      },
+      "detail": "desired Grace value was not published: activation context lease is busy or untrusted",
+      "ok": false,
+      "saved": false
+    },
+    "applied": {
+      "schema": "1",
+      "activation": "3",
+      "applied": "1",
+      "generation": "2009774038563",
+      "revision": "21",
+      "grace": "1",
+      "graph": "f86d9e3e64a37c97fa715fb1ff02bff54caaae5b12bd45d3ddeea9f2493f9a4f"
+    }
+  },
+  "publisher-retry-and-idempotent": {
+    "status": "PASS",
+    "applied": {
+      "schema": "1",
+      "activation": "3",
+      "applied": "1",
+      "generation": "2009774038563",
+      "revision": "22",
+      "grace": "0",
+      "graph": "f86d9e3e64a37c97fa715fb1ff02bff54caaae5b12bd45d3ddeea9f2493f9a4f"
+    },
+    "timestamp_preserved": true
+  },
+  "invalid-desired-not-applied": {
+    "status": "PASS",
+    "result": {
+      "activation": {
+        "generation": 2009774038563,
+        "grace": 0,
+        "revision": 22
+      },
+      "applied": false,
+      "detail": "invalid internal mfa_unlock_grace_period: expected canonical -1..60",
+      "ok": false,
+      "saved": true
+    },
+    "old_applied": {
+      "schema": "1",
+      "activation": "3",
+      "applied": "1",
+      "generation": "2009774038563",
+      "revision": "22",
+      "grace": "0",
+      "graph": "f86d9e3e64a37c97fa715fb1ff02bff54caaae5b12bd45d3ddeea9f2493f9a4f"
+    }
+  },
+  "configure-0-22": {
+    "status": "PASS",
+    "before": {
+      "schema": "1",
+      "activation": "3",
+      "applied": "1",
+      "generation": "2009774038563",
+      "revision": "22",
+      "grace": "0",
+      "graph": "f86d9e3e64a37c97fa715fb1ff02bff54caaae5b12bd45d3ddeea9f2493f9a4f"
+    },
+    "after": {
+      "schema": "1",
+      "activation": "3",
+      "applied": "1",
+      "generation": "2009774038563",
+      "revision": "22",
+      "grace": "0",
+      "graph": "f86d9e3e64a37c97fa715fb1ff02bff54caaae5b12bd45d3ddeea9f2493f9a4f"
+    },
+    "result": {
+      "activation": {
+        "generation": 2009774038563,
+        "grace": 0,
+        "revision": 22
+      },
+      "applied": true,
+      "desired": {
+        "enabled": true,
+        "grace": 0
+      },
+      "detail": "Grace value applied to existing MFA activation; SSH reconciliation not requested",
+      "ok": true,
+      "saved": true
+    },
+    "trust_unchanged": true,
+    "PAM_bytes_inodes_SSH_PID_unchanged": true
+  },
+  "full-after-invalid-recovery": {
+    "status": "PASS",
+    "before": {
+      "1002-22": "schema=1\nboot=7ca086b6-8332-423e-826d-81083a547711\nuid=1002\nsid=22\nincarnation=3618442887\ngeneration=2009774038563\nfull=3715630671165\n"
+    },
+    "after": {
+      "1002-22": "schema=1\nboot=7ca086b6-8332-423e-826d-81083a547711\nuid=1002\nsid=22\nincarnation=3618442887\ngeneration=2009774038563\nfull=3734853302741\n"
+    }
+  },
+  "configure--1-23": {
+    "status": "PASS",
+    "before": {
+      "schema": "1",
+      "activation": "3",
+      "applied": "1",
+      "generation": "2009774038563",
+      "revision": "22",
+      "grace": "0",
+      "graph": "f86d9e3e64a37c97fa715fb1ff02bff54caaae5b12bd45d3ddeea9f2493f9a4f"
+    },
+    "after": {
+      "schema": "1",
+      "activation": "3",
+      "applied": "1",
+      "generation": "2009774038563",
+      "revision": "23",
+      "grace": "-1",
+      "graph": "f86d9e3e64a37c97fa715fb1ff02bff54caaae5b12bd45d3ddeea9f2493f9a4f"
+    },
+    "result": {
+      "activation": {
+        "generation": 2009774038563,
+        "grace": -1,
+        "revision": 23
+      },
+      "applied": true,
+      "desired": {
+        "enabled": true,
+        "grace": -1
+      },
+      "detail": "Grace value applied to existing MFA activation; SSH reconciliation not requested",
+      "ok": true,
+      "saved": true
+    },
+    "trust_unchanged": true,
+    "PAM_bytes_inodes_SSH_PID_unchanged": true
+  },
+  "configure-5-24": {
+    "status": "PASS",
+    "before": {
+      "schema": "1",
+      "activation": "3",
+      "applied": "1",
+      "generation": "2009774038563",
+      "revision": "23",
+      "grace": "-1",
+      "graph": "f86d9e3e64a37c97fa715fb1ff02bff54caaae5b12bd45d3ddeea9f2493f9a4f"
+    },
+    "after": {
+      "schema": "1",
+      "activation": "3",
+      "applied": "1",
+      "generation": "2009774038563",
+      "revision": "24",
+      "grace": "5",
+      "graph": "f86d9e3e64a37c97fa715fb1ff02bff54caaae5b12bd45d3ddeea9f2493f9a4f"
+    },
+    "result": {
+      "activation": {
+        "generation": 2009774038563,
+        "grace": 5,
+        "revision": 24
+      },
+      "applied": true,
+      "desired": {
+        "enabled": true,
+        "grace": 5
+      },
+      "detail": "Grace value applied to existing MFA activation; SSH reconciliation not requested",
+      "ok": true,
+      "saved": true
+    },
+    "trust_unchanged": true,
+    "PAM_bytes_inodes_SSH_PID_unchanged": true
+  },
+  "revision-in-flight-refusal": {
+    "status": "PASS",
+    "worker_events": [
+      {
+        "MESSAGE": "pam_fic_mfa_session(gdm-password:auth): root-dm begin uid=1002 attempt=1 operation=1 mode=0",
+        "_PID": "12837",
+        "_UID": "0",
+        "_GID": "1002",
+        "_EXE": "/usr/libexec/gdm-session-worker",
+        "__MONOTONIC_TIMESTAMP": "3741924800"
+      },
+      {
+        "MESSAGE": "pam_fic_mfa_session(gdm-password:auth): root-dm completion refused: the applied configuration revision changed during the attempt",
+        "_PID": "12837",
+        "_UID": "0",
+        "_GID": "1002",
+        "_EXE": "/usr/libexec/gdm-session-worker",
+        "__MONOTONIC_TIMESTAMP": "3747173627"
+      }
+    ],
+    "trust_unchanged": true
+  },
+  "revision-next-password": {
+    "status": "PASS",
+    "before": {
+      "1002-22": "schema=1\nboot=7ca086b6-8332-423e-826d-81083a547711\nuid=1002\nsid=22\nincarnation=3618442887\ngeneration=2009774038563\nfull=3734853302741\n"
+    },
+    "after": {
+      "1002-22": "schema=1\nboot=7ca086b6-8332-423e-826d-81083a547711\nuid=1002\nsid=22\nincarnation=3618442887\ngeneration=2009774038563\nfull=3734853302741\n"
+    }
+  },
+  "normal-logout-cleanup": {
+    "status": "PASS",
+    "trust": {}
+  }
+}

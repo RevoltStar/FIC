@@ -215,7 +215,7 @@ if(FIC_TARGET_PLATFORM STREQUAL "debian-13")
     set(FIC_EMPTY_PASSWORD_LOGIN_POLICY_DEFAULTS
         "deny_empty_password_login.status=DISABLE\ndeny_empty_password_login.value=ENABLE")
     set(FIC_SYSTEM_MFA_POLICY_DEFAULTS
-        "mfa_required.status=DISABLE\nmfa_required.value=ENABLE")
+        "mfa_required.status=DISABLE\nmfa_required.value=ENABLE\nmfa_unlock_grace_period.value=0")
 endif()
 set(FIC_ALT_GROUP_POLICY_DEFAULTS "")
 if(FIC_TARGET_PLATFORM STREQUAL "alt-p11")

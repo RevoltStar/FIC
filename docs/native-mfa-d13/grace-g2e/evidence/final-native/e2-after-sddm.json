@@ -1,0 +1,126 @@
+{
+  "status": "PASS",
+  "before": {
+    "active": {
+      "/opt/fic/db/unlock-pam/kde": {
+        "sha256": "c9d7531b920e47f839daba3d062b604bc5018e03b08381b3fecba9bc84b76024",
+        "inode": 1087814,
+        "mode": "0o644",
+        "uid": 0,
+        "gid": 0
+      },
+      "/opt/fic/db/unlock-pam/xfce4-screensaver": {
+        "sha256": "f83e6a935cfdd97bdce6e4061babf24edcb00c9425df6a50db09d75855f1680c",
+        "inode": 1087816,
+        "mode": "0o644",
+        "uid": 0,
+        "gid": 0
+      },
+      "/opt/fic/db/unlock-pam-password/kde": {
+        "sha256": "02ff0de6fe45396624c4eaf39a4c63f0bde44ea0027c5a7b74097b814796c3aa",
+        "inode": 1087815,
+        "mode": "0o644",
+        "uid": 0,
+        "gid": 0
+      },
+      "/opt/fic/db/unlock-pam-password/xfce4-screensaver": {
+        "sha256": "04f3d834cb99d04814fa58b6dddac3fd9a334e72d472500d087b7fb34481455f",
+        "inode": 1087817,
+        "mode": "0o644",
+        "uid": 0,
+        "gid": 0
+      }
+    },
+    "activation": "schema=1\nactivation=3\napplied=1\ngeneration=2009774038563\nrevision=7\ngrace=5\ngraph=f86d9e3e64a37c97fa715fb1ff02bff54caaae5b12bd45d3ddeea9f2493f9a4f\n",
+    "pam_module": {
+      "sha256": "7ea9856231ca98733810a905a8194418f4869cf747990a41c9b21ee012398fc4",
+      "inode": 1653793
+    },
+    "sid": "15",
+    "trust": {
+      "1002-15": "schema=1\nboot=7ca086b6-8332-423e-826d-81083a547711\nuid=1002\nsid=15\nincarnation=3132325855\ngeneration=2009774038563\nfull=3132313308761\n"
+    },
+    "alias": "/etc/alternatives/gdm-smartcard"
+  },
+  "after": {
+    "active": {
+      "/opt/fic/db/unlock-pam/kde": {
+        "sha256": "c9d7531b920e47f839daba3d062b604bc5018e03b08381b3fecba9bc84b76024",
+        "inode": 1087814,
+        "mode": "0o644",
+        "uid": 0,
+        "gid": 0
+      },
+      "/opt/fic/db/unlock-pam/xfce4-screensaver": {
+        "sha256": "f83e6a935cfdd97bdce6e4061babf24edcb00c9425df6a50db09d75855f1680c",
+        "inode": 1087816,
+        "mode": "0o644",
+        "uid": 0,
+        "gid": 0
+      },
+      "/opt/fic/db/unlock-pam-password/kde": {
+        "sha256": "02ff0de6fe45396624c4eaf39a4c63f0bde44ea0027c5a7b74097b814796c3aa",
+        "inode": 1087815,
+        "mode": "0o644",
+        "uid": 0,
+        "gid": 0
+      },
+      "/opt/fic/db/unlock-pam-password/xfce4-screensaver": {
+        "sha256": "04f3d834cb99d04814fa58b6dddac3fd9a334e72d472500d087b7fb34481455f",
+        "inode": 1087817,
+        "mode": "0o644",
+        "uid": 0,
+        "gid": 0
+      }
+    },
+    "activation": "schema=1\nactivation=3\napplied=1\ngeneration=2009774038563\nrevision=7\ngrace=5\ngraph=f86d9e3e64a37c97fa715fb1ff02bff54caaae5b12bd45d3ddeea9f2493f9a4f\n",
+    "pam_module": {
+      "sha256": "7ea9856231ca98733810a905a8194418f4869cf747990a41c9b21ee012398fc4",
+      "inode": 1653784
+    },
+    "sid": "15",
+    "trust": {
+      "1002-15": "schema=1\nboot=7ca086b6-8332-423e-826d-81083a547711\nuid=1002\nsid=15\nincarnation=3132325855\ngeneration=2009774038563\nfull=3132313308761\n"
+    },
+    "alias": "/etc/alternatives/gdm-smartcard"
+  },
+  "reapply": {
+    "activation": {
+      "generation": 2009774038563,
+      "grace": 5,
+      "revision": 7
+    },
+    "applied": true,
+    "desired": {
+      "enabled": true,
+      "grace": 5
+    },
+    "detail": "",
+    "ok": true,
+    "saved": false
+  },
+  "password": {
+    "before": {
+      "1002-15": "schema=1\nboot=7ca086b6-8332-423e-826d-81083a547711\nuid=1002\nsid=15\nincarnation=3132325855\ngeneration=2009774038563\nfull=3132313308761\n"
+    },
+    "after": {
+      "1002-15": "schema=1\nboot=7ca086b6-8332-423e-826d-81083a547711\nuid=1002\nsid=15\nincarnation=3132325855\ngeneration=2009774038563\nfull=3132313308761\n"
+    }
+  },
+  "full": {
+    "before": {
+      "1002-15": "schema=1\nboot=7ca086b6-8332-423e-826d-81083a547711\nuid=1002\nsid=15\nincarnation=3132325855\ngeneration=2009774038563\nfull=3132313308761\n"
+    },
+    "after": {
+      "1002-15": "schema=1\nboot=7ca086b6-8332-423e-826d-81083a547711\nuid=1002\nsid=15\nincarnation=3132325855\ngeneration=2009774038563\nfull=3331467203765\n"
+    }
+  },
+  "password_after_full": {
+    "before": {
+      "1002-15": "schema=1\nboot=7ca086b6-8332-423e-826d-81083a547711\nuid=1002\nsid=15\nincarnation=3132325855\ngeneration=2009774038563\nfull=3331467203765\n"
+    },
+    "after": {
+      "1002-15": "schema=1\nboot=7ca086b6-8332-423e-826d-81083a547711\nuid=1002\nsid=15\nincarnation=3132325855\ngeneration=2009774038563\nfull=3331467203765\n"
+    }
+  }
+}

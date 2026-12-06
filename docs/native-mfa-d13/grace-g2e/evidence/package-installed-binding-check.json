@@ -1,0 +1,14 @@
+{
+  "status": "PASS",
+  "package": "fic_0.0.0~g2e.9_debian13_amd64.deb",
+  "package_sha256": "bae9b442a504828109e1be5d2178b4afc388f999151ff85fd9061d8957636e9d",
+  "checked_installed_files": {
+    "/usr/lib/x86_64-linux-gnu/security/pam_fic_mfa_session.so": "197fa0fe05e799fe46ba5726399d836c1e0900f04fe49fe682a8ad89db151c26",
+    "/usr/lib/x86_64-linux-gnu/security/pam_fic_unlock_stage.so": "bacc8605b81398422d2f35e72fbc90c50efc81a83d14c035496abfd97f8955f2",
+    "/usr/lib/x86_64-linux-gnu/security/pam_fic_unlock_totp.so": "7ea9856231ca98733810a905a8194418f4869cf747990a41c9b21ee012398fc4",
+    "/opt/fic/bin/fic": "37af57d469b91f1ca4e05a7ff58ad551561f7e52bb69e6839f418bf594fb0009",
+    "/usr/libexec/fic/fic-unlock-totp": "a36098816e8d0915149fecb2d576f9381f9861e4e8d6ae46aaa9ff6b887076e9"
+  },
+  "usrmerge": "VM /lib symlink -> usr/lib; PAM path inode equality verified",
+  "source_snapshot": "source-e3.json"
+}

@@ -1,0 +1,10 @@
+{
+  "status": "PASS",
+  "purpose": "failed-cycle recovery only, NOT ordinary uninstall acceptance",
+  "existing_emergency_override_used": true,
+  "normal_policy_rollback_proven": false,
+  "private_old_journal_pair_preserved": true,
+  "package_purge_returncode": 0,
+  "override_removed": true,
+  "lifecycle": "REMOVED"
+}

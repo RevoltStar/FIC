@@ -1,0 +1,13 @@
+{
+  "scope": "supplemental post-acceptance cleanup; final-cleanup includes independent SSH/local assertions",
+  "files": {
+    "final-cleanup.json": {
+      "stored_bytes": 747,
+      "stored_sha256": "f6d99d7b388dc92471acd40284b7dd3aef06df62e989a961aa587c0c642196b4"
+    },
+    "cleanup-apt.log.gz": {
+      "stored_bytes": 870,
+      "stored_sha256": "1da7be5ad4e30d1adf444f6098c591d994f475aaf8bc89296604636e2ad2ca13"
+    }
+  }
+}

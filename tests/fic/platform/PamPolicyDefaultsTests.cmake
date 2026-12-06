@@ -25,3 +25,14 @@ if(NOT synthetic_history STREQUAL "")
     message(FATAL_ERROR
         "profile without history capability received history defaults")
 endif()
+
+# Internal D13 defaults remain separate from public registration.
+file(READ "${FIC_SOURCE_DIR}/fic/CMakeLists.txt" fic_defaults_source)
+if(NOT fic_defaults_source MATCHES "mfa_unlock_grace_period.value=0")
+    message(FATAL_ERROR "missing conservative internal Grace default")
+endif()
+file(READ "${FIC_SOURCE_DIR}/fic/src/daemon/main_function.cpp" catalog_source)
+if(catalog_source MATCHES "make_unique<[^>]*PamMfaRequiredPolicy" OR
+   catalog_source MATCHES "cafArr.push_back[^\n]*mfa_unlock_grace_period")
+    message(FATAL_ERROR "unfinished MFA unexpectedly registered in production catalog")
+endif()

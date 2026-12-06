@@ -1,0 +1,94 @@
+{
+  "fic-g2e-real-pam-e3-real-pam.log.gz": {
+    "original_bytes": 51,
+    "original_sha256": "b8291acefeb1fb7980d6fff173867ed3971de44a423babcba080b4a03de759bb"
+  },
+  "fic-g2e-real-pam-e3-build.log.gz": {
+    "original_bytes": 733,
+    "original_sha256": "2c66e5a0f0b2658902b27bb1721b6b0b522535e2eca0e41ddac0b76bfc832429"
+  },
+  "fic-g2d-d13-build-g2e-e3-focused-ctest.log.gz": {
+    "original_bytes": 861,
+    "original_sha256": "4e1fae1e66aa4e05072e4a797e16cd48e263f47ed74e9661c32679c6711da487"
+  },
+  "fic-g2d-d13-build-g2e-final-journal-nobody.log.gz": {
+    "original_bytes": 4105,
+    "original_sha256": "abdc633fde4e02421b2cceeb7c2c2ab83c4887830b5a24b5f28d3641a3774545"
+  },
+  "fic-g2d-d13-build-g2e-final-configure.log.gz": {
+    "original_bytes": 4988,
+    "original_sha256": "7e8809e80b4e0704f62c34ddc9e054bebbc76948500247251af37ea9ea16a8b9"
+  },
+  "fic-g2d-d13-build-g2e-final-build.log.gz": {
+    "original_bytes": 18418,
+    "original_sha256": "f9294727d304817f0a67ce193fe7acc39813eb96d5a941b4a7a2cb1c3544526d"
+  },
+  "fic-g2d-d13-build-g2e-final-ctest-root.log.gz": {
+    "original_bytes": 41381,
+    "original_sha256": "15cfae92e1d69979735ffe8a220d68b6f9f16696d6446962604d1699c2889e43"
+  },
+  "fic-g2e-cross-d12-g2e-e3-final-build.log.gz": {
+    "original_bytes": 517,
+    "original_sha256": "b2eb488096c0bdd5bede2aca58c61716a1fc93bc2f3c28f4e90b7b8ef45ec52e"
+  },
+  "fic-g2e-cross-d12-g2e-e3-final-ctest.log.gz": {
+    "original_bytes": 948,
+    "original_sha256": "6b1d1f1259fa34059ba23410b16e674dbe4dd56c2ab7e6aa3c2c34da04f2b65d"
+  },
+  "fic-g2e-cross-u24-g2e-e3-final-build.log.gz": {
+    "original_bytes": 517,
+    "original_sha256": "fea14a81f35eb8551381762a1a66ca413169471ead8bc2f13560b4f8f0749ce9"
+  },
+  "fic-g2e-cross-u24-g2e-e3-final-ctest.log.gz": {
+    "original_bytes": 948,
+    "original_sha256": "319db62a09718d02d27c082ab71a3f7a66fecb1b503af1026c43eb93a60aaa2d"
+  },
+  "fic-g2e-cross-u26-g2e-e3-final-build.log.gz": {
+    "original_bytes": 517,
+    "original_sha256": "b471248844df4678d12b70c2eec11e1c14a0cf6f7537e641a3ba370cccdbd555"
+  },
+  "fic-g2e-cross-u26-g2e-e3-final-ctest.log.gz": {
+    "original_bytes": 901,
+    "original_sha256": "b849053f2b9a7fe808ce7f536bf734bd4d03814c70ea47e399a5336778f75cd0"
+  },
+  "fic-g2e-cross-alt-g2e-e3-final-build.log.gz": {
+    "original_bytes": 517,
+    "original_sha256": "94a7ed2c341f9cc2459e288991579737bfa448eeca0e1cd1c85d73bc653914e0"
+  },
+  "fic-g2e-cross-alt-g2e-e3-final-ctest.log.gz": {
+    "original_bytes": 948,
+    "original_sha256": "d69018d9c22b2fc1adbac8a20a481e0277e4f21acad8316a20f4efdefce0e5cc"
+  },
+  "fic-g2e-package-build-e3-v6.log.gz": {
+    "original_bytes": 24075,
+    "original_sha256": "87d5b10ca892749e81a2ef11a0ce93dc4c444ede0710da06222037e2841010c6"
+  },
+  "fic-g2e-package-build-e3-v7.log.gz": {
+    "original_bytes": 23970,
+    "original_sha256": "a5c47915ec3429173ee20b669d90d314c870c29e6c78d45b4ddce453f9f33de2"
+  },
+  "fic-g2e-driver-build-g2e-e3-final-build.log.gz": {
+    "original_bytes": 504,
+    "original_sha256": "ff02943329d89b33e91c1f403c1e11cffb12d8fb74496c577da319d1f411b790"
+  },
+  "fic-g2e-real-pam-final-real-pam.log.gz": {
+    "original_bytes": 51,
+    "original_sha256": "b8291acefeb1fb7980d6fff173867ed3971de44a423babcba080b4a03de759bb"
+  },
+  "fic-g2e-package-build-e3-v8.log.gz": {
+    "original_bytes": 24557,
+    "original_sha256": "8f9fd44997e9a5eb1bf2684187a79af2508029cce262bb85b3d81b17c4d65323"
+  },
+  "fic-g2d-d13-build-g2e-companion-off-build.log.gz": {
+    "original_bytes": 517,
+    "original_sha256": "9332dae86f82fe54a2e4dcdea43c3e17cd4cd54117f4e84994736fab68a55563"
+  },
+  "fic-g2d-d13-build-g2e-companion-off-ctest.log.gz": {
+    "original_bytes": 315,
+    "original_sha256": "0ed712b4ff1d865fbc35e104f12de04b2f5ad4b76dbb4c56ed934386c89efb19"
+  },
+  "fic-g2e-package-build-e3-v9.log.gz": {
+    "original_bytes": 23970,
+    "original_sha256": "7c4b39977ab4d43dd2b8e2d40a18beaf038fe001dbf27f9db2ff3f869d1827f2"
+  }
+}

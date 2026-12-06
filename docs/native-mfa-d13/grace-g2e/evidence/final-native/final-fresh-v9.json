@@ -1,0 +1,31 @@
+{
+  "status": "PASS",
+  "final_version": "0.0.0~g2e.9",
+  "plain_apt_fresh_install": true,
+  "capture": {
+    "applied": false,
+    "desired": {
+      "enabled": false,
+      "grace": 0
+    },
+    "detail": "validated desired value; no apply requested while MFA disabled",
+    "ok": true,
+    "saved": false
+  },
+  "companion_off_apply": {
+    "applied": false,
+    "desired": {
+      "enabled": false,
+      "grace": 0
+    },
+    "detail": "Grace desired value validated; MFA disabled, no effects requested",
+    "ok": true,
+    "saved": false
+  },
+  "MFA_hooks_or_applied_state_created": false,
+  "normal_off_purge": true,
+  "lifecycle": "REMOVED",
+  "dpkg_audit_empty": true,
+  "emergency_used": false,
+  "conffile_options_used": false
+}

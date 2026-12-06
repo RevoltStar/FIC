@@ -3,6 +3,7 @@
 // backend directly because the user-facing policy is intentionally not
 // registered yet; it is NOT part of the product interface.
 #include "modules/identity_access/pam/PamMfaActivationState.h"
+#include "modules/identity_access/pam/PamUnlockGraceDecision.h"
 #include "modules/identity_access/pam/PamSystemMfaTopology.h"
 #include "modules/identity_access/pam/PamSystemMfaTransaction.h"
 #include "platform/PlatformExecutableResolver.h"
@@ -171,7 +172,8 @@ ProcessResult backendRunner(const std::string &executable,
 }
 
 void apply(bool compensateAfterMutation, bool journalStatusFailure,
-           bool unlockTransactions = false) {
+           bool unlockTransactions = false, std::int64_t graceMinutes = 0,
+           bool busyPublication = false) {
     pam::PamSystemMfaTransactionOptions options;
     // The disposable test image does not install FIC's command-hash database,
     // so the verified executor is replaced by the plain executor seam.
@@ -179,6 +181,14 @@ void apply(bool compensateAfterMutation, bool journalStatusFailure,
     if (unlockTransactions) {
         options.publishUnlockTransactions = true;
         options.activationStateFile = pam::MfaActivationPaths::production().file;
+        options.unlockGraceMinutes = graceMinutes;
+    }
+    std::string leaseError;
+    std::unique_ptr<pam::MfaActivationContextLease> lease;
+    if (busyPublication) {
+        lease = std::make_unique<pam::MfaActivationContextLease>(
+            pam::MfaActivationPaths::production(), false, leaseError);
+        require(lease->held(), leaseError);
     }
     if (compensateAfterMutation) {
         auto failedOnce = std::make_shared<bool>(false);
@@ -390,7 +400,26 @@ int main(int argc, char** argv) {
         } else if (command == "apply") {
             apply(false, false);
         } else if (command == "apply-unlock") {
-            apply(false, false, true);
+            require(argc >= 2 && argc <= 4, "apply-unlock [grace] [busy]");
+            const auto grace = argc >= 3 ? pam::parseUnlockGracePeriod(argv[2])
+                                        : std::optional<std::int64_t>(0);
+            require(grace.has_value(), "invalid desired Grace");
+            require(argc < 4 || std::string(argv[3]) == "busy", "invalid publication fault");
+            apply(false, false, true, *grace, argc == 4);
+        } else if (command == "revise-unlock-grace") {
+            require(argc == 3 || argc == 4, "revise-unlock-grace value [busy]");
+            const auto value=pam::parseUnlockGracePeriod(argv[2]);
+            require(value.has_value(),"invalid desired Grace");
+            std::string error;
+            std::unique_ptr<pam::MfaActivationContextLease> lease;
+            if(argc==4) {
+                require(std::string(argv[3])=="busy","unknown publication fault");
+                lease=std::make_unique<pam::MfaActivationContextLease>(
+                    pam::MfaActivationPaths::production(),false,error);
+                require(lease->held(),error);
+            }
+            const bool ok=pam::reviseSystemMfaUnlockGrace(platformProfile(),journal(),*value,error);
+            std::cout << "apply=" << ok << " error=" << error << "\n";
         } else if (command == "grace") {
             require(argc == 3, "grace <-1..60>");
             const auto result = pam::MfaActivationStore(pam::MfaActivationPaths::production())

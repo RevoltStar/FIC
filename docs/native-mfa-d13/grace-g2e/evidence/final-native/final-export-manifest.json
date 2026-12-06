@@ -1,0 +1,147 @@
+{
+  "files": [
+    {
+      "file": "e2-before-sddm.json",
+      "bytes": 3445,
+      "sha256": "d4261307da89cecef852c356222f30a08030103003cb4614ba90e818d60130e5"
+    },
+    {
+      "file": "e2-after-sddm.json",
+      "bytes": 4488,
+      "sha256": "f6c1e9f9bde37261b53f4f0bc3fe0e7c4683bd93413701610ddf82018a70d3f4"
+    },
+    {
+      "file": "e2-off-before.json",
+      "bytes": 324,
+      "sha256": "4dad8b7c840e8a596ef9280cf83557e092e2adc8a0cfdb790cbd89e5559970dc"
+    },
+    {
+      "file": "e2-off-after.json",
+      "bytes": 324,
+      "sha256": "d057831c5be88d098a157c1ebdcb61e85b3f7d9da3a01522320bc8898c3d9e5f"
+    },
+    {
+      "file": "e3-sddm-off.json",
+      "bytes": 576,
+      "sha256": "3c8aedb8dd1d344f44d129a3af3dc13d3c9723a3c17a51953f9a8df58978f09c"
+    },
+    {
+      "file": "e3-sddm-active.json",
+      "bytes": 12173,
+      "sha256": "ebf1b21419163edd5b9e3f5568deff87b0628ff752728894629c5692a06de4b7"
+    },
+    {
+      "file": "e3-gdm-active.json",
+      "bytes": 15350,
+      "sha256": "bc76f72136db618586ac51f96a2927b51f436ebd720919a783247f5476452197"
+    },
+    {
+      "file": "e3-lightdm-active.json",
+      "bytes": 12090,
+      "sha256": "abf37c247f6b548931ce56c0a9b09e3663bd204d1401ba45a14eb55591425916"
+    },
+    {
+      "file": "e3-gdm-epoch-seed.json",
+      "bytes": 3470,
+      "sha256": "5300bff49a95a899d57c61c65fee4a67adcf0be2554feebcfc5ca4592f0b5b32"
+    },
+    {
+      "file": "e3-gdm-epoch-off.json",
+      "bytes": 1049,
+      "sha256": "ca4741acc469bcb50827f4805bfb3f8341b092f6af1e851f9ffd95b86c63582b"
+    },
+    {
+      "file": "e3-gdm-epoch-on.json",
+      "bytes": 1188,
+      "sha256": "9cd7e6190179d1e2721aedfe3f5d930ed07712560d75a7dd96f0bb895cd6fb8e"
+    },
+    {
+      "file": "ssh-e3.json",
+      "bytes": 625,
+      "sha256": "7ab5d4dbe5e94000a0baf50ee8aca564019ed97117d173d2b701fd042b8d6640"
+    },
+    {
+      "file": "artifact-binding-v9.json",
+      "bytes": 2674,
+      "sha256": "82400d8f8dd4a43862e04ce2d4be2068d3d1b724afc56182963ba238d54a7a90"
+    },
+    {
+      "file": "cycle1-recovery.json",
+      "bytes": 320,
+      "sha256": "5fe2fbefdd49ac0cf3b45439f954894a5022d45f77fccc11a1ffeb054805699b"
+    },
+    {
+      "file": "cycle2-admission.json",
+      "bytes": 186,
+      "sha256": "55fb505303447a812fc86f6f8618886dbc1070580ec3cdced107bdec7cf99a41"
+    },
+    {
+      "file": "lightdm-stock-setup-repair.json",
+      "bytes": 282,
+      "sha256": "321ae59283c2ec872108b1131c76fae77f2b95ebd41bc5be19b24bb011835560"
+    },
+    {
+      "file": "e3-duration-change-diagnostic.json",
+      "bytes": 935,
+      "sha256": "4a95cb4027baf7954889b07d4735fc6f5dceceecc640e0c253a0158a877aecfb"
+    },
+    {
+      "file": "e2-final-active-remove.json",
+      "bytes": 400,
+      "sha256": "7f7375c3443f1910db3f1effc885a84785b1de5f6419477576d960a60b6ca819"
+    },
+    {
+      "file": "final-fresh-v9.json",
+      "bytes": 741,
+      "sha256": "7728e047a644d281f4dd52141a86d3fc6369708c0ff60ac800cc52c155d003d5"
+    },
+    {
+      "file": "e3-direct-disable.json",
+      "bytes": 216,
+      "sha256": "7db9adaf0dac50db3cbc241389fbe8ef3b248e8af0bb9ce54c23a2b45da7f00e"
+    },
+    {
+      "file": "raw-cycle2-fresh-v6.log",
+      "bytes": 8301,
+      "sha256": "e895d4ffb8ac8046582c08a7f5369bf0b1af21a36980d70ffe7906431fa0eff1"
+    },
+    {
+      "file": "raw-final-active-upgrade-v8.log",
+      "bytes": 7859,
+      "sha256": "a8ece1b91ea83b47ceedd7cdcda83058dbc10cacb8eea60e9a450385b1b585c3"
+    },
+    {
+      "file": "raw-final-off-upgrade-v9.log",
+      "bytes": 7853,
+      "sha256": "3abb1fd39ad98701b521025974bfea9708f495a77d3a009d3777035893587825"
+    },
+    {
+      "file": "raw-transition-remove.log",
+      "bytes": 38623,
+      "sha256": "738a38bfc91e2cf719b159b724fb880375e41703a5bd51964aa313741fba64ec"
+    },
+    {
+      "file": "raw-transition-purge.log",
+      "bytes": 2622,
+      "sha256": "688aef371ab09e02a3724325d14d5dda7472f5ec6a23e0a781e3a04d9488e8ad"
+    },
+    {
+      "file": "raw-final-fresh-v9.log",
+      "bytes": 8301,
+      "sha256": "10b77275627973a1038715421e6ef7942378de34b889f0c5000b52058715e5dd"
+    },
+    {
+      "file": "raw-final-off-purge-v9.log",
+      "bytes": 40208,
+      "sha256": "1f8672b4d4906f29554cf836571889be9495883dcbc1690483b14284b1c4ef8e"
+    },
+    {
+      "file": "raw-lightdm-stock-setup-repair.log",
+      "bytes": 4703,
+      "sha256": "4a1c15c896a655dbc1b3809afce4843da396afb7c0b4725c51b5ac4a8c290e1b"
+    }
+  ],
+  "private_credentials_scanned": true,
+  "screenshots_exported": false,
+  "baseline_exported": false
+}

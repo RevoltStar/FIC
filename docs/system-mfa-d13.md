@@ -2,8 +2,8 @@
 
 > Статус: **внутренний PAM core завершён и проверен на native Debian 13**.
 > Пользовательская политика `IDENTITY_ACCESS/PAM/mfa_required` **временно не
-> зарегистрирована** в production registry: Grace B и полный контроль
-> альтернативных маршрутов ещё не завершены. Privileged unlock gate для
+> зарегистрирована** в production registry: G2-E завершён, полная G3 native
+> acceptance и контроль альтернативных маршрутов остаются отдельными этапами. Privileged unlock gate для
 > штатных password routes Debian 13 проверен; см. отчёт ниже.
 > Активировать незавершённую MFA через штатный пользовательский интерфейс
 > нельзя.
@@ -406,4 +406,18 @@ mutation invalidation остаётся обязательной. Lifecycle и co
 Module устанавливается только Debian13 CMake target в стандартный PAM module dir;
 DEB использует эти component install rules. ALT RPM не включает Debian13 module.
 Native результаты и package lifecycle limitations G2-E:
-[`grace-g2d/audit.md`](native-mfa-d13/grace-g2d/audit.md).
+[`grace-g2e/audit.md`](native-mfa-d13/grace-g2e/audit.md).
+
+## Internal Grace configuration (G2-E.3)
+
+Внутреннее `mfa_unlock_grace_period.value` в существующем IDENTITY_ACCESS.conf
+валидируется существующим parser и захватывается с authority/CAS generation.
+Unified coordinator передаёт typed value в System publisher; applied activation
+связывает его с actual approved graph. Внутренний companion apply в том же coordinator проверяет существующее Applied
+System ownership и неизменный approved graph, затем использует noteGracePeriod;
+он сохраняет generation, PAM topology, SSH PID и last-full timestamp, меняя только
+applied revision при новом value. Полный reconcile сохраняет свой SSH restart
+contract; value-only apply не заявляет новый SSH runtime proof.
+Выключенная MFA не включается companion value. Public discovery остаётся скрытым.
+Authoritative контракт desired/applied и ошибок:
+[mfa-unlock-grace.md](mfa-unlock-grace.md#внутренний-configurationapply-путь-g2-e3).

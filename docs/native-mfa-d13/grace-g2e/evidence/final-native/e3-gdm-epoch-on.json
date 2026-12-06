@@ -1,0 +1,32 @@
+{
+  "new-generation-latest-desired": {
+    "status": "PASS",
+    "applied": {
+      "schema": "1",
+      "activation": "5",
+      "applied": "1",
+      "generation": "5247883780239",
+      "revision": "32",
+      "grace": "60",
+      "graph": "12136c5da6f2bda4c6553b39d5f169ce64efa0b18002428b5cf5fed45196f32d"
+    },
+    "full": {
+      "before": {
+        "1002-28": "schema=1\nboot=7ca086b6-8332-423e-826d-81083a547711\nuid=1002\nsid=28\nincarnation=4390740703\ngeneration=2009774038563\nfull=4390720950258\n"
+      },
+      "after": {
+        "1002-28": "schema=1\nboot=7ca086b6-8332-423e-826d-81083a547711\nuid=1002\nsid=28\nincarnation=4390740703\ngeneration=5247883780239\nfull=5279238556671\n"
+      }
+    },
+    "password": {
+      "before": {
+        "1002-28": "schema=1\nboot=7ca086b6-8332-423e-826d-81083a547711\nuid=1002\nsid=28\nincarnation=4390740703\ngeneration=5247883780239\nfull=5279238556671\n"
+      },
+      "after": {
+        "1002-28": "schema=1\nboot=7ca086b6-8332-423e-826d-81083a547711\nuid=1002\nsid=28\nincarnation=4390740703\ngeneration=5247883780239\nfull=5279238556671\n"
+      }
+    },
+    "old_trust_refused": true,
+    "normal_logout_cleanup": {}
+  }
+}

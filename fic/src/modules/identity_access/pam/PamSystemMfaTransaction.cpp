@@ -88,7 +88,8 @@ MfaAuthGraphPaths authGraphPaths(const PamSystemMfaTransactionOptions& options) 
 
 bool publishAppliedActivationState(std::uint64_t activationIdentity,
                                    const std::filesystem::path &activationStateFile,
-                                   const MfaAuthGraphPaths &graphPaths, std::string &error) {
+                                   const MfaAuthGraphPaths &graphPaths, std::int64_t graceMinutes,
+                                   std::string &error) {
     if (activationStateFile.empty())
         return true;
     MfaActivationPaths paths = MfaActivationPaths::production();
@@ -129,12 +130,19 @@ bool publishAppliedActivationState(std::uint64_t activationIdentity,
             return false;
         }
     }
-    // The applied grace value stays whatever was published before (0 for a
-    // fresh activation) until the internal policy value is wired; a plain
-    // reapply must never reset it.
-    const auto published =
-        store.publishApplied(activationIdentity, digest, std::nullopt);
+    // One existing publication atomically binds the validated value to the
+    // verified graph. For an unchanged activation/graph this only revises Grace,
+    // preserving generation and every session's last-full-MFA timestamp.
+    const bool unchangedGraph = previous.status == MfaActivationReadStatus::Valid &&
+        previous.state->applied && previous.state->activationIdentity == activationIdentity &&
+        previous.state->graphDigest == digest;
+    const auto published = store.publishApplied(activationIdentity, digest, graceMinutes);
     if (!published.authoritative) {
+        if (unchangedGraph) {
+            error = "MFA topology remains applied, but desired Grace value was not published: " +
+                    published.detail;
+            return false;
+        }
         const auto released = store.publishReleased(activationIdentity);
         error = "PAM MFA effects are present, but applied proof publication failed: " +
                 published.detail + "; invalidation " +
@@ -502,6 +510,8 @@ bool applySystemMfa(const fic::platform::PlatformProfile& platform,
     error.clear();
     if (platform.id != "debian-13" || platform.pam.configDirectories.empty())
         return fail(error, "preflight: system MFA is only supported on Debian 13");
+    if (options.unlockGraceMinutes < -1 || options.unlockGraceMinutes > 60)
+        return fail(error, "preflight: invalid desired unlock Grace value");
     if (!options.runner) options.runner = VerifiedProcessExecutor::execute;
     PamProviderManagedLock::Handle lock;
     if (!PamProviderManagedLock::acquire(lock, error))
@@ -545,7 +555,7 @@ bool applySystemMfa(const fic::platform::PlatformProfile& platform,
                 return false;
         }
         return publishAppliedActivationState(records.front().id, options.activationStateFile,
-                                             authGraphPaths(options), error);
+                                             authGraphPaths(options), options.unlockGraceMinutes, error);
     }
     if (inspection.state == PamSystemMfaState::Partial)
         return fail(error, "preflight: system MFA state is partial or inconsistent: " +
@@ -599,7 +609,7 @@ bool applySystemMfa(const fic::platform::PlatformProfile& platform,
         }
         if (journal.setStatus(id, MutationStatus::Applied, error)) {
             return publishAppliedActivationState(id, options.activationStateFile,
-                                                 authGraphPaths(options), error);
+                                                 authGraphPaths(options), options.unlockGraceMinutes, error);
         }
         // The system mutation IS published. The existing recovery contract
         // keeps the Prepared record for later confirmation; never compensate
@@ -629,6 +639,41 @@ bool applySystemMfa(const fic::platform::PlatformProfile& platform,
     return false;
 }
 
+
+bool reviseSystemMfaUnlockGrace(const fic::platform::PlatformProfile& platform,
+    MutationJournal& journal, std::int64_t graceMinutes, std::string& error) {
+    error.clear();
+    if (platform.id != "debian-13" || graceMinutes < -1 || graceMinutes > 60)
+        return fail(error, "invalid platform or desired unlock Grace value");
+    PamProviderManagedLock::Handle lock;
+    if (!PamProviderManagedLock::acquire(lock, error)) return false;
+    if (!journal.usable()) return fail(error, "System Grace requires a healthy journal");
+    const auto records = journal.activeRecords(policy);
+    if (records.size() != 1 || records.front().status != MutationStatus::Applied)
+        return fail(error, "System Grace requires one completely applied System owner");
+    const auto inspection = inspectSystemMfa(platform, kDefaultProfileDirectory, kDefaultStateDirectory);
+    if (inspection.state != PamSystemMfaState::Present ||
+        !recordMatchesDomain(records.front(), inspection.sssdDerivative, error))
+        return fail(error, "System Grace requires the existing verified topology: " + inspection.detail + "; " + error);
+    MfaActivationStore store(MfaActivationPaths::production());
+    const auto before = store.read();
+    if (before.status != MfaActivationReadStatus::Valid || !before.state->applied ||
+        before.state->activationIdentity != records.front().id)
+        return fail(error, "System Grace requires a proven applied activation");
+    const auto paths = MfaAuthGraphPaths::production();
+    MfaAuthGraphSnapshot graph;
+    if (!approvedUnlockEnvelopes(records.front().id, paths, error) ||
+        !readMfaAuthGraphSnapshot(paths, graph, error)) return false;
+    if (mfaAuthGraphDigest(graph) != before.state->graphDigest)
+        return fail(error, "System Grace cannot revise a changed graph; full MFA reconcile required");
+    // Existing EX context lease/CAS; no topology publication or new graph proof.
+    const auto published = store.noteGracePeriod(graceMinutes);
+    if (!published.authoritative)
+        return fail(error, "desired Grace value was not published: " + published.detail);
+    if (published.outcome == MfaActivationWriteOutcome::InstalledNotDurable)
+        Logger::log("MFA activation state: " + published.detail, logLevel::WARN, "pam");
+    return true;
+}
 
 bool releaseSystemMfa(const fic::platform::PlatformProfile& platform,
                       const fic::platform::PlatformExecutableResolver& executables,

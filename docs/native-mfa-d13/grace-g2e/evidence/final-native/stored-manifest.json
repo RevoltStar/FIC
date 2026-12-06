@@ -1,0 +1,180 @@
+{
+  "archive_sha256": "e7e693170bb07e81a97dd532f6ab5e70da123ccd146c39ba7dcd1977b9d782c2",
+  "private_credentials_scanned_on_VM": true,
+  "files": [
+    {
+      "source": "e2-before-sddm.json",
+      "stored": "e2-before-sddm.json",
+      "uncompressed_bytes": 3445,
+      "uncompressed_sha256": "d4261307da89cecef852c356222f30a08030103003cb4614ba90e818d60130e5"
+    },
+    {
+      "source": "e2-after-sddm.json",
+      "stored": "e2-after-sddm.json",
+      "uncompressed_bytes": 4488,
+      "uncompressed_sha256": "f6c1e9f9bde37261b53f4f0bc3fe0e7c4683bd93413701610ddf82018a70d3f4"
+    },
+    {
+      "source": "e2-off-before.json",
+      "stored": "e2-off-before.json",
+      "uncompressed_bytes": 324,
+      "uncompressed_sha256": "4dad8b7c840e8a596ef9280cf83557e092e2adc8a0cfdb790cbd89e5559970dc"
+    },
+    {
+      "source": "e2-off-after.json",
+      "stored": "e2-off-after.json",
+      "uncompressed_bytes": 324,
+      "uncompressed_sha256": "d057831c5be88d098a157c1ebdcb61e85b3f7d9da3a01522320bc8898c3d9e5f"
+    },
+    {
+      "source": "e3-sddm-off.json",
+      "stored": "e3-sddm-off.json",
+      "uncompressed_bytes": 576,
+      "uncompressed_sha256": "3c8aedb8dd1d344f44d129a3af3dc13d3c9723a3c17a51953f9a8df58978f09c"
+    },
+    {
+      "source": "e3-sddm-active.json",
+      "stored": "e3-sddm-active.json",
+      "uncompressed_bytes": 12173,
+      "uncompressed_sha256": "ebf1b21419163edd5b9e3f5568deff87b0628ff752728894629c5692a06de4b7"
+    },
+    {
+      "source": "e3-gdm-active.json",
+      "stored": "e3-gdm-active.json",
+      "uncompressed_bytes": 15350,
+      "uncompressed_sha256": "bc76f72136db618586ac51f96a2927b51f436ebd720919a783247f5476452197"
+    },
+    {
+      "source": "e3-lightdm-active.json",
+      "stored": "e3-lightdm-active.json",
+      "uncompressed_bytes": 12090,
+      "uncompressed_sha256": "abf37c247f6b548931ce56c0a9b09e3663bd204d1401ba45a14eb55591425916"
+    },
+    {
+      "source": "e3-gdm-epoch-seed.json",
+      "stored": "e3-gdm-epoch-seed.json",
+      "uncompressed_bytes": 3470,
+      "uncompressed_sha256": "5300bff49a95a899d57c61c65fee4a67adcf0be2554feebcfc5ca4592f0b5b32"
+    },
+    {
+      "source": "e3-gdm-epoch-off.json",
+      "stored": "e3-gdm-epoch-off.json",
+      "uncompressed_bytes": 1049,
+      "uncompressed_sha256": "ca4741acc469bcb50827f4805bfb3f8341b092f6af1e851f9ffd95b86c63582b"
+    },
+    {
+      "source": "e3-gdm-epoch-on.json",
+      "stored": "e3-gdm-epoch-on.json",
+      "uncompressed_bytes": 1188,
+      "uncompressed_sha256": "9cd7e6190179d1e2721aedfe3f5d930ed07712560d75a7dd96f0bb895cd6fb8e"
+    },
+    {
+      "source": "ssh-e3.json",
+      "stored": "ssh-e3.json",
+      "uncompressed_bytes": 625,
+      "uncompressed_sha256": "7ab5d4dbe5e94000a0baf50ee8aca564019ed97117d173d2b701fd042b8d6640"
+    },
+    {
+      "source": "artifact-binding-v9.json",
+      "stored": "artifact-binding-v9.json",
+      "uncompressed_bytes": 2674,
+      "uncompressed_sha256": "82400d8f8dd4a43862e04ce2d4be2068d3d1b724afc56182963ba238d54a7a90"
+    },
+    {
+      "source": "cycle1-recovery.json",
+      "stored": "cycle1-recovery.json",
+      "uncompressed_bytes": 320,
+      "uncompressed_sha256": "5fe2fbefdd49ac0cf3b45439f954894a5022d45f77fccc11a1ffeb054805699b"
+    },
+    {
+      "source": "cycle2-admission.json",
+      "stored": "cycle2-admission.json",
+      "uncompressed_bytes": 186,
+      "uncompressed_sha256": "55fb505303447a812fc86f6f8618886dbc1070580ec3cdced107bdec7cf99a41"
+    },
+    {
+      "source": "lightdm-stock-setup-repair.json",
+      "stored": "lightdm-stock-setup-repair.json",
+      "uncompressed_bytes": 282,
+      "uncompressed_sha256": "321ae59283c2ec872108b1131c76fae77f2b95ebd41bc5be19b24bb011835560"
+    },
+    {
+      "source": "e3-duration-change-diagnostic.json",
+      "stored": "e3-duration-change-diagnostic.json",
+      "uncompressed_bytes": 935,
+      "uncompressed_sha256": "4a95cb4027baf7954889b07d4735fc6f5dceceecc640e0c253a0158a877aecfb"
+    },
+    {
+      "source": "e2-final-active-remove.json",
+      "stored": "e2-final-active-remove.json",
+      "uncompressed_bytes": 400,
+      "uncompressed_sha256": "7f7375c3443f1910db3f1effc885a84785b1de5f6419477576d960a60b6ca819"
+    },
+    {
+      "source": "final-fresh-v9.json",
+      "stored": "final-fresh-v9.json",
+      "uncompressed_bytes": 741,
+      "uncompressed_sha256": "7728e047a644d281f4dd52141a86d3fc6369708c0ff60ac800cc52c155d003d5"
+    },
+    {
+      "source": "e3-direct-disable.json",
+      "stored": "e3-direct-disable.json",
+      "uncompressed_bytes": 216,
+      "uncompressed_sha256": "7db9adaf0dac50db3cbc241389fbe8ef3b248e8af0bb9ce54c23a2b45da7f00e"
+    },
+    {
+      "source": "raw-cycle2-fresh-v6.log",
+      "stored": "raw-cycle2-fresh-v6.log.gz",
+      "uncompressed_bytes": 8301,
+      "uncompressed_sha256": "e895d4ffb8ac8046582c08a7f5369bf0b1af21a36980d70ffe7906431fa0eff1"
+    },
+    {
+      "source": "raw-final-active-upgrade-v8.log",
+      "stored": "raw-final-active-upgrade-v8.log.gz",
+      "uncompressed_bytes": 7859,
+      "uncompressed_sha256": "a8ece1b91ea83b47ceedd7cdcda83058dbc10cacb8eea60e9a450385b1b585c3"
+    },
+    {
+      "source": "raw-final-off-upgrade-v9.log",
+      "stored": "raw-final-off-upgrade-v9.log.gz",
+      "uncompressed_bytes": 7853,
+      "uncompressed_sha256": "3abb1fd39ad98701b521025974bfea9708f495a77d3a009d3777035893587825"
+    },
+    {
+      "source": "raw-transition-remove.log",
+      "stored": "raw-transition-remove.log.gz",
+      "uncompressed_bytes": 38623,
+      "uncompressed_sha256": "738a38bfc91e2cf719b159b724fb880375e41703a5bd51964aa313741fba64ec"
+    },
+    {
+      "source": "raw-transition-purge.log",
+      "stored": "raw-transition-purge.log.gz",
+      "uncompressed_bytes": 2622,
+      "uncompressed_sha256": "688aef371ab09e02a3724325d14d5dda7472f5ec6a23e0a781e3a04d9488e8ad"
+    },
+    {
+      "source": "raw-final-fresh-v9.log",
+      "stored": "raw-final-fresh-v9.log.gz",
+      "uncompressed_bytes": 8301,
+      "uncompressed_sha256": "10b77275627973a1038715421e6ef7942378de34b889f0c5000b52058715e5dd"
+    },
+    {
+      "source": "raw-final-off-purge-v9.log",
+      "stored": "raw-final-off-purge-v9.log.gz",
+      "uncompressed_bytes": 40208,
+      "uncompressed_sha256": "1f8672b4d4906f29554cf836571889be9495883dcbc1690483b14284b1c4ef8e"
+    },
+    {
+      "source": "raw-lightdm-stock-setup-repair.log",
+      "stored": "raw-lightdm-stock-setup-repair.log.gz",
+      "uncompressed_bytes": 4703,
+      "uncompressed_sha256": "4a1c15c896a655dbc1b3809afce4843da396afb7c0b4725c51b5ac4a8c290e1b"
+    },
+    {
+      "source": "final-export-manifest.json",
+      "stored": "final-export-manifest.json",
+      "uncompressed_bytes": 4528,
+      "uncompressed_sha256": "c0fdf25a934021575ac1feb711a02f6b2275730159d98a7e85c58c9be455e5bf"
+    }
+  ]
+}

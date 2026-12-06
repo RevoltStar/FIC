@@ -26,6 +26,10 @@ MfaLifecycleResult runMfaDisable(const MfaLifecycleOperations&);
 MfaLifecycleResult applyMfa(
     const fic::platform::PlatformProfile&, const fic::platform::PlatformExecutableResolver&,
     fic::rollback::MutationJournal&);
+// Internal companion-value apply. Success describes the Grace value only;
+// it does not assert a new SSH runtime receipt or perform full MFA reconcile.
+MfaLifecycleResult applyMfaUnlockGracePeriod(
+    const fic::platform::PlatformProfile&, fic::rollback::MutationJournal&);
 MfaLifecycleResult disableMfa(
     const fic::platform::PlatformProfile&, const fic::platform::PlatformExecutableResolver&,
     fic::rollback::MutationJournal&);

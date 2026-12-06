@@ -38,6 +38,9 @@ struct PamSystemMfaTransactionOptions {
     // Internal topology selector, not a policy/user option. The production
     // coordinator enables it; legacy integration fixtures may keep OTP-only.
     bool publishUnlockTransactions = false;
+    // Validated desired value captured by the unified configuration authority.
+    // This does not enable MFA; only a verified System apply publishes it.
+    std::int64_t unlockGraceMinutes = 0;
 };
 
 // Both profiles are enabled (and disabled) by ONE pam-auth-update invocation,
@@ -62,6 +65,12 @@ bool applySystemMfa(const fic::platform::PlatformProfile& platform,
                     const fic::platform::PlatformExecutableResolver& executables,
                     fic::rollback::MutationJournal& journal,
                     PamSystemMfaTransactionOptions options, std::string& error);
+
+// Revise ONLY the companion value of a completely applied, unchanged approved
+// System graph. No PAM writes/profile updater, new activation or SSH reconcile.
+// Caller holds the unified configuration locks and proves current desired intent.
+bool reviseSystemMfaUnlockGrace(const fic::platform::PlatformProfile&,
+    fic::rollback::MutationJournal&, std::int64_t graceMinutes, std::string& error);
 
 // Release the topology owned by `mutationId`, using the journal activation
 // domain (not a dynamically re-detected one). `changed` is false when the

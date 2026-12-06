@@ -26,9 +26,9 @@ try:
   time.sleep(.5)
  details={}
  def invoke(command,label):
-  p=subprocess.run(command,capture_output=True,text=True,timeout=180)
-  (BASE/('transition-'+label+'.log')).write_text(p.stdout+'\n'+p.stderr)
-  assert p.returncode==0,(label,p.returncode,p.stdout[-1500:],p.stderr[-1500:])
+  p=subprocess.run(command,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=180)
+  (BASE/('transition-'+label+'.log')).write_bytes(p.stdout)
+  assert p.returncode==0,(label,p.returncode,p.stdout[-1800:].decode(errors='replace'))
   return p
  if action=='disable':
   subprocess.run(['systemctl','stop','fic.service'],check=True)
@@ -36,15 +36,17 @@ try:
  else:
   subprocess.run(['systemctl','start','fic.service'],check=True)
   names=['fic','fic-cli','fic-dick','fic-session-agent']
+  config=Path('/opt/fic/config/IDENTITY_ACCESS.conf');config_before=config.read_bytes()
   p=invoke(['apt-get','-y','remove',*names],'remove')
   assert Path('/var/lib/fic-lifecycle/status').read_text()=='REMOVED\n'
   config=Path('/opt/fic/config/IDENTITY_ACCESS.conf');journal=Path('/opt/fic/db/mutation-journal.json')
   witness=Path(str(journal)+'.initialized')
   assert config.is_file() and journal.is_file() and witness.is_file()
+  assert config.read_bytes()==config_before,'remove changed desired configuration bytes'
   assert 'mfa_required.status=ENABLE' in config.read_text(),'uninstall changed desired ENABLE'
   assert not Path('/opt/fic/bin/fic').exists(),'main ELF survived remove'
   details={'remove_returncode':0,'remove_state':'REMOVED','journal_pair_retained':True,
-           'desired_ENABLE_retained':True,'main_ELF_absent_before_purge':True}
+           'desired_ENABLE_retained':True,'configuration_bytes_preserved':True,'main_ELF_absent_before_purge':True}
   remaining=[]
   for name in names:
    q=subprocess.run(['dpkg-query','-W','-f=${db:Status-Status}',name],capture_output=True,text=True)
@@ -54,7 +56,7 @@ try:
   assert not config.exists() and not journal.exists() and not witness.exists()
   assert Path('/var/lib/fic-lifecycle/status').read_text()=='REMOVED\n'
   details.update(purge_returncode=0,persistent_pair_purged=True)
- subprocess.run(['systemctl','stop','fic-g2e-ssh-guard.timer'],check=True)
+ subprocess.run(['systemctl','stop','fic-g2e-final-ssh-guard.timer'],check=True)
  assert not (B/'emergency-restored').exists(),'emergency restore fired during test'
  out.write_text(json.dumps({'action':action,'status':'PASS','ssh_children_drained':True,
                            'normal_command_returncode':p.returncode,'emergency_used':False,**details},indent=2)+'\n')

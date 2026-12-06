@@ -1,0 +1,26 @@
+{
+  "default-and-off-desired": {
+    "status": "PASS",
+    "capture": {
+      "applied": false,
+      "desired": {
+        "enabled": false,
+        "grace": 0
+      },
+      "detail": "validated desired value; no apply requested while MFA disabled",
+      "ok": true,
+      "saved": false
+    },
+    "saved": {
+      "applied": false,
+      "desired": {
+        "enabled": false,
+        "grace": 5
+      },
+      "detail": "validated desired value; no apply requested while MFA disabled",
+      "ok": true,
+      "saved": true
+    },
+    "no_MFA_hooks_or_trust": true
+  }
+}

@@ -140,6 +140,11 @@ def main():
         group = results[strategy] = {}
         driver('reset-unlock', expect='RESET')
         driver('install', str(ROOT / 'packaging/deb'), strategy, USER, data=seed + '\n', expect='INSTALLED')
+        activation_path = Path('/opt/fic/db/mfa-activation.state')
+        previous = activation_path.read_bytes() if activation_path.exists() else None
+        driver('revise-unlock-grace', '5', expect='apply=0')
+        assert (activation_path.read_bytes() if activation_path.exists() else None) == previous
+        group['publication/no-owner-refusal'] = dict(status='PASS', applied_unchanged=True)
         driver('apply', expect='apply=1')
         for phase in ('legacy', 'transaction'):
             if phase == 'transaction':
@@ -155,6 +160,45 @@ def main():
                 state = Path('/opt/fic/db/mfa-activation.state').read_bytes()
                 driver('apply-unlock', expect='apply=1')
                 assert Path('/opt/fic/db/mfa-activation.state').read_bytes() == state, 'idempotent reapply changed generation/revision'
+                # Exercise the actual System publisher call site, not a direct
+                # noteGracePeriod write. Trusted config capture has a separate
+                # root contract; full coordinator wiring belongs to the VM gate.
+                state_path = Path('/opt/fic/db/mfa-activation.state')
+                def applied():
+                    return dict(line.split('=', 1) for line in state_path.read_text().splitlines())
+                resources = [p for root in (Path('/etc/pam.d'), Path('/opt/fic/db/unlock-pam'),
+                              Path('/opt/fic/db/unlock-pam-password')) for p in root.iterdir()
+                             if p.is_file() and not p.is_symlink()]
+                physical = {str(p): (p.stat().st_ino, hashlib.sha256(p.read_bytes()).hexdigest()) for p in resources}
+                before = applied()
+                for value in (5, 5, -1, 0):
+                    driver('revise-unlock-grace', str(value), expect='apply=1')
+                    after = applied()
+                    assert after['generation'] == before['generation'] and after['graph'] == before['graph']
+                    assert int(after['revision']) == int(before['revision']) + (int(before['grace']) != value)
+                    assert int(after['grace']) == value
+                    before = after
+                group['publication/desired-values-idempotent'] = dict(status='PASS', generation_stable=True)
+                before_bytes = state_path.read_bytes()
+                driver('revise-unlock-grace', '5', 'busy', expect='apply=0')
+                assert state_path.read_bytes() == before_bytes, 'failed publisher changed applied state'
+                group['publication/lease-refusal'] = dict(status='PASS', applied_unchanged=True)
+                driver('revise-unlock-grace', '5', expect='apply=1')
+                driver('revise-unlock-grace', '0', expect='apply=1')
+                assert physical == {str(p): (p.stat().st_ino, hashlib.sha256(p.read_bytes()).hexdigest()) for p in resources}
+                group['publication/no-pam-rewrite'] = dict(status='PASS', bytes_and_inodes_unchanged=True)
+                # A trusted-but-changed graph needs full reconciliation; a value
+                # update cannot silently bless it as a new approved graph.
+                shared = Path('/etc/pam.d/common-auth');original = shared.read_bytes()
+                before_bytes = state_path.read_bytes()
+                try:
+                    shared.write_bytes(original + b'\n# deliberate graph drift\n')
+                    fault = shared.read_bytes()
+                    driver('revise-unlock-grace', '5', expect='apply=0')
+                    assert state_path.read_bytes() == before_bytes and shared.read_bytes() == fault
+                finally:
+                    shared.write_bytes(original)
+                group['publication/changed-graph-refusal'] = dict(status='PASS', applied_unchanged=True)
             for service in ('kde', 'xfce4-screensaver'):
                 for case in ('correct', 'wrong-otp', 'wrong-password', 'retry'):
                     if case != 'retry':

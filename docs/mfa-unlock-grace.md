@@ -1,4 +1,4 @@
-# Grace B — G1, privileged unlock и root DM G2-D
+# Grace B — G1, privileged unlock, root DM и configuration G2-E
 
 > G1 принят. G2-B/G2-C стабилизированы для KDE X11 и XFCE X11:
 > одна полная privileged PAM transaction, service-specific checks, approved
@@ -7,6 +7,8 @@
 > Публичные `mfa_required` и `mfa_unlock_grace_period` остаются скрытыми.
 > G2-D добавляет initial-login seed и GDM reauthentication через штатные root workers.
 > Его отдельные acceptance и ограничения: [G2-D evidence](native-mfa-d13/grace-g2d/audit.md).
+> G2-E завершает package ownership и configuration/apply: [итог](native-mfa-d13/grace-g2e/audit.md).
+> Полная G3 native acceptance остаётся отдельной задачей.
 
 ## Что такое Grace B
 
@@ -284,7 +286,7 @@ Authoritative applied state публикуется существующим Syst
 | `applied` | MFA реально применена (не желаемое значение конфигурации) |
 | `generation` | поколение активации; сохраняется при идемпотентном reapply, растёт при новой активации |
 | `revision` | ревизия конфигурации; +1 при изменении applied grace value, generation не меняется |
-| `grace` | применённое значение `mfa_unlock_grace_period` (−1..60); default 0, последнее applied значение сохраняется |
+| `grace` | применённое validated значение `mfa_unlock_grace_period` (−1..60); default 0 |
 | `graph` | sha256 fingerprint проверенных auth resources (три профиля + SSSD-флаг + имена профилей) |
 
 `activation` — это authoritative activation identity **существующей** System MFA
@@ -465,8 +467,9 @@ Native результаты относятся к явно перечислен�
 [stabilization evidence](native-mfa-d13/grace-stabilization/audit.md).
 Они не означают завершения всего G2/G3. Initial login и GDM reauthentication
 добавлены отдельным G2-D этапом ниже; публичная регистрация политик и оставшиеся
-release gates требуют следующих этапов. При скрытой политике applied Grace по умолчанию 0;
-native test driver вызывает внутренний store API и не поставляется в продукте.
+release gates требуют следующих этапов. На том этапе native driver задавал applied Grace через внутренний store API.
+G2-E ниже заменяет это ограничение production configuration/apply wiring;
+публичная регистрация остаётся скрытой.
 
 ## Root DM lifecycle (G2-D, Debian 13)
 
@@ -541,3 +544,58 @@ renderer constants. Legacy OTP-only service остаётся в SHARE_DIR. Upgra
 Read-only inventory и ограничения supported new-to-new upgrade описаны в
 [package lifecycle](package-lifecycle.md#debian-13-mfa-resource-ownership-g2-e2),
 варианты решения — в [G2-E design](native-mfa-d13/grace-g2e/design.md).
+
+## Внутренний configuration/apply путь (G2-E.3)
+
+В D13 `IDENTITY_ACCESS.conf` содержит внутреннее
+`mfa_unlock_grace_period.value=0`. Отсутствие value означает `0`. Единственный
+feature enable gate — `mfa_required.status`; отдельного Grace mode нет. Значение
+читается независимо от companion `.status` (generic ModuleConfigFileHandler при
+сохранении может добавить DISABLE). Публичные registration/descriptors/GUI/CLI
+не открыты; новый permanent file, schema migration или пользовательский command
+не вводятся. Общий config schema version не меняется.
+
+`captureMfaConfiguration()` сначала доказывает существующую root:fic authority и
+сохраняет CAS snapshot обоих module files, затем читает value существующим
+`ModuleConfigFileHandler` и вызывает `parseUnlockGracePeriod()`. Reader semantics
+остаются общими: строки с `#` игнорируются целиком, первый duplicate authoritative.
+Invalid canonical value отклоняется до backend effects. При отсутствующем value
+используется безопасный default; другой parser нет.
+
+ENABLE и полный `applyMfa()` передают validated desired через
+`PamSystemMfaTransactionOptions::unlockGraceMinutes`; после проверки topology
+System вызывает `publishApplied(identity,digest,value)`. Полный reconcile сохраняет
+принятый SSH activation contract с повторной проверкой listener через restart.
+
+Изменение только companion value выполняет внутренний
+`applyMfaUnlockGracePeriod()` в том же coordinator, под прежними identity → SSH →
+PAM locks. Он захватывает trusted desired и доказывает текущее SSH ownership,
+managed blocks и PAM inputs существующим read-only путём. Он не заявляет новую
+SSH runtime attestation и не вызывает activation adapter.
+`reviseSystemMfaUnlockGrace()` требует один Applied System owner, действующую
+проверенную topology, совпадающую applied activation identity и **тот же** approved
+graph. Затем существующий `noteGracePeriod()` под EX context lease/CAS изменяет
+только value/revision. При graph drift требуется полный reconcile; duration apply
+не может одобрить изменённый graph или создать новую активацию. Никаких PAM writes,
+profile updater, SSH restart или очистки runtime trust. Успех этого entrypoint
+означает применение companion value, а не новый readiness proof всей MFA.
+
+Идемпотентный value apply сохраняет generation/revision; изменение value сохраняет
+generation и last-full timestamp, меняя revision. Initial ENABLE использует последнее
+validated desired, включая сохранённое при выключенной MFA. Отдельной модели
+поколений, third owner/backend, конфигурационного файла или публичного command нет.
+
+Desired save не является applied publication. При отказе publisher для уже
+проверенного неизменного graph старое applied состояние сохраняется, операция
+возвращает ошибку, новое desired не объявляется применённым. При новом/изменившемся
+graph сохраняется прежний fail-closed invalidation contract. Частичный отказ
+дальнейшего backend proof не объявляет уже установленные effects откатившимися.
+Rename без подтверждённого fsync остаётся authoritative для работающей системы
+с существующим WARN, как в общем applied-state контракте.
+
+Когда MFA выключена, сохранение/validation companion value не запускает
+coordinator и не создаёт hooks или trust. Следующий ENABLE захватывает последнее
+validated desired, а generation по-прежнему новая. Runtime modules/helpers читают
+исключительно applied state и никогда desired config. Все прежние route limits,
+in-flight revision refusal и расчёт окна от настоящей последней FULL сохраняются.
+Текущая реализация и фактически выполненные проверки: [G2-E audit](native-mfa-d13/grace-g2e/audit.md).

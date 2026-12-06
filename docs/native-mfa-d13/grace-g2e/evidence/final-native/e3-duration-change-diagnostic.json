@@ -1,0 +1,30 @@
+{
+  "status": "FAIL",
+  "before": {
+    "schema": "1",
+    "activation": "3",
+    "applied": "1",
+    "generation": "2009774038563",
+    "revision": "4",
+    "grace": "0",
+    "graph": "f86d9e3e64a37c97fa715fb1ff02bff54caaae5b12bd45d3ddeea9f2493f9a4f"
+  },
+  "after": {
+    "schema": "1",
+    "activation": "3",
+    "applied": "1",
+    "generation": "2009774038563",
+    "revision": "5",
+    "grace": "5",
+    "graph": "f86d9e3e64a37c97fa715fb1ff02bff54caaae5b12bd45d3ddeea9f2493f9a4f"
+  },
+  "changed_PAM": {},
+  "ssh_pid_before": "6655",
+  "ssh_pid_after": "6940",
+  "trust_before": {
+    "1002-11": "schema=1\nboot=7ca086b6-8332-423e-826d-81083a547711\nuid=1002\nsid=11\nincarnation=2272226622\ngeneration=2009774038563\nfull=2272214582821\n"
+  },
+  "trust_after": {
+    "1002-11": "schema=1\nboot=7ca086b6-8332-423e-826d-81083a547711\nuid=1002\nsid=11\nincarnation=2272226622\ngeneration=2009774038563\nfull=2272214582821\n"
+  }
+}

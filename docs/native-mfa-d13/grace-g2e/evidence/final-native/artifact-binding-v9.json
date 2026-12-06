@@ -1,0 +1,87 @@
+{
+  "packages": "fic\t0.0.0~g2e.9\nfic-cli\t0.0.0~g2e.9\nfic-dick\t0.0.0~g2e.9\nfic-session-agent\t0.0.0~g2e.9\ngdm3\t48.0-2\nlightdm\t1.32.0-6+deb13u1\nsddm\t0.21.0+git20250502.4fe234b-2\n",
+  "files": {
+    "/opt/fic/bin/fic": {
+      "sha256": "37af57d469b91f1ca4e05a7ff58ad551561f7e52bb69e6839f418bf594fb0009",
+      "bytes": 14196168,
+      "uid": 0,
+      "gid": 0,
+      "mode": "0o755",
+      "inode": 1087577
+    },
+    "/usr/libexec/fic/fic-unlock-totp": {
+      "sha256": "a36098816e8d0915149fecb2d576f9381f9861e4e8d6ae46aaa9ff6b887076e9",
+      "bytes": 627168,
+      "uid": 0,
+      "gid": 0,
+      "mode": "0o4755",
+      "inode": 1749086
+    },
+    "/usr/lib/x86_64-linux-gnu/security/pam_fic_unlock_totp.so": {
+      "sha256": "7ea9856231ca98733810a905a8194418f4869cf747990a41c9b21ee012398fc4",
+      "bytes": 96504,
+      "uid": 0,
+      "gid": 0,
+      "mode": "0o644",
+      "inode": 1653683
+    },
+    "/usr/lib/x86_64-linux-gnu/security/pam_fic_unlock_stage.so": {
+      "sha256": "bacc8605b81398422d2f35e72fbc90c50efc81a83d14c035496abfd97f8955f2",
+      "bytes": 26600,
+      "uid": 0,
+      "gid": 0,
+      "mode": "0o644",
+      "inode": 1653682
+    },
+    "/usr/lib/x86_64-linux-gnu/security/pam_fic_mfa_session.so": {
+      "sha256": "197fa0fe05e799fe46ba5726399d836c1e0900f04fe49fe682a8ad89db151c26",
+      "bytes": 631872,
+      "uid": 0,
+      "gid": 0,
+      "mode": "0o644",
+      "inode": 1653680
+    },
+    "/usr/lib/x86_64-linux-gnu/sddm/sddm-helper": {
+      "sha256": "067277b05c4a3294d1d5b7e1bd07fa6eb85b982dad587b5f6684f7bf9bef1cf8",
+      "bytes": 345712,
+      "uid": 0,
+      "gid": 0,
+      "mode": "0o755",
+      "inode": 1746097
+    },
+    "/usr/libexec/gdm-session-worker": {
+      "sha256": "14764f104342971b342037a70416638b77f8a8fbb09fcdcf2dbc7d42724542c6",
+      "bytes": 338344,
+      "uid": 0,
+      "gid": 0,
+      "mode": "0o755",
+      "inode": 1646255
+    },
+    "/usr/sbin/lightdm": {
+      "sha256": "63ec46b6ce6fca2e3d3cce0a10dab13c0285fe6bfdb5fac537b82a8ca7d40eb6",
+      "bytes": 268448,
+      "uid": 0,
+      "gid": 0,
+      "mode": "0o755",
+      "inode": 1653788
+    },
+    "/home/admsys/fic-g2e/mfa_coordinator_native_driver": {
+      "sha256": "cca7a09d558e7ea7c26b131c507a487a7ae58c0894b48a7b320b650502bd4724",
+      "bytes": 7562840,
+      "uid": 1000,
+      "gid": 1000,
+      "mode": "0o755",
+      "inode": 1087070
+    }
+  },
+  "boot": "7ca086b6-8332-423e-826d-81083a547711",
+  "source_snapshot": "source-e3.json",
+  "test_frontend_snapshot": "tests-e3.json",
+  "actual_PAM_services": {
+    "sddm": true,
+    "lightdm": true,
+    "gdm-password": true,
+    "kde": true,
+    "xfce4-screensaver": true
+  }
+}

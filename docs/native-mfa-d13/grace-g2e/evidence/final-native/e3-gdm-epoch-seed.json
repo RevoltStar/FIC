@@ -1,0 +1,109 @@
+{
+  "configure-5-31": {
+    "status": "PASS",
+    "before": {
+      "schema": "1",
+      "activation": "3",
+      "applied": "1",
+      "generation": "2009774038563",
+      "revision": "30",
+      "grace": "0",
+      "graph": "ab54770b10b6bf5562d7ed716b7eba7932b4af90843a47bdc20ca6bea9bf83e6"
+    },
+    "after": {
+      "schema": "1",
+      "activation": "3",
+      "applied": "1",
+      "generation": "2009774038563",
+      "revision": "31",
+      "grace": "5",
+      "graph": "ab54770b10b6bf5562d7ed716b7eba7932b4af90843a47bdc20ca6bea9bf83e6"
+    },
+    "result": {
+      "activation": {
+        "generation": 2009774038563,
+        "grace": 5,
+        "revision": 31
+      },
+      "applied": true,
+      "desired": {
+        "enabled": true,
+        "grace": 5
+      },
+      "detail": "Grace value applied to existing MFA activation; SSH reconciliation not requested",
+      "ok": true,
+      "saved": true
+    },
+    "trust_unchanged": true,
+    "PAM_bytes_inodes_SSH_PID_unchanged": true
+  },
+  "seed": {
+    "status": "PASS",
+    "initial": {
+      "record": {
+        "schema": "1",
+        "boot": "7ca086b6-8332-423e-826d-81083a547711",
+        "uid": "1002",
+        "sid": "28",
+        "incarnation": "4390740703",
+        "generation": "2009774038563",
+        "full": "4390720950258"
+      },
+      "worker_events": [
+        {
+          "MESSAGE": "pam_fic_mfa_session(gdm-password:auth): root-dm begin uid=1002 attempt=1 operation=0 mode=1",
+          "_PID": "15531",
+          "_UID": "0",
+          "_GID": "0",
+          "_EXE": "/usr/libexec/gdm-session-worker",
+          "__MONOTONIC_TIMESTAMP": "4378183139"
+        },
+        {
+          "MESSAGE": "pam_fic_mfa_session(gdm-password:auth): root-dm auth-tail attempt=1 receipt=1 stamp=4390720950258 accepted=1",
+          "_PID": "15531",
+          "_UID": "0",
+          "_GID": "0",
+          "_EXE": "/usr/libexec/gdm-session-worker",
+          "__MONOTONIC_TIMESTAMP": "4390723691"
+        },
+        {
+          "MESSAGE": "pam_fic_mfa_session(gdm-password:setcred): root-dm setcred attempt=1 step=0 action=1",
+          "_PID": "15531",
+          "_UID": "0",
+          "_GID": "1002",
+          "_EXE": "/usr/libexec/gdm-session-worker",
+          "__MONOTONIC_TIMESTAMP": "4390724223"
+        },
+        {
+          "MESSAGE": "pam_fic_mfa_session(gdm-password:session): root-dm trust uid=1002 sid=28 result=0 detail=",
+          "_PID": "15531",
+          "_UID": "0",
+          "_GID": "1002",
+          "_EXE": "/usr/libexec/gdm-session-worker",
+          "__MONOTONIC_TIMESTAMP": "4390937080"
+        }
+      ]
+    },
+    "password": {
+      "before": {
+        "1002-28": "schema=1\nboot=7ca086b6-8332-423e-826d-81083a547711\nuid=1002\nsid=28\nincarnation=4390740703\ngeneration=2009774038563\nfull=4390720950258\n"
+      },
+      "after": {
+        "1002-28": "schema=1\nboot=7ca086b6-8332-423e-826d-81083a547711\nuid=1002\nsid=28\nincarnation=4390740703\ngeneration=2009774038563\nfull=4390720950258\n"
+      }
+    },
+    "applied": {
+      "schema": "1",
+      "activation": "3",
+      "applied": "1",
+      "generation": "2009774038563",
+      "revision": "31",
+      "grace": "5",
+      "graph": "ab54770b10b6bf5562d7ed716b7eba7932b4af90843a47bdc20ca6bea9bf83e6"
+    },
+    "trust": {
+      "1002-28": "schema=1\nboot=7ca086b6-8332-423e-826d-81083a547711\nuid=1002\nsid=28\nincarnation=4390740703\ngeneration=2009774038563\nfull=4390720950258\n"
+    },
+    "sid": "28"
+  }
+}

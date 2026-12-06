@@ -131,7 +131,9 @@ ALT p11 passwdqc/static + pwhistory/TCB pair makes the C2 domain
 
 The D13 package ships the SSH stage selector and disabled system MFA profiles.
 The sole user-state key is `IDENTITY_ACCESS/PAM/mfa_required`; the policy is still
-unregistered pending unlock, Grace B and alternative-route readiness. There is
+unregistered pending full G3 native acceptance and alternative-route readiness;
+G2-E package/configuration acceptance is recorded in
+[native audit](native-mfa-d13/grace-g2e/audit.md). There is
 no separate NET MFA policy, legacy-state migration or dual-read. Ordinary SSH
 configuration remains in NET.conf. Optional OpenSSH/Google/SSSD prerequisites
 remain mandatory for the applicable admitted backend path.
@@ -173,6 +175,8 @@ outer witness. Missing private files permit release retry, not ordinary repair.
 Unowned files or modified bodies remain conflicts; no old experimental-layout
 migration is supported. CMake component staging is authoritative for DEB; ALT RPM
 has no Debian13 unlock resources. Package scriptlets are unchanged.
+Canonical PAM profile priorities are serialized independently of the daemon
+locale; human-readable number grouping cannot change admitted package bytes.
 
 Package detach, incident verification, SSH release and final orphan inspection
 share a bounded read-only PAM reference inventory. The five standard

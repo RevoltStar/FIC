@@ -10,6 +10,8 @@ namespace fic::ssh {
 // Internal backend identity remains in MutationJournal; there is no NET MFA policy.
 struct MfaConfiguration {
     bool enabled = false;
+    // Validated internal companion value; mfa_required is the sole enable gate.
+    std::int64_t unlockGraceMinutes = 0;
     std::string identityPath, netPath;
     AtomicTargetState identity, net;
     std::map<std::string, std::string> ordinary;
