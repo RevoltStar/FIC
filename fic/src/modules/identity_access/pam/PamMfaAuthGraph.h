@@ -38,6 +38,9 @@ struct MfaAuthGraphPaths {
     // Root-owned private unlock envelopes of the password-only routes.
     std::filesystem::path unlockPasswordEnvelopes;
 
+    // Immutable package-owned legacy OTP conversation.
+    std::filesystem::path otpEnvelopeDirectory;
+
     static MfaAuthGraphPaths production();
 };
 

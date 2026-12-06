@@ -376,7 +376,9 @@ KDE FULL использует один combined prompt, PASSWORD — полны�
 mandatory proof failure всегда запрещает transaction.
 
 Service-specific outer/private bodies публикует существующий System owner через
-CAS. Stock vendor KDE service может иметь policy-owned `/etc/pam.d/kde` override;
+CAS. Активные FULL/PASSWORD envelopes находятся в `DATA_DIR/unlock-pam{,-password}`;
+package payload их не содержит. Существующий System witness/CAS владеет их
+созданием и durable removal. Stock vendor KDE service может иметь policy-owned `/etc/pam.d/kde` override;
 release удаляет свой override и сохраняет vendor. Подробнее —
 [`mfa-unlock-grace.md`](mfa-unlock-grace.md); текущие native evidence —
 [stabilization audit](native-mfa-d13/grace-stabilization/audit.md).

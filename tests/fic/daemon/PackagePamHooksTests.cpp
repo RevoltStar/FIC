@@ -86,6 +86,13 @@ esac
         fs::remove(root/"fail-gate");fs::remove(root/"calls");
         require(hooks.detach(guard,deadline(),error)&&hooks.proveDetached(error)&&read(root/"calls")=="gate\n",error);
         require(hooks.detach(guard,deadline(),error)&&read(root/"calls")=="gate\n","idempotent replay invoked updater");
+        const std::string backup="auth required pam_fic_unlock_totp.so\n";
+        write(pam/"common-auth.pam-old",backup);
+        write(pam/"common-account.pam-old","account required pam_fic_access.so\n");
+        require(hooks.proveDetached(error),"unused updater backups block detach: "+error);
+        require(read(pam/"common-auth.pam-old")==backup,"foreign backup changed");
+        write(pam/"backup-user","auth include common-auth.pam-old\n");
+        require(!hooks.proveDetached(error),"referenced backup ignored");fs::remove(pam/"backup-user");
         write(pam/"foreign-service","auth include fic-password-history\n");
         require(!hooks.proveDetached(error),"foreign service reference missed");fs::remove(pam/"foreign-service");
         fs::create_symlink("common-auth",pam/"alias");require(hooks.proveDetached(error),error);

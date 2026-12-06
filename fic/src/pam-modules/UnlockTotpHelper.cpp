@@ -330,7 +330,7 @@ int authenticate() {
                       route) == resolved.transaction.transactionServices.end())
             return false;
         const auto confdir =
-            (std::filesystem::path(::fic::core::path_defaults::SHARE_DIR) /
+            (std::filesystem::path(::fic::core::path_defaults::DATA_DIR) /
              (only ? pam::unlockEnvelopePasswordDirectoryName : pam::unlockEnvelopeDirectoryName))
                 .string();
         bool receipt = false;

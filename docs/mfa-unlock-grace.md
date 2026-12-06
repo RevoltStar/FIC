@@ -526,3 +526,18 @@ installed module и worker metadata. Это package/root trust boundary, не bi
 
 Публичные MFA/Grace policies по-прежнему скрыты; G2-E/G3, альтернативные routes,
 другой GNOME protocol и suspend/resume этим этапом не объявлены готовыми.
+
+## Package и System ownership (G2-E.2)
+
+KDE/XFCE FULL/PASSWORD envelopes теперь являются исключительно policy-owned
+ресурсами в `DATA_DIR/unlock-pam{,-password}`. Package устанавливает пустые
+доверенные parent directories; immutable templates — существующие compiled
+renderer constants. Legacy OTP-only service остаётся в SHARE_DIR. Upgrade не
+выполняет release/reapply и не перезаписывает active graph. System outer witness
+публикуется до exclusive creation; release удаляет private files durably до
+удаления witness. Неполная release допускает retry; normal reapply не исправляет
+утерянные под witness файлы. Foreign resources не adopt-ятся.
+
+Read-only inventory и ограничения supported new-to-new upgrade описаны в
+[package lifecycle](package-lifecycle.md#debian-13-mfa-resource-ownership-g2-e2),
+варианты решения — в [G2-E design](native-mfa-d13/grace-g2e/design.md).

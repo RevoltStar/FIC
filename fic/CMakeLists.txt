@@ -270,18 +270,11 @@ if(TARGET pam_fic_ssh_stage)
                     WORLD_READ WORLD_EXECUTE SETUID COMPONENT fic)
     install(FILES src/resources/pam/fic-unlock-totp DESTINATION
         "${FIC_SHARE_DIR}/unlock-pam" COMPONENT fic)
-    # Fixed private authentication envelopes of the privileged unlock
-    # transaction: full routes (with the root-only receipt stage) and the
-    # password-only routes (with the root-only skip decision). Both consume the
-    # live /etc/pam.d/common-auth through an absolute include.
-    install(FILES
-        src/resources/unlock-pam/kde
-        src/resources/unlock-pam/xfce4-screensaver
-        DESTINATION "${FIC_SHARE_DIR}/unlock-pam" COMPONENT fic)
-    install(FILES
-        src/resources/unlock-pam-password/kde
-        src/resources/unlock-pam-password/xfce4-screensaver
-        DESTINATION "${FIC_SHARE_DIR}/unlock-pam-password" COMPONENT fic)
+    # Active envelopes are created/deleted by the System MFA owner, never
+    # delivered as package files. Only trusted empty parent directories ship.
+    install(DIRECTORY DESTINATION "${FIC_DATA_DIR}/unlock-pam" COMPONENT fic)
+    install(DIRECTORY DESTINATION "${FIC_DATA_DIR}/unlock-pam-password" COMPONENT fic)
+
 endif()
 if(FIC_PAM_PASSWORD_TRANSACTION_MODULE)
     install(TARGETS pam_fic_pwtxn LIBRARY DESTINATION "/lib64/security"

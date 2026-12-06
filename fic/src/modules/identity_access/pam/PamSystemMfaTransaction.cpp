@@ -64,8 +64,7 @@ bool approvedUnlockEnvelopes(std::uint64_t id, const MfaAuthGraphPaths &paths, s
                      {paths.unlockPasswordEnvelopes / route.service, unlockPasswordEnvelopeBody}}) {
                 const auto read =
                     readTrustedPamFile(entry.first, 0644, mfaAuthGraphFileMaxBytes, error);
-                if (read.status != ::fic::core::SecureStateReadStatus::Proven ||
-                    read.content != entry.second) {
+                if (read.status != ::fic::core::SecureStateReadStatus::Missing) {
                     error = "unapproved legacy private envelope: " + entry.first.string();
                     return false;
                 }

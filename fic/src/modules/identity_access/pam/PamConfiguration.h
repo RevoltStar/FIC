@@ -4,6 +4,7 @@
 #include "platform/PlatformProfile.h"
 
 #include <filesystem>
+#include <sys/types.h>
 #include <cstdint>
 #include <map>
 #include <optional>
@@ -88,6 +89,14 @@ public:
                              PamManagementGroup group,
                              PamEffectiveStack& stack,
                              std::string& error);
+
+    // Read-only reference inventory, not mutation/attach authority. The five
+    // pam-auth-update backups are not roots, but become active when included or
+    // aliased by a root. Every object is still read and metadata-checked.
+    // On failure partial rules are positive-reference diagnostics only.
+    static bool readReferenceInventory(const std::vector<std::filesystem::path>& directories,
+                                       uid_t owner, std::vector<PamRule>& rules,
+                                       std::string& error);
 
     // Parses one physical PAM service without resolving include directives.
     // Topology editors use this same parser before constructing a new graph.

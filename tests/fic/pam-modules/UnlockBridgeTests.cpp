@@ -98,6 +98,7 @@ struct Fixture {
         pam.packageProfiles = root / "pam-configs";
         pam.pamServices = root / "pam.d";
         pam.unlockEnvelopes = root / "unlock-pam";
+        pam.otpEnvelopeDirectory = pam.unlockEnvelopes;
         pam.unlockPasswordEnvelopes = root / "unlock-pam-password";
         for (const auto& directory : {pam.packageProfiles, pam.pamServices,
                                       pam.unlockEnvelopes, pam.unlockPasswordEnvelopes}) {

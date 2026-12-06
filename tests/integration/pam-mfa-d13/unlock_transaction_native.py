@@ -76,9 +76,7 @@ def install_resources():
     run(['install', '-m', '4755', str(BUILD / 'fic/fic-unlock-totp'), HELPER])
     for module in ('pam_fic_unlock_totp.so', 'pam_fic_unlock_stage.so'):
         run(['install', '-m', '0644', str(BUILD / 'fic' / module), '/usr/lib/x86_64-linux-gnu/security/' + module])
-    for directory in ('unlock-pam', 'unlock-pam-password'):
-        for file in (ROOT / 'fic/src/resources' / directory).iterdir():
-            run(['install', '-m', '0644', str(file), '/opt/fic/share/' + directory + '/' + file.name])
+    run(['install', '-d', '-m', '0755', '/opt/fic/db/unlock-pam', '/opt/fic/db/unlock-pam-password'])
     run(['install', '-m', '0644', str(ROOT / 'fic/src/resources/pam/fic-unlock-totp'), '/opt/fic/share/unlock-pam/fic-unlock-totp'])
 
 

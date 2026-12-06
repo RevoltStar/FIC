@@ -240,7 +240,7 @@ Capture capture(const ActivationRequest& request, bool published = false, bool p
             if (mount.target == p.path || (p.kind == ControlledPathKind::Directory && d::below(mount.target, p.path))) unsupported("SSH input has existing/nested mount");
         auto fd = d::openAbsolute(p.path, O_RDONLY);
         if (!persistent) d::verifyTree(fd.get(), p, request.maxSnapshotBytes);
-        const auto tree = d::readTree(fd.get(), p.kind, budget);
+        const auto tree = d::readTree(fd.get(), p.kind, budget,p.debianPamAliases);
         for (const auto& [name, content] : tree.files)
             out.bytes.emplace(p.kind == ControlledPathKind::File ? p.path.string() : (p.path / name).string(), content);
         const auto root = d::identity(fd.get());
@@ -311,7 +311,7 @@ std::string referenceIdentity(const SshVerifiedActivationRequest& request, const
         paths.push_back(Json{{"mfa", true}, {"sssd", mfa.sssd},
             {"faillock", mfa.faillock ? static_cast<int>(*mfa.faillock) : -1}});
     }
-    for(const auto& p:request.reference.paths) paths.push_back({p.path.string(),static_cast<int>(p.kind),p.sha256,p.manifest,p.directories});
+    for(const auto& p:request.reference.paths) paths.push_back({p.path.string(),static_cast<int>(p.kind),p.sha256,p.manifest,p.directories,p.debianPamAliases});
     auto boot=d::openAbsolute("/proc/sys/kernel/random/boot_id",O_RDONLY);
     // procfs virtual files have zero st_size; bounded descriptor read, no path fallback.
     char bytes[80]; const auto count=::read(boot.get(),bytes,sizeof(bytes));
@@ -697,10 +697,11 @@ SshMfaReference SshVerifiedActivationAdapter::captureMfaPamSources(
         if (!fic::ssh::trustedSshInput(path, kind == Kind::Directory, false, error))
             throw d::Failure(ActivationStatus::UnsupportedConfiguration, error);
         auto fd = d::openAbsolute(path, O_RDONLY);
-        const auto tree = d::readTree(fd.get(), kind, budget);
+        const auto tree = d::readTree(fd.get(), kind, budget,path=="/etc/pam.d");
         ControlledPath input;
         input.path = path;
         input.kind = kind;
+        input.debianPamAliases=path=="/etc/pam.d";
         for (const auto& [name, content] : tree.files) {
             const auto digest = fic::core::ContentDigest::sha256Hex(content);
             if (kind == Kind::File) input.sha256 = digest;
@@ -1080,7 +1081,7 @@ bool SshVerifiedActivationAdapter::sameInputGeneration(const SshVerifiedActivati
     if(expected!=actual)return false;
     for(std::size_t i=0;i<before.reference.paths.size();++i) {
         const auto& a=before.reference.paths[i];const auto& b=after.reference.paths[i];
-        if(a.path!=b.path||a.kind!=b.kind||a.manifest!=b.manifest||a.directories!=b.directories||
+        if(a.path!=b.path||a.kind!=b.kind||a.manifest!=b.manifest||a.directories!=b.directories||a.debianPamAliases!=b.debianPamAliases||
            (!(mainMayDiffer&&a.path==main)&&a.sha256!=b.sha256))return false;
     }
     return true;

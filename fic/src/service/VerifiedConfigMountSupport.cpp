@@ -1,4 +1,5 @@
 #include "service/VerifiedConfigMountSupport.h"
+#include "modules/identity_access/pam/PamReferenceAlias.h"
 #include <fic/core/integrity/ContentDigest.h>
 #include <fic/core/fs/FileStats.h>
 #include <algorithm>
@@ -108,7 +109,7 @@ void noXattrs(int fd, ActivationStatus present = ActivationStatus::UnsupportedCo
     emptyXattrList(fd, present);
 }
 void walk(int fd, const std::string& path, std::uint64_t mountId,
-          std::uint64_t& budget, Tree& tree, unsigned depth) {
+          std::uint64_t& budget, Tree& tree, unsigned depth, bool debianPamAliases) {
     if (depth > 64 || tree.attributes.size() >= 8192)
         throw Failure(ActivationStatus::UnsupportedConfiguration, "snapshot tree limit exceeded");
     struct stat before{};
@@ -158,8 +159,24 @@ void walk(int fd, const std::string& path, std::uint64_t mountId,
         if (readError) { errno = readError; fail(ActivationStatus::ChecksumMismatch, "enumerate tree"); }
         for (const auto& name : names) {
             Fd child(::openat(fd, name.c_str(), O_RDONLY|O_NONBLOCK|O_NOFOLLOW|O_CLOEXEC));
+            if (!child && errno==ELOOP && debianPamAliases && depth==0 && name=="gdm-smartcard") {
+                // Explicit read-only D13 PAM snapshot. The alias is flattened
+                // ONLY in the private image; live alias/mutation paths untouched.
+                std::string error;
+                Fd parent(::fic::core::openRootControlledDirectory("/etc/pam.d",error));
+                struct stat expected{},actual{};
+                if(!parent||::fstat(parent.get(),&expected)||::fstat(fd,&actual)||
+                   expected.st_dev!=actual.st_dev||expected.st_ino!=actual.st_ino)
+                    throw Failure(ActivationStatus::InterferenceDetected,"PAM snapshot alias root changed: "+error);
+                ::fic::identity::pam::PamReferenceAlias alias(0);
+                if(!alias.open("/etc/pam.d/gdm-smartcard",error))
+                    throw Failure(ActivationStatus::UnsupportedConfiguration,error);
+                walk(alias.descriptor(),name,mountId,budget,tree,depth+1,false);
+                if(!alias.recheck(error))throw Failure(ActivationStatus::InterferenceDetected,error);
+                continue;
+            }
             if (!child) fail(ActivationStatus::UnsupportedConfiguration, "unsafe tree entry " + name);
-            walk(child.get(), path.empty() ? name : path + "/" + name, mountId, budget, tree, depth + 1);
+            walk(child.get(), path.empty() ? name : path + "/" + name, mountId, budget, tree, depth + 1,false);
         }
     } else throw Failure(ActivationStatus::UnsupportedConfiguration, "non-regular object in controlled tree");
 #ifdef FIC_ACTIVATOR_TESTING
@@ -283,6 +300,8 @@ void validateRequest(const ActivationRequest& r) {
         })) invalid("unsupported service unit name");
     for (std::size_t i = 0; i < r.paths.size(); ++i) {
         const auto& p = r.paths[i];
+        if(p.debianPamAliases && (p.path!="/etc/pam.d"||p.kind!=ControlledPathKind::Directory||r.unit!="ssh.service"))
+            invalid("PAM alias read snapshot is restricted to the canonical SSH PAM directory");
         if (!cleanPath(p.path, true)) invalid("controlled path must be absolute, normalized, bounded and non-root");
         for (std::size_t j = 0; j < i; ++j)
             if (p.path == r.paths[j].path || below(p.path, r.paths[j].path) || below(r.paths[j].path, p.path))
@@ -351,16 +370,16 @@ std::string namespaceIdentity(pid_t pid) {
     }
     return std::to_string(st.st_dev) + ":" + std::to_string(st.st_ino);
 }
-Tree readTree(int root, ControlledPathKind kind, std::uint64_t& budget) {
+Tree readTree(int root, ControlledPathKind kind, std::uint64_t& budget, bool debianPamAliases) {
     const auto st = identity(root);
     if ((kind == ControlledPathKind::File && !S_ISREG(st.mode)) ||
         (kind == ControlledPathKind::Directory && !S_ISDIR(st.mode)))
         throw Failure(ActivationStatus::UnsupportedConfiguration, "controlled object type mismatch");
     if (::lseek(root, 0, SEEK_SET) < 0) fail(ActivationStatus::ChecksumMismatch, "rewind tree root");
-    Tree tree; walk(root, "", st.mount, budget, tree, 0); return tree;
+    Tree tree; walk(root, "", st.mount, budget, tree, 0,debianPamAliases); return tree;
 }
 void verifyTree(int root, const ControlledPath& expected, std::uint64_t budget) {
-    const auto tree = readTree(root, expected.kind, budget);
+    const auto tree = readTree(root, expected.kind, budget,expected.debianPamAliases);
     FileManifest actual;
     for (const auto& [name, content] : tree.files) actual[name] = fic::core::ContentDigest::sha256Hex(content);
     const auto desired = expected.kind == ControlledPathKind::File ? FileManifest{{"", expected.sha256}} : expected.manifest;

@@ -1,0 +1,42 @@
+{
+  "fic-g2e-package-build-e2-v1.log.gz": {
+    "original_bytes": 21622,
+    "original_sha256": "55e93128978bf192e78aa22520db82cf41d5e4f4666911ef7b4dd16dc7b767f1"
+  },
+  "fic-g2e-package-build-e2-v2.log.gz": {
+    "original_bytes": 23970,
+    "original_sha256": "c0a081d5968026708c916818804254209461b986a500fe2c41fd8daba21c28f8"
+  },
+  "fic-g2e-package-build-e2-v3.log.gz": {
+    "original_bytes": 23970,
+    "original_sha256": "5b2663de98ab316e937d28e2a6e1df57da0efe8a9f7d9acedc598f9720e36d51"
+  },
+  "fic-g2e-cross-d12-ctest-complete.log.gz": {
+    "original_bytes": 703,
+    "original_sha256": "1888869fcf70c4830d17ba55b5ea48a59645b1b20f1a3d7013cd702ffea71c4c"
+  },
+  "fic-g2e-cross-u24-ctest-complete.log.gz": {
+    "original_bytes": 703,
+    "original_sha256": "1146756b7ef8954dad5ceffc33a6a2fc95a69d8fb2410509a5ccc05a0d081957"
+  },
+  "fic-g2e-cross-u26-ctest-complete.log.gz": {
+    "original_bytes": 656,
+    "original_sha256": "f80549d1bcf3a5eda19b123d8f4d8330cb29a8c3d745c30b19dc80664b728429"
+  },
+  "fic-g2e-cross-alt-ctest-complete.log.gz": {
+    "original_bytes": 703,
+    "original_sha256": "3d07bba0fc22dfb437af03aad74befc5a3dfa0e6335d380a2bad466d6e63358f"
+  },
+  "fic-g2e-real-pam-e2-real-pam.log.gz": {
+    "original_bytes": 51,
+    "original_sha256": "b8291acefeb1fb7980d6fff173867ed3971de44a423babcba080b4a03de759bb"
+  },
+  "fic-g2d-d13-build-g2e-e2-ctest.log.gz": {
+    "original_bytes": 1352,
+    "original_sha256": "9d048d152dc5dc96dea7cacf772a4ed696426b182cc1e015dc03d4a623e7d1e5"
+  },
+  "fic-g2d-d13-build-g2e-e2-build.log.gz": {
+    "original_bytes": 7536,
+    "original_sha256": "4f80c8d57c587ceca69b7fadf70f1b1c1882acb8f6c22158fa5a02d800d87e87"
+  }
+}

@@ -1,4 +1,5 @@
 #include "modules/identity_access/pam/PamConfiguration.h"
+#include "modules/identity_access/pam/PamReferenceAlias.h"
 #include "modules/identity_access/pam/PamCapabilityVerifier.h"
 #include "modules/identity_access/pam/PamOptionFile.h"
 #include "modules/identity_access/pam/PamOptionValueCodec.h"
@@ -3752,6 +3753,64 @@ void testAltPasswdqcUsesOnlyLocalPasswordBranch() {
 
 } // namespace
 
+void testReferenceInventoryBackupAndAlternatives() {
+    TempDirectory temp;
+    const auto directory=temp.path()/"pam.d",alternatives=temp.path()/"alternatives";
+    std::filesystem::create_directory(directory);std::filesystem::create_directory(alternatives);
+    const auto put=[](const auto& p,const std::string& body) {
+        std::ofstream out(p);out<<body;out.close();::chmod(p.c_str(),0644);
+    };
+    put(directory/"common-auth","auth required pam_unix.so\n");
+    const std::string backup="auth required pam_fic_unlock_totp.so\n";
+    put(directory/"common-auth.pam-old",backup);
+    std::vector<fic::identity::pam::PamRule> rules;std::string error;
+    const auto inventory=[&] {return fic::identity::pam::PamConfiguration::readReferenceInventory(
+        {directory},::geteuid(),rules,error);};
+    const auto hasFic=[&] {return std::any_of(rules.begin(),rules.end(),[](const auto& r) {
+        return r.module=="pam_fic_unlock_totp.so";});};
+    if(!inventory()||hasFic())throw std::runtime_error("unused standard backup counted: "+error);
+    std::filesystem::remove(directory/"common-auth");
+    if(!inventory()||!hasFic())throw std::runtime_error("orphan backup-name service ignored");
+    put(directory/"common-auth","auth required pam_unix.so\n");
+    put(directory/"login","auth substack common-auth.pam-old\n");
+    if(!inventory()||!hasFic())throw std::runtime_error("included backup was ignored: "+error);
+    std::filesystem::remove(directory/"login");
+    std::filesystem::create_symlink("common-auth.pam-old",directory/"alias");
+    if(!inventory()||!hasFic())throw std::runtime_error("aliased backup was ignored: "+error);
+    std::filesystem::remove(directory/"alias");
+    put(directory/"custom.pam-old",backup);
+    if(!inventory()||!hasFic())throw std::runtime_error("blanket suffix ignore");
+    std::filesystem::remove(directory/"custom.pam-old");
+    ::chmod((directory/"common-auth.pam-old").c_str(),0666);
+    if(inventory())throw std::runtime_error("untrusted unused backup authorized absence");
+    ::chmod((directory/"common-auth.pam-old").c_str(),0644);
+    put(directory/"gdm-smartcard-sssd-or-password","auth include common-auth\n");
+    std::filesystem::create_symlink(directory/"gdm-smartcard-sssd-or-password",alternatives/"gdm-smartcard");
+    std::filesystem::create_symlink(alternatives/"gdm-smartcard",directory/"gdm-smartcard");
+    if(!inventory())throw std::runtime_error("stock alternatives layout refused: "+error);
+    {
+        fic::identity::pam::PamReferenceAlias pinned(::geteuid());
+        if(!pinned.open(directory/"gdm-smartcard",error))throw std::runtime_error(error);
+        std::filesystem::remove(alternatives/"gdm-smartcard");
+        std::filesystem::create_symlink(directory/"gdm-smartcard-sssd-or-password",alternatives/"gdm-smartcard");
+        if(pinned.recheck(error))throw std::runtime_error("changed alias inode silently adopted");
+    }
+    put(directory/"gdm-smartcard-sssd-or-password",backup);
+    if(!inventory()||!hasFic())throw std::runtime_error("alias hid actual FIC reference");
+    std::filesystem::remove(alternatives/"gdm-smartcard");
+    std::filesystem::create_symlink(directory/"missing",alternatives/"gdm-smartcard");
+    if(inventory())throw std::runtime_error("unapproved/dangling alternatives admitted");
+    std::filesystem::remove(directory/"gdm-smartcard");
+    std::filesystem::create_symlink("missing",directory/"alias");
+    if(inventory())throw std::runtime_error("dangling relative alias admitted");
+    std::filesystem::remove(directory/"alias");
+    put(directory/"login","auth include missing\n");
+    if(inventory())throw std::runtime_error("unresolved include authorized absence");
+    std::ifstream in(directory/"common-auth.pam-old");
+    const std::string actual((std::istreambuf_iterator<char>(in)),{});
+    if(actual!=backup)throw std::runtime_error("inventory changed foreign backup");
+}
+
 int main(int argc, char** argv) {
     try {
         if (argc == 2 && std::string(argv[1]) == "--live-alt-alias") {
@@ -3826,6 +3885,7 @@ int main(int argc, char** argv) {
         testCredentialCollectorFailureBeforeGateIsNotAccountingBypass();
         testPamOptionValueCodec();
         testTrustedPamServiceAliasSecurityContract();
+        testReferenceInventoryBackupAndAlternatives();
         testLegacyPwhistoryNativeRememberSemantics();
         testPwhistoryConfigFirstMatchSemantics();
         testPwhistoryDuplicatePamArgumentsFailClosed();

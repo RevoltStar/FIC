@@ -1,2 +1,0 @@
-auth required pam_fic_unlock_stage.so role=skip
-@include /etc/pam.d/common-auth

@@ -22,6 +22,10 @@ struct ControlledPath {
     // Exact non-root directory set for the closed SSSD full-parent snapshot.
     // Empty retains the existing inferred-directory contract for other profiles.
     std::set<std::string> directories{};
+    // Closed D13 PAM read snapshot only: normalize the fixed stock GDM
+    // alternative to regular snapshot bytes. Never authorizes writes/aliases
+    // elsewhere; default reader still refuses every symlink.
+    bool debianPamAliases = false;
 };
 struct ActivationRequest {
     std::vector<ControlledPath> paths;

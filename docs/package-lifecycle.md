@@ -159,6 +159,33 @@ policy is deliberately unregistered, this stage does not promise public startup
 activation of a saved ENABLE; internal/native entrypoints exercise the complete
 coordinator until the remaining registration gates are closed.
 
+### Debian 13 MFA resource ownership (G2-E.2)
+
+The immutable renderer templates are compiled into FIC. Packages install trusted
+empty `DATA_DIR/unlock-pam` and `DATA_DIR/unlock-pam-password` directories; the
+four active KDE/XFCE envelopes are created exclusively by the existing System
+MFA transaction, under its outer recovery witness and CAS. They are never package
+payload. The legacy OTP-only service remains immutable under
+`SHARE_DIR/unlock-pam/fic-unlock-totp`. Compatible new-to-new upgrade therefore
+preserves active envelopes without ownership release or post-unpack repair.
+Release durably removes admitted generated private files before releasing the
+outer witness. Missing private files permit release retry, not ordinary repair.
+Unowned files or modified bodies remain conflicts; no old experimental-layout
+migration is supported. CMake component staging is authoritative for DEB; ALT RPM
+has no Debian13 unlock resources. Package scriptlets are unchanged.
+
+Package detach, incident verification, SSH release and final orphan inspection
+share a bounded read-only PAM reference inventory. The five standard
+`common-*.pam-old` updater backups are not roots while their base services exist;
+includes/substacks and aliases make referenced backups active. Other names remain
+roots. Unsafe/unreadable backups, unresolved includes and unknown aliases cannot
+prove absence. The stock `gdm-smartcard` alternatives chain is read-only and
+pinned, with a fixed set of targets. The SSH closed snapshot also admits only
+that canonical chain, flattening its bytes solely into the private snapshot.
+Live alias mutation/CAS admission is unchanged. No backups or aliases are edited
+for package removal. Design and current acceptance:
+[grace-g2e/design.md](native-mfa-d13/grace-g2e/design.md).
+
 ### Debian 13 upgrade with a locally managed common-auth
 
 D13-1 introduces the permanent `fic-empty-password-hook`. If local edits

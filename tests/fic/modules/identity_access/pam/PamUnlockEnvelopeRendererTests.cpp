@@ -42,6 +42,7 @@ struct Fixture {
         paths.packageProfiles = root / "pam-configs";
         paths.pamServices = pam;
         paths.unlockEnvelopes = root / "unlock-pam";
+        paths.otpEnvelopeDirectory = paths.unlockEnvelopes;
         paths.unlockPasswordEnvelopes = root / "unlock-pam-password";
         for (const auto& directory : {pam, paths.packageProfiles, paths.unlockEnvelopes,
                                       paths.unlockPasswordEnvelopes}) {
@@ -77,10 +78,7 @@ struct Fixture {
         write(pam, "common-session", "session required pam_permit.so\n");
         write(pam, "kde", "@include common-auth\n-auth optional pam_kwallet5.so\n");
         write(pam, "xfce4-screensaver", "@include common-auth\n");
-        for (const char* name : {unlockEnvelopeKde, unlockEnvelopeXfce}) {
-            write(paths.unlockEnvelopes, name, unlockFullEnvelopeBody);
-            write(paths.unlockPasswordEnvelopes, name, unlockPasswordEnvelopeBody);
-        }
+
     }
 
     static void write(const std::filesystem::path& directory, const std::string& name,
@@ -111,8 +109,16 @@ struct Fixture {
     }
 };
 
+void installVerifierBodies(const Fixture& f) {
+    for(const char* name:{unlockEnvelopeKde,unlockEnvelopeXfce}) {
+        Fixture::write(f.paths.unlockEnvelopes,name,unlockFullEnvelopeBody);
+        Fixture::write(f.paths.unlockPasswordEnvelopes,name,unlockPasswordEnvelopeBody);
+    }
+}
+
 void testRenderAndVerify(const std::filesystem::path& base) {
     Fixture fixture(base);
+    installVerifierBodies(fixture);
     const auto& kde = fixture.route(unlockEnvelopeKde);
     const auto rendered = renderUnlockOuterEnvelope(kde, fixture.body(unlockEnvelopeKde),
                                                     fixture.pam);
@@ -139,6 +145,7 @@ void testRenderAndVerify(const std::filesystem::path& base) {
 
 void testVerifierRejectsUnsafeEnvelopes(const std::filesystem::path& base) {
     Fixture fixture(base);
+    installVerifierBodies(fixture);
     const std::string good =
         "auth [success=ok default=die] pam_fic_unlock_totp.so transaction forward_pass\n"
         "-auth optional pam_kwallet5.so\n";
@@ -184,6 +191,7 @@ void testVerifierRejectsUnsafeEnvelopes(const std::filesystem::path& base) {
 
 void testVerifierRejectsUnapprovedPrivateEnvelopes(const std::filesystem::path& base) {
     Fixture fixture(base);
+    installVerifierBodies(fixture);
     const std::string good =
         "auth [success=ok default=die] pam_fic_unlock_totp.so transaction forward_pass\n"
         "-auth optional pam_kwallet5.so\n";
@@ -237,8 +245,8 @@ void testMandatoryGatesAndOwnership(const std::filesystem::path &base) {
             "drift overwritten on release");
     require(fixture.body("kde") == rendered.body, "failed preflight mutated outer");
     // Native restart recovery is separate; this fixture represents a legitimate
-    // interrupted release with one private body already restored to its template.
-    Fixture::write(fixture.paths.unlockEnvelopes, "kde", unlockFullEnvelopeBody);
+    // interrupted release with one policy-owned private file already removed.
+    std::filesystem::remove(fixture.paths.unlockEnvelopes / "kde");
     require(preflightUnlockEnvelopeRelease(11, fixture.paths, error, fixture.options),
             "partial release admission: " + error);
     require(releaseUnlockEnvelopes(11, fixture.paths, changes, error, fixture.options) && changes,
@@ -296,7 +304,7 @@ void testReleaseRequiresPrivateProofAndDurability(const std::filesystem::path &b
             "unmanaged outer hid generated private resources");
     Fixture::write(fixture.pam, "kde", witness);
     // A previous replacement may be visible without durable directory publication.
-    Fixture::write(fixture.paths.unlockEnvelopes, "kde", unlockFullEnvelopeBody);
+    std::filesystem::remove(fixture.paths.unlockEnvelopes / "kde");
     AtomicFileWriter::setDirectoryFsyncHookForTests([&](const std::string &path) {
         return path != (fixture.paths.unlockEnvelopes / "kde").string();
     });

@@ -138,7 +138,6 @@ UnrecordedResourceState inspectMfaPam(const std::vector<Path>& directories, bool
                                      std::string& error) {
     using State = UnrecordedResourceState;
     using namespace fic::identity::pam;
-    std::size_t files = 0, total = 0;
     for (const auto& directory : directories) {
         bool exists = false;
         if (!parent(directory, enforce, exists, error)) return State::Error;
@@ -151,51 +150,19 @@ UnrecordedResourceState inspectMfaPam(const std::vector<Path>& directories, bool
                 return State::UnprovenOwnership;
             }
         }
-        std::error_code ec;
-        std::filesystem::directory_iterator it(directory, ec), end;
-        for (; !ec && it != end; it.increment(ec)) {
-            if (++files > 4096) {
-                error = "SSH MFA PAM inventory exceeded file budget";
-                return State::Error;
-            }
-            auto path = it->path();
-            struct stat info {};
-            if (::lstat(path.c_str(), &info) != 0) {
-                error = "SSH MFA PAM inventory changed at " + path.string();
-                return State::Error;
-            }
-            if (S_ISLNK(info.st_mode)) {
-                const auto target = std::filesystem::read_symlink(path, ec);
-                if (ec || (enforce && info.st_uid != 0) || info.st_nlink != 1 ||
-                    target.empty() || target != target.filename() || target == "." || target == "..") {
-                    error = "SSH MFA PAM inventory has an untrusted alias: " + path.string();
-                    return State::Error;
-                }
-                path = directory / target;
-            }
-            std::optional<AtomicTargetState> source;
-            if (!read(path, enforce, source, error)) return State::Error;
-            if (!source || (total += source->content.size()) > 16 * 1024 * 1024) {
-                error = "SSH MFA PAM inventory source missing or budget exceeded: " + path.string();
-                return State::Error;
-            }
-            std::vector<PamRule> rules;
-            if (!PamConfiguration::parseRulesContent(path, source->content, rules, error)) return State::Error;
-            for (const auto& rule : rules) {
-                const auto include = Path(rule.includeTarget).filename();
-                if (include == "fic-sshd-mfa" || include == "fic-mfa-ssh-auth" ||
-                    Path(rule.module).filename() == "pam_fic_ssh_stage.so") {
-                    error = "remaining SSH MFA PAM reference at " + path.string();
-                    return State::UnprovenOwnership;
-                }
-            }
-        }
-        if (ec) {
-            error = "SSH MFA PAM inventory incomplete: " + directory.string();
-            return State::Error;
+    }
+    std::vector<PamRule> rules;
+    const bool proven=PamConfiguration::readReferenceInventory(
+        directories,enforce ? 0 : ::geteuid(),rules,error);
+    for(const auto& rule:rules) {
+        const auto include=Path(rule.includeTarget).filename();
+        if(include=="fic-sshd-mfa"||include=="fic-mfa-ssh-auth"||
+           Path(rule.module).filename()=="pam_fic_ssh_stage.so") {
+            error="remaining SSH MFA PAM reference at "+rule.source.string();
+            return State::UnprovenOwnership;
         }
     }
-    return State::ProvenEmpty;
+    return proven ? State::ProvenEmpty : State::Error;
 }
 }
 UnrecordedResourceState inspectUnrecordedResource(const PolicyRef& policy,

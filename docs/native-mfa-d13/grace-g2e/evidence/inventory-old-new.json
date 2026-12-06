@@ -1,0 +1,52 @@
+{
+  "baseline": {
+    "old": {
+      "returncode": 0,
+      "output": "PASS: incident gate is detached "
+    },
+    "new": {
+      "returncode": 0,
+      "output": "PASS: incident gate is detached "
+    }
+  },
+  "unreferenced-standard-backup": {
+    "old": {
+      "returncode": 1,
+      "output": "REFUSED: FIC PAM package hooks remain selected/attached "
+    },
+    "new": {
+      "returncode": 0,
+      "output": "PASS: incident gate is detached "
+    }
+  },
+  "actually-included-backup": {
+    "old": {
+      "returncode": 1,
+      "output": "REFUSED: FIC PAM package hooks remain selected/attached "
+    },
+    "new": {
+      "returncode": 1,
+      "output": "REFUSED: FIC PAM package hooks remain selected/attached "
+    }
+  },
+  "stock-absolute-alternatives": {
+    "old": {
+      "returncode": 1,
+      "output": "REFUSED: escaping PAM service alias "
+    },
+    "new": {
+      "returncode": 0,
+      "output": "PASS: incident gate is detached "
+    }
+  },
+  "actual-reference-through-stock-alias": {
+    "old": {
+      "returncode": 1,
+      "output": "REFUSED: escaping PAM service alias "
+    },
+    "new": {
+      "returncode": 1,
+      "output": "REFUSED: FIC PAM package hooks remain selected/attached "
+    }
+  }
+}

@@ -287,123 +287,20 @@ IncidentGateDetachProof proveDetachedImpl(
         diagnostic = "PAM configuration directories are not declared";
         return IncidentGateDetachProof::Unprovable;
     }
-    bool requiredDirectorySeen = false;
-    std::size_t inspectedFiles=0,totalBytes=0;
-    for (std::size_t index = 0; index < platform.configDirectories.size(); ++index) {
-        const auto& directory = platform.configDirectories[index];
-        std::error_code error;
-        const auto status = std::filesystem::symlink_status(directory, error);
-        if (error == std::errc::no_such_file_or_directory) {
-            if (index == 0) {
-                diagnostic = "primary PAM configuration directory is missing";
-                return IncidentGateDetachProof::Unprovable;
-            }
-            continue;
-        }
-        if (error || !std::filesystem::is_directory(status)) {
-            diagnostic = "PAM configuration directory is unprovable: " +
-                directory.string();
-            return IncidentGateDetachProof::Unprovable;
-        }
-        if (index == 0) requiredDirectorySeen = true;
-        struct stat directoryInfo {};
-        if (::lstat(directory.c_str(), &directoryInfo) != 0 ||
-            directoryInfo.st_uid != expectedOwner ||
-            (directoryInfo.st_mode & 0022) != 0) {
-            diagnostic = "PAM configuration directory is untrusted: " +
-                directory.string();
-            return IncidentGateDetachProof::Unprovable;
-        }
-        std::filesystem::directory_iterator entries(directory, error);
-        if (error) {
-            diagnostic = "cannot enumerate PAM directory: " + directory.string();
-            return IncidentGateDetachProof::Unprovable;
-        }
-        const std::filesystem::directory_iterator end;
-        for (; entries != end; entries.increment(error)) {
-            if (error) break;
-            const auto& entry = *entries;
-            const auto fileStatus = entry.symlink_status(error);
-            if (error || ++inspectedFiles>4096) {
-                diagnostic = "PAM file inventory is unprovable/oversized";
-                return IncidentGateDetachProof::Unprovable;
-            }
-            auto physicalPath=entry.path();
-            struct stat aliasBefore{};
-            const bool alias=std::filesystem::is_symlink(fileStatus);
-            if(alias) {
-                if(::lstat(entry.path().c_str(),&aliasBefore)||!S_ISLNK(aliasBefore.st_mode)||
-                   aliasBefore.st_uid!=expectedOwner||aliasBefore.st_nlink!=1) {
-                    diagnostic="untrusted PAM service alias: "+entry.path().string();
-                    return IncidentGateDetachProof::Unprovable;
-                }
-                char target[4096];
-                const auto length=::readlink(entry.path().c_str(),target,sizeof(target));
-                if(length<=0||length>=static_cast<ssize_t>(sizeof(target))) {
-                    diagnostic="untrusted PAM service alias: "+entry.path().string();
-                    return IncidentGateDetachProof::Unprovable;
-                }
-                const std::filesystem::path name(std::string(target,length));
-                if(name.is_absolute()||name!=name.filename()||name=="."||name=="..") {
-                    diagnostic="PAM service alias escapes its configuration directory";
-                    return IncidentGateDetachProof::Unprovable;
-                }
-                physicalPath=entry.path().parent_path()/name;
-                // readProofFile below refuses another symlink, missing target,
-                // unsafe ownership/mode and unstable bytes. Analyze the actual
-                // target's complete rules; this does NOT authorize that alias
-                // for policy attach/control-flow decisions.
-            } else if(!std::filesystem::is_regular_file(fileStatus)) {
-                diagnostic = "PAM service entry is unprovable: " +
-                    entry.path().string();
-                return IncidentGateDetachProof::Unprovable;
-            }
-            std::string content;
-            if (!readProofFile(physicalPath, expectedOwner, content, diagnostic)) {
-                return IncidentGateDetachProof::Unprovable;
-            }
-            totalBytes+=content.size();
-            if(totalBytes>16*1024*1024) {
-                diagnostic="PAM proof byte budget exceeded";
-                return IncidentGateDetachProof::Unprovable;
-            }
-            if(alias) {
-                struct stat confirmed{};
-                if(::lstat(entry.path().c_str(),&confirmed)||confirmed.st_dev!=aliasBefore.st_dev||
-                   confirmed.st_ino!=aliasBefore.st_ino||confirmed.st_uid!=expectedOwner||
-                   confirmed.st_ctim.tv_sec!=aliasBefore.st_ctim.tv_sec||confirmed.st_ctim.tv_nsec!=aliasBefore.st_ctim.tv_nsec) {
-                    diagnostic="PAM service alias changed during proof";
-                    return IncidentGateDetachProof::Unprovable;
-                }
-            }
-            std::vector<::fic::identity::pam::PamRule> rules;
-            if (!::fic::identity::pam::PamConfiguration::parseRulesContent(
-                    physicalPath, content, rules, diagnostic)) {
-                return IncidentGateDetachProof::Unprovable;
-            }
-            for (const auto& rule : rules) {
-                const auto reference = incidentModuleReference(rule.module, platform,expectedOwner);
-                if (reference == IncidentModuleReference::Referenced) {
-                    diagnostic = "incident PAM module remains referenced: " +
-                        entry.path().string();
-                    return IncidentGateDetachProof::Referenced;
-                }
-                if (reference == IncidentModuleReference::Unprovable) {
-                    diagnostic = "PAM module path is unprovable: " +
-                        entry.path().string();
-                    return IncidentGateDetachProof::Unprovable;
-                }
-            }
-        }
-        if (error) {
-            diagnostic = "PAM directory changed during enumeration: " +
-                directory.string();
-            return IncidentGateDetachProof::Unprovable;
-        }
-    }
-    if (!requiredDirectorySeen) {
-        diagnostic = "primary PAM configuration directory is unprovable";
+    std::vector<::fic::identity::pam::PamRule> rules;
+    if (!::fic::identity::pam::PamConfiguration::readReferenceInventory(
+            platform.configDirectories, expectedOwner, rules, diagnostic))
         return IncidentGateDetachProof::Unprovable;
+    for (const auto& rule : rules) {
+        const auto reference=incidentModuleReference(rule.module,platform,expectedOwner);
+        if(reference==IncidentModuleReference::Referenced) {
+            diagnostic="incident PAM module remains referenced: "+rule.source.string();
+            return IncidentGateDetachProof::Referenced;
+        }
+        if(reference==IncidentModuleReference::Unprovable) {
+            diagnostic="PAM module path is unprovable: "+rule.source.string();
+            return IncidentGateDetachProof::Unprovable;
+        }
     }
     diagnostic = "incident gate is detached";
     return IncidentGateDetachProof::ProvenDetached;

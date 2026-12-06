@@ -43,6 +43,18 @@ int main() {
         bool refused = false; try { action(); } catch (const fic::service::detail::Failure&) { refused = true; }
         require(refused, "unsupported input accepted"); ++checks;
     };
+    {
+        ActivationRequest request;request.unit="ssh.service";
+        ControlledPath pam; pam.path="/etc/pam.d";pam.kind=ControlledPathKind::Directory;
+        pam.debianPamAliases=true;request.paths={pam};
+        fic::service::detail::validateRequest(request);++checks;
+        request.paths[0].path="/etc/ssh";
+        deny([&]{fic::service::detail::validateRequest(request);});
+        request.paths[0].path="/etc/pam.d";request.unit="other.service";
+        deny([&]{fic::service::detail::validateRequest(request);});
+        request.unit="ssh.service";request.paths[0].kind=ControlledPathKind::File;
+        deny([&]{fic::service::detail::validateRequest(request);});
+    }
     const d::InputProfile debianInput{"ssh.service",mainFile,"/etc/ssh",dir,"/etc/default/ssh","SSHD_OPTS",false};
     deny([&]{d::validatePolicies({});});
     d::validatePolicies({},s::SshActivationIntent::ConfigurationRelease);++checks;

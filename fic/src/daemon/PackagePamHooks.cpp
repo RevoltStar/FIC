@@ -82,42 +82,21 @@ bool PackagePamHooks::inspectOtherHooks(bool& detached,std::string& error) const
         for(const auto* profile:profiles)if(std::string(profile)!="fic-incident-access"&&content.find(profile)!=std::string::npos)
             detached=false;
     }
-    std::size_t files=0,total=0;
-    if(platform_.pam.configDirectories.empty())return fail(error,"no package PAM configuration directories");
     for(std::size_t index=0;index<platform_.pam.configDirectories.size();++index) {
-        const auto& directory=platform_.pam.configDirectories[index];
-        struct stat directoryInfo{};
-        if(::lstat(directory.c_str(),&directoryInfo)&&errno==ENOENT&&index>0)continue;
-        const int parent=fic::core::openRootControlledDirectory(directory,error);
-        if(parent<0)return false;
-        ::close(parent);
-        std::error_code ec;
-        std::filesystem::directory_iterator it(directory,ec),end;
-        if(ec)return fail(error,"cannot enumerate package PAM services");
-        for(;it!=end;it.increment(ec)) {
-            if(ec||++files>4096)return fail(error,"package PAM enumeration budget exceeded");
-            auto physical=it->path();struct stat info{};
-            if(::lstat(physical.c_str(),&info))return fail(error,"cannot inspect package PAM service");
-            if(S_ISLNK(info.st_mode)) {
-                if(info.st_uid||info.st_nlink!=1)return fail(error,"foreign PAM service alias");
-                const auto target=std::filesystem::read_symlink(physical,ec);
-                if(ec||target.empty()||target!=target.filename()||target=="."||target=="..")return fail(error,"escaping PAM service alias");
-                physical=directory/target;
-            }
-            std::string content;if(!read(physical,content,error))return false;
-            total+=content.size();if(total>16*1024*1024)return fail(error,"package PAM content budget exceeded");
-            std::vector<fic::identity::pam::PamRule> rules;
-            if(!fic::identity::pam::PamConfiguration::parseRulesContent(physical,content,rules,error))return false;
-            for(const auto& rule:rules) {
-                if(rule.includeKind!=fic::identity::pam::PamIncludeKind::None &&
-                   std::filesystem::path(rule.includeTarget).filename().string().rfind("fic-",0)==0)
-                    detached=false;
-                const auto module=std::filesystem::path(rule.module).filename().string();
-                if(module.rfind("pam_fic_",0)==0&&module!="pam_fic_access.so")
-                    detached=false;
-            }
-        }
-        if(ec)return fail(error,"incomplete package PAM enumeration");
+        const auto& directory=platform_.pam.configDirectories[index];struct stat st{};
+        if(::lstat(directory.c_str(),&st)&&errno==ENOENT&&index>0)continue;
+        const int fd=fic::core::openRootControlledDirectory(directory,error);
+        if(fd<0)return false;::close(fd);
+    }
+    std::vector<fic::identity::pam::PamRule> rules;
+    if (!fic::identity::pam::PamConfiguration::readReferenceInventory(
+            platform_.pam.configDirectories, 0, rules, error)) return false;
+    for (const auto& rule : rules) {
+        if (rule.includeKind != fic::identity::pam::PamIncludeKind::None &&
+            std::filesystem::path(rule.includeTarget).filename().string().rfind("fic-",0)==0)
+            detached=false;
+        const auto module=std::filesystem::path(rule.module).filename().string();
+        if(module.rfind("pam_fic_",0)==0&&module!="pam_fic_access.so")detached=false;
     }
     error.clear();return true;
 }

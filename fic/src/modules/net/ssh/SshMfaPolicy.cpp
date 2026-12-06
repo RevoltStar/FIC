@@ -394,30 +394,15 @@ void proveSshChildrenDrained(const std::map<std::string, std::string>& service) 
 }
 
 void proveNoForeignPamReferences(const fic::platform::PamPlatformConfig& pam) {
-    for (const auto& directory : pam.configDirectories) {
-        std::error_code error;
-        std::filesystem::directory_iterator it(directory, error);
-        if (error == std::errc::no_such_file_or_directory) continue;
-        require(!error, "PAM detach inventory unavailable");
-        for (const auto& entry : it) {
-            const auto path = entry.path();
-            if (path == slotPath || path == servicePath) continue;
-            require(entry.is_regular_file() && !entry.is_symlink(), "PAM detach inventory includes an unsupported path");
-            fic::core::SecureStateFileExpectation expectation;
-            expectation.owner = 0;
-            expectation.forbiddenMode = 0022;
-            expectation.parentOwner = 0;
-            const auto source = fic::core::readSecureFileBounded(path, expectation, 1024 * 1024);
-            require(source.status == fic::core::SecureStateReadStatus::Proven, "untrusted PAM detach source");
-            std::vector<PamRule> rules;
-            std::string diagnostic;
-            require(PamConfiguration::parseRulesContent(path, source.content, rules, diagnostic), diagnostic);
-            for (const auto& rule : rules)
-                require(std::filesystem::path(rule.includeTarget).filename() != mfaSshAuthSlot &&
-                        std::filesystem::path(rule.includeTarget).filename() != mfaSshService &&
-                        std::filesystem::path(rule.module).filename() != "pam_fic_ssh_stage.so",
-                        "foreign PAM source references dedicated SSH MFA configuration");
-        }
+    std::vector<PamRule> rules;
+    std::string error;
+    require(PamConfiguration::readReferenceInventory(pam.configDirectories,0,rules,error),error);
+    for(const auto& rule:rules) {
+        if(rule.source==slotPath||rule.source==servicePath)continue;
+        require(std::filesystem::path(rule.includeTarget).filename()!=mfaSshAuthSlot&&
+                std::filesystem::path(rule.includeTarget).filename()!=mfaSshService&&
+                std::filesystem::path(rule.module).filename()!="pam_fic_ssh_stage.so",
+                "foreign PAM source references dedicated SSH MFA configuration");
     }
 }
 

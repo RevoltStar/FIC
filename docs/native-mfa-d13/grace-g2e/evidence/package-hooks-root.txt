@@ -1,0 +1,1 @@
+PASS: fixed hook order, no mutation on unproven preconditions, partial failure/retry, aliases, deadline, idempotence

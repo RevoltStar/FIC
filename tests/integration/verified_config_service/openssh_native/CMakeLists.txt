@@ -76,3 +76,23 @@ target_sources(openssh_native_driver PRIVATE
     ${FIC_ROOT}/fic/src/modules/identity_access/pam/PamNopasswdloginPackageProof.cpp)
 
 target_sources(openssh_native_driver PRIVATE ${FIC_ROOT}/fic/src/modules/identity_access/pam/PamMfaCompatibility.cpp)
+
+# Current System backend carries the accepted activation/graph/envelope closure.
+# Keep both native frontends linked to its actual direct dependencies.
+target_sources(openssh_native_driver PRIVATE
+    ${FIC_ROOT}/fic/src/modules/identity_access/pam/PamMfaActivationState.cpp
+    ${FIC_ROOT}/fic/src/modules/identity_access/pam/PamUnlockGraceDecision.cpp
+    ${FIC_ROOT}/fic/src/modules/identity_access/pam/PamMfaAuthGraph.cpp
+    ${FIC_ROOT}/fic/src/modules/identity_access/pam/PamUnlockEnvelopePublication.cpp
+    ${FIC_ROOT}/fic/src/modules/identity_access/pam/PamUnlockEnvelopeRenderer.cpp)
+
+# Small dedicated-VM frontend to the same production sources. The existing
+# namespace-isolated SSH driver keeps its stricter guard unchanged.
+get_target_property(mfa_vm_sources openssh_native_driver SOURCES)
+list(REMOVE_ITEM mfa_vm_sources Driver.cpp)
+add_executable(mfa_coordinator_native_driver
+    ${FIC_ROOT}/tests/integration/pam-mfa-d13/CoordinatorNativeMain.cpp ${mfa_vm_sources})
+target_compile_definitions(mfa_coordinator_native_driver PRIVATE FIC_ACTIVATOR_TESTING=1 FIC_SSH_TRANSACTION_TESTING=1)
+target_include_directories(mfa_coordinator_native_driver PRIVATE ${FIC_ROOT}/fic/src)
+target_link_libraries(mfa_coordinator_native_driver PRIVATE fic-core fic-platform fic-policy fic-ipc
+    PkgConfig::OPENSSH_SYSTEMD Threads::Threads)

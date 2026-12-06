@@ -286,7 +286,7 @@ ActivationResult perform(const ActivationRequest& request, const Hooks& hooks, c
             try {
                 auto source = openAbsolute(p.path, O_RDONLY);
                 verifyTree(source.get(), p, request.maxSnapshotBytes);
-                trees.push_back(readTree(source.get(), p.kind, budget)); original.push_back(identity(source.get()));
+                trees.push_back(readTree(source.get(), p.kind, budget,p.debianPamAliases)); original.push_back(identity(source.get()));
                 if (proof) {
                     const auto root = proof->sourceRoots.find(p.path.string());
                     const auto attrs = proof->sourceAttributes.find(p.path.string());

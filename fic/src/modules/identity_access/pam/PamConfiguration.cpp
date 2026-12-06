@@ -1,5 +1,10 @@
 #include "modules/identity_access/pam/PamConfiguration.h"
+#include "modules/identity_access/pam/PamReferenceAlias.h"
+#include <memory>
 
+#include <fic/core/fs/RootControlledDirectory.h>
+#include <fic/core/fs/SecureStateFile.h>
+#include <functional>
 #include <algorithm>
 #include <array>
 #include <cerrno>
@@ -344,6 +349,96 @@ bool PamConfiguration::parseRulesContent(
     }
     error.clear();
     return true;
+}
+
+bool PamConfiguration::readReferenceInventory(
+    const std::vector<std::filesystem::path>& directories, uid_t owner,
+    std::vector<PamRule>& result, std::string& error) {
+    result.clear();
+    struct Source { std::vector<PamRule> rules; std::filesystem::path target; bool backup=false; };
+    std::map<std::filesystem::path,Source> sources;
+    std::size_t bytes=0;
+    std::vector<std::unique_ptr<PamReferenceAlias>> aliases;
+    const auto fail=[&](const std::string& why){error=why;return false;};
+    const auto trustedDirectory=[&](const std::filesystem::path& directory) {
+        struct stat st{};
+        return ::lstat(directory.c_str(),&st)==0&&S_ISDIR(st.st_mode)&&st.st_uid==owner&&!(st.st_mode&0022);
+    };
+    for(std::size_t index=0;index<directories.size();++index) {
+        const auto& directory=directories[index];struct stat st{};
+        if(::lstat(directory.c_str(),&st)&&errno==ENOENT&&index>0)continue;
+        if(!trustedDirectory(directory))return fail("untrusted PAM inventory directory: "+directory.string());
+        std::error_code ec;std::filesystem::directory_iterator it(directory,ec),end;
+        if(ec)return fail("cannot enumerate PAM inventory");
+        for(;it!=end;it.increment(ec)) {
+            if(ec||sources.size()>=4096)return fail("PAM inventory incomplete/oversized");
+            const auto path=it->path();auto physical=path;Source source;
+            const auto name=path.filename().string();
+            for(const char* type:{"auth","account","password","session","session-noninteractive"})
+                source.backup|=name==std::string("common-")+type+".pam-old";
+            if(::lstat(path.c_str(),&st))return fail("PAM inventory changed");
+            if(S_ISLNK(st.st_mode)) {
+                auto alias=std::make_unique<PamReferenceAlias>(owner);
+                if(!alias->open(path,error))return false;
+                physical=alias->physical;source.target=physical;
+                aliases.push_back(std::move(alias));
+            }
+            if(!trustedDirectory(physical.parent_path()))return false;
+            ::fic::core::SecureStateFileExpectation expected;
+            expected.owner=owner;expected.parentOwner=owner;expected.forbiddenMode=0022;
+            expected.requireSingleLink=true;
+            const auto read=::fic::core::readSecureFileBounded(physical,expected,1024*1024);
+            if(read.status!=::fic::core::SecureStateReadStatus::Proven)
+                return fail("unproven PAM inventory source: "+physical.string()+": "+read.detail);
+            if(!source.target.empty()) {
+                struct stat pinned{};
+                if(::fstat(aliases.back()->descriptor(),&pinned)||
+                   read.targetState.identity.device!=pinned.st_dev||read.targetState.identity.inode!=pinned.st_ino)
+                    return fail("PAM alias target changed before trusted read");
+            }
+            if((bytes+=read.content.size())>16*1024*1024)return fail("PAM inventory byte budget exceeded");
+            if(!parseRulesContent(path,read.content,source.rules,error))return false;
+            sources.emplace(path,std::move(source));
+        }
+        if(ec)return fail("PAM inventory enumeration failed");
+    }
+    if(directories.empty())return fail("PAM inventory directories missing");
+    for(auto& [path,source]:sources)if(source.backup) {
+        auto base=path.string();base.resize(base.size()-std::string(".pam-old").size());
+        // A standalone service merely resembling a backup is still a root.
+        if(!sources.count(base))source.backup=false;
+    }
+    // Positive references already parsed from trusted roots remain diagnostic
+    // evidence even if a later include cannot be resolved. They NEVER prove
+    // absence on a false return.
+    for(const auto& [path,source]:sources)if(!source.backup)
+        result.insert(result.end(),source.rules.begin(),source.rules.end());
+    std::set<std::filesystem::path> active,visiting;
+    std::function<bool(const std::filesystem::path&,unsigned)> visit;
+    visit=[&](const auto& path,unsigned depth) {
+        if(active.count(path))return true;
+        const auto it=sources.find(path);
+        if(it==sources.end())return fail("unresolved PAM inventory include: "+path.string());
+        if(depth>32||!visiting.insert(path).second)return fail("cyclic/deep PAM inventory include");
+        if(!it->second.target.empty()&&!visit(it->second.target,depth+1))return false;
+        for(const auto& rule:it->second.rules)if(rule.includeKind!=PamIncludeKind::None) {
+            std::filesystem::path target(rule.includeTarget);
+            if(!target.is_absolute()) {
+                bool found=false;
+                for(const auto& directory:directories)if(sources.count(directory/target)) {
+                    target=directory/target;found=true;break;
+                }
+                if(!found)return fail("missing PAM inventory include: "+rule.includeTarget);
+            }
+            if(!visit(target,depth+1))return false;
+        }
+        visiting.erase(path);active.insert(path);return true;
+    };
+    for(const auto& [path,source]:sources)if(!source.backup&&!visit(path,0))return false;
+    result.clear();
+    for(const auto& path:active)result.insert(result.end(),sources.at(path).rules.begin(),sources.at(path).rules.end());
+    for(const auto& alias:aliases)if(!alias->recheck(error))return false;
+    error.clear();return true;
 }
 
 bool PamConfiguration::resolveServicePath(

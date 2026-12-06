@@ -38,19 +38,18 @@ bool proveReleasedPrivate(const UnlockEnvelopeRoute &route, const MfaAuthGraphPa
              {paths.unlockEnvelopes / route.service, unlockFullEnvelopeBody},
              {paths.unlockPasswordEnvelopes / route.service, unlockPasswordEnvelopeBody}}) {
         const auto body = read(entry.first, options, error);
-        if (body.status != Status::Proven || body.content != entry.second) {
-            error = "private unlock state without recovery witness is unproven: " +
-                    entry.first.string();
+        if (body.status != Status::Missing) {
+            error = "private unlock state without recovery witness is unproven: " + entry.first.string();
             return false;
         }
-        changes.push_back({entry.first, body.content, body.content, false, false, false, true});
+        changes.push_back({entry.first, {}, {}, false, false, true});
     }
     return true;
 }
 
 // A plan admits the complete bounded domain before the first physical write.
-// release allows only own generated private bodies OR pristine package bodies
-// (a crash may have happened between the outer witness and private writes).
+// Release allows only own generated bodies or proven absence after a partial
+// release. No package payload can overwrite these policy-owned files.
 bool plan(std::uint64_t id, const MfaAuthGraphPaths &paths, bool releasing,
           const MfaAuthGraphOptions &options, std::vector<Change> &changes, std::string &error) {
     if (!id) {
@@ -73,8 +72,10 @@ bool plan(std::uint64_t id, const MfaAuthGraphPaths &paths, bool releasing,
             local.status == Status::Missing
                 ? readMfaUnlockService(paths, route.service, fromVendor, error, options)
                 : local;
-        if (current.status == Status::Missing)
+        if (current.status == Status::Missing) {
+            if(!proveReleasedPrivate(route,paths,options,changes,error))return false;
             continue;
+        }
         if (current.status != Status::Proven) {
             error = "untrusted unlock service: " + outer.string();
             return false;
@@ -128,22 +129,24 @@ bool plan(std::uint64_t id, const MfaAuthGraphPaths &paths, bool releasing,
                  {paths.unlockPasswordEnvelopes / route.service,
                   {unlockPasswordEnvelopeBody, rendered.passwordBody}}}) {
             const auto body = read(entry.first, options, error);
-            if (body.status != Status::Proven ||
-                (body.content != entry.second.first &&
-                 (!owner || body.content != entry.second.second))) {
+            const bool missing=body.status==Status::Missing;
+            if ((!missing && (body.status!=Status::Proven || !owner || body.content!=entry.second.second)) ||
+                (missing && owner && !releaseRoute)) {
                 error = "private unlock resource drift/conflict: " + entry.first.string();
                 return false;
             }
-            privateChanges.push_back({entry.first, body.content,
-                                      releaseRoute ? entry.second.first : entry.second.second,
-                                      false, false, false, releaseRoute});
+            if(releaseRoute) {
+                if(missing)privateChanges.push_back({entry.first, {}, {}, false, false, true});
+                else privateChanges.push_back({entry.first, body.content, {}, false, true});
+            } else privateChanges.push_back({entry.first, {}, entry.second.second, true});
+            if(!missing&&!releaseRoute)privateChanges.back()={entry.first,body.content,entry.second.second};
         }
         // Publish the durable owner witness before private mutation. Until the
         // complete closure is verified and fingerprinted, the new helper denies
         // this transaction (there is no global multi-file atomicity promise).
         if (releaseRoute) {
             // Keep the durable witness until every generated private resource
-            // is back to its pristine body, including across restart/crash.
+            // is durably absent, including across restart/crash.
             changes.insert(changes.end(), privateChanges.begin(), privateChanges.end());
             changes.push_back(
                 {outer, current.content, created ? std::string{} : original, false, created});
@@ -248,6 +251,15 @@ bool install(const std::vector<Change> &changes, std::string &error, bool &chang
             options.fileGroup = at->snapshot.group;
             ok = AtomicFileWriter::write(at->snapshot.path.string(), at->snapshot.content, options,
                                          &rollback);
+        } else if(!at->snapshot.existed) {
+            // Newly created policy resource: use the same conditional durable
+            // removal as release, keeping the outer witness on fsync failure.
+            const auto& s=at->snapshot;
+            const AtomicTargetState expected{{s.mutatedDevice,s.mutatedInode},s.mutatedContent,
+                                               s.mutatedMode,s.mutatedOwner,s.mutatedGroup};
+            AtomicRemoveResult removed;
+            ok=AtomicFileWriter::removeIfCurrentState(s.path.string(),expected,&rollback,&removed)&&
+                removed.removed&&removed.durabilityConfirmed;
         } else
             ok = PamConfigFileTransaction::rollback(at->snapshot, rollback);
         if (!ok) {

@@ -1,7 +1,7 @@
 #ifndef FIC_PAM_UNLOCK_ENVELOPES_H
 #define FIC_PAM_UNLOCK_ENVELOPES_H
 
-// Root-owned package templates for the privileged unlock envelopes. The bounded
+// Immutable compiled templates for policy-owned active unlock envelopes. The bounded
 // renderer adds each service's mandatory gates before publishing these bodies.
 //
 // They are NOT copies of a Primary: every envelope consumes the live
@@ -16,10 +16,10 @@
 // these envelopes under the real display-manager service name. Full and
 // password-only attempts are distinguished by the CONFDIR instead:
 //
-//   <share>/unlock-pam/kde                 full, single-input route
-//   <share>/unlock-pam/xfce4-screensaver   full, interactive route
-//   <share>/unlock-pam-password/kde        password-only, single-input route
-//   <share>/unlock-pam-password/xfce4-screensaver
+//   <data>/unlock-pam/kde                 full, single-input route
+//   <data>/unlock-pam/xfce4-screensaver   full, interactive route
+//   <data>/unlock-pam-password/kde        password-only, single-input route
+//   <data>/unlock-pam-password/xfce4-screensaver
 //
 // Full envelopes end with the root-only receipt stage: the receipt can only be
 // produced by reaching the tail of this exact body, and the helper accepts it

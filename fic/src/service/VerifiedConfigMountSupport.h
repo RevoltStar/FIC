@@ -58,7 +58,7 @@ struct Tree {
     std::map<std::string, std::string> files;
     std::map<std::string, struct stat> attributes;
 };
-Tree readTree(int root, ControlledPathKind kind, std::uint64_t& budget);
+Tree readTree(int root, ControlledPathKind kind, std::uint64_t& budget, bool debianPamAliases = false);
 void verifyTree(int root, const ControlledPath& expected, std::uint64_t budget);
 #ifdef FIC_ACTIVATOR_TESTING
 struct XattrTestHooks {

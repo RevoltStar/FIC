@@ -31,9 +31,7 @@ install -m 4755 /build/fic/fic-unlock-totp /usr/libexec/fic/fic-unlock-totp
 install -m 0644 /build/fic/pam_fic_unlock_totp.so \
     /usr/lib/x86_64-linux-gnu/security/pam_fic_unlock_totp.so
 install -m 0644 /build/fic/pam_fic_unlock_stage.so /usr/lib/x86_64-linux-gnu/security/pam_fic_unlock_stage.so
-install -d -m 0755 /opt/fic/share/unlock-pam-password
-install -m 0644 /src/fic/src/resources/unlock-pam/* /opt/fic/share/unlock-pam/
-install -m 0644 /src/fic/src/resources/unlock-pam-password/* /opt/fic/share/unlock-pam-password/
+install -d -m 0755 /opt/fic/db/unlock-pam /opt/fic/db/unlock-pam-password
 install -m 0644 /src/fic/src/resources/pam/fic-unlock-totp \
     /opt/fic/share/unlock-pam/fic-unlock-totp
 

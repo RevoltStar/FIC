@@ -71,11 +71,12 @@ MfaAuthGraphPaths MfaAuthGraphPaths::production() {
     paths.pamServices = "/etc/pam.d";
     paths.vendorPamServices = "/usr/lib/pam.d";
     paths.moduleDirectories = ::fic::platform::makeBuildPlatformProfile().pam.moduleDirectories;
-    paths.unlockEnvelopes = std::filesystem::path(::fic::core::path_defaults::SHARE_DIR) /
+    paths.unlockEnvelopes = std::filesystem::path(::fic::core::path_defaults::DATA_DIR) /
                             unlockEnvelopeDirectoryName;
     paths.unlockPasswordEnvelopes =
-        std::filesystem::path(::fic::core::path_defaults::SHARE_DIR) /
+        std::filesystem::path(::fic::core::path_defaults::DATA_DIR) /
         unlockEnvelopePasswordDirectoryName;
+    paths.otpEnvelopeDirectory = unlock::serviceDirectory();
     return paths;
 }
 
@@ -128,7 +129,7 @@ bool readMfaAuthGraphSnapshot(const MfaAuthGraphPaths& paths,
                               const MfaAuthGraphOptions& options) {
     snapshot = MfaAuthGraphSnapshot{};
     if (paths.packageProfiles.empty() || paths.pamServices.empty() ||
-        paths.unlockEnvelopes.empty() || paths.unlockPasswordEnvelopes.empty()) {
+        paths.unlockEnvelopes.empty() || paths.unlockPasswordEnvelopes.empty() || paths.otpEnvelopeDirectory.empty()) {
         error = "auth graph directories are not configured";
         return false;
     }
@@ -281,7 +282,7 @@ bool readMfaAuthGraphSnapshot(const MfaAuthGraphPaths& paths,
             !append(paths.unlockPasswordEnvelopes, name, snapshot.resources, error, options)))
             return false;
     }
-    if (!append(paths.unlockEnvelopes, unlockEnvelopeOtpOnly, snapshot.resources, error,
+    if (!append(paths.otpEnvelopeDirectory, unlockEnvelopeOtpOnly, snapshot.resources, error,
                 options))
         return false;
     error.clear();

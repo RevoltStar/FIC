@@ -1,0 +1,37 @@
+[
+  {
+    "file": "fic-cli_0.0.0~g2e.3_debian13_amd64.deb",
+    "sha256": "359d1a66898e9c5a780cdeafb05798a59d55d8f1f9564ea9cde905d72f8f92d7",
+    "bytes": 109496
+  },
+  {
+    "file": "fic-dick_0.0.0~g2e.3_debian13_amd64.deb",
+    "sha256": "928e9160566236f72f6666f77ae1e33425377d6602f3c4d209ed08880762620f",
+    "bytes": 1176046
+  },
+  {
+    "file": "fic-gui-system-qt_0.0.0~g2e.3_debian13_amd64.deb",
+    "sha256": "112c9d751d58f6863c7f699d3b3353e3c0606703f3f26a8538da897b8d1b6dc9",
+    "bytes": 809368
+  },
+  {
+    "file": "fic-gui_0.0.0~g2e.3_debian13_amd64.deb",
+    "sha256": "abd78ec59bc749cb01e5ab0db02678b388baa30fc7f2d25b254d611830a94b1d",
+    "bytes": 10557762
+  },
+  {
+    "file": "fic-prelogin_0.0.0~g2e.3_debian13_amd64.deb",
+    "sha256": "418ed2eb7f4c2be1e6b1874cc32d49aa006507228851734ff5312be129a0c258",
+    "bytes": 394892
+  },
+  {
+    "file": "fic-session-agent_0.0.0~g2e.3_debian13_amd64.deb",
+    "sha256": "234ae5659664acc783dc239a3d063e3b38d8fed1c2e416d222f433f84730937f",
+    "bytes": 96184
+  },
+  {
+    "file": "fic_0.0.0~g2e.3_debian13_amd64.deb",
+    "sha256": "990f3cdb501c72f77f552ffaa1b902e46bc873e3335ab44d6c460476286b8fd7",
+    "bytes": 6753270
+  }
+]
