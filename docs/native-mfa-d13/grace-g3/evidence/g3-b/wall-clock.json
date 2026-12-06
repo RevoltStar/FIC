@@ -1,0 +1,105 @@
+{
+  "initial": {
+    "record": {
+      "schema": "1",
+      "boot": "7ca086b6-8332-423e-826d-81083a547711",
+      "uid": "1002",
+      "sid": "82",
+      "incarnation": "16039841394",
+      "generation": "15242728069361",
+      "full": "16039828235596"
+    },
+    "worker_events": [
+      {
+        "MESSAGE": "pam_fic_mfa_session(sddm:auth): root-dm begin uid=1002 attempt=1 operation=0 mode=1",
+        "_PID": "48853",
+        "_UID": "0",
+        "_GID": "0",
+        "_EXE": "/usr/lib/x86_64-linux-gnu/sddm/sddm-helper",
+        "__MONOTONIC_TIMESTAMP": "16039749254"
+      },
+      {
+        "MESSAGE": "pam_fic_mfa_session(sddm:auth): root-dm auth-tail attempt=1 receipt=1 stamp=16039828235596 accepted=1",
+        "_PID": "48853",
+        "_UID": "0",
+        "_GID": "0",
+        "_EXE": "/usr/lib/x86_64-linux-gnu/sddm/sddm-helper",
+        "__MONOTONIC_TIMESTAMP": "16039828259"
+      },
+      {
+        "MESSAGE": "pam_fic_mfa_session(sddm:setcred): root-dm setcred attempt=1 step=0 action=1",
+        "_PID": "48853",
+        "_UID": "0",
+        "_GID": "0",
+        "_EXE": "/usr/lib/x86_64-linux-gnu/sddm/sddm-helper",
+        "__MONOTONIC_TIMESTAMP": "16039831007"
+      },
+      {
+        "MESSAGE": "pam_fic_mfa_session(sddm:session): root-dm trust uid=1002 sid=82 result=0 detail=",
+        "_PID": "48853",
+        "_UID": "0",
+        "_GID": "0",
+        "_EXE": "/usr/lib/x86_64-linux-gnu/sddm/sddm-helper",
+        "__MONOTONIC_TIMESTAMP": "16040022330"
+      }
+    ]
+  },
+  "before": {
+    "realtime_ns": 1796574456099488996,
+    "boottime_ns": 16040884301316,
+    "monotonic_ns": 16040884302196
+  },
+  "cases": [
+    {
+      "status": "PASS",
+      "offset_seconds": 600,
+      "before_unlock": {
+        "realtime_ns": 1796575056099500446,
+        "boottime_ns": 16040884328866,
+        "monotonic_ns": 16040884329056
+      },
+      "after_unlock": {
+        "realtime_ns": 1796575071191703752,
+        "boottime_ns": 16055976533112,
+        "monotonic_ns": 16055976533812
+      },
+      "trust_age_ns": 16148297516,
+      "unlock": {
+        "before": {
+          "1002-82": "schema=1\nboot=7ca086b6-8332-423e-826d-81083a547711\nuid=1002\nsid=82\nincarnation=16039841394\ngeneration=15242728069361\nfull=16039828235596\n"
+        },
+        "after": {
+          "1002-82": "schema=1\nboot=7ca086b6-8332-423e-826d-81083a547711\nuid=1002\nsid=82\nincarnation=16039841394\ngeneration=15242728069361\nfull=16039828235596\n"
+        }
+      }
+    },
+    {
+      "status": "PASS",
+      "offset_seconds": -600,
+      "before_unlock": {
+        "realtime_ns": 1796573871191840942,
+        "boottime_ns": 16055976665532,
+        "monotonic_ns": 16055976665752
+      },
+      "after_unlock": {
+        "realtime_ns": 1796573885093892199,
+        "boottime_ns": 16069878717529,
+        "monotonic_ns": 16069878718279
+      },
+      "trust_age_ns": 30050481933,
+      "unlock": {
+        "before": {
+          "1002-82": "schema=1\nboot=7ca086b6-8332-423e-826d-81083a547711\nuid=1002\nsid=82\nincarnation=16039841394\ngeneration=15242728069361\nfull=16039828235596\n"
+        },
+        "after": {
+          "1002-82": "schema=1\nboot=7ca086b6-8332-423e-826d-81083a547711\nuid=1002\nsid=82\nincarnation=16039841394\ngeneration=15242728069361\nfull=16039828235596\n"
+        }
+      }
+    }
+  ],
+  "restored": {
+    "realtime_ns": 1796574485094050329,
+    "boottime_ns": 16069878874779,
+    "monotonic_ns": 16069878875009
+  }
+}

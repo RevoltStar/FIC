@@ -1,0 +1,134 @@
+{
+  "cases": [
+    {
+      "grace_minutes": 5,
+      "rtc_alarm_seconds": 15,
+      "before": {
+        "realtime_ns": 1796574878045227247,
+        "boottime_ns": 16462830054167,
+        "monotonic_ns": 16462830055237
+      },
+      "before_trust": {
+        "schema": "1",
+        "boot": "7ca086b6-8332-423e-826d-81083a547711",
+        "uid": "1002",
+        "sid": "100",
+        "incarnation": "16450293469",
+        "generation": "15242728069361",
+        "full": "16450279629640"
+      },
+      "status": "PASS",
+      "kernel_transitions": [
+        "2026-12-06T19:34:55.918062+03:00 debian13m2 kernel: PM: suspend entry (s2idle)",
+        "2026-12-06T19:34:55.919307+03:00 debian13m2 kernel: PM: suspend exit"
+      ],
+      "after": {
+        "realtime_ns": 1796574895921417653,
+        "boottime_ns": 16480706243723,
+        "monotonic_ns": 16480706245193
+      },
+      "rtc_returncode": 0,
+      "rtc_output": "rtcwake: assuming RTC uses UTC ...\nrtcwake: wakeup from \"mem\" using /dev/rtc0 at Sun Dec  6 16:34:54 2026\n",
+      "boot_delta_ns": 17876189556,
+      "mono_delta_ns": 17876189956,
+      "measured_sleep_ns": -400,
+      "trust_age_ns": 30426614083,
+      "unlock": {
+        "before": {
+          "1002-100": "schema=1\nboot=7ca086b6-8332-423e-826d-81083a547711\nuid=1002\nsid=100\nincarnation=16450293469\ngeneration=15242728069361\nfull=16450279629640\n"
+        },
+        "after": {
+          "1002-100": "schema=1\nboot=7ca086b6-8332-423e-826d-81083a547711\nuid=1002\nsid=100\nincarnation=16450293469\ngeneration=15242728069361\nfull=16450279629640\n"
+        }
+      }
+    },
+    {
+      "grace_minutes": 1,
+      "rtc_alarm_seconds": 70,
+      "before": {
+        "realtime_ns": 1796574934418739374,
+        "boottime_ns": 16519203565804,
+        "monotonic_ns": 16519203566784
+      },
+      "before_trust": {
+        "schema": "1",
+        "boot": "7ca086b6-8332-423e-826d-81083a547711",
+        "uid": "1002",
+        "sid": "100",
+        "incarnation": "16450293469",
+        "generation": "15242728069361",
+        "full": "16504411627848"
+      },
+      "status": "PASS",
+      "kernel_transitions": [
+        "2026-12-06T19:36:47.332882+03:00 debian13m2 kernel: PM: suspend entry (s2idle)",
+        "2026-12-06T19:36:47.335263+03:00 debian13m2 kernel: PM: suspend exit"
+      ],
+      "after": {
+        "realtime_ns": 1796575007338337387,
+        "boottime_ns": 16592123162777,
+        "monotonic_ns": 16592123163607
+      },
+      "rtc_returncode": 0,
+      "rtc_output": "rtcwake: assuming RTC uses UTC ...\nrtcwake: wakeup from \"mem\" using /dev/rtc0 at Sun Dec  6 16:36:45 2026\n",
+      "boot_delta_ns": 72919596973,
+      "mono_delta_ns": 72919596823,
+      "measured_sleep_ns": 150,
+      "trust_age_ns": 87711534929,
+      "unlock": {
+        "before": {
+          "1002-100": "schema=1\nboot=7ca086b6-8332-423e-826d-81083a547711\nuid=1002\nsid=100\nincarnation=16450293469\ngeneration=15242728069361\nfull=16504411627848\n"
+        },
+        "after": {
+          "1002-100": "schema=1\nboot=7ca086b6-8332-423e-826d-81083a547711\nuid=1002\nsid=100\nincarnation=16450293469\ngeneration=15242728069361\nfull=16601849965355\n"
+        }
+      }
+    }
+  ],
+  "initial": {
+    "record": {
+      "schema": "1",
+      "boot": "7ca086b6-8332-423e-826d-81083a547711",
+      "uid": "1002",
+      "sid": "100",
+      "incarnation": "16450293469",
+      "generation": "15242728069361",
+      "full": "16450279629640"
+    },
+    "worker_events": [
+      {
+        "MESSAGE": "pam_fic_mfa_session(sddm:auth): root-dm begin uid=1002 attempt=1 operation=0 mode=1",
+        "_PID": "53426",
+        "_UID": "0",
+        "_GID": "0",
+        "_EXE": "/usr/lib/x86_64-linux-gnu/sddm/sddm-helper",
+        "__MONOTONIC_TIMESTAMP": "16450202067"
+      },
+      {
+        "MESSAGE": "pam_fic_mfa_session(sddm:auth): root-dm auth-tail attempt=1 receipt=1 stamp=16450279629640 accepted=1",
+        "_PID": "53426",
+        "_UID": "0",
+        "_GID": "0",
+        "_EXE": "/usr/lib/x86_64-linux-gnu/sddm/sddm-helper",
+        "__MONOTONIC_TIMESTAMP": "16450279695"
+      },
+      {
+        "MESSAGE": "pam_fic_mfa_session(sddm:setcred): root-dm setcred attempt=1 step=0 action=1",
+        "_PID": "53426",
+        "_UID": "0",
+        "_GID": "0",
+        "_EXE": "/usr/lib/x86_64-linux-gnu/sddm/sddm-helper",
+        "__MONOTONIC_TIMESTAMP": "16450282312"
+      },
+      {
+        "MESSAGE": "pam_fic_mfa_session(sddm:session): root-dm trust uid=1002 sid=100 result=0 detail=",
+        "_PID": "53426",
+        "_UID": "0",
+        "_GID": "0",
+        "_EXE": "/usr/lib/x86_64-linux-gnu/sddm/sddm-helper",
+        "__MONOTONIC_TIMESTAMP": "16450527530"
+      }
+    ]
+  },
+  "logout_cleanup": true
+}

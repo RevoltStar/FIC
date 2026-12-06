@@ -1,0 +1,79 @@
+{
+  "before_boot": "7ca086b6-8332-423e-826d-81083a547711",
+  "before": {
+    "record": {
+      "schema": "1",
+      "boot": "7ca086b6-8332-423e-826d-81083a547711",
+      "uid": "1002",
+      "sid": "143",
+      "incarnation": "18186795186",
+      "generation": "18147619729225",
+      "full": "18186784035356"
+    },
+    "worker_events": [
+      {
+        "MESSAGE": "pam_fic_mfa_session(sddm:auth): root-dm begin uid=1002 attempt=1 operation=0 mode=1",
+        "_PID": "70695",
+        "_UID": "0",
+        "_GID": "0",
+        "_EXE": "/usr/lib/x86_64-linux-gnu/sddm/sddm-helper",
+        "__MONOTONIC_TIMESTAMP": "18186706356"
+      },
+      {
+        "MESSAGE": "pam_fic_mfa_session(sddm:auth): root-dm auth-tail attempt=1 receipt=1 stamp=18186784035356 accepted=1",
+        "_PID": "70695",
+        "_UID": "0",
+        "_GID": "0",
+        "_EXE": "/usr/lib/x86_64-linux-gnu/sddm/sddm-helper",
+        "__MONOTONIC_TIMESTAMP": "18186784095"
+      },
+      {
+        "MESSAGE": "pam_fic_mfa_session(sddm:setcred): root-dm setcred attempt=1 step=0 action=1",
+        "_PID": "70695",
+        "_UID": "0",
+        "_GID": "0",
+        "_EXE": "/usr/lib/x86_64-linux-gnu/sddm/sddm-helper",
+        "__MONOTONIC_TIMESTAMP": "18186786974"
+      },
+      {
+        "MESSAGE": "pam_fic_mfa_session(sddm:session): root-dm trust uid=1002 sid=143 result=0 detail=",
+        "_PID": "70695",
+        "_UID": "0",
+        "_GID": "0",
+        "_EXE": "/usr/lib/x86_64-linux-gnu/sddm/sddm-helper",
+        "__MONOTONIC_TIMESTAMP": "18187001811"
+      }
+    ]
+  },
+  "idempotent_full_reapply": true,
+  "enabled": {
+    "activation": {
+      "generation": 18147619729225,
+      "grace": 5,
+      "revision": 4
+    },
+    "applied": true,
+    "desired": {
+      "enabled": true,
+      "grace": 5
+    },
+    "detail": "",
+    "ok": true,
+    "saved": false
+  },
+  "full_reapply": {
+    "activation": {
+      "generation": 18147619729225,
+      "grace": 5,
+      "revision": 4
+    },
+    "applied": true,
+    "desired": {
+      "enabled": true,
+      "grace": 5
+    },
+    "detail": "",
+    "ok": true,
+    "saved": false
+  }
+}

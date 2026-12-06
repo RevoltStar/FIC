@@ -1,0 +1,68 @@
+[
+  {
+    "host_monotonic_ns": 40462691860638,
+    "host_realtime_ns": 1796574845678213762,
+    "event": "before-start",
+    "qmp": {
+      "vmid": 101,
+      "before": {
+        "status": "running",
+        "running": true
+      }
+    }
+  },
+  {
+    "host_monotonic_ns": 40488178648118,
+    "host_realtime_ns": 1796574871165000711,
+    "event": "armed",
+    "case": 1,
+    "rtc_alarm_seconds": 15
+  },
+  {
+    "host_monotonic_ns": 40513295338629,
+    "host_realtime_ns": 1796574896281690801,
+    "event": "host-wake",
+    "case": 1,
+    "qmp": {
+      "vmid": 101,
+      "before": {
+        "status": "running",
+        "running": true
+      },
+      "wake": {
+        "return": {},
+        "id": "send-key"
+      }
+    }
+  },
+  {
+    "host_monotonic_ns": 40544542518016,
+    "host_realtime_ns": 1796574927528870298,
+    "event": "armed",
+    "case": 2,
+    "rtc_alarm_seconds": 70
+  },
+  {
+    "host_monotonic_ns": 40624707611996,
+    "host_realtime_ns": 1796575007693964619,
+    "event": "host-wake",
+    "case": 2,
+    "qmp": {
+      "vmid": 101,
+      "before": {
+        "status": "running",
+        "running": true
+      },
+      "wake": {
+        "return": {},
+        "id": "send-key"
+      }
+    }
+  },
+  {
+    "host_monotonic_ns": 40648167342126,
+    "host_realtime_ns": 1796575031153694379,
+    "event": "terminal",
+    "status": "Result=success\nActiveState=inactive"
+  }
+]

@@ -1,0 +1,79 @@
+{
+  "cases": [
+    {
+      "grace_minutes": 5,
+      "rtc_alarm_seconds": 15,
+      "before": {
+        "realtime_ns": 1796574615230453099,
+        "boottime_ns": 16200015293119,
+        "monotonic_ns": 16200015294519
+      },
+      "before_trust": {
+        "schema": "1",
+        "boot": "7ca086b6-8332-423e-826d-81083a547711",
+        "uid": "1002",
+        "sid": "89",
+        "incarnation": "16172775458",
+        "generation": "15242728069361",
+        "full": "16172761042645"
+      },
+      "status": "RESUMED",
+      "after": {
+        "realtime_ns": 1796574687224277952,
+        "boottime_ns": 16272009104262,
+        "monotonic_ns": 16272009105252
+      },
+      "rtc_returncode": 0,
+      "rtc_output": "rtcwake: assuming RTC uses UTC ...\nrtcwake: wakeup from \"mem\" using /dev/rtc0 at Sun Dec  6 16:30:31 2026\n",
+      "boot_delta_ns": 71993811143,
+      "mono_delta_ns": 71993810733,
+      "measured_sleep_ns": 410,
+      "trust_age_ns": 99248061617
+    }
+  ],
+  "initial": {
+    "record": {
+      "schema": "1",
+      "boot": "7ca086b6-8332-423e-826d-81083a547711",
+      "uid": "1002",
+      "sid": "89",
+      "incarnation": "16172775458",
+      "generation": "15242728069361",
+      "full": "16172761042645"
+    },
+    "worker_events": [
+      {
+        "MESSAGE": "pam_fic_mfa_session(sddm:auth): root-dm begin uid=1002 attempt=1 operation=0 mode=1",
+        "_PID": "50696",
+        "_UID": "0",
+        "_GID": "0",
+        "_EXE": "/usr/lib/x86_64-linux-gnu/sddm/sddm-helper",
+        "__MONOTONIC_TIMESTAMP": "16172682792"
+      },
+      {
+        "MESSAGE": "pam_fic_mfa_session(sddm:auth): root-dm auth-tail attempt=1 receipt=1 stamp=16172761042645 accepted=1",
+        "_PID": "50696",
+        "_UID": "0",
+        "_GID": "0",
+        "_EXE": "/usr/lib/x86_64-linux-gnu/sddm/sddm-helper",
+        "__MONOTONIC_TIMESTAMP": "16172761080"
+      },
+      {
+        "MESSAGE": "pam_fic_mfa_session(sddm:setcred): root-dm setcred attempt=1 step=0 action=1",
+        "_PID": "50696",
+        "_UID": "0",
+        "_GID": "0",
+        "_EXE": "/usr/lib/x86_64-linux-gnu/sddm/sddm-helper",
+        "__MONOTONIC_TIMESTAMP": "16172763772"
+      },
+      {
+        "MESSAGE": "pam_fic_mfa_session(sddm:session): root-dm trust uid=1002 sid=89 result=0 detail=",
+        "_PID": "50696",
+        "_UID": "0",
+        "_GID": "0",
+        "_EXE": "/usr/lib/x86_64-linux-gnu/sddm/sddm-helper",
+        "__MONOTONIC_TIMESTAMP": "16172964655"
+      }
+    ]
+  }
+}

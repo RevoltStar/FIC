@@ -1,0 +1,2 @@
+дек 06 19:31:27 debian13m2 kernel: PM: suspend exit
+дек 06 19:30:15 debian13m2 kernel: PM: suspend entry (s2idle)

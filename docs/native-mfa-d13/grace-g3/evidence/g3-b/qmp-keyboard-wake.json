@@ -1,0 +1,11 @@
+{
+  "vmid": 101,
+  "before": {
+    "status": "running",
+    "running": true
+  },
+  "wake": {
+    "return": {},
+    "id": "send-key"
+  }
+}

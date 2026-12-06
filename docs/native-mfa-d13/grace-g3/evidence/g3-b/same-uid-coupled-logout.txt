@@ -1,0 +1,4 @@
+дек 06 19:41:28 debian13m2 lightdm[56794]: pam_fic_mfa_session(lightdm:session): root-dm cleanup uid=1002 sid=110 removed=1
+дек 06 19:41:28 debian13m2 systemd-logind[689]: Session 110 logged out. Waiting for processes to exit.
+дек 06 19:41:29 debian13m2 gdm-password][56014]: pam_fic_mfa_session(gdm-password:session): root-dm cleanup uid=1002 sid=107 removed=1
+дек 06 19:41:29 debian13m2 systemd-logind[689]: Session 107 logged out. Waiting for processes to exit.

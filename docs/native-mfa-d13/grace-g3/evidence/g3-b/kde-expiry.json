@@ -1,0 +1,21 @@
+{
+  "record": {
+    "schema": "1",
+    "boot": "7ca086b6-8332-423e-826d-81083a547711",
+    "uid": "1002",
+    "sid": "104",
+    "incarnation": "16629289560",
+    "generation": "15242728069361",
+    "full": "16629276746339"
+  },
+  "prompt_boottime_ns": 16636636813807,
+  "expiry_boottime_ns": 16689276746339,
+  "helper_processes_before_input": {
+    "55111": "1663423"
+  },
+  "submission_boottime_ns": 16690456599374,
+  "locked_after_rejected_completion": true,
+  "trust_unchanged": true,
+  "full_retry_and_logout": true,
+  "status": "PASS"
+}

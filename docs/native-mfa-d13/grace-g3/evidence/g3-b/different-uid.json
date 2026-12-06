@@ -1,0 +1,131 @@
+{
+  "session_a": {
+    "logind": {
+      "Id": "112",
+      "User": "1002",
+      "Seat": "seat0",
+      "Service": "gdm-password",
+      "Type": "wayland",
+      "Active": "yes",
+      "State": "active"
+    },
+    "initial_full": {
+      "record": {
+        "schema": "1",
+        "boot": "7ca086b6-8332-423e-826d-81083a547711",
+        "uid": "1002",
+        "sid": "112",
+        "incarnation": "16916606046",
+        "generation": "15242728069361",
+        "full": "16916569995292"
+      },
+      "worker_events": [
+        {
+          "MESSAGE": "pam_fic_mfa_session(gdm-password:auth): root-dm begin uid=1002 attempt=1 operation=0 mode=1",
+          "_PID": "58214",
+          "_UID": "0",
+          "_GID": "0",
+          "_EXE": "/usr/libexec/gdm-session-worker",
+          "__MONOTONIC_TIMESTAMP": "16903787902"
+        },
+        {
+          "MESSAGE": "pam_fic_mfa_session(gdm-password:auth): root-dm auth-tail attempt=1 receipt=1 stamp=16916569995292 accepted=1",
+          "_PID": "58214",
+          "_UID": "0",
+          "_GID": "0",
+          "_EXE": "/usr/libexec/gdm-session-worker",
+          "__MONOTONIC_TIMESTAMP": "16916570030"
+        },
+        {
+          "MESSAGE": "pam_fic_mfa_session(gdm-password:setcred): root-dm setcred attempt=1 step=0 action=1",
+          "_PID": "58214",
+          "_UID": "0",
+          "_GID": "1002",
+          "_EXE": "/usr/libexec/gdm-session-worker",
+          "__MONOTONIC_TIMESTAMP": "16916572959"
+        },
+        {
+          "MESSAGE": "pam_fic_mfa_session(gdm-password:session): root-dm trust uid=1002 sid=112 result=0 detail=",
+          "_PID": "58214",
+          "_UID": "0",
+          "_GID": "1002",
+          "_EXE": "/usr/libexec/gdm-session-worker",
+          "__MONOTONIC_TIMESTAMP": "16916798503"
+        }
+      ]
+    }
+  },
+  "session_b": {
+    "logind": {
+      "Id": "115",
+      "User": "1003",
+      "Seat": "seat0",
+      "Service": "lightdm",
+      "Type": "x11",
+      "Active": "yes",
+      "State": "active"
+    },
+    "record": {
+      "schema": "1",
+      "boot": "7ca086b6-8332-423e-826d-81083a547711",
+      "uid": "1003",
+      "sid": "115",
+      "incarnation": "16945439617",
+      "generation": "15242728069361",
+      "full": "16945396602215"
+    },
+    "worker_events": [
+      {
+        "MESSAGE": "pam_fic_mfa_session(lightdm:auth): root-dm begin uid=1003 attempt=1 operation=0 mode=1",
+        "_PID": "58854",
+        "_UID": "0",
+        "_GID": "0",
+        "_EXE": "/usr/sbin/lightdm",
+        "__MONOTONIC_TIMESTAMP": "16927471449"
+      },
+      {
+        "MESSAGE": "pam_fic_mfa_session(lightdm:auth): root-dm auth-tail attempt=1 receipt=1 stamp=16945396602215 accepted=1",
+        "_PID": "58854",
+        "_UID": "0",
+        "_GID": "0",
+        "_EXE": "/usr/sbin/lightdm",
+        "__MONOTONIC_TIMESTAMP": "16945396639"
+      },
+      {
+        "MESSAGE": "pam_fic_mfa_session(lightdm:setcred): root-dm setcred attempt=1 step=0 action=1",
+        "_PID": "58854",
+        "_UID": "0",
+        "_GID": "0",
+        "_EXE": "/usr/sbin/lightdm",
+        "__MONOTONIC_TIMESTAMP": "16945430284"
+      },
+      {
+        "MESSAGE": "pam_fic_mfa_session(lightdm:session): root-dm trust uid=1003 sid=115 result=0 detail=",
+        "_PID": "58854",
+        "_UID": "0",
+        "_GID": "0",
+        "_EXE": "/usr/sbin/lightdm",
+        "__MONOTONIC_TIMESTAMP": "16945642217"
+      }
+    ]
+  },
+  "full_a": {
+    "before": {
+      "1002-112": "schema=1\nboot=7ca086b6-8332-423e-826d-81083a547711\nuid=1002\nsid=112\nincarnation=16916606046\ngeneration=15242728069361\nfull=16916569995292\n"
+    },
+    "after": {
+      "1002-112": "schema=1\nboot=7ca086b6-8332-423e-826d-81083a547711\nuid=1002\nsid=112\nincarnation=16916606046\ngeneration=15242728069361\nfull=16965929848940\n"
+    }
+  },
+  "password_a": {
+    "before": {
+      "1002-112": "schema=1\nboot=7ca086b6-8332-423e-826d-81083a547711\nuid=1002\nsid=112\nincarnation=16916606046\ngeneration=15242728069361\nfull=16965929848940\n"
+    },
+    "after": {
+      "1002-112": "schema=1\nboot=7ca086b6-8332-423e-826d-81083a547711\nuid=1002\nsid=112\nincarnation=16916606046\ngeneration=15242728069361\nfull=16965929848940\n"
+    }
+  },
+  "session_a_logout_preserves_b": true,
+  "logout_cleanup": true,
+  "status": "PASS"
+}

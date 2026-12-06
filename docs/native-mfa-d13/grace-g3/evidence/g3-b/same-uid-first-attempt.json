@@ -1,0 +1,58 @@
+{
+  "session_a": {
+    "logind": {
+      "Id": "107",
+      "User": "1002",
+      "Seat": "seat0",
+      "Service": "gdm-password",
+      "Type": "wayland",
+      "Active": "yes",
+      "State": "active"
+    },
+    "initial_full": {
+      "record": {
+        "schema": "1",
+        "boot": "7ca086b6-8332-423e-826d-81083a547711",
+        "uid": "1002",
+        "sid": "107",
+        "incarnation": "16753784043",
+        "generation": "15242728069361",
+        "full": "16753753964210"
+      },
+      "worker_events": [
+        {
+          "MESSAGE": "pam_fic_mfa_session(gdm-password:auth): root-dm begin uid=1002 attempt=1 operation=0 mode=1",
+          "_PID": "56014",
+          "_UID": "0",
+          "_GID": "0",
+          "_EXE": "/usr/libexec/gdm-session-worker",
+          "__MONOTONIC_TIMESTAMP": "16740972222"
+        },
+        {
+          "MESSAGE": "pam_fic_mfa_session(gdm-password:auth): root-dm auth-tail attempt=1 receipt=1 stamp=16753753964210 accepted=1",
+          "_PID": "56014",
+          "_UID": "0",
+          "_GID": "0",
+          "_EXE": "/usr/libexec/gdm-session-worker",
+          "__MONOTONIC_TIMESTAMP": "16753753992"
+        },
+        {
+          "MESSAGE": "pam_fic_mfa_session(gdm-password:setcred): root-dm setcred attempt=1 step=0 action=1",
+          "_PID": "56014",
+          "_UID": "0",
+          "_GID": "1002",
+          "_EXE": "/usr/libexec/gdm-session-worker",
+          "__MONOTONIC_TIMESTAMP": "16753757000"
+        },
+        {
+          "MESSAGE": "pam_fic_mfa_session(gdm-password:session): root-dm trust uid=1002 sid=107 result=0 detail=",
+          "_PID": "56014",
+          "_UID": "0",
+          "_GID": "1002",
+          "_EXE": "/usr/libexec/gdm-session-worker",
+          "__MONOTONIC_TIMESTAMP": "16753968637"
+        }
+      ]
+    }
+  }
+}

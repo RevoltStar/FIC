@@ -1,0 +1,8 @@
+{
+  "vmid": 101,
+  "status": {
+    "status": "running",
+    "running": true
+  },
+  "system_wakeup": true
+}

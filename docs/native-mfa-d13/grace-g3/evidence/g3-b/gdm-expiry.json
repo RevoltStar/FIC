@@ -1,0 +1,36 @@
+{
+  "status": "PASS",
+  "record": {
+    "schema": "1",
+    "boot": "7ca086b6-8332-423e-826d-81083a547711",
+    "uid": "1002",
+    "sid": "92",
+    "incarnation": "16330850527",
+    "generation": "15242728069361",
+    "full": "16330820943448"
+  },
+  "prompt_boottime_ns": 16338850022746,
+  "expiry_boottime_ns": 16390820943448,
+  "submission_boottime_ns": 16391935060634,
+  "worker_events": [
+    {
+      "MESSAGE": "pam_fic_mfa_session(gdm-password:auth): root-dm begin uid=1002 attempt=1 operation=1 mode=0",
+      "_PID": "52335",
+      "_UID": "0",
+      "_GID": "1002",
+      "_EXE": "/usr/libexec/gdm-session-worker",
+      "__MONOTONIC_TIMESTAMP": "16336486806"
+    },
+    {
+      "MESSAGE": "pam_fic_mfa_session(gdm-password:auth): root-dm completion refused: grace is no longer applicable: full MFA is required",
+      "_PID": "52335",
+      "_UID": "0",
+      "_GID": "1002",
+      "_EXE": "/usr/libexec/gdm-session-worker",
+      "__MONOTONIC_TIMESTAMP": "16395696012"
+    }
+  ],
+  "locked_after_rejected_completion": true,
+  "trust_unchanged": true,
+  "full_retry_and_logout": true
+}
