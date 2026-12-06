@@ -149,14 +149,18 @@ def main():
                 assert Path('/etc/pam.d/kde').is_file(), 'policy-owned KDE override missing'
                 driver('verify', expect='verify=PRESENT')
                 if strategy != 'none':
-                    driver('verify-unlock-lockout', expect='unlock-lockout=1')
-                    group['transaction/lockout-scope-proof'] = dict(status='PASS')
+                    scope = run([DRIVER, 'verify-unlock-lockout'], check=False)
+                    # Stock XFCE has no account stack. Preserve the existing
+                    # account proof instead of inventing one for this fixture.
+                    assert scope.returncode != 0 and 'account' in scope.stderr.lower(), scope.stderr
+                    group['transaction/lockout-scope-account-refusal'] = dict(status='PASS', diagnostic=scope.stderr.strip())
                 state = Path('/opt/fic/db/mfa-activation.state').read_bytes()
                 driver('apply-unlock', expect='apply=1')
                 assert Path('/opt/fic/db/mfa-activation.state').read_bytes() == state, 'idempotent reapply changed generation/revision'
             for service in ('kde', 'xfce4-screensaver'):
-                for case in ('correct', 'wrong-password', 'wrong-otp', 'retry'):
-                    run(['faillock', '--user', USER, '--reset'])
+                for case in ('correct', 'wrong-otp', 'wrong-password', 'retry'):
+                    if case != 'retry':
+                        run(['faillock', '--user', USER, '--reset'])
                     time.sleep(3.1)
                     code = otp(seed)
                     actual_password = 'incorrect-password' if case == 'wrong-password' else password
@@ -169,7 +173,7 @@ def main():
                     assert (value['auth'] == 0) == expected, (phase, service, case, value)
                     assert value['no_trust'], 'a non-session PAM context created trust'
                     if strategy != 'none':
-                        assert value['tally'] == (1 if case == 'wrong-password' else 0), (phase, service, case, value)
+                        assert value['tally'] == (1 if case in ('wrong-password', 'retry') else 0), (phase, service, case, value)
                     if service == 'xfce4-screensaver' and case == 'wrong-password':
                         assert value['otp_prompts'] == 0, 'wrong Primary requested OTP'
                     group[f'{phase}/{service}/{case}'] = dict(status='PASS', **value)

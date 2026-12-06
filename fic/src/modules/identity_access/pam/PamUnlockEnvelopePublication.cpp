@@ -27,7 +27,25 @@ struct Change {
     std::filesystem::path path;
     std::string before, after;
     bool create = false, remove = false, absenceBarrier = false;
+    bool durabilityBarrier = false;
 };
+
+bool proveReleasedPrivate(const UnlockEnvelopeRoute &route, const MfaAuthGraphPaths &paths,
+                          const MfaAuthGraphOptions &options, std::vector<Change> &changes,
+                          std::string &error) {
+    for (const auto &entry : std::vector<std::pair<std::filesystem::path, std::string>>{
+             {paths.unlockEnvelopes / route.service, unlockFullEnvelopeBody},
+             {paths.unlockPasswordEnvelopes / route.service, unlockPasswordEnvelopeBody}}) {
+        const auto body = read(entry.first, options, error);
+        if (body.status != Status::Proven || body.content != entry.second) {
+            error = "private unlock state without recovery witness is unproven: " +
+                    entry.first.string();
+            return false;
+        }
+        changes.push_back({entry.first, body.content, body.content, false, false, false, true});
+    }
+    return true;
+}
 
 // A plan admits the complete bounded domain before the first physical write.
 // release allows only own generated private bodies OR pristine package bodies
@@ -44,6 +62,8 @@ bool plan(std::uint64_t id, const MfaAuthGraphPaths &paths, bool releasing,
         if (releasing && local.status == Status::Missing) {
             // Retry after unlink-but-no-fsync must prove durable absence before
             // the System owner can be resolved, even when no witness remains.
+            if (!proveReleasedPrivate(route, paths, options, changes, error))
+                return false;
             changes.push_back({outer, {}, {}, false, false, true});
             continue;
         }
@@ -68,8 +88,11 @@ bool plan(std::uint64_t id, const MfaAuthGraphPaths &paths, bool releasing,
             error = "unlock envelope belongs to another System mutation";
             return false;
         }
-        if (releasing && !owner)
+        if (releasing && !owner) {
+            if (!proveReleasedPrivate(route, paths, options, changes, error))
+                return false;
             continue;
+        }
         if (!owner && fromVendor) {
             if (route.service != unlockEnvelopeKde) {
                 error = "vendor override is only admitted for KDE";
@@ -111,7 +134,8 @@ bool plan(std::uint64_t id, const MfaAuthGraphPaths &paths, bool releasing,
                 return false;
             }
             privateChanges.push_back({entry.first, body.content,
-                                      releaseRoute ? entry.second.first : entry.second.second});
+                                      releaseRoute ? entry.second.first : entry.second.second,
+                                      false, false, false, releaseRoute});
         }
         // Publish the durable owner witness before private mutation. Until the
         // complete closure is verified and fingerprinted, the new helper denies
@@ -146,13 +170,25 @@ bool install(const std::vector<Change> &changes, std::string &error, bool &chang
                 break;
             continue;
         }
-        if (!change.create && !change.remove && change.before == change.after)
+        if (!change.create && !change.remove && change.before == change.after &&
+            !change.durabilityBarrier)
             continue;
         PamConfigFileSnapshot snapshot;
         if (!PamConfigFileTransaction::capture(change.path, snapshot, error) ||
             snapshot.existed == change.create || snapshot.content != change.before) {
             error = "unlock resource changed before publication: " + change.path.string();
             break;
+        }
+        if (change.durabilityBarrier && change.before == change.after) {
+            const AtomicTargetState expected{{snapshot.device, snapshot.inode},
+                                             snapshot.content,
+                                             snapshot.mode,
+                                             snapshot.owner,
+                                             snapshot.group};
+            if (!AtomicFileWriter::ensureTargetDurableIfCurrentState(change.path.string(), expected,
+                                                                     &error))
+                break;
+            continue;
         }
         if (change.remove) {
             const AtomicTargetState expected{{snapshot.device, snapshot.inode},

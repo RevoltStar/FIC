@@ -280,6 +280,37 @@ void testFailedCompensationRetainsWitness(const std::filesystem::path &base) {
     require(fixture.body("kde") == original, "recovery did not restore original bytes");
 }
 
+void testReleaseRequiresPrivateProofAndDurability(const std::filesystem::path &base) {
+    Fixture fixture(base);
+    Fixture::write(fixture.pam, "kde", "auth requisite pam_nologin.so\n" + fixture.body("kde"));
+    const auto original = fixture.body("kde");
+    std::string error;
+    bool changed = false;
+    require(publishUnlockEnvelopes(41, fixture.paths, error, fixture.options), error);
+    const auto witness = fixture.body("kde");
+    std::filesystem::remove(fixture.pam / "kde");
+    require(!releaseUnlockEnvelopes(41, fixture.paths, changed, error, fixture.options) && !changed,
+            "missing outer hid generated private resources");
+    Fixture::write(fixture.pam, "kde", original);
+    require(!releaseUnlockEnvelopes(41, fixture.paths, changed, error, fixture.options) && !changed,
+            "unmanaged outer hid generated private resources");
+    Fixture::write(fixture.pam, "kde", witness);
+    // A previous replacement may be visible without durable directory publication.
+    Fixture::write(fixture.paths.unlockEnvelopes, "kde", unlockFullEnvelopeBody);
+    AtomicFileWriter::setDirectoryFsyncHookForTests([&](const std::string &path) {
+        return path != (fixture.paths.unlockEnvelopes / "kde").string();
+    });
+    const bool released =
+        releaseUnlockEnvelopes(41, fixture.paths, changed, error, fixture.options);
+    AtomicFileWriter::setDirectoryFsyncHookForTests({});
+    require(!released && fixture.body("kde") == witness,
+            "private durability failure lost the recovery witness");
+    require(releaseUnlockEnvelopes(41, fixture.paths, changed, error, fixture.options), error);
+    require(fixture.body("kde") == original, "durable retry failed to restore outer");
+    require(releaseUnlockEnvelopes(41, fixture.paths, changed, error, fixture.options) && !changed,
+            "durable repeated release changed resources");
+}
+
 void testVendorKdeOverride(const std::filesystem::path &base) {
     Fixture fixture(base);
     std::filesystem::remove(fixture.pam / "kde");
@@ -361,6 +392,7 @@ int main() {
         testMandatoryGatesAndOwnership(base / "publication");
         testVendorKdeOverride(base / "vendor");
         testFailedCompensationRetainsWitness(base / "compensation");
+        testReleaseRequiresPrivateProofAndDurability(base / "release-proof");
     } catch (const std::exception& failure) {
         std::cerr << "PamUnlockEnvelopeRendererTests failed: " << failure.what() << '\n';
         std::filesystem::remove_all(base);
