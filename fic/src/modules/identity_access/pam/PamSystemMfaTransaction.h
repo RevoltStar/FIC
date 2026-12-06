@@ -35,6 +35,9 @@ struct PamSystemMfaTransactionOptions {
     // "do not publish" (isolated transaction tests that use fixture
     // directories and must not touch host state).
     std::filesystem::path activationStateFile;
+    // Internal topology selector, not a policy/user option. The production
+    // coordinator enables it; legacy integration fixtures may keep OTP-only.
+    bool publishUnlockTransactions = false;
 };
 
 // Both profiles are enabled (and disabled) by ONE pam-auth-update invocation,

@@ -64,6 +64,10 @@ UnlockBridgeModeResult resolveUnlockBridgeMode(
             "the installed auth graph no longer matches the approved fingerprint",
             std::move(transaction));
 
+    transaction.authenticationGraphProven = true;
+    transaction.transactionServices = snapshot.transactionServices;
+    transaction.callerUid = callerUid;
+    transaction.callerPid = callerPid;
     const auto binding = resolveUnlockSessionBinding(
         sessions, callerPid, callerUid,
         UnlockSessionBindingScope::OwnUidUnlockFallback);
@@ -74,6 +78,7 @@ UnlockBridgeModeResult resolveUnlockBridgeMode(
                        std::move(transaction));
     }
     transaction.sessionBound = true;
+    transaction.fallbackBinding = binding.usedOwnUidFallback;
     transaction.identity = binding.identity;
 
     UnlockGraceStore store(gracePaths);
@@ -113,25 +118,26 @@ UnlockBridgeRecheck recheckUnlockBridgeContext(
     const MfaActivationPaths& activationPaths, const MfaAuthGraphPaths& graphPaths,
     const MfaAuthGraphOptions& graphOptions) {
     UnlockBridgeRecheck result;
-    if (!transaction.sessionBound) {
-        result.detail = "the attempt has no proven session binding";
+    if (!transaction.authenticationGraphProven || !transaction.mfaApplied) {
+        result.detail = "the authentication graph was not proven";
         return result;
     }
-    std::string identityError;
-    if (!validUnlockSessionIdentity(transaction.identity, identityError)) {
-        result.detail = "the attempt carries an invalid session identity: " +
-                        identityError;
-        return result;
-    }
-    // Freshness of the ORIGINAL identity (same boot, same incarnation, same
-    // owner, still usable). It does not re-prove how it was established, which
-    // is why the helper only ever uses the own-UID scope and additionally
-    // re-resolves the binding in completePasswordOnlyAttempt().
-    const auto binding =
-        recheckUnlockSessionIdentity(sessions, transaction.identity);
-    if (binding.status != UnlockSessionBindingStatus::Bound) {
-        result.detail = "the session binding is no longer valid: " + binding.detail;
-        return result;
+    if (transaction.sessionBound) {
+        const auto binding =
+            resolveUnlockSessionBinding(sessions, transaction.callerPid, transaction.callerUid,
+                                        UnlockSessionBindingScope::OwnUidUnlockFallback);
+        const auto &original = transaction.identity;
+        const auto &current = binding.identity;
+        if (binding.status != UnlockSessionBindingStatus::Bound ||
+            binding.usedOwnUidFallback != transaction.fallbackBinding ||
+            current.bootId != original.bootId || current.uid != original.uid ||
+            current.sessionId != original.sessionId ||
+            current.sessionIncarnation != original.sessionIncarnation ||
+            recheckUnlockSessionIdentity(sessions, original).status !=
+                UnlockSessionBindingStatus::Bound) {
+            result.detail = "the original direct/unique session binding is no longer proven";
+            return result;
+        }
     }
     MfaActivationStore activation(activationPaths);
     const auto applied = activation.read();
@@ -180,6 +186,10 @@ UnlockBridgeRecheck completePasswordOnlyAttempt(
         result.detail = "the password-only attempt has no session binding";
         return result;
     }
+    const auto context = recheckUnlockBridgeContext(transaction, sessions, activationPaths,
+                                                    graphPaths, graphOptions);
+    if (!context.consistent)
+        return context;
     // Re-resolve from scratch: mode, identity, activation, revision and the
     // positive window are all re-evaluated with the CURRENT facts.
     const auto current = resolveUnlockBridgeMode(
@@ -222,10 +232,6 @@ UnlockBridgeTrustResult publishUnlockBridgeTrust(
     const UnlockGraceStorePaths& gracePaths, const MfaAuthGraphPaths& graphPaths,
     const MfaAuthGraphOptions& graphOptions) {
     UnlockBridgeTrustResult result;
-    if (!transaction.mfaApplied || !transaction.sessionBound) {
-        result.detail = "the attempt is not a full MFA attempt of a bound session";
-        return result;
-    }
     if (transaction.decision.mode != UnlockAuthenticationMode::FullMfa) {
         // Password-only authentication never creates or extends trust.
         result.detail = "password-only attempts never publish unlock trust";
@@ -244,11 +250,14 @@ UnlockBridgeTrustResult publishUnlockBridgeTrust(
         result.fatal = true;
         return result;
     }
+    if (!transaction.sessionBound) {
+        result.detail = "full MFA proven without a usable session; no trust stored";
+        return result;
+    }
     std::string clockError;
     const auto now = boottimeNanoseconds(clockError);
     if (!now.has_value() || *now == 0) {
-        result.detail = "the boot clock is unavailable";
-        result.fatal = true;
+        result.detail = "the boot clock is unavailable; optional trust not stored";
         return result;
     }
     UnlockGraceRecord record;

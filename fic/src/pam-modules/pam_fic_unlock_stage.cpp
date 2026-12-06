@@ -9,6 +9,7 @@
 //
 // Both roles refuse to run unless the process is the installed SUID helper.
 #include "pam-modules/UnlockStageGuard.h"
+#include "pam-modules/UnlockPamContext.h"
 
 #include "modules/identity_access/pam/PamUnlockEnvelopes.h"
 
@@ -41,14 +42,17 @@ extern "C" FIC_PAM_EXPORT int pam_sm_authenticate(pam_handle_t* pamh, int,
     }
     std::string error;
     if (!pam::unlock::trustedHelperProcess(error)) return failClosed();
-    const char* name = role == StageRole::Skip ? pam::unlockSkipDataName
-                                               : pam::unlockReceiptDataName;
-    // A second marker of the same kind in one handle is a broken envelope.
-    const void* existing = nullptr;
-    if (pam_get_data(pamh, name, &existing) == PAM_SUCCESS) return failClosed();
-    if (pam_set_data(pamh, name, const_cast<void*>(static_cast<const void*>(pamh)),
-                     nullptr) != PAM_SUCCESS)
+    auto *context = pam::unlock::unlockPamContext(pamh);
+    if (!context)
         return failClosed();
+    if (role == StageRole::Skip) {
+        if (!context->passwordOnly)
+            return failClosed();
+    } else {
+        if (context->passwordOnly || !context->otpStage || context->otpReceipt)
+            return failClosed();
+        context->otpReceipt = true;
+    }
     return PAM_SUCCESS;
 }
 

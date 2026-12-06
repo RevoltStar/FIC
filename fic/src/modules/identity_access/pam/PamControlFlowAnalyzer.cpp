@@ -159,6 +159,7 @@ struct ExecutionBudget {
     const std::filesystem::path* mfaPrimarySource = nullptr;
     const std::filesystem::path* mfaFactorSource = nullptr;
     PamMfaForm mfaForm = PamMfaForm::InteractiveTwoPrompt;
+    bool unlockPasswordOnly = false;
     SshMfaStage sshStage = SshMfaStage::None;
     // Debian 13 system-wide MFA: the selector outcome is a verified catalog
     // fact, not a client-controlled one.
@@ -891,8 +892,9 @@ bool executeStack(const std::vector<PamStackEntry>& entries,
             const bool primary = budget.mfaPrimarySource &&
                 (rule.module == "pam_unix.so" || rule.module == "pam_sss.so");
             const bool factor = budget.mfaFactorSource && rule.source == *budget.mfaFactorSource &&
-                (rule.module == "pam_google_authenticator.so" ||
-                 (budget.mfaForm == PamMfaForm::SystemTwoBranch && rule.module == unlock::module));
+                                (rule.module == "pam_google_authenticator.so" ||
+                                 (budget.mfaForm == PamMfaForm::SystemTwoBranch &&
+                                  rule.module == unlock::module && !budget.unlockPasswordOnly));
             const bool mfaPreauth = budget.sshStage != SshMfaStage::None &&
                 rule.module == "pam_faillock.so" && hasArgument(rule, "preauth");
             const bool authfail = rule.module == "pam_faillock.so" && hasArgument(rule, "authfail");
@@ -914,6 +916,8 @@ bool executeStack(const std::vector<PamStackEntry>& entries,
                 // this service; do not model the branch the client cannot use.
                 results = {budget.mfaSingleInputService ? "success" : "auth_err"};
             }
+            if (budget.unlockPasswordOnly && moduleBaseName(rule) == unlock::module)
+                results = {"success"}; // proven same-handle private skip, not factor evidence
             if (mfaPreauth) results.push_back("system_err");
             if (moduleBaseName(rule) == "pam_faillock.so" &&
                 hasArgument(rule, "authsucc") &&
@@ -961,7 +965,7 @@ bool executeStack(const std::vector<PamStackEntry>& entries,
                     if (primary && rule.source == *budget.mfaPrimarySource) {
                         const bool tokenAccepted =
                             budget.mfaForm == PamMfaForm::SystemTwoBranch
-                                ? (!budget.mfaSingleInputService ||
+                                ? (budget.unlockPasswordOnly || !budget.mfaSingleInputService ||
                                    (state.evidence.mfaForwardedToken &&
                                     (hasArgument(rule, "use_first_pass") ||
                                      hasArgument(rule, "try_first_pass"))))
@@ -2016,19 +2020,20 @@ bool proveMfaAuthenticationPaths(
              proveSubject(IdentitySubject::Unknown, false, SshMfaStage::Invalid)));
 }
 
-bool proveSystemMfaAuthenticationPaths(
-    const PamEffectiveStack& stack,
-    const fic::platform::PamPlatformConfig& platformConfig,
-    const std::filesystem::path& primarySource,
-    const std::string& serviceSelector, bool singleInputService,
-    bool hasSssdPasswordRoute, std::string& error,
-    std::optional<fic::platform::PamFaillockStrategy> faillock) {
+bool proveSystemMfaAuthenticationPaths(const PamEffectiveStack &stack,
+                                       const fic::platform::PamPlatformConfig &platformConfig,
+                                       const std::filesystem::path &primarySource,
+                                       const std::string &serviceSelector, bool singleInputService,
+                                       bool hasSssdPasswordRoute, std::string &error,
+                                       std::optional<fic::platform::PamFaillockStrategy> faillock,
+                                       bool unlockPasswordOnly) {
     error.clear();
     const auto proveSubject = [&](IdentitySubject subject, bool blank) {
         ExecutionState initial;
         initial.subject = subject;
         ExecutionBudget budget;
         budget.trackUnix = true;
+        budget.unlockPasswordOnly = unlockPasswordOnly;
         budget.modelBlankPassword = blank;
         budget.mfaPrimarySource = &primarySource;
         budget.mfaFactorSource = &primarySource;
@@ -2125,10 +2130,11 @@ bool proveSystemMfaAuthenticationPaths(
             // The verified pam_rootok path of su/su-l is a privileged-caller
             // exemption, not an MFA success.
             if (e.trustedAuthenticationBypass) continue;
-            const bool verified = e.mfaPrimaryVerified &&
-                (singleInputService
-                     ? (e.mfaFactorBeforePrimary && e.mfaForwardedToken)
-                     : e.mfaFactorAfterPrimary);
+            const bool verified =
+                e.mfaPrimaryVerified &&
+                (unlockPasswordOnly   ? !e.mfaFactorVerified
+                 : singleInputService ? (e.mfaFactorBeforePrimary && e.mfaForwardedToken)
+                                      : e.mfaFactorAfterPrimary);
             if (blank || !verified) {
                 error = blank
                     ? "empty primary password reaches a successful MFA path"

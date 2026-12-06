@@ -34,6 +34,8 @@ const std::vector<UnlockEnvelopeRoute>& unlockEnvelopeRoutes();
 struct UnlockEnvelopeRenderResult {
     bool ok = false;
     std::string body;
+    std::string fullBody;
+    std::string passwordBody;
     std::string detail;
 };
 
@@ -55,6 +57,23 @@ UnlockEnvelopeVerification verifyUnlockOuterEnvelope(
     const std::string& renderedBody, const MfaAuthGraphPaths& paths,
     const std::filesystem::path& pamDirectory,
     const MfaAuthGraphOptions& options = {});
+
+// Symbolic preflight of the prospective FULL/PASSWORD graphs, before any write.
+bool proveUnlockEnvelopeGraphs(const UnlockEnvelopeRoute &, const std::string &original,
+                               const std::filesystem::path &pamDirectory, std::string &error);
+
+// Bounded reversible projection, bound to the existing System mutation id.
+// This witness authorizes no operation without that owner; private resources
+// and the complete generated projection must still match before release.
+UnlockEnvelopeRenderResult renderOwnedUnlockOuterEnvelope(const UnlockEnvelopeRoute &,
+                                                          const std::string &original,
+                                                          const std::filesystem::path &pamDirectory,
+                                                          std::uint64_t systemMutation,
+                                                          bool createdOverride = false);
+bool inspectOwnedUnlockOuterEnvelope(const UnlockEnvelopeRoute &, const std::string &body,
+                                     const std::filesystem::path &pamDirectory,
+                                     std::uint64_t &systemMutation, std::string &original,
+                                     std::string &error, bool *createdOverride = nullptr);
 
 } // namespace fic::identity::pam
 

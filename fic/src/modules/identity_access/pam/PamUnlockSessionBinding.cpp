@@ -283,6 +283,7 @@ UnlockSessionBinding resolveUnlockSessionBinding(UnlockSessionSource& source,
     }
     binding.status = UnlockSessionBindingStatus::Bound;
     binding.identity = *unique;
+    binding.usedOwnUidFallback = true;
     return binding;
 }
 

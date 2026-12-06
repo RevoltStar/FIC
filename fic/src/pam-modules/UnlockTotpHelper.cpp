@@ -1,6 +1,8 @@
 #include "pam-modules/UnlockTotp.h"
 #include "pam-modules/UnlockBridgeMode.h"
 #include "pam-modules/UnlockBridgeProtocol.h"
+#include "pam-modules/UnlockBridgeTransport.h"
+#include "pam-modules/UnlockPamContext.h"
 #include "modules/identity_access/pam/PamMfaCredential.h"
 #include "modules/identity_access/pam/PamMfaActivationState.h"
 #include "modules/identity_access/pam/PamUnlockGraceState.h"
@@ -21,6 +23,7 @@
 #include <sys/prctl.h>
 #include <sys/resource.h>
 #include <sys/syscall.h>
+#include <type_traits>
 
 namespace {
 namespace bridge = fic::identity::pam::unlock;
@@ -92,6 +95,24 @@ int attemptLock(uid_t uid) {
     return fd;
 }
 
+bool proveRegistration(const std::string &name) {
+    std::string error;
+    const int store = fic::core::openRootControlledDirectory("/etc/security/fic-mfa", error);
+    if (store < 0)
+        return false;
+    struct stat metadata{};
+    const bool privateStore = ::fstat(store, &metadata) == 0 && (metadata.st_mode & 07777) == 0700;
+    ::close(store);
+    if (!privateStore)
+        return false;
+    const auto registration = fic::identity::pam::readTrustedPamFile(
+        std::filesystem::path("/etc/security/fic-mfa") / ("totp-" + name), 0600, 1024, error);
+    if (registration.status != fic::core::SecureStateReadStatus::Proven ||
+        !fic::identity::pam::validGoogleTotpCredential(registration.content))
+        return false;
+    return true;
+}
+
 // Verifies ONE OTP of THIS attempt against the fixed private service. The
 // password of the same attempt is verified by the PAM stack that owns the
 // adapter, so a successful return here is one factor, not aggregate success and
@@ -104,17 +125,8 @@ int verifyOtp(std::string_view otp, uid_t caller) {
     const auto name = bridge::callerName(caller);
     std::string error;
     if (!name || !bridge::proveService(error)) return 1;
-    const int store = fic::core::openRootControlledDirectory("/etc/security/fic-mfa", error);
-    if (store < 0) return 1;
-    struct stat metadata{};
-    const bool privateStore = ::fstat(store, &metadata) == 0 &&
-        (metadata.st_mode & 07777) == 0700;
-    ::close(store);
-    if (!privateStore) return 1;
-    const auto registration = fic::identity::pam::readTrustedPamFile(
-        std::filesystem::path("/etc/security/fic-mfa") / ("totp-" + *name), 0600, 1024, error);
-    if (registration.status != fic::core::SecureStateReadStatus::Proven ||
-        !fic::identity::pam::validGoogleTotpCredential(registration.content)) return 1;
+    if (!proveRegistration(*name))
+        return 1;
     // The admission lane is taken only for the verification itself: it is never
     // held while a user is typing.
     const int lock = attemptLock(caller);
@@ -141,89 +153,84 @@ int verifyOtp(std::string_view otp, uid_t caller) {
 // result itself, reads the transaction-local OTP receipt of the same handle and
 // only then completes grace. The unprivileged adapter only carries the
 // conversation; it never supplies a trusted fact.
-namespace wire {
-
-constexpr unsigned dialogueSeconds = 180;
-
-bool writeLine(const std::string& line) {
-    if (!bridge::validBridgeAnswer(line)) return false;
-    std::size_t written = 0;
-    while (written < line.size()) {
-        const auto n = ::write(STDOUT_FILENO, line.data() + written, line.size() - written);
-        if (n < 0 && errno == EINTR) continue;
-        if (n <= 0) return false;
-        written += static_cast<std::size_t>(n);
-    }
-    return true;
-}
-
-// Reads one line without the terminator; bounded, no embedded NUL.
-bool readLine(std::string& line, std::size_t limit) {
-    line.clear();
-    char byte = 0;
-    while (line.size() <= limit) {
-        const auto n = ::read(STDIN_FILENO, &byte, 1);
-        if (n < 0 && errno == EINTR) continue;
-        if (n <= 0) return false;
-        if (byte == '\n') return true;
-        if (byte == '\0' || byte == '\r') return false;
-        line.push_back(byte);
-    }
-    return false;
-}
-
-} // namespace wire
-
-// PAM conversation of the privileged transaction: the prompt kind is decided
-// from the module text, the admission lane is taken at the actual OTP stage,
-// and nothing is cached between stages.
 struct Conversation {
+    // First member: modules access this exact application-owned object through
+    // PAM_CONV only after proving the installed helper's inode/credentials.
+    bridge::UnlockPamContext context;
+    bridge::UnlockBridgeChannel *channel = nullptr;
     uid_t subject = 0;
     bool single = false;
     int lane = -1;
-    bool otpStage = false;
-    int otpPrompts = 0;
-    std::vector<std::string> answers;
+    bool otpAnswered = false;
+    bool havePassword = false;
+    std::string password, combined;
     ~Conversation() {
         if (lane >= 0) ::close(lane);
+        ::explicit_bzero(password.data(), password.size());
+        ::explicit_bzero(combined.data(), combined.size());
     }
 };
 
+static_assert(std::is_standard_layout_v<Conversation>,
+              "PAM context must remain the first interconvertible member");
+
 int transactionalConversation(int count, const pam_message** messages,
                              pam_response** replies, void* data) {
-    auto& state = *static_cast<Conversation*>(data);
+    auto &state = *static_cast<Conversation *>(data);
     if (count != 1 || !messages || !messages[0] || !replies) return PAM_CONV_ERR;
     *replies = nullptr;
-    const auto& message = *messages[0];
-    if (message.msg_style == PAM_TEXT_INFO || message.msg_style == PAM_ERROR_MSG) {
-        auto* response = static_cast<pam_response*>(std::calloc(1, sizeof(pam_response)));
-        if (!response) return PAM_BUF_ERR;
+    const auto style = messages[0]->msg_style;
+    if (style != PAM_TEXT_INFO && style != PAM_ERROR_MSG && style != PAM_PROMPT_ECHO_OFF)
+        return PAM_CONV_ERR;
+    auto *response = static_cast<pam_response *>(std::calloc(1, sizeof(pam_response)));
+    if (!response) return PAM_BUF_ERR;
+    if (style == PAM_TEXT_INFO || style == PAM_ERROR_MSG) {
         *replies = response;
         return PAM_SUCCESS;
     }
-    if (message.msg_style != PAM_PROMPT_ECHO_OFF || !message.msg) return PAM_CONV_ERR;
-    const bool otp = std::strstr(message.msg, "Verification") != nullptr;
-    if (otp) {
-        // The OTP stage of THIS attempt: admit it exactly once.
-        if (++state.otpPrompts > 1) return PAM_CONV_ERR;
-        if ((state.lane = attemptLock(state.subject)) < 0) return PAM_CONV_ERR;
-        state.otpStage = true;
-    }
-    if (!wire::writeLine(bridge::formatBridgeControl(
-            otp ? bridge::BridgeControl::PromptOtp
-                : bridge::BridgeControl::PromptPassword)))
-        return PAM_CONV_ERR;
+    const bool otp = state.context.otpStage && !state.context.passwordOnly;
     std::string answer;
-    if (!wire::readLine(answer, bridge::maxAnswerBytes)) return PAM_CONV_ERR;
-    if (otp && !bridge::validOtp(answer)) return PAM_CONV_ERR;
-    state.answers.push_back(answer);
-    auto* response = static_cast<pam_response*>(std::calloc(1, sizeof(pam_response)));
-    if (!response) return PAM_BUF_ERR;
-    response->resp = ::strdup(answer.c_str());
+    bool ok = true;
+    if (otp) {
+        if (state.otpAnswered)
+            ok = false;
+        else if (state.single) {
+            ok = state.channel->control(bridge::BridgeControl::PromptCombined) &&
+                 state.channel->read(answer, bridge::maxAnswerBytes) && answer.size() > 6 &&
+                 bridge::validOtp(std::string_view(answer).substr(answer.size() - 6));
+            if (ok) {
+                state.password.assign(answer, 0, answer.size() - 6);
+                state.combined = answer;
+                state.havePassword = true;
+            }
+        } else {
+            ok = state.havePassword && state.channel->control(bridge::BridgeControl::PromptOtp) &&
+                 state.channel->read(answer, bridge::maxAnswerBytes) && bridge::validOtp(answer);
+        }
+        // Admission happens after user input, immediately before OTP verification.
+        if (ok) {
+            const auto name = bridge::callerName(state.subject);
+            ok = name && proveRegistration(*name) && (state.lane = attemptLock(state.subject)) >= 0;
+        }
+        state.otpAnswered = true;
+    } else if (state.havePassword)
+        answer = state.password;
+    else {
+        // SingleInput FULL must encounter the OTP-first gate before Primary.
+        ok = (!state.single || state.context.passwordOnly) &&
+             state.channel->control(bridge::BridgeControl::PromptPassword) &&
+             state.channel->read(answer, bridge::maxAnswerBytes);
+        if (ok) {
+            state.password = answer;
+            state.havePassword = true;
+        }
+    }
+    if (ok)
+        response->resp = ::strdup(answer.c_str());
     ::explicit_bzero(answer.data(), answer.size());
-    if (!response->resp) {
+    if (!ok || !response->resp) {
         std::free(response);
-        return PAM_BUF_ERR;
+        return PAM_CONV_ERR;
     }
     *replies = response;
     return PAM_SUCCESS;
@@ -231,11 +238,13 @@ int transactionalConversation(int count, const pam_message** messages,
 
 // Runs one private envelope: the aggregate result of the whole chain (Primary
 // plus the mandatory OTP gate) is produced here, inside the privileged process.
-int runEnvelope(const std::string& confdir, const std::string& service,
-                const std::string& user, bool single, uid_t subject,
-                bool& receipt) {
+int runEnvelope(const std::string &confdir, const std::string &service, const std::string &user,
+                bool single, uid_t subject, bool only, bridge::UnlockBridgeChannel &channel,
+                bool &receipt) {
     Conversation conversation;
     conversation.subject = subject;
+    conversation.context.passwordOnly = only;
+    conversation.channel = &channel;
     conversation.single = single;
     pam_conv conv{transactionalConversation, &conversation};
     pam_handle_t* handle = nullptr;
@@ -243,12 +252,28 @@ int runEnvelope(const std::string& confdir, const std::string& service,
                                   confdir.c_str(), &handle);
     if (status != PAM_SUCCESS || !handle) return PAM_AUTH_ERR;
     status = pam_authenticate(handle, PAM_DISALLOW_NULL_AUTHTOK);
-    const void* marker = nullptr;
-    receipt = pam_get_data(handle, pam::unlockReceiptDataName, &marker) == PAM_SUCCESS &&
-              marker != nullptr;
+    const void *actual = nullptr;
+    if (status == PAM_SUCCESS) {
+        bool sameUid = false;
+        if (pam_get_item(handle, PAM_USER, &actual) == PAM_SUCCESS && actual) {
+            std::vector<char> buffer(16384);
+            passwd entry{};
+            passwd *found = nullptr;
+            int error;
+            do {
+                error = ::getpwnam_r(static_cast<const char *>(actual), &entry, buffer.data(),
+                                     buffer.size(), &found);
+                if (error != ERANGE || buffer.size() >= 4U * 1024U * 1024U)
+                    break;
+                buffer.resize(buffer.size() * 2);
+            } while (true);
+            sameUid = error == 0 && found && found->pw_uid == subject;
+        }
+        if (!sameUid)
+            status = PAM_AUTH_ERR;
+    }
+    receipt = conversation.context.otpReceipt && conversation.otpAnswered && conversation.lane >= 0;
     const int end = pam_end(handle, status);
-    for (auto& answer : conversation.answers)
-        ::explicit_bzero(answer.data(), answer.size());
     if (end != PAM_SUCCESS) return PAM_AUTH_ERR;
     return status == PAM_SUCCESS ? PAM_SUCCESS : PAM_AUTH_ERR;
 }
@@ -263,7 +288,20 @@ int authenticate() {
     const auto name = bridge::callerName(caller);
     if (!name) return 1;
     std::string line;
-    if (!wire::readLine(line, bridge::maxControlFrameBytes)) return 1;
+    // The established request uses a pipe; the transaction uses a socketpair.
+    char byte = 0;
+    while (line.size() <= bridge::maxControlFrameBytes) {
+        const auto n = ::read(STDIN_FILENO, &byte, 1);
+        if (n < 0 && errno == EINTR)
+            continue;
+        if (n != 1 || byte == '\0' || byte == '\r')
+            return 1;
+        if (byte == '\n')
+            break;
+        line += byte;
+    }
+    if (byte != '\n')
+        return 1;
     // ---- legacy OTP-only request (unchanged production contract) ----------
     if (bridge::validOtp(line)) return verifyOtp(line, caller);
     if (line != "v2 mode") return 1;
@@ -280,65 +318,39 @@ int authenticate() {
     } catch (...) {
         return 1;
     }
+    if (!resolved.transaction.authenticationGraphProven)
+        return 1;
     const bool only = resolved.mode == pam::UnlockAuthenticationMode::PasswordOnly;
-    const auto modeReply = bridge::formatBridgeControl(
-        only ? bridge::BridgeControl::ModePassword
-             : bridge::BridgeControl::ModeFull);
-    if (!wire::writeLine(modeReply)) return 1;
-    if (!wire::readLine(line, bridge::maxControlFrameBytes)) return 1;
-    bridge::BridgeControl style = bridge::BridgeControl::StyleInteractive;
-    if (!bridge::parseBridgeControl(line, style)) return 1;
-    if (style != bridge::BridgeControl::StyleSingle &&
-        style != bridge::BridgeControl::StyleInteractive)
-        return 1;
-    const bool single = style == bridge::BridgeControl::StyleSingle;
-    ::alarm(wire::dialogueSeconds);
-
-    // ---- one privileged authentication transaction ------------------------
-    const std::string route =
-        single ? pam::unlockEnvelopeKde : pam::unlockEnvelopeXfce;
-    const std::string confdir =
-        (std::filesystem::path(::fic::core::path_defaults::SHARE_DIR) /
-         (only ? pam::unlockEnvelopePasswordDirectoryName
-               : pam::unlockEnvelopeDirectoryName))
-            .string();
-    bool receipt = false;
-    const int status =
-        runEnvelope(confdir, route, *name, single, caller, receipt);
-    if (!wire::writeLine(bridge::formatBridgeControl(
-            status == PAM_SUCCESS ? bridge::BridgeControl::ResultOk
-                                  : bridge::BridgeControl::ResultFail)))
-        return 1;
-    if (status != PAM_SUCCESS) return 0;
-
-    // ---- trusted completion ----------------------------------------------
-    if (only) {
-        // Password-only: never creates or extends trust, but the decision must
-        // still hold for the same identity and unchanged applied context.
-        const auto completion = bridge::completePasswordOnlyAttempt(
-            resolved.transaction, caller, ::getpid(), *sessions,
-            pam::MfaActivationPaths::production(),
-            pam::UnlockGraceStorePaths::production(),
-            pam::MfaAuthGraphPaths::production());
-        if (!completion.consistent) {
-            (void)wire::writeLine(bridge::formatBridgeControl(
-            bridge::BridgeControl::ResultFail));
-            return 0;
-        }
-        return 0;
-    }
-    resolved.transaction.otpReceipt = receipt;
-    const auto trust = bridge::publishUnlockBridgeTrust(
-        resolved.transaction, *sessions, pam::MfaActivationPaths::production(),
-        pam::UnlockGraceStorePaths::production(),
-        pam::MfaAuthGraphPaths::production());
-    if (trust.fatal) {
-        // The attempt is not a proven full MFA: it must not be accepted.
-        (void)wire::writeLine(bridge::formatBridgeControl(
-            bridge::BridgeControl::ResultFail));
-        return 0;
-    }
-    return 0;
+    bridge::UnlockBridgeChannel channel(STDIN_FILENO, STDOUT_FILENO);
+    ::alarm(180);
+    const bool sent = bridge::runUnlockBridgeServer(channel, only, [&](bool single) {
+        const std::string route = single ? pam::unlockEnvelopeKde : pam::unlockEnvelopeXfce;
+        if (std::find(resolved.transaction.transactionServices.begin(),
+                      resolved.transaction.transactionServices.end(),
+                      route) == resolved.transaction.transactionServices.end())
+            return false;
+        const auto confdir =
+            (std::filesystem::path(::fic::core::path_defaults::SHARE_DIR) /
+             (only ? pam::unlockEnvelopePasswordDirectoryName : pam::unlockEnvelopeDirectoryName))
+                .string();
+        bool receipt = false;
+        if (runEnvelope(confdir, route, *name, single, caller, only, channel, receipt) !=
+            PAM_SUCCESS)
+            return false;
+        if (only)
+            return bridge::completePasswordOnlyAttempt(resolved.transaction, caller, ::getpid(),
+                                                       *sessions,
+                                                       pam::MfaActivationPaths::production(),
+                                                       pam::UnlockGraceStorePaths::production(),
+                                                       pam::MfaAuthGraphPaths::production())
+                .consistent;
+        resolved.transaction.otpReceipt = receipt;
+        const auto trust = bridge::publishUnlockBridgeTrust(
+            resolved.transaction, *sessions, pam::MfaActivationPaths::production(),
+            pam::UnlockGraceStorePaths::production(), pam::MfaAuthGraphPaths::production());
+        return !trust.fatal;
+    });
+    return sent ? 0 : 1;
 }
 
 } // namespace

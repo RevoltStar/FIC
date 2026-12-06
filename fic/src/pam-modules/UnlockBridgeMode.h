@@ -28,6 +28,11 @@ struct UnlockBridgeTransaction {
     UnlockAuthenticationDecision decision;
     UnlockGraceFacts facts;
     UnlockSessionIdentity identity;
+    bool authenticationGraphProven = false;
+    std::vector<std::string> transactionServices;
+    uid_t callerUid = 0;
+    pid_t callerPid = 0;
+    bool fallbackBinding = false;
     bool sessionBound = false;
     bool mfaApplied = false;
     std::uint64_t activationGeneration = 0;

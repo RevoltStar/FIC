@@ -6,8 +6,10 @@
 // applied/trust stores are disposable fixtures, so the rules are proven without
 // a live logind, root privileges or a real unlock.
 #include "pam-modules/UnlockBridgeMode.h"
-#include "pam-modules/UnlockStageGuard.h"
 #include "pam-modules/UnlockBridgeProtocol.h"
+#include "pam-modules/UnlockBridgeTransport.h"
+#include "pam-modules/UnlockStageGuard.h"
+#include <sys/socket.h>
 
 #include <cstring>
 #include <utility>
@@ -39,13 +41,16 @@ public:
     UnlockSessionLookup direct = UnlockSessionLookup::Found;
     std::string directSession = "7";
     std::string directError;
+    unsigned directCalls = 0;
+    bool changeDirectAfterFirstCall = false;
     std::map<std::string, UnlockSessionFacts> facts;
 
     UnlockSessionLookup sessionForProcess(pid_t, std::string& sessionId,
                                           std::string& error) override {
         sessionId = directSession;
         error = directError;
-        return direct;
+        ++directCalls;
+        return changeDirectAfterFirstCall && directCalls > 1 ? UnlockSessionLookup::Absent : direct;
     }
     UnlockSessionLookup sessionsForUser(uid_t, std::vector<std::string>& ids,
                                         std::string& error) override {
@@ -109,7 +114,9 @@ struct Fixture {
               "auth required pam_deny.so\n");
         write(pam.packageProfiles, "fic-mfa-after",
               "auth [success=1 ignore=ignore default=die] pam_fic_unlock_totp.so\n");
-        write(pam.pamServices, "common-auth", "@include fic-mfa-before\nauth required pam_unix.so\n");
+        write(pam.pamServices, "common-auth",
+              "auth required pam_unix.so\nauth substack fic-empty-password\n");
+        write(pam.pamServices, "fic-empty-password", "auth optional pam_deny.so\n");
         write(pam.pamServices, "kde", "auth required pam_fic_unlock_totp.so forward_pass\n");
         write(pam.pamServices, "xfce4-screensaver", "auth required pam_fic_unlock_totp.so\n");
         for (const auto& directory : {pam.unlockEnvelopes, pam.unlockPasswordEnvelopes}) {
@@ -469,6 +476,125 @@ void testPasswordOnlyCompletion(const std::filesystem::path& base) {
             "a full decision must never be completed as password-only");
 }
 
+void testOptionalRoutesAndBinding(const std::filesystem::path &base) {
+    Fixture fixture(base, "optional-routes");
+    const auto both = fixture.digest();
+    std::filesystem::remove(fixture.pam.pamServices / "kde");
+    const auto xfceOnly = fixture.digest();
+    require(xfceOnly != both, "removing KDE did not invalidate digest");
+    std::filesystem::remove(fixture.pam.pamServices / "xfce4-screensaver");
+    const auto neither = fixture.digest();
+    require(neither != xfceOnly, "removing XFCE did not invalidate digest");
+    Fixture::write(fixture.pam.pamServices, "kde",
+                   "auth required pam_fic_unlock_totp.so transaction forward_pass\n");
+    require(fixture.digest() != neither, "KDE-only not reflected in digest");
+    FakeSource source;
+    source.direct = UnlockSessionLookup::Absent;
+    fixture.apply(80, 0);
+    auto mode = resolveUnlockBridgeMode(testUid, 1000, source, fixture.activation, fixture.grace,
+                                        fixture.pam, fixture.graph);
+    require(mode.transaction.authenticationGraphProven && !mode.transaction.sessionBound,
+            "unbound full proof");
+    auto trust = publishUnlockBridgeTrust(mode.transaction, source, fixture.activation,
+                                          fixture.grace, fixture.pam, fixture.graph);
+    require(trust.fatal, "missing receipt without binding accepted");
+    mode.transaction.otpReceipt = true;
+    trust = publishUnlockBridgeTrust(mode.transaction, source, fixture.activation, fixture.grace,
+                                     fixture.pam, fixture.graph);
+    require(!trust.fatal && !trust.written,
+            "proven full without session must succeed without trust");
+    source.facts["7"] = desktopFacts(testUid, 900);
+    mode = resolveUnlockBridgeMode(testUid, 1000, source, fixture.activation, fixture.grace,
+                                   fixture.pam, fixture.graph);
+    require(mode.transaction.fallbackBinding && mode.transaction.sessionBound,
+            "fallback not recorded");
+    // Provenance must come from the SAME lookup as the resolved binding.
+    FakeSource racing;
+    racing.facts["7"] = desktopFacts(testUid, 900);
+    racing.changeDirectAfterFirstCall = true;
+    auto directMode = resolveUnlockBridgeMode(testUid, 1000, racing, fixture.activation,
+                                              fixture.grace, fixture.pam, fixture.graph);
+    require(racing.directCalls == 1 && directMode.transaction.sessionBound &&
+                !directMode.transaction.fallbackBinding,
+            "mode selection sampled direct binding twice");
+    directMode.transaction.otpReceipt = true;
+    const auto raced = publishUnlockBridgeTrust(directMode.transaction, racing, fixture.activation,
+                                                fixture.grace, fixture.pam, fixture.graph);
+    require(raced.fatal && !raced.written,
+            "changed direct binding was silently replaced by uniqueness fallback");
+    mode.transaction.otpReceipt = true;
+    source.facts["8"] = desktopFacts(testUid, 901);
+    trust = publishUnlockBridgeTrust(mode.transaction, source, fixture.activation, fixture.grace,
+                                     fixture.pam, fixture.graph);
+    require(trust.fatal && !trust.written, "new session during fallback full attempt accepted");
+    source.facts.erase("8");
+    // Losing optional storage must not turn proven credentials into bad auth.
+    std::filesystem::remove_all(fixture.grace.directory);
+    {
+        std::ofstream blocked(fixture.grace.directory);
+        blocked << "not a directory";
+    }
+    trust = publishUnlockBridgeTrust(mode.transaction, source, fixture.activation, fixture.grace,
+                                     fixture.pam, fixture.graph);
+    require(!trust.fatal && !trust.written, "optional store failure became authentication failure");
+}
+
+// Level B composition: production transport AND production trust completion.
+// PAM credentials/receipt are dependency fixtures here, never a native-PAM claim.
+void testProcessCompletion(const std::filesystem::path &base) {
+    for (int scenario = 0; scenario < 4; ++scenario) {
+        Fixture fixture(base, "process-completion-" + std::to_string(scenario));
+        fixture.apply(90 + scenario, 0);
+        FakeSource source;
+        source.facts["7"] = desktopFacts(testUid, 900);
+        auto mode = resolveUnlockBridgeMode(testUid, 1000, source, fixture.activation,
+                                            fixture.grace, fixture.pam, fixture.graph);
+        int pair[2];
+        require(socketpair(AF_UNIX, SOCK_STREAM, 0, pair) == 0, "completion socketpair");
+        const pid_t child = fork();
+        require(child >= 0, "completion fork");
+        if (child == 0) {
+            close(pair[0]);
+            UnlockBridgeChannel channel(pair[1], pair[1]);
+            if (!channel.expect(BridgeControl::ModeQuery))
+                _exit(1);
+            const bool sent = runUnlockBridgeServer(channel, false, [&](bool single) {
+                std::string answer;
+                if (single || !channel.control(BridgeControl::PromptPassword) ||
+                    !channel.read(answer, maxAnswerBytes) ||
+                    !channel.control(BridgeControl::PromptOtp) ||
+                    !channel.read(answer, maxAnswerBytes))
+                    return false;
+                mode.transaction.otpReceipt = scenario != 1;
+                if (scenario == 2)
+                    source.facts.clear();
+                if (scenario == 3) {
+                    std::filesystem::remove_all(fixture.grace.directory);
+                    std::ofstream blocked(fixture.grace.directory);
+                    blocked << "unavailable";
+                }
+                const auto trust =
+                    publishUnlockBridgeTrust(mode.transaction, source, fixture.activation,
+                                             fixture.grace, fixture.pam, fixture.graph);
+                return !trust.fatal;
+            });
+            close(pair[1]);
+            _exit(sent ? 0 : 1);
+        }
+        close(pair[1]);
+        UnlockBridgeChannel channel(pair[0], pair[0]);
+        const bool protocol =
+            runUnlockBridgeClient(channel, false, [](BridgeControl prompt, std::string &answer) {
+                answer = prompt == BridgeControl::PromptOtp ? "654321" : "fixture-password";
+                return true;
+            });
+        close(pair[0]);
+        const bool success = finishUnlockBridgeChild(child, protocol);
+        require(success == (scenario == 0 || scenario == 3),
+                "production process completion result mismatch");
+    }
+}
+
 } // namespace
 
 int main() {
@@ -482,6 +608,9 @@ int main() {
         testContextRecheckAndTrust(base);
         testStageMarkerRequiresHelperProcess();
         testPasswordOnlyCompletion(base);
+        testOptionalRoutesAndBinding(base);
+        if (std::getenv("FIC_TEST_PROCESS_COMPLETION"))
+            testProcessCompletion(base);
     } catch (const std::exception& failure) {
         std::cerr << "UnlockBridgeTests failed: " << failure.what() << '\n';
         std::filesystem::remove_all(base);

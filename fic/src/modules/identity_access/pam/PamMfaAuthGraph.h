@@ -1,9 +1,11 @@
 #ifndef FIC_PAM_MFA_AUTH_GRAPH_H
 #define FIC_PAM_MFA_AUTH_GRAPH_H
 
+#include <fic/core/fs/SecureStateFile.h>
 #include <cstdint>
 #include <filesystem>
 #include <string>
+#include <vector>
 
 namespace fic::identity::pam {
 
@@ -15,9 +17,10 @@ namespace fic::identity::pam {
 //   /usr/share/pam-configs/fic-mfa-before                (package profile)
 //   /usr/share/pam-configs/fic-mfa-empty-password-guard  (package profile)
 //   /usr/share/pam-configs/fic-mfa-after                 (package profile)
-//   /etc/pam.d/common-auth                               (live shared chain)
-//   /etc/pam.d/kde, /etc/pam.d/xfce4-screensaver          (outer envelopes)
-//   <share>/unlock-pam/{kde,xfce4-screensaver,password,fic-unlock-totp}
+//   /etc/pam.d/common-auth and its transitive auth dependencies
+//   optional local/vendor KDE/XFCE services and their dependencies
+//   <share>/unlock-pam{,-password}/{kde,xfce4-screensaver}
+//   <share>/unlock-pam/fic-unlock-totp
 //
 // Those are exactly the files the privileged unlock helper will execute, so the
 // daemon publishes their fingerprint after its structural proof and any later
@@ -28,6 +31,8 @@ struct MfaAuthGraphPaths {
     std::filesystem::path packageProfiles;
     // Live PAM services (common-auth and the outer display-manager envelopes).
     std::filesystem::path pamServices;
+    std::filesystem::path vendorPamServices;
+    std::vector<std::filesystem::path> moduleDirectories;
     // Root-owned private unlock envelopes (full routes).
     std::filesystem::path unlockEnvelopes;
     // Root-owned private unlock envelopes of the password-only routes.
@@ -39,6 +44,7 @@ struct MfaAuthGraphPaths {
 struct MfaAuthGraphSnapshot {
     // Canonical concatenation of every proven resource (name, size, body).
     std::string resources;
+    std::vector<std::string> transactionServices;
 };
 
 // A PAM file larger than this is not a configuration resource we can trust.
@@ -51,6 +57,16 @@ struct MfaAuthGraphOptions {
     // identical.
     bool enforceRootOwnership = true;
 };
+
+// Effective service follows the existing /etc then vendor PAM search order.
+// A genuine missing optional directory/file differs from an unsafe resource.
+fic::core::SecureStateReadResult
+readMfaVendorUnlockService(const MfaAuthGraphPaths &, const std::string &service,
+                           std::string &error, const MfaAuthGraphOptions &options = {});
+fic::core::SecureStateReadResult readMfaUnlockService(const MfaAuthGraphPaths &,
+                                                      const std::string &service, bool &fromVendor,
+                                                      std::string &error,
+                                                      const MfaAuthGraphOptions &options = {});
 
 bool readMfaAuthGraphSnapshot(const MfaAuthGraphPaths& paths,
                               MfaAuthGraphSnapshot& snapshot, std::string& error,

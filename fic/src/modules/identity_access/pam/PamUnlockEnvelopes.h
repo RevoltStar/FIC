@@ -1,7 +1,8 @@
 #ifndef FIC_PAM_UNLOCK_ENVELOPES_H
 #define FIC_PAM_UNLOCK_ENVELOPES_H
 
-// Fixed root-owned authentication envelopes the privileged unlock helper runs.
+// Root-owned package templates for the privileged unlock envelopes. The bounded
+// renderer adds each service's mandatory gates before publishing these bodies.
 //
 // They are NOT copies of a Primary: every envelope consumes the live
 // `/etc/pam.d/common-auth` through an ABSOLUTE include (Debian Linux-PAM patch
@@ -48,10 +49,6 @@ inline constexpr char unlockPasswordEnvelopeBody[] =
     "@include /etc/pam.d/common-auth\n";
 
 inline constexpr char unlockEnvelopeStageModule[] = "pam_fic_unlock_stage.so";
-
-// Transaction-local PAM data names (same handle, same attempt).
-inline constexpr char unlockSkipDataName[] = "fic_unlock_skip_otp";
-inline constexpr char unlockReceiptDataName[] = "fic_unlock_otp_receipt";
 
 } // namespace fic::identity::pam
 

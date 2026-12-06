@@ -78,8 +78,8 @@ Result applyMfa(const fic::platform::PlatformProfile& platform,
         operations.ensureSsh = [&](auto& detail) { return fic::ssh::applySshMfa(journal, configuration, detail); };
         operations.ensurePam = [&](auto& detail) {
             PamSystemMfaTransactionOptions options;
-            options.activationStateFile =
-                MfaActivationPaths::production().file;
+            options.activationStateFile = MfaActivationPaths::production().file;
+            options.publishUnlockTransactions = true;
             return applySystemMfa(platform, executables, journal, options, detail);
         };
         operations.verifyPam = [&](auto& detail) { return verifyDebian13SystemMfa(platform, "/usr/share/pam-configs", "/var/lib/pam", detail); };

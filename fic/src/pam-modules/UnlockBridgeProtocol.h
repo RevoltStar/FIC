@@ -20,7 +20,7 @@ namespace fic::identity::pam::unlock {
 //   adapter -> helper   "v2 mode"
 //   helper -> adapter   "v2 mode password" | "v2 mode full"
 //   adapter -> helper   "v2 style single" | "v2 style interactive"
-//   helper -> adapter   "v2 prompt password" | "v2 prompt otp"
+//   helper -> adapter   "v2 prompt password" | "v2 prompt otp" | "v2 prompt combined"
 //   adapter -> helper   <answer>                    (user input, 1..512 bytes)
 //   helper -> adapter   "v2 result ok" | "v2 result fail"
 //
@@ -38,6 +38,7 @@ enum class BridgeControl {
     StyleSingle,
     StyleInteractive,
     PromptPassword,
+    PromptCombined,
     PromptOtp,
     ResultOk,
     ResultFail
@@ -45,7 +46,7 @@ enum class BridgeControl {
 
 // Canonical text of a control frame (without the terminator); empty for an
 // unknown value.
-std::string formatBridgeControl(BridgeControl control, const std::string& text = {});
+std::string formatBridgeControl(BridgeControl control);
 
 // Parses one control frame (without the terminator). Unknown text fails.
 bool parseBridgeControl(std::string_view frame, BridgeControl& control);

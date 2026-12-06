@@ -15,6 +15,7 @@ constexpr Entry entries[] = {
     {BridgeControl::StyleSingle, "v2 style single"},
     {BridgeControl::StyleInteractive, "v2 style interactive"},
     {BridgeControl::PromptPassword, "v2 prompt password"},
+    {BridgeControl::PromptCombined, "v2 prompt combined"},
     {BridgeControl::PromptOtp, "v2 prompt otp"},
     {BridgeControl::ResultOk, "v2 result ok"},
     {BridgeControl::ResultFail, "v2 result fail"},
@@ -22,7 +23,7 @@ constexpr Entry entries[] = {
 
 } // namespace
 
-std::string formatBridgeControl(BridgeControl control, const std::string&) {
+std::string formatBridgeControl(BridgeControl control) {
     for (const auto& entry : entries)
         if (entry.control == control) return entry.text;
     return {};

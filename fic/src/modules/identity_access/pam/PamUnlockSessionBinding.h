@@ -128,6 +128,8 @@ struct UnlockSessionBinding {
     UnlockSessionBindingStatus status = UnlockSessionBindingStatus::Error;
     UnlockSessionIdentity identity;  // only meaningful for Bound
     std::string detail;
+    // Provenance of this exact resolution, not a second sd_pid_get_session sample.
+    bool usedOwnUidFallback = false;
 };
 
 // Resolves the session an unlock attempt belongs to.

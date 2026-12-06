@@ -18,7 +18,7 @@ set -euo pipefail
 cmake -S /src -B /build -DFIC_TARGET_PLATFORM=debian-13 >/evidence/configure.log
 cmake --build /build -j"$(nproc)" \
     --target fic_system_mfa_core_driver fic_mfa_auth_probe \
-             pam_fic_unlock_totp fic-unlock-totp \
+             pam_fic_unlock_totp pam_fic_unlock_stage fic-unlock-totp \
              pam_system_mfa_topology_tests pam_control_flow_analyzer_tests \
     >/evidence/build.log 2>&1
 /build/tests/pam_system_mfa_topology_tests | tee /evidence/unit-topology.log
@@ -30,6 +30,10 @@ install -d -m 0755 /usr/libexec/fic /opt/fic/share/unlock-pam
 install -m 4755 /build/fic/fic-unlock-totp /usr/libexec/fic/fic-unlock-totp
 install -m 0644 /build/fic/pam_fic_unlock_totp.so \
     /usr/lib/x86_64-linux-gnu/security/pam_fic_unlock_totp.so
+install -m 0644 /build/fic/pam_fic_unlock_stage.so /usr/lib/x86_64-linux-gnu/security/pam_fic_unlock_stage.so
+install -d -m 0755 /opt/fic/share/unlock-pam-password
+install -m 0644 /src/fic/src/resources/unlock-pam/* /opt/fic/share/unlock-pam/
+install -m 0644 /src/fic/src/resources/unlock-pam-password/* /opt/fic/share/unlock-pam-password/
 install -m 0644 /src/fic/src/resources/pam/fic-unlock-totp \
     /opt/fic/share/unlock-pam/fic-unlock-totp
 

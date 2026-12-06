@@ -5,6 +5,8 @@
 // wallet consumers, and never run a second Primary. The verifier proves the
 // rendered body against the current one and against the approved private
 // envelopes. Everything runs against a disposable fixture tree.
+#include "modules/identity_access/pam/PamSystemMfaTopology.h"
+#include "modules/identity_access/pam/PamUnlockEnvelopePublication.h"
 #include "modules/identity_access/pam/PamUnlockEnvelopeRenderer.h"
 #include "modules/identity_access/pam/PamUnlockEnvelopes.h"
 
@@ -15,6 +17,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 
@@ -48,7 +51,30 @@ struct Fixture {
         write(pam, "fic-mfa-before",
               "auth [success=1 ignore=ignore default=die] pam_fic_unlock_totp.so "
               "forward_pass\n");
-        write(pam, "common-auth", "@include fic-mfa-before\nauth required pam_unix.so\n");
+        PamSystemMfaProfileContent profiles;
+        std::string error;
+        require(buildDebian13SystemMfaProfiles(profiles, error), "profile generation");
+        const auto authBody = [](const std::string &profile) {
+            const auto start = profile.find("Auth:\n");
+            require(start != std::string::npos, "profile Auth body");
+            std::string result;
+            std::istringstream input(profile.substr(start + 6));
+            std::string line;
+            while (std::getline(input, line)) {
+                if (line.empty() || (line[0] != '\t' && line[0] != ' '))
+                    break;
+                result += "auth " + line.substr(line.find_first_not_of(" \t")) + '\n';
+            }
+            return result;
+        };
+        write(pam, "common-auth",
+              authBody(profiles.before) +
+                  "auth [success=1 default=ignore] pam_unix.so nullok try_first_pass\n"
+                  "auth requisite pam_deny.so\nauth required pam_permit.so\n" +
+                  authBody(profiles.guard) + authBody(profiles.after));
+        write(pam, "common-account", "account required pam_permit.so\n");
+        write(pam, "common-password", "password required pam_permit.so\n");
+        write(pam, "common-session", "session required pam_permit.so\n");
         write(pam, "kde", "@include common-auth\n-auth optional pam_kwallet5.so\n");
         write(pam, "xfce4-screensaver", "@include common-auth\n");
         for (const char* name : {unlockEnvelopeKde, unlockEnvelopeXfce}) {
@@ -92,7 +118,7 @@ void testRenderAndVerify(const std::filesystem::path& base) {
                                                     fixture.pam);
     require(rendered.ok, "kde envelope render failed: " + rendered.detail);
     require(rendered.body.find("auth [success=ok default=die] pam_fic_unlock_totp.so "
-                               "forward_pass") != std::string::npos,
+                               "transaction forward_pass") != std::string::npos,
             "the rendered kde envelope has no single-input proxy");
     require(rendered.body.find("common-auth") == std::string::npos,
             "the rendered kde envelope still includes the shared chain");
@@ -114,7 +140,7 @@ void testRenderAndVerify(const std::filesystem::path& base) {
 void testVerifierRejectsUnsafeEnvelopes(const std::filesystem::path& base) {
     Fixture fixture(base);
     const std::string good =
-        "auth [success=ok default=die] pam_fic_unlock_totp.so forward_pass\n"
+        "auth [success=ok default=die] pam_fic_unlock_totp.so transaction forward_pass\n"
         "-auth optional pam_kwallet5.so\n";
     require(fixture.verify(unlockEnvelopeKde, good).ok, "sanity: a good body must pass");
 
@@ -124,22 +150,22 @@ void testVerifierRejectsUnsafeEnvelopes(const std::filesystem::path& base) {
     };
     const Rejected rejected[] = {
         {"-auth optional pam_kwallet5.so\n", "no proxy at all"},
-        {"auth [success=ok default=ignore] pam_fic_unlock_totp.so forward_pass\n"
+        {"auth [success=ok default=ignore] pam_fic_unlock_totp.so transaction forward_pass\n"
          "-auth optional pam_kwallet5.so\n",
          "proxy is not fail-closed"},
-        {"auth [success=ok default=die] pam_fic_unlock_totp.so\n"
+        {"auth [success=ok default=die] pam_fic_unlock_totp.so transaction\n"
          "-auth optional pam_kwallet5.so\n",
          "interactive proxy on the single-input route"},
-        {"auth [success=ok default=die] pam_fic_unlock_totp.so forward_pass\n",
+        {"auth [success=ok default=die] pam_fic_unlock_totp.so transaction forward_pass\n",
          "the wallet consumer was dropped"},
-        {"auth [success=ok default=die] pam_fic_unlock_totp.so forward_pass\n"
+        {"auth [success=ok default=die] pam_fic_unlock_totp.so transaction forward_pass\n"
          "auth required pam_unix.so\n-auth optional pam_kwallet5.so\n",
          "a second Primary is present"},
-        {"auth [success=ok default=die] pam_fic_unlock_totp.so forward_pass\n"
+        {"auth [success=ok default=die] pam_fic_unlock_totp.so transaction forward_pass\n"
          "@include common-auth\n-auth optional pam_kwallet5.so\n",
          "the shared chain is still included"},
-        {"auth [success=ok default=die] pam_fic_unlock_totp.so forward_pass\n"
-         "auth [success=ok default=die] pam_fic_unlock_totp.so forward_pass\n"
+        {"auth [success=ok default=die] pam_fic_unlock_totp.so transaction forward_pass\n"
+         "auth [success=ok default=die] pam_fic_unlock_totp.so transaction forward_pass\n"
          "-auth optional pam_kwallet5.so\n",
          "two proxies"},
     };
@@ -159,7 +185,7 @@ void testVerifierRejectsUnsafeEnvelopes(const std::filesystem::path& base) {
 void testVerifierRejectsUnapprovedPrivateEnvelopes(const std::filesystem::path& base) {
     Fixture fixture(base);
     const std::string good =
-        "auth [success=ok default=die] pam_fic_unlock_totp.so forward_pass\n"
+        "auth [success=ok default=die] pam_fic_unlock_totp.so transaction forward_pass\n"
         "-auth optional pam_kwallet5.so\n";
     // A private envelope that lost its receipt stage is not an approved graph.
     Fixture::write(fixture.paths.unlockEnvelopes, unlockEnvelopeKde,
@@ -180,6 +206,147 @@ void testVerifierRejectsUnapprovedPrivateEnvelopes(const std::filesystem::path& 
             "the restored approved envelopes must verify");
 }
 
+void testMandatoryGatesAndOwnership(const std::filesystem::path &base) {
+    Fixture fixture(base);
+    const std::string original = "auth requisite pam_nologin.so\n@include common-auth\n"
+                                 "auth required pam_succeed_if.so user != root quiet_success\n"
+                                 "-auth optional pam_kwallet5.so\naccount include common-account\n";
+    Fixture::write(fixture.pam, "kde", original);
+    std::string error;
+    bool changes = false;
+    require(
+        preflightUnlockEnvelopePublication(11, fixture.paths, changes, error, fixture.options) &&
+            changes,
+        "publication preflight failed: " + error);
+    require(publishUnlockEnvelopes(11, fixture.paths, error, fixture.options),
+            "publication failed: " + error);
+    const auto rendered =
+        renderOwnedUnlockOuterEnvelope(fixture.route("kde"), original, fixture.pam, 11);
+    require(fixture.body("kde") == rendered.body, "published body mismatch");
+    require(rendered.fullBody.find("pam_nologin.so") != std::string::npos &&
+                rendered.fullBody.find("user != root") != std::string::npos,
+            "mandatory service gates missing");
+    require(
+        preflightUnlockEnvelopePublication(11, fixture.paths, changes, error, fixture.options) &&
+            !changes,
+        "idempotent reapply requested mutations");
+    require(!publishUnlockEnvelopes(12, fixture.paths, error, fixture.options),
+            "foreign owner adopted");
+    Fixture::write(fixture.paths.unlockEnvelopes, "kde", rendered.fullBody + "# drift\n");
+    require(!releaseUnlockEnvelopes(11, fixture.paths, changes, error, fixture.options),
+            "drift overwritten on release");
+    require(fixture.body("kde") == rendered.body, "failed preflight mutated outer");
+    // Native restart recovery is separate; this fixture represents a legitimate
+    // interrupted release with one private body already restored to its template.
+    Fixture::write(fixture.paths.unlockEnvelopes, "kde", unlockFullEnvelopeBody);
+    require(preflightUnlockEnvelopeRelease(11, fixture.paths, error, fixture.options),
+            "partial release admission: " + error);
+    require(releaseUnlockEnvelopes(11, fixture.paths, changes, error, fixture.options) && changes,
+            "release failed: " + error);
+    require(fixture.body("kde") == original, "original service bytes were not restored");
+    require(releaseUnlockEnvelopes(11, fixture.paths, changes, error, fixture.options) && !changes,
+            "repeat release changed files");
+    std::filesystem::remove(fixture.pam / "kde");
+    require(publishUnlockEnvelopes(13, fixture.paths, error, fixture.options),
+            "optional KDE absence blocked XFCE: " + error);
+    require(!std::filesystem::exists(fixture.pam / "kde"), "missing optional service was created");
+    require(releaseUnlockEnvelopes(13, fixture.paths, changes, error, fixture.options),
+            "XFCE-only release: " + error);
+}
+
+void testFailedCompensationRetainsWitness(const std::filesystem::path &base) {
+    Fixture fixture(base);
+    Fixture::write(fixture.pam, "kde", "auth requisite pam_nologin.so\n" + fixture.body("kde"));
+    const auto original = fixture.body("kde");
+    const auto target = fixture.paths.unlockPasswordEnvelopes / "kde";
+    std::string admission;
+    bool differs = false;
+    require(
+        preflightUnlockEnvelopePublication(31, fixture.paths, differs, admission, fixture.options),
+        "compensation fixture preflight: " + admission);
+    AtomicFileWriter::setDirectoryFsyncHookForTests(
+        [&](const std::string &path) { return path != target.string(); });
+    std::string error;
+    const bool published = publishUnlockEnvelopes(31, fixture.paths, error, fixture.options);
+    AtomicFileWriter::setDirectoryFsyncHookForTests({});
+    require(!published && error.find("compensation conflict/failure") != std::string::npos,
+            "publication/compensation durability faults were not observed: " + error);
+    require(fixture.body("kde") != original &&
+                fixture.body("kde").find("# FIC unlock system=31") == 0,
+            "failed compensation removed the recovery witness");
+    bool changed = false;
+    require(releaseUnlockEnvelopes(31, fixture.paths, changed, error, fixture.options),
+            "retained witness could not recover through normal release: " + error);
+    require(fixture.body("kde") == original, "recovery did not restore original bytes");
+}
+
+void testVendorKdeOverride(const std::filesystem::path &base) {
+    Fixture fixture(base);
+    std::filesystem::remove(fixture.pam / "kde");
+    fixture.paths.vendorPamServices = fixture.root / "vendor-pam";
+    std::filesystem::create_directory(fixture.paths.vendorPamServices);
+    ::chmod(fixture.paths.vendorPamServices.c_str(), 0700);
+    const std::string vendor =
+        "auth requisite pam_nologin.so\n"
+        "auth required pam_succeed_if.so user != root quiet_success\n@include common-auth\n"
+        "auth optional pam_kwallet5.so\n@include common-account\n@include common-session\n";
+    Fixture::write(fixture.paths.vendorPamServices, "kde", vendor);
+    std::string error;
+    bool changes = false;
+    require(publishUnlockEnvelopes(21, fixture.paths, error, fixture.options),
+            "vendor publication: " + error);
+    std::uint64_t owner = 0;
+    std::string original;
+    bool created = false;
+    const auto body = fixture.body("kde");
+    require(inspectOwnedUnlockOuterEnvelope(fixture.route("kde"), body, fixture.pam, owner,
+                                            original, error, &created) &&
+                created && owner == 21 && original == vendor,
+            "exclusive creation provenance missing");
+    require(releaseUnlockEnvelopes(21, fixture.paths, changes, error, fixture.options) && changes,
+            "created override release: " + error);
+    require(!std::filesystem::exists(fixture.pam / "kde"),
+            "created override was restored as a foreign file instead of removed");
+    require(publishUnlockEnvelopes(22, fixture.paths, error, fixture.options),
+            "second override publication: " + error);
+    bool fail = true;
+    AtomicFileWriter::setDirectoryFsyncHookForTests(
+        [&](const std::string &path) { return !fail || path != (fixture.pam / "kde").string(); });
+    require(!releaseUnlockEnvelopes(22, fixture.paths, changes, error, fixture.options),
+            "unlink without durability claimed release");
+    AtomicFileWriter::setDirectoryFsyncHookForTests({});
+    fail = false;
+    require(!std::filesystem::exists(fixture.pam / "kde"),
+            "failed durability test did not reach actual unlink");
+    require(releaseUnlockEnvelopes(22, fixture.paths, changes, error, fixture.options),
+            "durable absence retry: " + error);
+    require(publishUnlockEnvelopes(23, fixture.paths, error, fixture.options),
+            "third override publication: " + error);
+    std::filesystem::remove(fixture.paths.vendorPamServices / "kde");
+    require(
+        preflightUnlockEnvelopePublication(23, fixture.paths, changes, error, fixture.options) &&
+            changes,
+        "removed KDE was not reconciled: " + error);
+    require(publishUnlockEnvelopes(23, fixture.paths, error, fixture.options),
+            "KDE removal reconciliation: " + error);
+    require(!std::filesystem::exists(fixture.pam / "kde"),
+            "uninstalled KDE retained a synthetic override");
+    require(releaseUnlockEnvelopes(23, fixture.paths, changes, error, fixture.options),
+            "final release: " + error);
+    // Race a real foreign file into the previously absent target. Exclusive
+    // creation must preserve it and cannot claim creation ownership.
+    Fixture::write(fixture.paths.vendorPamServices, "kde", vendor);
+    AtomicFileWriter::setPreInstallHookForTests([&](const std::string &path) {
+        if (path == (fixture.pam / "kde").string())
+            Fixture::write(fixture.pam, "kde", "# foreign concurrent file\n");
+    });
+    require(!publishUnlockEnvelopes(24, fixture.paths, error, fixture.options),
+            "concurrent foreign target overwritten");
+    AtomicFileWriter::setPreInstallHookForTests({});
+    require(fixture.body("kde") == "# foreign concurrent file\n",
+            "exclusive creation did not preserve the foreign file");
+}
+
 } // namespace
 
 int main() {
@@ -191,6 +358,9 @@ int main() {
         testRenderAndVerify(base / "render");
         testVerifierRejectsUnsafeEnvelopes(base / "reject");
         testVerifierRejectsUnapprovedPrivateEnvelopes(base / "private");
+        testMandatoryGatesAndOwnership(base / "publication");
+        testVendorKdeOverride(base / "vendor");
+        testFailedCompensationRetainsWitness(base / "compensation");
     } catch (const std::exception& failure) {
         std::cerr << "PamUnlockEnvelopeRendererTests failed: " << failure.what() << '\n';
         std::filesystem::remove_all(base);

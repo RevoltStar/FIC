@@ -1634,6 +1634,12 @@ add_test(NAME grub_rollback_journal_tests COMMAND grub_rollback_journal_tests)
 add_executable(pam_unlock_envelope_renderer_tests
     fic/modules/identity_access/pam/PamUnlockEnvelopeRendererTests.cpp
     ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PamUnlockEnvelopeRenderer.cpp
+    ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PamSystemMfaTopology.cpp
+    ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PamMfaTopology.cpp
+    ${CMAKE_SOURCE_DIR}/fic/src/incident/PamIncidentAccessGateVerifier.cpp
+    ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/sssd/SssdConfiguration.cpp
+    ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/shared/configuration/PreparedFileChange.cpp
+    ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/composite/ConfigurationTransaction.cpp
     ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PamCapabilityVerifier.cpp
     ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PamManagedPasswordSlots.cpp
     ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PamConfiguration.cpp
@@ -2452,12 +2458,23 @@ add_test(NAME pam_unlock_grace_state_tests
          COMMAND pam_unlock_grace_state_tests)
 set_tests_properties(pam_unlock_grace_state_tests PROPERTIES LABELS unit)
 
+add_executable(unlock_bridge_process_tests
+    fic/pam-modules/UnlockBridgeProcessTests.cpp
+    ${CMAKE_SOURCE_DIR}/fic/src/pam-modules/UnlockBridgeTransport.cpp
+    ${CMAKE_SOURCE_DIR}/fic/src/pam-modules/UnlockBridgeProtocol.cpp)
+target_include_directories(unlock_bridge_process_tests PRIVATE ${CMAKE_SOURCE_DIR}/fic/src)
+target_link_options(unlock_bridge_process_tests PRIVATE "-Wl,--wrap=send")
+add_test(NAME unlock_bridge_process_tests COMMAND unlock_bridge_process_tests)
+set_tests_properties(unlock_bridge_process_tests PROPERTIES LABELS integration TIMEOUT 20)
+
 add_executable(unlock_bridge_tests
     fic/pam-modules/UnlockBridgeTests.cpp
     ${CMAKE_SOURCE_DIR}/fic/src/pam-modules/UnlockBridgeMode.cpp
     ${CMAKE_SOURCE_DIR}/fic/src/pam-modules/UnlockBridgeProtocol.cpp
+    ${CMAKE_SOURCE_DIR}/fic/src/pam-modules/UnlockBridgeTransport.cpp
     ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PamMfaActivationState.cpp
     ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PamMfaAuthGraph.cpp
+    ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PamConfiguration.cpp
     ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PamUnlockGraceDecision.cpp
     ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PamUnlockGraceState.cpp
     ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PamUnlockSessionBinding.cpp
@@ -2467,10 +2484,14 @@ target_include_directories(unlock_bridge_tests PRIVATE
     ${CMAKE_SOURCE_DIR}
 )
 target_link_libraries(unlock_bridge_tests PRIVATE
-    fic-core PkgConfig::FIC_TEST_LIBSYSTEMD
+    fic-core fic-platform PkgConfig::FIC_TEST_LIBSYSTEMD
 )
 add_test(NAME unlock_bridge_tests COMMAND unlock_bridge_tests)
 set_tests_properties(unlock_bridge_tests PROPERTIES LABELS unit)
+add_test(NAME unlock_bridge_completion_process_tests COMMAND unlock_bridge_tests)
+set_tests_properties(unlock_bridge_completion_process_tests PROPERTIES
+    LABELS integration ENVIRONMENT FIC_TEST_PROCESS_COMPLETION=1 TIMEOUT 20)
+
 
 add_executable(pam_unlock_session_binding_tests
     fic/modules/identity_access/pam/PamUnlockSessionBindingTests.cpp
@@ -4153,3 +4174,16 @@ endforeach()
 
 target_sources(pam_capability_activation_policy_tests PRIVATE
     ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PamSystemMfaTransaction.cpp)
+
+get_property(unlock_publication_consumers DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
+foreach(consumer IN LISTS unlock_publication_consumers)
+    get_target_property(unlock_sources ${consumer} SOURCES)
+    if("${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PamSystemMfaTopology.cpp" IN_LIST unlock_sources)
+        foreach(source IN ITEMS PamUnlockEnvelopeRenderer.cpp PamUnlockEnvelopePublication.cpp PamConfigFileTransaction.cpp PamConfiguration.cpp PamMfaAuthGraph.cpp)
+            if(NOT "${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/${source}" IN_LIST unlock_sources)
+                target_sources(${consumer} PRIVATE "${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/${source}")
+            endif()
+        endforeach()
+    endif()
+
+endforeach()

@@ -1,242 +1,351 @@
 #include "modules/identity_access/pam/PamUnlockEnvelopeRenderer.h"
 
 #include "modules/identity_access/pam/PamConfiguration.h"
+#include "modules/identity_access/pam/PamSystemMfaTopology.h"
 #include "modules/identity_access/pam/PamTrustedFile.h"
 #include "modules/identity_access/pam/PamUnlockEnvelopes.h"
-#include "platform/PlatformProfile.h"
-
 #include <algorithm>
+#include <charconv>
 #include <sstream>
 #include <sys/stat.h>
 #include <unistd.h>
 
 namespace fic::identity::pam {
 namespace {
-
-constexpr char proxyModule[] = "pam_fic_unlock_totp.so";
 constexpr char proxyControl[] = "[success=ok default=die]";
+constexpr char proxyModule[] = "pam_fic_unlock_totp.so";
 
-// Control flags are compared semantically: brackets and whitespace are not
-// part of the meaning (`[a=b c=d]` == `a=b c=d`), and the parser may return
-// either form.
-std::string normalizedControl(const std::string& control) {
-    std::string value;
-    for (const char character : control) {
-        if (character == ' ' || character == '\t' || character == '[' ||
-            character == ']')
-            continue;
-        value.push_back(character);
-    }
-    return value;
+std::string normalized(const std::string &value) {
+    std::string result;
+    for (char ch : value)
+        if (ch != ' ' && ch != '\t' && ch != '[' && ch != ']')
+            result += ch;
+    return result;
 }
-
-bool isPrimaryProvider(const std::string& module) {
-    return module == "pam_unix.so" || module == "pam_sss.so" ||
-           module == "pam_sss_gss.so" || module == "pam_google_authenticator.so" ||
-           module == proxyModule;
+bool wallet(const PamRule &rule) {
+    return normalized(rule.control) == "optional" && rule.arguments.empty() &&
+           (rule.module == "pam_kwallet5.so" || rule.module == "pam_kwallet6.so" ||
+            rule.module == "pam_gnome_keyring.so");
 }
-
-bool isSharedChainInclude(const PamRule& rule) {
-    if (rule.includeKind == PamIncludeKind::None) return false;
-    const auto& target = rule.includeTarget;
-    return target == "common-auth" || target == "common-account" ||
-           target == "common-password" || target == "common-session" ||
-           target.rfind("common-", 0) == 0;
-}
-
-// Physical rules of one service body, with includes NOT resolved: the renderer
-// rewrites exactly the lines of this file, and the verifier must see the include
-// directives themselves instead of their expansion.
-bool readPhysicalRules(const std::filesystem::path& pamDirectory,
-                       const std::string& service, const std::string& body,
-                       std::vector<PamRule>& rules, std::string& error) {
-    std::string lines = body;
-    if (!lines.empty() && lines.back() != '\n') lines.push_back('\n');
-    std::vector<PamRule> parsed;
-    if (!PamConfiguration::parseRulesContent(pamDirectory / service, lines, parsed,
-                                             error))
+bool gate(const PamRule &rule) {
+    const auto control = normalized(rule.control);
+    if (control != "required" && control != "requisite")
         return false;
-    rules.clear();
-    for (auto& rule : parsed)
-        if (rule.group == PamManagementGroup::Auth) rules.push_back(std::move(rule));
-    return true;
+    return (rule.module == "pam_nologin.so" && rule.arguments.empty()) ||
+           (rule.module == "pam_succeed_if.so" &&
+            (rule.arguments == std::vector<std::string>{"user", "!=", "root", "quiet"} ||
+             rule.arguments == std::vector<std::string>{"user", "!=", "root", "quiet_success"}));
 }
-
-bool sameRule(const PamRule& left, const PamRule& right) {
-    return normalizedControl(left.control) == normalizedControl(right.control) &&
-           left.module == right.module && left.arguments == right.arguments &&
-           left.includeKind == right.includeKind &&
-           left.includeTarget == right.includeTarget;
+bool shared(const PamRule &rule) {
+    return (rule.includeKind == PamIncludeKind::IncludeAll ||
+            rule.includeKind == PamIncludeKind::Include) &&
+           (rule.includeTarget == "common-auth" || rule.includeTarget == "/etc/pam.d/common-auth");
 }
-
+std::string proxy(const UnlockEnvelopeRoute &route) {
+    return std::string("auth ") + proxyControl + " " + proxyModule + " transaction" +
+           (route.singleInput ? " forward_pass" : "") + '\n';
+}
+::fic::core::SecureStateReadResult readPrivate(const std::filesystem::path &file,
+                                               const MfaAuthGraphOptions &options,
+                                               std::string &error) {
+    if (options.enforceRootOwnership)
+        return readTrustedPamFile(file, 0644, mfaAuthGraphFileMaxBytes, error);
+    ::fic::core::SecureStateFileExpectation expectation;
+    expectation.owner = ::geteuid();
+    expectation.group = ::getegid();
+    expectation.exactMode = 0644;
+    expectation.forbiddenMode = 0022;
+    expectation.parentOwner = ::geteuid();
+    expectation.requireSingleLink = true;
+    return ::fic::core::readSecureFileBounded(file, expectation, mfaAuthGraphFileMaxBytes);
+}
 } // namespace
-
-const std::vector<UnlockEnvelopeRoute>& unlockEnvelopeRoutes() {
-    static const std::vector<UnlockEnvelopeRoute> routes = {
-        {unlockEnvelopeKde, true},
-        {unlockEnvelopeXfce, false},
-    };
+const std::vector<UnlockEnvelopeRoute> &unlockEnvelopeRoutes() {
+    static const std::vector<UnlockEnvelopeRoute> routes = {{unlockEnvelopeKde, true},
+                                                            {unlockEnvelopeXfce, false}};
     return routes;
 }
-
-UnlockEnvelopeRenderResult renderUnlockOuterEnvelope(const UnlockEnvelopeRoute& route,
-                                                     const std::string& currentBody,
-                                                     const std::filesystem::path& pamDirectory) {
+UnlockEnvelopeRenderResult renderUnlockOuterEnvelope(const UnlockEnvelopeRoute &route,
+                                                     const std::string &currentBody,
+                                                     const std::filesystem::path &pamDirectory) {
     UnlockEnvelopeRenderResult result;
+    const auto known = std::find_if(
+        unlockEnvelopeRoutes().begin(), unlockEnvelopeRoutes().end(), [&](const auto &entry) {
+            return entry.service == route.service && entry.singleInput == route.singleInput;
+        });
+    if (known == unlockEnvelopeRoutes().end() || currentBody.size() > 2048 ||
+        currentBody.find("\\\n") != std::string::npos) {
+        result.detail = "unsupported unlock service or physical body";
+        return result;
+    }
     std::vector<PamRule> rules;
-    std::string error;
-    if (!readPhysicalRules(pamDirectory, route.service, currentBody, rules, error)) {
-        result.detail = "current envelope cannot be parsed: " + error;
+    if (!PamConfiguration::parseRulesContent(pamDirectory / route.service, currentBody, rules,
+                                             result.detail))
         return result;
-    }
-    // Physical lines to drop: every outer Primary/OTP rule, the FIC proxy itself
-    // and every include of the shared chain. Everything else keeps its place.
-    // Only the physical lines of THIS service are rewritten: collectRules also
-    // reports the rules of included files with their own line numbers.
-    std::vector<std::size_t> drop;
-    for (const auto& rule : rules) {
-        if (rule.source.filename() != route.service) continue;
-        if (isPrimaryProvider(rule.module) || isSharedChainInclude(rule))
-            drop.push_back(rule.line);
-    }
-    if (drop.empty()) {
-        result.detail = "current envelope has no shared chain to replace";
-        return result;
-    }
-    std::sort(drop.begin(), drop.end());
-    const std::string proxy =
-        std::string("auth ") + proxyControl + ' ' + proxyModule +
-        (route.singleInput ? " forward_pass" : "") + '\n';
-
-    std::istringstream input(currentBody);
-    std::string line;
-    std::size_t number = 0;
-    bool inserted = false;
-    std::ostringstream output;
-    while (std::getline(input, line)) {
-        ++number;
-        if (std::binary_search(drop.begin(), drop.end(), number)) {
-            if (!inserted) {
-                output << proxy;
-                inserted = true;
+    std::vector<std::size_t> delegated;
+    std::ostringstream full;
+    unsigned includes = 0;
+    for (const auto &rule : rules) {
+        if (rule.group != PamManagementGroup::Auth)
+            continue;
+        if (rule.includeKind == PamIncludeKind::IncludeAll &&
+            (rule.includeTarget == "common-account" || rule.includeTarget == "common-password" ||
+             rule.includeTarget == "common-session" ||
+             rule.includeTarget == "common-session-noninteractive")) {
+            fic::platform::PamPlatformConfig platform;
+            platform.configDirectories = {pamDirectory.string()};
+            PamConfiguration configuration(platform);
+            std::vector<PamRule> auth;
+            if (!configuration.collectRules(rule.includeTarget, PamManagementGroup::Auth, auth,
+                                            result.detail) ||
+                !auth.empty()) {
+                result.detail = "non-auth include contributes unapproved authentication rules: " +
+                                rule.includeTarget;
+                return result;
             }
             continue;
         }
-        output << line << '\n';
+        if (shared(rule)) {
+            if (++includes != 1) {
+                result.detail = "duplicate common-auth attachment";
+                return result;
+            }
+            delegated.push_back(rule.line);
+            full << "@include /etc/pam.d/common-auth\n";
+        } else if (wallet(rule)) {
+            if (includes != 1) {
+                result.detail = "wallet before Primary is outside supported routes";
+                return result;
+            }
+        } else if (gate(rule)) {
+            delegated.push_back(rule.line);
+            // Preserve order and control of each mandatory service rule INSIDE
+            // the trusted transaction, before or after the common chain.
+            full << "auth " << rule.control << ' ' << rule.module;
+            for (const auto &argument : rule.arguments)
+                full << ' ' << argument;
+            full << '\n';
+        } else {
+            result.detail = "unsupported unlock authentication rule: " + rule.module;
+            return result;
+        }
     }
-    if (!inserted) {
-        result.detail = "shared chain position was not found";
+    if (includes != 1) {
+        result.detail = "expected one live common-auth attachment";
         return result;
+    }
+    const auto mandatory = full.str();
+    result.fullBody = mandatory + "auth required pam_fic_unlock_stage.so role=receipt\n";
+    result.passwordBody = "auth required pam_fic_unlock_stage.so role=skip\n" + mandatory;
+    std::istringstream input(currentBody);
+    std::ostringstream output;
+    std::string line;
+    std::size_t number = 0;
+    bool inserted = false;
+    while (std::getline(input, line)) {
+        if (std::find(delegated.begin(), delegated.end(), ++number) != delegated.end()) {
+            if (!inserted) {
+                output << proxy(route);
+                inserted = true;
+            }
+        } else
+            output << line << '\n';
     }
     result.body = output.str();
     result.ok = true;
     return result;
 }
-
-UnlockEnvelopeVerification verifyUnlockOuterEnvelope(
-    const UnlockEnvelopeRoute& route, const std::string& currentBody,
-    const std::string& renderedBody, const MfaAuthGraphPaths& paths,
-    const std::filesystem::path& pamDirectory,
-    const MfaAuthGraphOptions& options) {
+UnlockEnvelopeRenderResult renderOwnedUnlockOuterEnvelope(const UnlockEnvelopeRoute &route,
+                                                          const std::string &original,
+                                                          const std::filesystem::path &pamDirectory,
+                                                          std::uint64_t owner,
+                                                          bool createdOverride) {
+    auto result = renderUnlockOuterEnvelope(route, original, pamDirectory);
+    if (!result.ok)
+        return result;
+    if (owner == 0) {
+        result.ok = false;
+        result.detail = "missing System mutation owner";
+        return result;
+    }
+    constexpr char digits[] = "0123456789abcdef";
+    std::string hex;
+    for (unsigned char ch : original) {
+        hex += digits[ch >> 4];
+        hex += digits[ch & 15];
+    }
+    result.body = "# FIC unlock system=" + std::to_string(owner) +
+                  "\n# origin=" + (createdOverride ? "vendor" : "existing") +
+                  "\n# original=" + hex + '\n' + result.body;
+    if (result.body.size() > mfaAuthGraphFileMaxBytes) {
+        result.ok = false;
+        result.detail = "oversized outer projection";
+    }
+    return result;
+}
+bool inspectOwnedUnlockOuterEnvelope(const UnlockEnvelopeRoute &route, const std::string &body,
+                                     const std::filesystem::path &pamDirectory,
+                                     std::uint64_t &owner, std::string &original,
+                                     std::string &error, bool *createdOverride) {
+    owner = 0;
+    original = body;
+    if (createdOverride)
+        *createdOverride = false;
+    const std::string prefix = "# FIC unlock system=";
+    if (body.rfind(prefix, 0) != 0) {
+        if (body.find("# FIC unlock") != std::string::npos) {
+            error = "unrecognized unlock ownership witness";
+            return false;
+        }
+        return true;
+    }
+    const auto end = body.find('\n');
+    const auto number = body.substr(prefix.size(), end - prefix.size());
+    const auto parsed = std::from_chars(number.data(), number.data() + number.size(), owner);
+    if (end == std::string::npos || parsed.ec != std::errc{} ||
+        parsed.ptr != number.data() + number.size() || owner == 0) {
+        error = "invalid System unlock owner";
+        return false;
+    }
+    const auto originEnd = body.find('\n', end + 1);
+    if (originEnd == std::string::npos) {
+        error = "missing unlock origin";
+        return false;
+    }
+    const auto origin = body.substr(end + 1, originEnd - end - 1);
+    const bool created = origin == "# origin=vendor";
+    if ((!created && origin != "# origin=existing") ||
+        (created && route.service != unlockEnvelopeKde)) {
+        error = "invalid unlock creation provenance";
+        return false;
+    }
+    if (createdOverride)
+        *createdOverride = created;
+    const std::string saved = "# original=";
+    const auto next = body.find('\n', originEnd + 1);
+    if (next == std::string::npos || body.compare(originEnd + 1, saved.size(), saved) != 0) {
+        error = "missing unlock original projection";
+        return false;
+    }
+    const auto hex = body.substr(originEnd + 1 + saved.size(), next - originEnd - 1 - saved.size());
+    if (hex.empty() || hex.size() > 4096 || hex.size() % 2) {
+        error = "invalid original projection size";
+        return false;
+    }
+    const auto digit = [](char ch) -> int {
+        return ch >= '0' && ch <= '9' ? ch - '0' : ch >= 'a' && ch <= 'f' ? ch - 'a' + 10 : -1;
+    };
+    original.clear();
+    for (std::size_t n = 0; n < hex.size(); n += 2) {
+        const int hi = digit(hex[n]), lo = digit(hex[n + 1]);
+        if (hi < 0 || lo < 0) {
+            error = "invalid original projection encoding";
+            return false;
+        }
+        original += static_cast<char>((hi << 4) | lo);
+    }
+    const auto expected =
+        renderOwnedUnlockOuterEnvelope(route, original, pamDirectory, owner, created);
+    if (!expected.ok || body != expected.body) {
+        error = "unlock projection drift: " + expected.detail;
+        return false;
+    }
+    return true;
+}
+bool proveUnlockEnvelopeGraphs(const UnlockEnvelopeRoute &route, const std::string &original,
+                               const std::filesystem::path &pamDirectory, std::string &error) {
+    const auto expected = renderUnlockOuterEnvelope(route, original, pamDirectory);
+    if (!expected.ok) {
+        error = expected.detail;
+        return false;
+    }
+    // Expand the ONE explicitly admitted absolute include using the existing
+    // configuration reader. This models Debian's absolute include without
+    // teaching the generic reader to accept arbitrary absolute service names.
+    fic::platform::PamPlatformConfig platform;
+    platform.configDirectories = {pamDirectory.string()};
+    PamConfiguration configuration(platform);
+    PamEffectiveStack common;
+    if (!configuration.buildEffectiveStack("common-auth", PamManagementGroup::Auth, common, error))
+        return false;
+    const bool sssd =
+        std::any_of(common.entries.begin(), common.entries.end(),
+                    [](const auto &entry) { return entry.rule.module == "pam_sss.so"; });
+    for (bool passwordOnly : {false, true}) {
+        std::vector<PamRule> rules;
+        auto body = passwordOnly ? expected.passwordBody : expected.fullBody;
+        // The generic parser deliberately rejects absolute service names. The
+        // exact fixed target has already been checked above; project that one
+        // include to the previously read common stack, never to a host fallback.
+        const std::string absolute = "@include /etc/pam.d/common-auth";
+        const auto attachment = body.find(absolute);
+        if (attachment == std::string::npos) {
+            error = "missing fixed absolute include";
+            return false;
+        }
+        body.replace(attachment, absolute.size(), "@include common-auth");
+        const auto source = pamDirectory / route.service;
+        if (!PamConfiguration::parseRulesContent(source, body, rules, error))
+            return false;
+        PamEffectiveStack effective;
+        effective.service = route.service;
+        effective.group = PamManagementGroup::Auth;
+        effective.sourceFiles = common.sourceFiles;
+        effective.sourceFiles.insert(source);
+        for (const auto &rule : rules) {
+            if (shared(rule))
+                effective.entries.insert(effective.entries.end(), common.entries.begin(),
+                                         common.entries.end());
+            else if (rule.module != unlockEnvelopeStageModule)
+                effective.entries.push_back({rule, {}});
+            // Exact body proof above admits only the fixed skip head / receipt
+            // tail. Runtime module proof supplies those same-handle facts.
+        }
+        if (!proveSystemMfaAuthGraph(effective, route.service, platform,
+                                     pamDirectory / "common-auth", sssd, error, std::nullopt,
+                                     passwordOnly))
+            return false;
+    }
+    return true;
+}
+UnlockEnvelopeVerification verifyUnlockOuterEnvelope(const UnlockEnvelopeRoute &route,
+                                                     const std::string &currentBody,
+                                                     const std::string &renderedBody,
+                                                     const MfaAuthGraphPaths &paths,
+                                                     const std::filesystem::path &pamDirectory,
+                                                     const MfaAuthGraphOptions &options) {
     UnlockEnvelopeVerification result;
-    std::vector<PamRule> rendered;
-    std::vector<PamRule> current;
-    std::string error;
-    if (!readPhysicalRules(pamDirectory, route.service, renderedBody, rendered, error)) {
-        result.detail = "rendered envelope cannot be parsed: " + error;
+    const auto expected = renderUnlockOuterEnvelope(route, currentBody, pamDirectory);
+    if (!expected.ok) {
+        result.detail = expected.detail;
         return result;
     }
-    if (!readPhysicalRules(pamDirectory, route.service, currentBody, current, error)) {
-        result.detail = "current envelope cannot be parsed: " + error;
+    // Exact bounded projection proves controls, multiplicity, ordering, wallet
+    // and all non-auth sections, including absence of an external Primary.
+    std::uint64_t owner = 0;
+    std::string original, error;
+    if (!inspectOwnedUnlockOuterEnvelope(route, renderedBody, pamDirectory, owner, original,
+                                         error) ||
+        (owner ? original != currentBody : renderedBody != expected.body)) {
+        result.detail = "outer envelope differs from the admitted route projection: " + error;
         return result;
     }
-    // 1. Exactly one mandatory proxy, with the route's input flavour.
-    std::size_t proxies = 0;
-    for (const auto& rule : rendered) {
-        if (rule.source.filename() != route.service) continue;
-        if (rule.module != proxyModule) continue;
-        ++proxies;
-        if (normalizedControl(rule.control) != normalizedControl(proxyControl)) {
-            result.detail = "the FIC proxy is not fail-closed";
-            return result;
-        }
-        const bool forward = !rule.arguments.empty() &&
-                             rule.arguments.front() == "forward_pass";
-        if (forward != route.singleInput ||
-            rule.arguments.size() != (route.singleInput ? 1U : 0U)) {
-            result.detail = "the FIC proxy does not match the route input flavour";
-            return result;
-        }
-    }
-    if (proxies != 1) {
-        result.detail = "the outer envelope must carry exactly one FIC proxy";
-        return result;
-    }
-    // 2. No second Primary, no second OTP, no shared-chain include.
-    for (const auto& rule : rendered) {
-        if (rule.source.filename() != route.service) continue;
-        if (rule.module == proxyModule) continue;
-        if (isPrimaryProvider(rule.module)) {
-            result.detail = "the outer envelope still runs " + rule.module;
-            return result;
-        }
-        if (isSharedChainInclude(rule)) {
-            result.detail = "the outer envelope still includes the shared chain";
-            return result;
-        }
-    }
-    // 3. Every non-Primary auth rule of the current body survives.
-    for (const auto& rule : current) {
-        if (rule.source.filename() != route.service) continue;
-        if (isPrimaryProvider(rule.module) || isSharedChainInclude(rule)) continue;
-        const bool kept = std::any_of(rendered.begin(), rendered.end(),
-                                      [&](const PamRule& candidate) {
-                                          return sameRule(rule, candidate);
-                                      });
-        if (!kept) {
-            result.detail = "the rendered envelope dropped " + rule.module;
-            return result;
-        }
-    }
-    // 4. The fixed private envelopes carry their approved bodies.
-    struct Expected {
-        const std::filesystem::path* directory;
-        const char* name;
-        const char* body;
-    };
-    const Expected expected[] = {
-        {&paths.unlockEnvelopes, unlockEnvelopeKde, unlockFullEnvelopeBody},
-        {&paths.unlockEnvelopes, unlockEnvelopeXfce, unlockFullEnvelopeBody},
-        {&paths.unlockPasswordEnvelopes, unlockEnvelopeKde, unlockPasswordEnvelopeBody},
-        {&paths.unlockPasswordEnvelopes, unlockEnvelopeXfce, unlockPasswordEnvelopeBody},
-    };
-    for (const auto& entry : expected) {
-        std::string readError;
-        const auto file = *entry.directory / entry.name;
-        auto read = options.enforceRootOwnership
-                        ? ::fic::identity::pam::readTrustedPamFile(
-                              file, 0644, mfaAuthGraphFileMaxBytes, readError)
-                        : ::fic::core::SecureStateReadResult{};
-        if (!options.enforceRootOwnership) {
-            ::fic::core::SecureStateFileExpectation expectation;
-            expectation.owner = ::geteuid();
-            expectation.group = ::getegid();
-            expectation.exactMode = 0644;
-            expectation.forbiddenMode = 0022;
-            expectation.parentOwner = ::geteuid();
-            expectation.requireSingleLink = true;
-            read = ::fic::core::readSecureFileBounded(file, expectation,
-                                                      mfaAuthGraphFileMaxBytes);
-        }
+    for (const auto &entry : std::vector<std::pair<std::filesystem::path, std::string>>{
+             {paths.unlockEnvelopes / route.service, expected.fullBody},
+             {paths.unlockPasswordEnvelopes / route.service, expected.passwordBody}}) {
+        std::string error;
+        const auto read = readPrivate(entry.first, options, error);
         if (read.status != ::fic::core::SecureStateReadStatus::Proven ||
-            read.content != entry.body) {
-            result.detail = std::string("private envelope is not the approved body: ") +
-                            entry.name;
+            read.content != entry.second) {
+            result.detail =
+                "private envelope does not preserve the admitted mandatory auth rules: " +
+                entry.first.string();
             return result;
         }
     }
+    if (!proveUnlockEnvelopeGraphs(route, currentBody, pamDirectory, result.detail))
+        return result;
     result.ok = true;
     return result;
 }
-
 } // namespace fic::identity::pam

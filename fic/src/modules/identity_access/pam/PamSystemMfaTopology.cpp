@@ -3,6 +3,9 @@
 #include "modules/identity_access/pam/PamConfiguration.h"
 #include "modules/identity_access/pam/PamEmptyPasswordLogin.h"
 #include "modules/identity_access/pam/PamTrustedFile.h"
+#include "modules/identity_access/pam/PamUnlockEnvelopePublication.h"
+#include "modules/identity_access/pam/PamUnlockEnvelopeRenderer.h"
+#include "modules/identity_access/pam/PamUnlockEnvelopes.h"
 #include "pam-modules/UnlockTotp.h"
 
 #include <algorithm>
@@ -353,12 +356,12 @@ std::vector<std::string> PamSystemMfaPublication::disableArguments() const {
     return arguments;
 }
 
-bool proveSystemMfaAuthGraph(const PamEffectiveStack& stack,
-                             const std::string& service,
-                             const fic::platform::PamPlatformConfig& platform,
-                             const std::filesystem::path& primarySource,
-                             bool hasSssdPasswordRoute, std::string& error,
-                             std::optional<fic::platform::PamFaillockStrategy> faillock) {
+bool proveSystemMfaAuthGraph(const PamEffectiveStack &stack, const std::string &service,
+                             const fic::platform::PamPlatformConfig &platform,
+                             const std::filesystem::path &primarySource, bool hasSssdPasswordRoute,
+                             std::string &error,
+                             std::optional<fic::platform::PamFaillockStrategy> faillock,
+                             bool unlockPasswordOnly) {
     error.clear();
     if (stack.group != PamManagementGroup::Auth)
         return fail(error, "system MFA proof requires an authentication stack");
@@ -486,9 +489,8 @@ bool proveSystemMfaAuthGraph(const PamEffectiveStack& stack,
     }
     return proveSystemMfaAuthenticationPaths(
         stack, platform, primarySource, selector, systemMfaSingleInputService(service),
-        hasSssdPasswordRoute, error, strategy);
+        hasSssdPasswordRoute, error, strategy, unlockPasswordOnly);
 }
-
 
 namespace {
 
@@ -761,7 +763,7 @@ bool verifySystemMfaPackageProfiles(const std::string& profileDirectory,
 
 bool verifySystemMfaUnlockResources(const fic::platform::PlatformProfile& platform,
                                     std::string& error) {
-    for (const auto* module : {unlock::module, systemMfaGoogleModule}) {
+    for (const auto *module : {unlock::module, unlockEnvelopeStageModule, systemMfaGoogleModule}) {
         bool found = false;
         for (const auto& directory : platform.pam.moduleDirectories) {
             std::error_code ec;
@@ -781,16 +783,62 @@ bool verifySystemMfaUnlockResources(const fic::platform::PlatformProfile& platfo
     return true;
 }
 
+namespace {
+// The same admitted original/private projection is used by both full MFA
+// verification and existing lockout capability revalidation. A generic probe
+// must not mistake the mandatory outer proxy for a missing Primary.
+bool projectVerifiedUnlockService(
+    const fic::platform::PlatformProfile &platform, PamConfiguration &configuration,
+    const std::string &service, std::string &error,
+    std::optional<std::uint64_t> releasingUnlockOwner = std::nullopt) {
+    if (!unlock::controlsService(service))
+        return true;
+    const auto directory = platform.pam.configDirectories.front();
+    auto routePaths = MfaAuthGraphPaths::production();
+    routePaths.pamServices = directory;
+    routePaths.vendorPamServices = platform.pam.configDirectories.size() > 1
+                                       ? std::filesystem::path(platform.pam.configDirectories[1])
+                                       : std::filesystem::path{};
+    bool fromVendor = false;
+    const auto body = readMfaUnlockService(routePaths, service, fromVendor, error);
+    if (body.status != SecureStateReadStatus::Proven)
+        return false;
+    const auto &route =
+        *std::find_if(unlockEnvelopeRoutes().begin(), unlockEnvelopeRoutes().end(),
+                      [&](const auto &candidate) { return candidate.service == service; });
+    std::uint64_t owner = 0;
+    std::string original;
+    if (!inspectOwnedUnlockOuterEnvelope(route, body.content, directory, owner, original, error))
+        return false;
+    if (owner) {
+        auto paths = routePaths;
+        if (releasingUnlockOwner) {
+            if (owner != *releasingUnlockOwner ||
+                !preflightUnlockEnvelopeRelease(owner, paths, error))
+                return false;
+        } else {
+            const auto proof =
+                verifyUnlockOuterEnvelope(route, original, body.content, paths, directory);
+            if (!proof.ok)
+                return fail(error, proof.detail);
+        }
+        if (!configuration.projectService(service, original, error))
+            return false;
+    }
+    return true;
+}
+} // namespace
+
 bool verifyDebian13SystemMfa(const fic::platform::PlatformProfile& platform,
                              const std::string& profileDirectory,
                              std::string& error) {
     return verifyDebian13SystemMfa(platform, profileDirectory, "/var/lib/pam", error);
 }
 
-bool verifyDebian13SystemMfa(const fic::platform::PlatformProfile& platform,
-                             const std::string& profileDirectory,
-                             const std::string& stateDirectory,
-                             std::string& error) {
+bool verifyDebian13SystemMfa(const fic::platform::PlatformProfile &platform,
+                             const std::string &profileDirectory, const std::string &stateDirectory,
+                             std::string &error,
+                             std::optional<std::uint64_t> releasingUnlockOwner) {
     error.clear();
     if (platform.id != "debian-13" || platform.pam.configDirectories.empty())
         return fail(error, "system MFA is only admitted on Debian 13");
@@ -836,6 +884,9 @@ bool verifyDebian13SystemMfa(const fic::platform::PlatformProfile& platform,
     for (const auto& route : systemMfaRoutes())
         if (configuration.serviceExists(route.service)) services.push_back(route.service);
     for (const auto& service : services) {
+        if (!projectVerifiedUnlockService(platform, configuration, service, error,
+                                          releasingUnlockOwner))
+            return false;
         PamEffectiveStack stack;
         if (!configuration.buildEffectiveStack(service, PamManagementGroup::Auth, stack, error))
             return false;
@@ -1157,6 +1208,8 @@ bool verifySystemMfaLockoutScope(const fic::platform::PlatformProfile& platform,
     PamConfiguration configuration(platform.pam);
     const auto primary=platform.pam.configDirectories.front()/"common-auth";
     for (const auto& service:scope) {
+        if (!projectVerifiedUnlockService(platform, configuration, service, error))
+            return false;
         PamEffectiveStack auth,account;
         if (!configuration.buildEffectiveStack(service,PamManagementGroup::Auth,auth,error) ||
             !proveSystemMfaAuthGraph(auth,service,platform.pam,primary,active.sssdDerivative,error)) return false;

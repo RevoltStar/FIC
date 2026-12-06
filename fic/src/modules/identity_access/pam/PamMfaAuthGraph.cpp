@@ -3,6 +3,8 @@
 #include "modules/identity_access/pam/PamSystemMfaProfileNames.h"
 #include "modules/identity_access/pam/PamTrustedFile.h"
 #include "modules/identity_access/pam/PamUnlockEnvelopes.h"
+#include "modules/identity_access/pam/PamConfiguration.h"
+#include "pam-modules/UnlockTotp.h"
 
 #include <fic/core/fs/SecureStateFile.h>
 #include <fic/core/integrity/ContentDigest.h>
@@ -66,12 +68,58 @@ MfaAuthGraphPaths MfaAuthGraphPaths::production() {
     MfaAuthGraphPaths paths;
     paths.packageProfiles = "/usr/share/pam-configs";
     paths.pamServices = "/etc/pam.d";
+    paths.vendorPamServices = "/usr/lib/pam.d";
+    paths.moduleDirectories = ::fic::platform::makeBuildPlatformProfile().pam.moduleDirectories;
     paths.unlockEnvelopes = std::filesystem::path(::fic::core::path_defaults::SHARE_DIR) /
                             unlockEnvelopeDirectoryName;
     paths.unlockPasswordEnvelopes =
         std::filesystem::path(::fic::core::path_defaults::SHARE_DIR) /
         unlockEnvelopePasswordDirectoryName;
     return paths;
+}
+
+fic::core::SecureStateReadResult readMfaVendorUnlockService(const MfaAuthGraphPaths &paths,
+                                                            const std::string &service,
+                                                            std::string &error,
+                                                            const MfaAuthGraphOptions &options) {
+    if (paths.vendorPamServices.empty()) {
+        ::fic::core::SecureStateReadResult absent;
+        absent.status = ::fic::core::SecureStateReadStatus::Missing;
+        return absent;
+    }
+    struct stat directory{};
+    if (::lstat(paths.vendorPamServices.c_str(), &directory) != 0 && errno == ENOENT) {
+        // Missing optional vendor directory: prove its existing physical parent,
+        // rather than conflating ENOENT with an untrusted/unreadable directory.
+        if (options.enforceRootOwnership) {
+            const int parent = ::fic::core::openRootControlledDirectory(
+                paths.vendorPamServices.parent_path(), error);
+            if (parent < 0)
+                return {};
+            ::close(parent);
+        } else {
+            struct stat parent{};
+            if (::lstat(paths.vendorPamServices.parent_path().c_str(), &parent) ||
+                !S_ISDIR(parent.st_mode) || parent.st_uid != ::geteuid() || (parent.st_mode & 0022))
+                return {};
+        }
+        ::fic::core::SecureStateReadResult absent;
+        absent.status = ::fic::core::SecureStateReadStatus::Missing;
+        return absent;
+    }
+    return readResource(paths.vendorPamServices / service, options, error);
+}
+
+fic::core::SecureStateReadResult readMfaUnlockService(const MfaAuthGraphPaths &paths,
+                                                      const std::string &service, bool &fromVendor,
+                                                      std::string &error,
+                                                      const MfaAuthGraphOptions &options) {
+    fromVendor = false;
+    auto route = readResource(paths.pamServices / service, options, error);
+    if (route.status != ::fic::core::SecureStateReadStatus::Missing)
+        return route;
+    fromVendor = true;
+    return readMfaVendorUnlockService(paths, service, error, options);
 }
 
 bool readMfaAuthGraphSnapshot(const MfaAuthGraphPaths& paths,
@@ -82,6 +130,35 @@ bool readMfaAuthGraphSnapshot(const MfaAuthGraphPaths& paths,
         paths.unlockEnvelopes.empty() || paths.unlockPasswordEnvelopes.empty()) {
         error = "auth graph directories are not configured";
         return false;
+    }
+    // Metadata of security-critical installed modules is re-proved at runtime,
+    // not only once at apply. Root-owned executable code remains the package
+    // trust boundary; the configuration digest is not a binary attestation.
+    for (const char *module :
+         {unlock::module, unlockEnvelopeStageModule, "pam_google_authenticator.so"}) {
+        if (paths.moduleDirectories.empty())
+            break; // explicitly isolated unit fixture
+        bool found = false;
+        for (const auto &directory : paths.moduleDirectories) {
+            std::error_code ec;
+            const auto physical = std::filesystem::canonical(directory, ec);
+            if (ec)
+                continue;
+            const auto file = physical / module;
+            const auto status = std::filesystem::symlink_status(file, ec);
+            if (ec == std::errc::no_such_file_or_directory ||
+                (!ec && !std::filesystem::exists(status)))
+                continue;
+            if (ec || !unlock::trustedObject(file, 0, error))
+                return false;
+            snapshot.resources += "trusted-module:" + file.string() + '\n';
+            found = true;
+            break;
+        }
+        if (!found) {
+            error = std::string("missing trusted unlock module: ") + module;
+            return false;
+        }
     }
     // 1. The packaged System MFA profiles the verifier proved: they live in the
     //    pam-auth-update profile directory, NOT in /etc/pam.d.
@@ -94,19 +171,93 @@ bool readMfaAuthGraphSnapshot(const MfaAuthGraphPaths& paths,
     //    (their bodies contain the FIC proxy once the envelopes are published).
     if (!append(paths.pamServices, "common-auth", snapshot.resources, error, options))
         return false;
-    for (const char* name : {unlockEnvelopeKde, unlockEnvelopeXfce}) {
-        if (!append(paths.pamServices, name, snapshot.resources, error, options))
-            return false;
+    // Hash transitive auth includes too (notably fic-empty-password). The
+    // existing parser supplies bounded include/substack/cycle semantics; every
+    // physical dependency still goes through the same secure resource reader.
+    fic::platform::PamPlatformConfig platform;
+    platform.configDirectories = {paths.pamServices.string()};
+    if (!paths.vendorPamServices.empty())
+        platform.configDirectories.push_back(paths.vendorPamServices.string());
+    PamConfiguration configuration(platform);
+    std::vector<PamRule> rules;
+    std::set<std::filesystem::path> sources;
+    if (!configuration.collectRules("common-auth", PamManagementGroup::Auth, rules, error,
+                                    &sources))
+        return false;
+    if (sources.size() > 16) {
+        error = "auth closure exceeds the bounded System graph";
+        return false;
     }
-    // 3. The fixed private envelopes the helper executes itself: full routes
-    //    (receipt stage) and password-only routes (skip decision).
-    for (const char* name : {unlockEnvelopeKde, unlockEnvelopeXfce})
-        if (!append(paths.unlockEnvelopes, name, snapshot.resources, error, options))
+    for (const auto &source : sources) {
+        if (source == paths.pamServices / "common-auth")
+            continue;
+        if (source.parent_path() != paths.pamServices &&
+            source.parent_path() != paths.vendorPamServices) {
+            error = "auth dependency escapes the approved directory";
             return false;
-    for (const char* name : {unlockEnvelopeKde, unlockEnvelopeXfce})
-        if (!append(paths.unlockPasswordEnvelopes, name, snapshot.resources, error,
+        }
+        snapshot.resources += "common-dependency:";
+        if (!append(source.parent_path(), source.filename().c_str(), snapshot.resources, error,
                     options))
             return false;
+    }
+    for (const char* name : {unlockEnvelopeKde, unlockEnvelopeXfce}) {
+        std::string readError;
+        bool fromVendor = false;
+        const auto route = readMfaUnlockService(paths, name, fromVendor, readError, options);
+        snapshot.resources += std::string("route:") + name + '\n';
+        const auto vendor = readMfaVendorUnlockService(paths, name, readError, options);
+        if (vendor.status == ::fic::core::SecureStateReadStatus::Proven)
+            snapshot.resources += "vendor-source:" + std::to_string(vendor.content.size()) + '\n' +
+                                  vendor.content + '\n';
+        else if (vendor.status == ::fic::core::SecureStateReadStatus::Missing)
+            snapshot.resources += "vendor-source:absent\n";
+        else {
+            error = "vendor PAM route is untrusted: " + readError;
+            return false;
+        }
+        if (route.status == ::fic::core::SecureStateReadStatus::Missing) {
+            // Proven absence is part of the digest; installing/removing a DE
+            // changes the closure and requires the ordinary apply/reapply.
+            snapshot.resources += "absent\n";
+            continue;
+        }
+        if (route.status != ::fic::core::SecureStateReadStatus::Proven) {
+            error = std::string("untrusted installed route ") + name + ": " + readError;
+            return false;
+        }
+        if (route.content.rfind("# FIC unlock system=", 0) == 0)
+            snapshot.transactionServices.push_back(name);
+        snapshot.resources += fromVendor ? "vendor:" : "local:";
+        snapshot.resources +=
+            "present:" + std::to_string(route.content.size()) + '\n' + route.content + '\n';
+        std::vector<PamRule> routeRules;
+        std::set<std::filesystem::path> routeSources;
+        if (!configuration.collectRules(name, PamManagementGroup::Auth, routeRules, error,
+                                        &routeSources))
+            return false;
+        if (routeSources.size() > 16) {
+            error = "unlock route closure exceeds bound";
+            return false;
+        }
+        for (const auto &source : routeSources) {
+            if (source == paths.pamServices / name || source == paths.vendorPamServices / name ||
+                source == paths.pamServices / "common-auth")
+                continue;
+            if (source.parent_path() != paths.pamServices &&
+                source.parent_path() != paths.vendorPamServices) {
+                error = "unlock dependency escapes approved PAM directories";
+                return false;
+            }
+            snapshot.resources += "route-dependency:" + source.parent_path().string() + ":";
+            if (!append(source.parent_path(), source.filename().c_str(), snapshot.resources, error,
+                        options))
+                return false;
+        }
+        if (!append(paths.unlockEnvelopes, name, snapshot.resources, error, options) ||
+            !append(paths.unlockPasswordEnvelopes, name, snapshot.resources, error, options))
+            return false;
+    }
     if (!append(paths.unlockEnvelopes, unlockEnvelopeOtpOnly, snapshot.resources, error,
                 options))
         return false;

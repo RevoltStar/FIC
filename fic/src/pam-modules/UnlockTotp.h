@@ -1,7 +1,8 @@
 #pragma once
 
 // The bridge has one operation, one UID-derived subject and one immutable PAM
-// service. No caller-supplied service, username, path or primary credential.
+// service set. No caller-supplied service, username or path. Credentials travel
+// only over the bounded conversation transport.
 #include "modules/identity_access/pam/PamTrustedFile.h"
 #include <fic/core/runtime/FicPathDefaults.h>
 #include <algorithm>
@@ -22,11 +23,8 @@ inline constexpr char serviceBody[] =
     "secret=/etc/security/fic-mfa/totp-${USER} noskewadj\n";
 inline constexpr unsigned timeoutSeconds = 10;
 inline constexpr unsigned failureDelaySeconds = 3;
-// Duplex (v2) negotiation and the private authentication envelopes it depends
-// on are delivered together: until those envelopes are rendered and proven, the
-// adapter keeps the established OTP-only conversation, and the helper accepts
-// both shapes. Flipped by the G2-C integration, never by configuration.
-inline constexpr bool duplexNegotiationEnabled = false;
+// The common-auth OTP gate and the outer full-transaction proxy have explicit,
+// distinct roles. Publication must switch the envelope and role together.
 inline std::filesystem::path runtimeDirectory() {
     return fic::core::path_defaults::UNLOCK_TOTP_RUNTIME_DIR;
 }
@@ -36,7 +34,12 @@ inline bool controlsService(std::string_view value) {
 }
 inline bool singleInputService(std::string_view value) { return value == "kde"; }
 inline bool validOptions(int argc, const char** argv) {
-    return argc == 0 || (argc == 1 && argv && argv[0] && std::strcmp(argv[0], "forward_pass") == 0);
+    return argc == 0 ||
+           (argc == 1 && argv && argv[0] &&
+            (std::strcmp(argv[0], "forward_pass") == 0 ||
+             std::strcmp(argv[0], "transaction") == 0)) ||
+           (argc == 2 && argv && argv[0] && argv[1] && std::strcmp(argv[0], "transaction") == 0 &&
+            std::strcmp(argv[1], "forward_pass") == 0);
 }
 inline bool validOtp(std::string_view value) {
     return value.size() == 6 && std::all_of(value.begin(), value.end(),

@@ -2,6 +2,7 @@
 // Runs as root inside a throwaway container only. It calls the production
 // backend directly because the user-facing policy is intentionally not
 // registered yet; it is NOT part of the product interface.
+#include "modules/identity_access/pam/PamMfaActivationState.h"
 #include "modules/identity_access/pam/PamSystemMfaTopology.h"
 #include "modules/identity_access/pam/PamSystemMfaTransaction.h"
 #include "platform/PlatformExecutableResolver.h"
@@ -160,11 +161,25 @@ void install(const fs::path& packaging, const std::string& strategy,
     std::cout << "INSTALLED strategy=" << strategy << "\n";
 }
 
-void apply(bool compensateAfterMutation, bool journalStatusFailure) {
+ProcessResult backendRunner(const std::string &executable,
+                            const std::vector<std::string> &arguments,
+                            const ProcessOptions &options) {
+    if (envOr("FIC_NATIVE_VERIFIED_EXECUTION") == "1")
+        return VerifiedProcessExecutor::execute(executable, arguments, options);
+    // Disposable Level C images intentionally lack the installed hash store.
+    return ProcessExecutor::execute(executable, arguments, options);
+}
+
+void apply(bool compensateAfterMutation, bool journalStatusFailure,
+           bool unlockTransactions = false) {
     pam::PamSystemMfaTransactionOptions options;
     // The disposable test image does not install FIC's command-hash database,
     // so the verified executor is replaced by the plain executor seam.
-    options.runner = ProcessExecutor::execute;
+    options.runner = backendRunner;
+    if (unlockTransactions) {
+        options.publishUnlockTransactions = true;
+        options.activationStateFile = pam::MfaActivationPaths::production().file;
+    }
     if (compensateAfterMutation) {
         auto failedOnce = std::make_shared<bool>(false);
         options.runner = [failedOnce](const std::string& executable,
@@ -205,7 +220,6 @@ void apply(bool compensateAfterMutation, bool journalStatusFailure) {
         pam::applySystemMfa(platformProfile(), resolver(), journal(), options, error);
     std::cout << "apply=" << ok << " error=" << error << "\n";
 }
-
 
 void applyCompensateExternalChange() {
     pam::PamSystemMfaTransactionOptions options;
@@ -289,7 +303,7 @@ void verify() {
     std::cout << "verify=" << (ok ? "PRESENT" : "FAIL") << " error=" << error << "\n";
 }
 
-void release() {
+void release(bool unlockTransactions = false) {
     std::string error;
     const auto records = journal().activeRecords({"IDENTITY_ACCESS", "PAM", "mfa_required"});
     require(records.size() == 1, "expected exactly one active system MFA record");
@@ -298,7 +312,9 @@ void release() {
     require(undo != nullptr, "system MFA record lacks the capability payload");
     bool changed = false;
     pam::PamSystemMfaTransactionOptions options;
-    options.runner = ProcessExecutor::execute;
+    options.runner = backendRunner;
+    if (unlockTransactions)
+        options.activationStateFile = pam::MfaActivationPaths::production().file;
     const bool ok = pam::releaseSystemMfa(platformProfile(), resolver(), records.front().id,
                                           undo->activationIdentifiers, options, changed, error);
     std::cout << "release=" << ok << " changed=" << changed << " error=" << error << "\n";
@@ -309,7 +325,7 @@ void release() {
     }
 }
 
-void reset() {
+void reset(bool unlockTransactions = false) {
     const auto records = journal().activeRecords({"IDENTITY_ACCESS", "PAM", "mfa_required"});
     require(records.size() <= 1, "ambiguous system MFA records during reset");
     if (records.size() == 1) {
@@ -319,7 +335,9 @@ void reset() {
         bool changed = false;
         std::string error;
         pam::PamSystemMfaTransactionOptions options;
-        options.runner = ProcessExecutor::execute;
+        options.runner = backendRunner;
+        if (unlockTransactions)
+            options.activationStateFile = pam::MfaActivationPaths::production().file;
         require(pam::releaseSystemMfa(platformProfile(), resolver(), records.front().id,
                                      undo->activationIdentifiers, options, changed, error),
                 "reset release failed: " + error);
@@ -371,6 +389,13 @@ int main(int argc, char** argv) {
             ::explicit_bzero(secret.data(), secret.size());
         } else if (command == "apply") {
             apply(false, false);
+        } else if (command == "apply-unlock") {
+            apply(false, false, true);
+        } else if (command == "grace") {
+            require(argc == 3, "grace <-1..60>");
+            const auto result = pam::MfaActivationStore(pam::MfaActivationPaths::production())
+                                    .noteGracePeriod(std::stoll(argv[2]));
+            require(result.authoritative, result.detail);
         } else if (command == "apply-compensate") {
             apply(true, false);
         } else if (command == "apply-compensate-external") {
@@ -390,8 +415,18 @@ int main(int argc, char** argv) {
             inspect();
         } else if (command == "verify") {
             verify();
+        } else if (command == "verify-unlock-lockout") {
+            std::string error;
+            require(pam::verifySystemMfaLockoutScope(platformProfile(),
+                                                     {"kde", "xfce4-screensaver"}, error),
+                    error);
+            std::cout << "unlock-lockout=1\n";
         } else if (command == "release") {
             release();
+        } else if (command == "release-unlock") {
+            release(true);
+        } else if (command == "reset-unlock") {
+            reset(true);
         } else if (command == "journal") {
             journalDump();
         } else if (command == "reset") {

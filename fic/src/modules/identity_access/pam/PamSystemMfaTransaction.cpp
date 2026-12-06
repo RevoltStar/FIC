@@ -4,6 +4,8 @@
 #include "modules/identity_access/pam/PamMfaAuthGraph.h"
 #include "modules/identity_access/pam/PamTrustedFile.h"
 #include "modules/identity_access/pam/PamUnlockEnvelopes.h"
+#include "modules/identity_access/pam/PamUnlockEnvelopePublication.h"
+#include "modules/identity_access/pam/PamUnlockEnvelopeRenderer.h"
 #include "modules/identity_access/pam/PamProviderManagedLock.h"
 #include "modules/identity_access/pam/PamSystemMfaTopology.h"
 #include "rollback/MutationJournal.h"
@@ -30,48 +32,46 @@ namespace {
 namespace fs = std::filesystem;
 using namespace fic::rollback;
 
-// Publishes the authoritative applied MFA state after the existing verifier
-// proved the publication: activation generation, revision baseline, applied
-// grace value and the digest of the approved auth resources.
-//
-// This state is a DERIVED record of a proven publication, not the authority for
-// "MFA is applied" (the PAM profiles plus the journal remain authoritative).
-// A failure here is therefore never an apply failure: the PAM publication stays
-// valid and the only consequence is that unlock grace is unavailable (normal
-// full MFA). The reason is reported as a non-fatal warning.
-// Publishes the authoritative applied MFA state after the existing verifier
-// proved the publication: activation identity, generation, revision baseline,
-// applied grace value and the fingerprint of the verified auth resources.
-//
-// This state is a DERIVED record of a proven publication, not the authority for
-// "MFA is applied" (the PAM profiles plus the journal remain authoritative).
-// A publication failure is therefore never an apply failure, but it MUST NOT
-// leave a previous record behind that could still grant grace for an
-// activation that was never proven: the record is invalidated in that case.
-bool approvedUnlockEnvelopes(const MfaAuthGraphPaths& paths, std::string& error) {
-    struct Expected {
-        const std::filesystem::path* directory;
-        const char* name;
-        const char* body;
-    };
-    const Expected expected[] = {
-        {&paths.unlockEnvelopes, unlockEnvelopeKde, unlockFullEnvelopeBody},
-        {&paths.unlockEnvelopes, unlockEnvelopeXfce, unlockFullEnvelopeBody},
-        {&paths.unlockPasswordEnvelopes, unlockEnvelopeKde, unlockPasswordEnvelopeBody},
-        {&paths.unlockPasswordEnvelopes, unlockEnvelopeXfce, unlockPasswordEnvelopeBody},
-    };
-    for (const auto& entry : expected) {
-        const auto file = *entry.directory / entry.name;
-        const auto read = ::fic::identity::pam::readTrustedPamFile(
-            file, 0644, mfaAuthGraphFileMaxBytes, error);
-        if (read.status != ::fic::core::SecureStateReadStatus::Proven ||
-            read.content != entry.body) {
-            error = "private unlock envelope is not the approved body: " +
-                    file.string();
+// Applied proof is derived from the verified System owner publication. A failed
+// derived publication is reported separately from the already installed PAM
+// effects; it must not silently preserve stale activation/grace authority.
+bool approvedUnlockEnvelopes(std::uint64_t id, const MfaAuthGraphPaths &paths, std::string &error) {
+    for (const auto &route : unlockEnvelopeRoutes()) {
+        const auto outer = readTrustedPamFile(paths.pamServices / route.service, 0644,
+                                              mfaAuthGraphFileMaxBytes, error);
+        if (outer.status == ::fic::core::SecureStateReadStatus::Missing)
+            continue;
+        std::uint64_t owner = 0;
+        std::string original;
+        if (outer.status != ::fic::core::SecureStateReadStatus::Proven ||
+            !inspectOwnedUnlockOuterEnvelope(route, outer.content, paths.pamServices, owner,
+                                             original, error))
             return false;
+        if (owner) {
+            if (owner != id) {
+                error = "unlock projection has foreign System owner";
+                return false;
+            }
+            const auto proof =
+                verifyUnlockOuterEnvelope(route, original, outer.content, paths, paths.pamServices);
+            if (!proof.ok) {
+                error = proof.detail;
+                return false;
+            }
+        } else {
+            for (const auto &entry : std::vector<std::pair<fs::path, std::string>>{
+                     {paths.unlockEnvelopes / route.service, unlockFullEnvelopeBody},
+                     {paths.unlockPasswordEnvelopes / route.service, unlockPasswordEnvelopeBody}}) {
+                const auto read =
+                    readTrustedPamFile(entry.first, 0644, mfaAuthGraphFileMaxBytes, error);
+                if (read.status != ::fic::core::SecureStateReadStatus::Proven ||
+                    read.content != entry.second) {
+                    error = "unapproved legacy private envelope: " + entry.first.string();
+                    return false;
+                }
+            }
         }
     }
-    error.clear();
     return true;
 }
 
@@ -80,14 +80,18 @@ MfaAuthGraphPaths authGraphPaths(const PamSystemMfaTransactionOptions& options) 
     // Fixture transactions must describe their own resources; production call
     // sites leave both directories empty and get the real Debian layout.
     if (!options.profileDirectory.empty()) paths.packageProfiles = options.profileDirectory;
-    if (!options.configDirectory.empty()) paths.pamServices = options.configDirectory;
+    if (!options.configDirectory.empty()) {
+        paths.pamServices = options.configDirectory;
+        paths.vendorPamServices.clear();
+    }
     return paths;
 }
 
-void publishAppliedActivationState(std::uint64_t activationIdentity,
-                                   const std::filesystem::path& activationStateFile,
-                                   const MfaAuthGraphPaths& graphPaths) {
-    if (activationStateFile.empty()) return;
+bool publishAppliedActivationState(std::uint64_t activationIdentity,
+                                   const std::filesystem::path &activationStateFile,
+                                   const MfaAuthGraphPaths &graphPaths, std::string &error) {
+    if (activationStateFile.empty())
+        return true;
     MfaActivationPaths paths = MfaActivationPaths::production();
     paths.file = activationStateFile;
     MfaActivationStore store(std::move(paths));
@@ -101,26 +105,30 @@ void publishAppliedActivationState(std::uint64_t activationIdentity,
     // fingerprint may only be issued for bodies we approved.
     std::string envelopeError;
     std::string digest;
-    if (!approvedUnlockEnvelopes(graphPaths, envelopeError)) {
+    if (!approvedUnlockEnvelopes(activationIdentity, graphPaths, envelopeError)) {
         graphError = envelopeError;
     } else if (readMfaAuthGraphSnapshot(graphPaths, snapshot, graphError)) {
         digest = mfaAuthGraphDigest(snapshot);
     }
     if (digest.empty()) {
-        // The previous record must not survive as "current proof". Whether the
-        // invalidation worked is reported exactly; a failed invalidation leaves
-        // a record that still only describes the PREVIOUS activation, and the
-        // helper re-proves the graph digest before using any record.
         const auto released = store.publishReleased(activationIdentity);
-        Logger::log("MFA activation state: approved auth-graph fingerprint is "
-                    "unavailable (" +
-                        (graphError.empty() ? std::string("empty digest")
-                                            : graphError) +
-                        "); invalidation " +
-                        (released.authoritative ? std::string("published")
-                                                : "failed: " + released.detail),
-                    released.authoritative ? logLevel::WARN : logLevel::ERROR, "pam");
-        return;
+        error =
+            "PAM MFA effects are present, but approved graph publication failed: " + graphError +
+            "; invalidation " +
+            (released.authoritative ? std::string("published") : "failed: " + released.detail);
+        Logger::log(error, logLevel::ERROR, "pam");
+        return false;
+    }
+    const auto previous = store.read();
+    if (previous.status == MfaActivationReadStatus::Valid && previous.state->applied &&
+        previous.state->activationIdentity != activationIdentity) {
+        const auto invalidated = store.publishReleased(activationIdentity);
+        if (invalidated.outcome != MfaActivationWriteOutcome::Published) {
+            error =
+                "PAM MFA effects are present; cannot durably invalidate previous graph proof: " +
+                invalidated.detail;
+            return false;
+        }
     }
     // The applied grace value stays whatever was published before (0 for a
     // fresh activation) until the internal policy value is wired; a plain
@@ -129,16 +137,34 @@ void publishAppliedActivationState(std::uint64_t activationIdentity,
         store.publishApplied(activationIdentity, digest, std::nullopt);
     if (!published.authoritative) {
         const auto released = store.publishReleased(activationIdentity);
-        Logger::log("MFA activation state publication failed: " + published.detail +
-                        "; invalidation " +
-                        (released.authoritative ? std::string("published")
-                                                : "failed: " + released.detail),
-                    logLevel::ERROR, "pam");
-        return;
+        error = "PAM MFA effects are present, but applied proof publication failed: " +
+                published.detail + "; invalidation " +
+                (released.authoritative ? std::string("published") : "failed: " + released.detail);
+        Logger::log(error, logLevel::ERROR, "pam");
+        return false;
     }
     if (published.outcome == MfaActivationWriteOutcome::InstalledNotDurable)
-        Logger::log("MFA activation state: " + published.detail, logLevel::WARN,
-                    "pam");
+        Logger::log("MFA activation state: " + published.detail, logLevel::WARN, "pam");
+    return true;
+}
+
+// Must complete durably BEFORE a new activation or release can change PAM.
+// A failed invalidation forbids the physical mutation; logging after two failed
+// writes is not a fence against an older valid record with identical graph bytes.
+bool invalidateBeforeMutation(std::uint64_t id, const PamSystemMfaTransactionOptions &options,
+                              std::string &error) {
+    if (options.activationStateFile.empty())
+        return true;
+    auto paths = MfaActivationPaths::production();
+    paths.file = options.activationStateFile;
+    MfaActivationStore store(paths);
+    const auto invalidated = store.publishReleased(id);
+    if (invalidated.outcome == MfaActivationWriteOutcome::Published)
+        return true;
+    error =
+        "PAM mutation was not started: previous applied proof could not be durably invalidated: " +
+        invalidated.detail;
+    return false;
 }
 
 void publishReleasedActivationState(std::uint64_t activationIdentity,
@@ -437,6 +463,9 @@ bool preflightSystemMfaRelease(const fic::platform::PlatformProfile& platform,
     const auto state = inspectSystemMfa(platform, kDefaultProfileDirectory, kDefaultStateDirectory);
     if (state.state == PamSystemMfaState::Present) return state.sssdDerivative == sssd ||
         fail(error, "system MFA journal domain differs from the active provider");
+    if (verifyDebian13SystemMfa(platform, kDefaultProfileDirectory, kDefaultStateDirectory, error,
+                                record.id))
+        return true; // bounded own partial outer publication can be released
     if (sssd && state.mfaSelectionCount == 0 && !state.sssdDerivative &&
         state.state != PamSystemMfaState::Unprovable) return true;
     if (verifySystemMfaReleased(platform, kDefaultProfileDirectory, kDefaultStateDirectory,
@@ -509,10 +538,15 @@ bool applySystemMfa(const fic::platform::PlatformProfile& platform,
         if (!recordMatchesDomain(records.front(), inspection.sssdDerivative, error)) return false;
         if (!confirmPreparedOrApply(records.front(), journal, error))
             return fail(error, "journal: " + error);
-        publishAppliedActivationState(records.front().id,
-                                      options.activationStateFile,
-                                      authGraphPaths(options));
-        return true;
+        if (options.publishUnlockTransactions) {
+            bool changes = false;
+            if (!preflightUnlockEnvelopePublication(records.front().id, authGraphPaths(options),
+                                                    changes, error) ||
+                !publishUnlockEnvelopes(records.front().id, authGraphPaths(options), error))
+                return false;
+        }
+        return publishAppliedActivationState(records.front().id, options.activationStateFile,
+                                             authGraphPaths(options), error);
     }
     if (inspection.state == PamSystemMfaState::Partial)
         return fail(error, "preflight: system MFA state is partial or inconsistent: " +
@@ -548,13 +582,25 @@ bool applySystemMfa(const fic::platform::PlatformProfile& platform,
     if (!journal.prepareMutation(std::move(prepared), id, error))
         return fail(error, "journal: " + error);
 
+    if (!invalidateBeforeMutation(id, options, error)) {
+        std::string discardError;
+        if (!journal.discard(id, discardError))
+            error += "; Prepared record retained: " + discardError;
+        return false;
+    }
     std::string failure;
     if (runPamAuthUpdate(executables, options, systemMfaEnableArguments(sssd), failure) &&
         verifyDebian13SystemMfa(platform, profiles, state, failure)) {
+        if (options.publishUnlockTransactions &&
+            !publishUnlockEnvelopes(id, authGraphPaths(options), error)) {
+            error = "System MFA profiles are applied; unlock projection publication failed; "
+                    "Prepared owner retained: " +
+                    error;
+            return false;
+        }
         if (journal.setStatus(id, MutationStatus::Applied, error)) {
-            publishAppliedActivationState(id, options.activationStateFile,
-                                          authGraphPaths(options));
-            return true;
+            return publishAppliedActivationState(id, options.activationStateFile,
+                                                 authGraphPaths(options), error);
         }
         // The system mutation IS published. The existing recovery contract
         // keeps the Prepared record for later confirmation; never compensate
@@ -611,6 +657,8 @@ bool releaseSystemMfa(const fic::platform::PlatformProfile& platform,
         domain.count(systemMfaAfterProfile) == 0)
         return fail(error, "journal: unexpected system MFA activation domain");
     const bool derivativeDomain = domain.count(systemMfaSssdProfile) != 0;
+    if (!invalidateBeforeMutation(mutationId, options, error))
+        return false;
 
     const auto profiles = profileDirectory(options).string();
     const auto state = stateDirectory(options).string();
@@ -639,6 +687,10 @@ bool releaseSystemMfa(const fic::platform::PlatformProfile& platform,
         return released(reason) && preserveSelection(reason);
     };
 
+    bool unlockChanged = false;
+    if (!releaseUnlockEnvelopes(mutationId, authGraphPaths(options), unlockChanged, error))
+        return fail(error, "release: unlock projection retained: " + error);
+    changed = unlockChanged;
     const auto inspection = inspectSystemMfa(platform, profiles, state);
     if (inspection.state == PamSystemMfaState::Unprovable)
         return fail(error, "release: system MFA state is unprovable: " + inspection.detail);

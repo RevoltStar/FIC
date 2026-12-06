@@ -120,13 +120,16 @@ if(FIC_TARGET_PLATFORM STREQUAL "debian-13")
         src/pam-modules/UnlockTotpHelper.cpp
         src/pam-modules/UnlockBridgeMode.cpp
         src/pam-modules/UnlockBridgeProtocol.cpp
+        src/pam-modules/UnlockBridgeTransport.cpp
         src/modules/identity_access/pam/PamMfaActivationState.cpp
         src/modules/identity_access/pam/PamMfaAuthGraph.cpp
+        src/modules/identity_access/pam/PamConfiguration.cpp
         src/modules/identity_access/pam/PamUnlockGraceDecision.cpp
         src/modules/identity_access/pam/PamUnlockGraceState.cpp
         src/modules/identity_access/pam/PamUnlockSessionBinding.cpp
     )
-    target_sources(pam_fic_unlock_totp PRIVATE src/pam-modules/UnlockBridgeProtocol.cpp)
+    target_sources(pam_fic_unlock_totp PRIVATE src/pam-modules/UnlockBridgeProtocol.cpp
+        src/pam-modules/UnlockBridgeTransport.cpp)
     # Root-only stage of the privileged transaction (skip decision / OTP receipt).
     add_library(pam_fic_unlock_stage MODULE src/pam-modules/pam_fic_unlock_stage.cpp)
     target_include_directories(pam_fic_unlock_stage PRIVATE
@@ -144,7 +147,8 @@ if(FIC_TARGET_PLATFORM STREQUAL "debian-13")
     endforeach()
     # The trusted side resolves the logind session itself: it needs the system
     # bus (sd-bus/sd-login), exactly like the daemon's session components.
-    target_link_libraries(fic-unlock-totp PRIVATE PkgConfig::FIC_LIBSYSTEMD)
+    target_link_libraries(fic-unlock-totp PRIVATE fic-platform PkgConfig::FIC_LIBSYSTEMD)
+    target_include_directories(fic-unlock-totp PRIVATE "${FIC_GENERATED_INCLUDE_DIR}")
     add_dependencies(fic pam_fic_ssh_stage pam_fic_unlock_totp fic-unlock-totp)
 endif()
 

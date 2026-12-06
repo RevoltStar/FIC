@@ -148,12 +148,11 @@ bool proveMfaAuthenticationPaths(
 // single-input routes must prove the factor BEFORE the primary, interactive
 // routes must prove it AFTER the primary.
 bool proveSystemMfaAuthenticationPaths(
-    const PamEffectiveStack& stack,
-    const fic::platform::PamPlatformConfig& platformConfig,
-    const std::filesystem::path& primarySource,
-    const std::string& serviceSelector, bool singleInputService,
-    bool hasSssdPasswordRoute, std::string& error,
-    std::optional<fic::platform::PamFaillockStrategy> faillock = std::nullopt);
+    const PamEffectiveStack &stack, const fic::platform::PamPlatformConfig &platformConfig,
+    const std::filesystem::path &primarySource, const std::string &serviceSelector,
+    bool singleInputService, bool hasSssdPasswordRoute, std::string &error,
+    std::optional<fic::platform::PamFaillockStrategy> faillock = std::nullopt,
+    bool unlockPasswordOnly = false);
 
 // Account-phase counterpart: every successful account path must reach the
 // (required) pam_faillock account rule and no account denial may be ignored.

@@ -92,13 +92,12 @@ bool verifySystemMfaSssdProfile(const std::string& profileDirectory,
 // rules must come from. The proof is symbolic: every successful path must
 // prove the primary password AND the TOTP factor, in the mode required by the
 // catalog entry for `service`.
-bool proveSystemMfaAuthGraph(const PamEffectiveStack& stack,
-                             const std::string& service,
-                             const fic::platform::PamPlatformConfig& platform,
-                             const std::filesystem::path& primarySource,
-                             bool hasSssdPasswordRoute, std::string& error,
-                             std::optional<fic::platform::PamFaillockStrategy> faillock =
-                                 std::nullopt);
+bool proveSystemMfaAuthGraph(
+    const PamEffectiveStack &stack, const std::string &service,
+    const fic::platform::PamPlatformConfig &platform, const std::filesystem::path &primarySource,
+    bool hasSssdPasswordRoute, std::string &error,
+    std::optional<fic::platform::PamFaillockStrategy> faillock = std::nullopt,
+    bool unlockPasswordOnly = false);
 
 // Read-only proof of the package payload only (no selection state).
 bool verifySystemMfaPackageProfiles(const std::string& profileDirectory,
@@ -115,10 +114,10 @@ bool verifyDebian13SystemMfa(const fic::platform::PlatformProfile& platform,
                              std::string& error);
 
 // Explicit selection-database directory (isolated transaction tests).
-bool verifyDebian13SystemMfa(const fic::platform::PlatformProfile& platform,
-                             const std::string& profileDirectory,
-                             const std::string& stateDirectory,
-                             std::string& error);
+bool verifyDebian13SystemMfa(const fic::platform::PlatformProfile &platform,
+                             const std::string &profileDirectory, const std::string &stateDirectory,
+                             std::string &error,
+                             std::optional<std::uint64_t> releasingUnlockOwner = std::nullopt);
 
 // Capability proof for an existing lockout scope under active System MFA.
 // This does not add client routes: it checks each requested PAM envelope with
