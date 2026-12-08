@@ -188,36 +188,29 @@ def main() -> int:
         require(optional_field(hook, "Auth-Type") == "" and
                 optional_field(hook, "Account-Type") == "",
                 f"{hook_name} must only register password facility rules")
-    require(re.search(r"^Password:\n\s+include\s+fic-password-quality$",
-                      quality_hook, re.MULTILINE) is not None,
-            "quality hook Password section must include fic-password-quality")
-    require(re.search(r"^Password-Initial:\n\s+include\s+fic-password-quality$",
-                      quality_hook, re.MULTILINE) is not None,
-            "quality hook Password-Initial section must include fic-password-quality")
-    require(re.search(r"^Password:\n\s+include\s+fic-password-history$",
-                      history_hook, re.MULTILINE) is not None,
-            "history consumer hook Password section must include "
-            "fic-password-history")
-    require(re.search(r"^Password-Initial:\n\s+include\s+fic-password-history$",
-                      history_hook, re.MULTILINE) is not None,
-            "history consumer hook Password-Initial section must include "
-            "fic-password-history")
-    require("fic-password-history-initial" not in history_hook,
-            "the history consumer hook must not reference the "
-            "history-initial identity (separate explicit profile)")
-    require(re.search(r"^Password:\n\s+include\s+"
-                      r"fic-password-history-initial$",
-                      history_initial_hook, re.MULTILINE) is not None,
-            "history initial hook Password section must include "
-            "fic-password-history-initial")
-    require(re.search(r"^Password-Initial:\n\s+include\s+"
-                      r"fic-password-history-initial$",
-                      history_initial_hook, re.MULTILINE) is not None,
-            "history initial hook Password-Initial section must include "
-            "fic-password-history-initial")
-    require("fic-password-history\n" not in history_initial_hook,
-            "the history initial hook must not reference the consumer "
-            "identity (separate explicit profile)")
+    local_history_gate = "[success=ignore perm_denied=1 default=die] pam_localuser.so"
+    hook_rules = (
+        ("quality", quality_hook, ("include fic-password-quality",)),
+        ("history consumer", history_hook, (
+            local_history_gate,
+            "include fic-password-history",
+        )),
+        ("history initial", history_initial_hook, (
+            local_history_gate,
+            "include fic-password-history-initial",
+            "[success=1 perm_denied=ignore default=die] pam_localuser.so",
+            "requisite pam_pwquality.so retry=3 local_users_only",
+        )),
+    )
+    for name, profile, expected_rules in hook_rules:
+        for section in ("Password", "Password-Initial"):
+            block = re.search(rf"^{section}:\n((?:[ \t]+[^\n]*\n)+)",
+                              profile, re.MULTILINE)
+            require(block is not None, f"{name} hook missing {section} section")
+            actual_rules = tuple(" ".join(line.split())
+                                 for line in block.group(1).splitlines())
+            require(actual_rules == expected_rules,
+                    f"{name} hook {section} rules are not canonical: {actual_rules}")
 
     # C2 priority ordering (pam-auth-update sorts Primary password
     # profiles by descending priority; the stock Debian/Ubuntu `unix`

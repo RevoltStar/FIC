@@ -21,8 +21,15 @@
   Provider inspection отличает auxiliary role от Quality. На Debian 13
   Podman прошли History-only, Q+H, Quality-only, OFF с рабочим stock
   stack, ForeignQuality и transitions. Настоящие passwd, SSSD и LDAP.
-* P2/P3 продолжаются. Остались штатный DEB lifecycle, platform matrix,
-  ALT regression и полный CTest. Сборка full уже запущена.
+* P2/P3 продолжаются. Запущены полный Debian 13 build/CTest, Debian 13
+  production DEB и Ubuntu cross-platform gates. Нативный Debian 12
+  прошёл шесть LDAP/C2 сценариев, а remember=7 и enforce_for_root
+  сохранились при обоих переходах HistoryInitial/Consumer.
+* ALT p11: targeted regression 3/3 и наблюдение stock local-only
+  password stack в нативном контейнере. ALT Domain NOT_TESTED.
+* VM и Proxmox недоступны на прежних адресах. В изолированном Debian 13
+  Podman действующий systemd подтверждён как PID 1. Lifecycle gate с
+  установленным daemon поставлен в очередь после готовности production DEB.
   [Матрица](native-pam-local-password/acceptance-matrix.md).
 
 ## Предыдущая приёмка Grace B

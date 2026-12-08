@@ -1,0 +1,33 @@
+bootstrap "/etc/pam.d/fic-password-quality" Created
+bootstrap "/etc/pam.d/fic-password-history" Created
+bootstrap "/etc/pam.d/fic-password-history-initial" Created
+bootstrap complete=true changedSystemState=true
+intent ok quality=0 history=1
+success=1
+changedSystemState=1
+executedActions=fic-password-history-initial-hook,
+error=
+success=1
+success=1
+#@FIC_PAM_SLOT_BEGIN version=1 capability=enable_password_history mutation=1 slot=fic-password-history-initial
+password requisite pam_pwhistory.so remember=7 enforce_for_root
+#@FIC_PAM_SLOT_END capability=enable_password_history mutation=1 slot=fic-password-history-initial
+intent ok quality=1 history=1
+success=1
+changedSystemState=1
+executedActions=fic-password-history-initial-hook,fic-password-quality-hook,fic-password-history-hook,
+error=
+#@FIC_PAM_SLOT_BEGIN version=1 capability=enable_password_history mutation=3 slot=fic-password-history
+password requisite pam_pwhistory.so use_authtok remember=7 enforce_for_root
+#@FIC_PAM_SLOT_END capability=enable_password_history mutation=3 slot=fic-password-history
+intent ok quality=0 history=1
+success=1
+changedSystemState=1
+executedActions=fic-password-history-hook,fic-password-quality-hook,fic-password-history-initial-hook,
+error=
+intent ok quality=0 history=0
+success=1
+changedSystemState=1
+executedActions=fic-password-history-initial-hook,
+error=
+topologyClass=None

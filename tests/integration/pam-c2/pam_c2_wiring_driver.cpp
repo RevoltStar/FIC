@@ -227,11 +227,17 @@ int main(int argc, char** argv) {
             !config.setPolicyValue(name, argv[3]) || !config.saveConfig())
             return 2;
         const auto profile = fic::platform::makeBuildPlatformProfile();
+        const auto coordinatorFactory = [] {
+            std::string error;
+            return makeGateCoordinator(error);
+        };
         std::unique_ptr<Policy> policy;
         if (isDepth)
-            policy = std::make_unique<PamPasswordHistoryDepthPolicy>(profile.pam);
+            policy = std::make_unique<PamPasswordHistoryDepthPolicy>(
+                profile.pam, coordinatorFactory);
         else
-            policy = std::make_unique<PamPasswordHistoryEnforceForRootPolicy>(profile.pam);
+            policy = std::make_unique<PamPasswordHistoryEnforceForRootPolicy>(
+                profile.pam, coordinatorFactory);
         const bool ok = policy->apply();
         std::cout << "success=" << (ok ? 1 : 0) << "\n";
         return ok ? 0 : 1;

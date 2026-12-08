@@ -74,3 +74,37 @@ lifecycle и P3 cross-platform ещё открыты.
 
 - После адаптации snapshot повторно пройдены build и CTest
   `pam_password_topology_executor_tests` на Debian 13.
+
+
+## Штатный package lifecycle и межплатформенные прогоны
+
+Доступ к выделенной ВМ на 192.168.1.195 и прежнем 192.168.1.196 и к
+гипервизору на 192.168.1.200 не установлен. Изменений на ВМ не было.
+Debian 13 rootless Podman запускает `systemd` как PID 1 и отвечает
+`SystemState=running`. Для этого окружения подготовлен
+`pam_c2_systemd_lifecycle_gate.sh`. Он использует production DEB и
+установленный daemon через fic-cli. Lifecycle ещё выполняется после
+готовности пакетов, предварительный systemd probe удалён.
+
+Переиспользуемые образы cross-platform собираются из базовых образов
+соответствующих дистрибутивов. Нативный Debian 12 wiring driver собран
+в Debian 12. Запущены native LDAP gate этого драйвера, Ubuntu gates,
+ALT targeted build/CTest и общий Debian 13 CTest после сборки.
+
+
+Debian 12 завершил шесть LDAP/C2 сценариев в нативном окружении.
+Отдельный прогон production option policy доказал `remember=7` и
+`enforce_for_root` в Initial и Consumer. Первую попытку остановил
+отсутствующий coordinator factory тестового driver. После подключения
+того же factory, который использует daemon, прогон прошёл и штатно
+вернулся к None.
+
+ALT p11 target: три CTest PASS. Нативный stock probe подтвердил
+`pam_tcb`, `pam_passwdqc` и `control`. Production ALT не менялся.
+
+Debian 13 full build завершён. Первый полный CTest выявил устаревшие
+ожидания packaging static check и ограничения sandbox на локальные
+сокеты. Packaging check теперь сверяет канонические правила в обеих
+фазах всех трёх hooks и прошёл. Полный suite перепроверяется без этих
+sandbox-ограничений. Первый package builder отказал до сборки из-за
+формата версии. Повтор с SemVer `0.0.0-c2local.1` выполняется.

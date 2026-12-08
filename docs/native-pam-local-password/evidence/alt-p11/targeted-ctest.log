@@ -1,0 +1,14 @@
+Test project /home/admsys/FIC_GIT/FIC/build-check-alt
+    Start 173: alt_pam_faillock_topology_tests
+1/3 Test #173: alt_pam_faillock_topology_tests ...........   Passed    5.81 sec
+    Start 174: alt_pam_password_history_topology_tests
+2/3 Test #174: alt_pam_password_history_topology_tests ...   Passed    0.56 sec
+    Start 185: platform_profile_tests
+3/3 Test #185: platform_profile_tests ....................   Passed    0.06 sec
+
+100% tests passed, 0 tests failed out of 3
+
+Label Time Summary:
+unit    =   6.43 sec*proc (3 tests)
+
+Total Test time (real) =   6.50 sec
