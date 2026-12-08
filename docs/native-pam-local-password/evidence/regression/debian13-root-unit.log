@@ -1,0 +1,19 @@
+command_hash_batch_tests rc=0
+PASS: lifetime, contention, crash/restart, simultaneous start, trust, exception
+daemon_instance_lock_tests rc=0
+PASS: captured identity after original removed, real procfs, renamed manual copy/live-thread refusal, no kill and bounded proof
+package_writer_processes_tests rc=0
+PASS: fixed hook order, no mutation on unproven preconditions, partial failure/retry, aliases, deadline, idempotence
+package_pam_hooks_tests rc=0
+PASS: strict state, durability failure/retry, restart, authority and default-deny command gate
+uninstall_lifecycle_tests rc=0
+PASS: strict defaults, all27 combinations, malformed/duplicate/unknown/injection/oversize, metadata/link trust
+uninstall_override_tests rc=0
+PASS: fresh/upgrade/remove/reinstall transitions, no adoption/cancel, durability failure and retry
+package_state_store_tests rc=0
+PASS: missing SSSD ancestors, staging/orphan/metadata/alias guards; no effective-state assumptions
+sssd_uninstall_inspection_tests rc=0
+PASS: proof-bound removal, foreign preservation and seven real termination seams
+sssd_proven_removal_tests rc=0
+startup device IPC success/delay/schema/API/peer/deadline/SIGTERM PASS
+device_startup_readiness_tests rc=0

@@ -21,10 +21,13 @@
   Provider inspection отличает auxiliary role от Quality. На Debian 13
   Podman прошли History-only, Q+H, Quality-only, OFF с рабочим stock
   stack, ForeignQuality и transitions. Настоящие passwd, SSSD и LDAP.
-* P2/P3 продолжаются. Запущены полный Debian 13 build/CTest, Debian 13
-  production DEB и Ubuntu cross-platform gates. Нативный Debian 12
-  прошёл шесть LDAP/C2 сценариев, а remember=7 и enforce_for_root
-  сохранились при обоих переходах HistoryInitial/Consumer.
+* Нативные Debian 12 и Ubuntu 24.04 прошли шесть LDAP/C2 сценариев.
+  Debian 12 также подтвердил remember=7 и enforce_for_root в обеих
+  History variants. Production daemon/CLI сборки идут. Ubuntu 26.04
+  готовит test image.
+* Полная сборка Debian 13 PASS. CTest без sandbox-ограничений на локальные
+  сокеты дал 245 PASS, 14 SKIP и 1 root-only FAIL. Из пропущенных десять
+  отдельно прошли под root в Debian 13. Сборка production DEB идёт.
 * ALT p11: targeted regression 3/3 и наблюдение stock local-only
   password stack в нативном контейнере. ALT Domain NOT_TESTED.
 * VM и Proxmox недоступны на прежних адресах. В изолированном Debian 13

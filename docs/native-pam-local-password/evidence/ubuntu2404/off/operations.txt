@@ -1,0 +1,77 @@
+bootstrap "/etc/pam.d/fic-password-quality" Created
+bootstrap "/etc/pam.d/fic-password-history" Created
+bootstrap "/etc/pam.d/fic-password-history-initial" Created
+bootstrap complete=true changedSystemState=true
+intent ok quality=0 history=0
+success=1
+changedSystemState=0
+executedActions=
+error=
+ficQualitySelected=0
+ficHistorySelected=0
+ficHistoryInitialSelected=0
+qualitySlotState=Neutral
+historySlotState=Neutral
+historyInitialSlotState=Neutral
+historyInitialDomainProducer=0
+localHistoryConsumerHook=0
+foreignQualityProducer=1
+ficQualityOwned=0
+ficHistoryOwned=0
+ficHistoryInitialOwned=0
+topologyClass=ForeignQuality
+intent ok quality=0 history=0
+success=1
+changedSystemState=0
+executedActions=
+error=
+ficQualitySelected=0
+ficHistorySelected=0
+ficHistoryInitialSelected=0
+qualitySlotState=Neutral
+historySlotState=Neutral
+historyInitialSlotState=Neutral
+historyInitialDomainProducer=0
+localHistoryConsumerHook=0
+foreignQualityProducer=1
+ficQualityOwned=0
+ficHistoryOwned=0
+ficHistoryInitialOwned=0
+topologyClass=ForeignQuality
+intent ok quality=0 history=0
+success=1
+changedSystemState=0
+executedActions=
+error=
+ficQualitySelected=0
+ficHistorySelected=0
+ficHistoryInitialSelected=0
+qualitySlotState=Neutral
+historySlotState=Neutral
+historyInitialSlotState=Neutral
+historyInitialDomainProducer=0
+localHistoryConsumerHook=0
+foreignQualityProducer=1
+ficQualityOwned=0
+ficHistoryOwned=0
+ficHistoryInitialOwned=0
+topologyClass=ForeignQuality
+intent ok quality=0 history=0
+success=1
+changedSystemState=0
+executedActions=
+error=
+ficQualitySelected=0
+ficHistorySelected=0
+ficHistoryInitialSelected=0
+qualitySlotState=Neutral
+historySlotState=Neutral
+historyInitialSlotState=Neutral
+historyInitialDomainProducer=0
+localHistoryConsumerHook=0
+foreignQualityProducer=1
+ficQualityOwned=0
+ficHistoryOwned=0
+ficHistoryInitialOwned=0
+topologyClass=ForeignQuality
+stock generated graph restored byte-for-byte

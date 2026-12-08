@@ -1,0 +1,42 @@
+{
+  "profile": "debian-13",
+  "build_host": "Ubuntu 26.04",
+  "full_build": "PASS",
+  "nonroot_profile_ctest": {
+    "passed": 245,
+    "skipped": 14,
+    "failed": 1
+  },
+  "failed": [
+    "display_manager_transaction_tests"
+  ],
+  "skipped": [
+    "command_hash_batch_tests",
+    "verified_config_service_native_tests",
+    "daemon_instance_lock_tests",
+    "daemon_singleton_startup_native",
+    "maintenance_preflight_native",
+    "package_writer_processes_tests",
+    "package_pam_hooks_tests",
+    "package_pam_hooks_native",
+    "uninstall_lifecycle_tests",
+    "uninstall_override_tests",
+    "package_state_store_tests",
+    "sssd_uninstall_inspection_tests",
+    "sssd_proven_removal_tests",
+    "device_startup_readiness_tests"
+  ],
+  "rechecked_in_disposable_debian13_as_root": [
+    "command_hash_batch_tests",
+    "daemon_instance_lock_tests",
+    "package_writer_processes_tests",
+    "package_pam_hooks_tests",
+    "uninstall_lifecycle_tests",
+    "uninstall_override_tests",
+    "package_state_store_tests",
+    "sssd_uninstall_inspection_tests",
+    "sssd_proven_removal_tests",
+    "device_startup_readiness_tests"
+  ],
+  "original_full_log_sha256": "a6c8d7d3f310b67e43e4a48e7938ab7aab4171b57b5f9b45130867be1541ebc0"
+}

@@ -1,0 +1,5 @@
+libpam-modules:amd64	1.5.3-5ubuntu5.7
+libpam-pwquality:amd64	1.4.5-3build1
+libpam-runtime	1.5.3-5ubuntu5.7
+passwd	1:4.13+dfsg1-4ubuntu3.2
+sssd-ldap	2.9.4-1.1ubuntu6.9
