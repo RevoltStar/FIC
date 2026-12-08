@@ -8,15 +8,19 @@
 `PAM_AUTHTOK`. Для C2-совместимых Debian и Ubuntu объявлен local-only
 scope. Собственный FIC activation profile получил тот же аргумент.
 
-Актуальный код требует комплексной правки History. Прямой
-`pam_pwquality` в `common-password` учитывают счётчики attach validator
-и classifier. Исключать его из Rule I по одному аргументу
-`local_users_only` нельзя. Для HistoryInitial одновременно нужны
-проверки канонического package hook, selected profile, owned slot и
-расположения правил в сгенерированном графе. Rule G должен отдельно
-проверить успешный local и поддерживаемый nonlocal path, включая наличие
-токена до `use_authtok` и фактический штатный password provider. После
-этого можно переключать пакетные History hooks.
+## P1, происхождение HistoryInitial
+
+C2 snapshot сопоставляет точный блок из четырёх правил в generated
+stack, обе секции установленного package profile, единственный
+HistoryInitial include, активный слот и существующую точную
+Prepared/Applied journal binding. Только при эксклюзивном выборе
+HistoryInitial прямой producer исключается из ForeignQuality.
+Проверены canonical shape, отсутствующий profile, второй прямой provider,
+нарушение смежности jump и слот с чужим marker id.
+
+Остаются attach/provider verification и Rule G с доказательством
+обеих ветвей, штатного password provider и порядка токенов. Пакетные
+History hooks пока не переключены.
 
 ## Проверки
 
@@ -30,3 +34,6 @@ scope. Собственный FIC activation profile получил тот же 
   образы Debian 13 клиента и OpenLDAP. На этом этапе контейнеры не запускались.
 - NOT_TESTED: реальный локальный и LDAP парольный E2E через production FIC,
   полный CTest и native DEB lifecycle, остальные платформы и ALT regression.
+
+- После адаптации snapshot повторно пройдены build и CTest
+  `pam_password_topology_executor_tests` на Debian 13.

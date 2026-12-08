@@ -146,6 +146,61 @@ std::vector<GeneratedStackLine> parseGeneratedPasswordStack(
     return lines;
 }
 
+// pam-auth-update expands these four rules inline in both phases. Match
+// controls and arguments as tokens so generated trailing whitespace is harmless.
+const std::vector<std::vector<std::string>>& historyInitialHookRules() {
+    static const std::vector<std::vector<std::string>> rules{
+        {"[success=ignore", "perm_denied=1", "default=die]", "pam_localuser.so"},
+        {"include", "fic-password-history-initial"},
+        {"[success=1", "perm_denied=ignore", "default=die]", "pam_localuser.so"},
+        {"requisite", "pam_pwquality.so", "retry=3", "local_users_only"},
+    };
+    return rules;
+}
+
+bool hasCanonicalHistoryInitialHook(const std::string& content) {
+    std::istringstream input(content);
+    std::vector<std::vector<std::string>> actual;
+    for (std::string line; std::getline(input, line);) {
+        auto tokens = splitWhitespaceTokens(line);
+        if (!tokens.empty()) actual.push_back(std::move(tokens));
+    }
+    std::vector<std::vector<std::string>> expected{
+        {"Name:", "FIC", "password", "history", "initial", "hook"},
+        {"Default:", "no"},
+        {"Priority:", "1022"},
+        {"Password-Type:", "Primary"},
+        {"Password:"},
+    };
+    const auto& rules = historyInitialHookRules();
+    expected.insert(expected.end(), rules.begin(), rules.end());
+    expected.push_back({"Password-Initial:"});
+    expected.insert(expected.end(), rules.begin(), rules.end());
+    return actual == expected;
+}
+
+std::size_t historyInitialProducerPosition(const std::string& content) {
+    std::istringstream input(content);
+    std::vector<std::vector<std::string>> rules;
+    std::vector<std::size_t> positions;
+    std::size_t lineNumber = 0;
+    for (std::string line; std::getline(input, line); ++lineNumber) {
+        auto tokens = splitWhitespaceTokens(line);
+        if (tokens.empty() || tokens.front().front() == '#') continue;
+        positions.push_back(lineNumber);
+        if (tokens.front() == "password") tokens.erase(tokens.begin());
+        else tokens.clear();
+        rules.push_back(std::move(tokens));
+    }
+    const auto& canonical = historyInitialHookRules();
+    const auto found = std::search(rules.begin(), rules.end(),
+                                   canonical.begin(), canonical.end());
+    if (found == rules.end() ||
+        std::search(found + 1, rules.end(), canonical.begin(), canonical.end()) != rules.end())
+        return kPamPasswordStackAbsent;
+    return positions[static_cast<std::size_t>(found - rules.begin()) + canonical.size() - 1];
+}
+
 const ManagedPasswordSlotSpec* slotForFileName(const std::string& name) {
     for (const ManagedPasswordSlotSpec& spec :
          PamManagedPasswordSlots::slots()) {
@@ -270,6 +325,9 @@ bool inspectPamPasswordTopology(
             (configDirectory / stackFileName).string();
         return false;
     }
+    const auto candidate = historyInitialProducerPosition(content);
+    std::size_t directQualityCount = 0;
+    std::size_t historyInitialIncludeCount = 0;
     for (const GeneratedStackLine& parsed :
          parseGeneratedPasswordStack(content)) {
         if (parsed.kind == "include") {
@@ -287,6 +345,7 @@ bool inspectPamPasswordTopology(
                         parsed.position;
                     break;
                 case ManagedPasswordSlotRole::HistoryInitial:
+                    ++historyInitialIncludeCount;
                     snapshot.generated.historyInitialInclude = true;
                     snapshot.generated.historyInitialIncludePosition =
                         parsed.position;
@@ -299,11 +358,27 @@ bool inspectPamPasswordTopology(
                     kPamPasswordStackAbsent) {
                 snapshot.generated.pamUnixPosition = parsed.position;
             } else if (parsed.target == "pam_pwquality.so") {
+                ++directQualityCount;
                 snapshot.generated.foreignPwqualityDirectRule = true;
                 snapshot.generated.foreignPwqualityPosition =
                     parsed.position;
             }
         }
+    }
+    if (directQualityCount > 1)
+        snapshot.coherenceError = "multiple direct pam_pwquality.so providers (Rule I violation)";
+    if (directQualityCount == 1 && historyInitialIncludeCount == 1 &&
+        candidate != kPamPasswordStackAbsent &&
+        snapshot.selections.ficHistoryInitialSelected &&
+        snapshot.historyInitialSlotState == ManagedPasswordSlotState::Active) {
+        const auto profiles = options.profileDirectory.empty()
+            ? std::filesystem::path("/usr/share/pam-configs")
+            : options.profileDirectory;
+        if (!readFileIfPresent(profiles / kFicPasswordHistoryInitialHookProfileId,
+                              present, content, error))
+            return false;
+        if (present && hasCanonicalHistoryInitialHook(content))
+            snapshot.generated.historyInitialDomainProducerCandidate = true;
     }
     return inspectPamPasswordTopologyTail(
         options, journal, snapshot, error);
@@ -314,23 +389,6 @@ bool inspectPamPasswordTopologyTail(
     fic::rollback::MutationJournal& journal,
     PamPasswordTopologySnapshot& snapshot, std::string& error) {
     (void)options;
-
-    // 4. Foreign producer discovery (Rule I): the stock profile selection
-    // and a direct pam_pwquality.so rule must agree.
-    snapshot.foreignQualityProducer =
-        snapshot.foreignPwqualityProfileSelected &&
-        snapshot.generated.foreignPwqualityDirectRule;
-    if (snapshot.foreignPwqualityProfileSelected !=
-        snapshot.generated.foreignPwqualityDirectRule) {
-        snapshot.coherenceError =
-            snapshot.foreignPwqualityProfileSelected
-            ? "distro pwquality is selected in the pam-auth-update "
-              "password state but the generated stack has no direct "
-              "pam_pwquality.so provider (Rule I violation)"
-            : "the generated stack carries a direct pam_pwquality.so rule "
-              "but no distro pwquality profile is selected (Rule I "
-              "violation)";
-    }
 
     // 5. Include/selection coherence: a generated include of a managed
     // slot exists exactly when the profile is selected.
@@ -490,6 +548,35 @@ bool inspectPamPasswordTopologyOwnershipTail(
                     snapshot.historyInitialSlotState,
                     snapshot.historyInitialSlotMutationId) ==
             IdentityBinding::Prepared;
+    }
+
+    // A prepared binding is needed during post-publication verification,
+    // before the executor promotes the exact journal identity to Applied.
+    const bool auxProducer = snapshot.generated.historyInitialDomainProducerCandidate &&
+        (snapshot.ownership.ficHistoryInitialOwned ||
+         snapshot.ownership.ficHistoryInitialPrepared) &&
+        !snapshot.selections.ficHistorySelected &&
+        !snapshot.selections.ficQualitySelected &&
+        !snapshot.foreignPwqualityProfileSelected;
+    snapshot.generated.historyInitialDomainProducer = auxProducer;
+    if (auxProducer) {
+        snapshot.generated.foreignPwqualityDirectRule = false;
+        snapshot.generated.foreignPwqualityPosition = kPamPasswordStackAbsent;
+    }
+    snapshot.foreignQualityProducer = snapshot.foreignPwqualityProfileSelected &&
+        snapshot.generated.foreignPwqualityDirectRule;
+    if (snapshot.coherenceError.empty() &&
+        snapshot.generated.historyInitialDomainProducerCandidate && !auxProducer) {
+        snapshot.coherenceError =
+            "HistoryInitial domain producer has no exclusive journal binding (Rule I violation)";
+    }
+    if (snapshot.coherenceError.empty() &&
+        snapshot.foreignPwqualityProfileSelected !=
+            snapshot.generated.foreignPwqualityDirectRule) {
+        snapshot.coherenceError = snapshot.foreignPwqualityProfileSelected
+            ? "distro pwquality is selected but has no direct provider (Rule I violation)"
+            : "the generated stack carries an unproven direct pam_pwquality.so "
+              "without a distro pwquality selection (Rule I violation)";
     }
 
     // 7. Semantic model, classification and C2 structural safety.

@@ -397,6 +397,7 @@ struct TestEnvironment {
         PamPasswordStateInspectionOptions options;
         options.configDirectory = tree.pamd();
         options.stateDirectory = tree.state();
+        options.profileDirectory = tree.pamd();
         PamPasswordTopologySnapshot snapshot;
         std::string error;
         require(inspectPamPasswordTopology(options, journal, snapshot, error),
@@ -467,6 +468,69 @@ void testE2_noneToHistory() {
         "E2: initial include generated");
     require(!env.mutator.hasInclude("fic-password-history"),
         "E2: consumer include absent");
+}
+
+void testHistoryInitialDomainProducerProvenance() {
+    TestEnvironment env;
+    env.runOk(false, true);
+    const auto stack = env.tree.pamd() / "common-password";
+    const auto profile = env.tree.pamd() / kFicPasswordHistoryInitialHookProfileId;
+    const std::string rules =
+        "    [success=ignore perm_denied=1 default=die] pam_localuser.so\n"
+        "    include fic-password-history-initial\n"
+        "    [success=1 perm_denied=ignore default=die] pam_localuser.so\n"
+        "    requisite pam_pwquality.so retry=3 local_users_only\n";
+    const std::string canonicalProfile =
+        "Name: FIC password history initial hook\nDefault: no\nPriority: 1022\n"
+        "Password-Type: Primary\nPassword:\n" + rules +
+        "Password-Initial:\n" + rules;
+    const std::string generated =
+        "password [success=ignore perm_denied=1 default=die] pam_localuser.so\n"
+        "password include fic-password-history-initial \n"
+        "password [success=1 perm_denied=ignore default=die] pam_localuser.so\n"
+        "password requisite pam_pwquality.so retry=3 local_users_only \n"
+        "password requisite pam_unix.so use_authtok\n";
+    writeFile(stack, generated);
+    auto snapshot = env.inspect();
+    require(!snapshot.generated.historyInitialDomainProducer &&
+            !snapshot.coherenceError.empty(),
+        "generated shape without installed profile does not prove provenance");
+
+    writeFile(profile, canonicalProfile);
+    snapshot = env.inspect();
+    require(snapshot.generated.historyInitialDomainProducer &&
+            !snapshot.foreignQualityProducer && snapshot.coherenceError.empty() &&
+            snapshot.classification.topologyClass == PamPasswordTopologyClass::FicHistoryInitial,
+        "owned HistoryInitial producer must not be classified as foreign Quality");
+
+    writeFile(stack, generated + "password requisite pam_pwquality.so local_users_only\n");
+    snapshot = env.inspect();
+    require(!snapshot.generated.historyInitialDomainProducer &&
+            !snapshot.coherenceError.empty(),
+        "a second direct quality rule cannot be attributed to HistoryInitial");
+
+    auto displaced = generated;
+    displaced.insert(displaced.find("password requisite pam_pwquality.so"),
+                     "password optional pam_permit.so\n");
+    writeFile(stack, displaced);
+    snapshot = env.inspect();
+    require(!snapshot.generated.historyInitialDomainProducer &&
+            !snapshot.coherenceError.empty(),
+        "a rule interrupting the numeric jump must invalidate provenance");
+
+    writeFile(stack, generated);
+    std::string unownedBody;
+    std::string error;
+    require(PamManagedPasswordSlots::renderActiveHistoryInitial(
+                snapshot.historyInitialSlotMutationId + 1000,
+                env.defaultHistoryOptions(), unownedBody, error),
+        "test must produce a canonical slot with an unbound identity");
+    writeFile(env.tree.pamd() / "fic-password-history-initial", unownedBody);
+    snapshot = env.inspect();
+    require(snapshot.generated.historyInitialDomainProducerCandidate &&
+            !snapshot.generated.historyInitialDomainProducer &&
+            !snapshot.coherenceError.empty(),
+        "canonical graph with an unbound slot cannot prove provenance");
 }
 
 void testE3_noneToQualityPlusHistory() {
@@ -1493,6 +1557,7 @@ int main() {
     const NamedTest tests[] = {
         {"E1_noneToQuality", testE1_noneToQuality},
         {"E2_noneToHistory", testE2_noneToHistory},
+        {"HistoryInitialDomainProducerProvenance", testHistoryInitialDomainProducerProvenance},
         {"E3_noneToQualityPlusHistory", testE3_noneToQualityPlusHistory},
         {"E4_qualityToNone", testE4_qualityToNone},
         {"E5_historyToNone", testE5_historyToNone},

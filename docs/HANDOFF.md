@@ -6,11 +6,13 @@
 * Выполнена часть P1 для Quality: C2 slot требует канонический аргумент
   `local_users_only`. Профили Debian 12/13 и Ubuntu 24.04/26.04 объявляют
   `LocalUsersOnly`. Такой же аргумент задан в пакетном FIC activation profile.
-* Точный хеш research archive и `SHA256SUMS` подтверждены. Production
-  History пока использует прежние hooks. Перед их переключением нужно
-  согласованно доказать происхождение producer в Rule I, локальную и
-  доменную ветви в Rule G и адаптировать provider inspection. Не включать
-  новый hook, пока прежний classifier трактует прямой producer как foreign.
+* Rule I на уровне C2 snapshot распознаёт HistoryInitial domain producer
+  при канонических installed profile и generated block, единственном
+  прямом правиле и точной привязке active slot к Prepared/Applied.
+  При отсутствии этих доказательств producer не получает исключение.
+* History hooks пока прежние. Следующий шаг: перенести единое доказательство
+  в attach/provider verification, учесть предметные ветви в Rule G и
+  обновить hooks совместно с проверками.
 * Debian 13 build для шести targeted test targets завершён. CTest 6/6
   с `umask 022`. Первый wiring run при исходном umask отклонил group-writable
   fixture provider. Podman доступен с эскалацией sandbox.

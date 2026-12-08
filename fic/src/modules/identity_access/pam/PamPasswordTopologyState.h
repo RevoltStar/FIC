@@ -65,6 +65,8 @@ struct PamPasswordGeneratedStackEvidence {
     // A DIRECT pam_pwquality.so password rule (a module line, not the FIC
     // quality slot include): this is how a foreign/stock pwquality
     // producer appears in the generated stack.
+    bool historyInitialDomainProducerCandidate = false;
+    bool historyInitialDomainProducer = false;
     bool foreignPwqualityDirectRule = false;
     std::size_t foreignPwqualityPosition = kPamPasswordStackAbsent;
 };
@@ -109,6 +111,8 @@ struct PamPasswordStateInspectionOptions {
     std::string passwordStateFileName;
     // Generated password stack file name; empty means "common-password".
     std::string generatedPasswordStackFile;
+    // Installed pam-auth-update profiles. Empty means /usr/share/pam-configs.
+    std::filesystem::path profileDirectory;
 };
 
 // Builds the typed snapshot. Returns false only when the inspection could
