@@ -45,16 +45,6 @@ namespace {
 
 std::unique_ptr<PamPasswordTopologyCoordinator> makeGateCoordinator(
     std::string& error) {
-    // Same journal as the production rollback path (daemon journal with the
-    // gate override path); the desired-state reader is the production Step 6
-    // reader (joint Q/H intent + managed history options from ONE config
-    // snapshot of the compile-time gate platform profile).
-    auto& daemonJournal = fic::rollback::DaemonMutationJournal::instance();
-    fic::rollback::MutationJournal* journal = daemonJournal.tryGet(error);
-    if (journal == nullptr) {
-        error = "PAM mutation journal unavailable: " + error;
-        return nullptr;
-    }
     fic::platform::PlatformExecutables executables;
     fic::platform::PlatformExecutableSpec spec;
     spec.id = fic::platform::ExecutableId::PamAuthUpdate;
@@ -64,15 +54,8 @@ std::unique_ptr<PamPasswordTopologyCoordinator> makeGateCoordinator(
         std::filesystem::path("/sbin/pam-auth-update")};
     executables.entries.push_back(spec);
     static fic::platform::PlatformExecutableResolver resolver(executables);
-    PamPasswordTopologyCoordinator::Options options;
-    options.desiredStateReader =
-        [](PamPasswordRequestedState& requested, std::string& readerError) {
-            return fic::identity::pam::readJointPasswordDesiredState(
-                requested, fic::platform::makeBuildPlatformProfile().pam,
-                readerError);
-        };
-    return std::unique_ptr<PamPasswordTopologyCoordinator>(
-        new PamPasswordTopologyCoordinator(*journal, resolver, options));
+    return PamPasswordTopologyCoordinator::makeProduction(
+        resolver, fic::platform::makeBuildPlatformProfile(), error);
 }
 
 PamRollbackOptions::JointTransitionOutcome runTransition(

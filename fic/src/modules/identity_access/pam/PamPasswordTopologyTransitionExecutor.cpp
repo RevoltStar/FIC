@@ -178,7 +178,9 @@ bool PamPasswordTopologyTransitionExecutor::requireUsableCurrentState(
         return false;
     }
     std::string semanticsError;
-    if (!provePamPasswordTopologySemantics(snapshot, semanticsError)) {
+    if (!provePamPasswordTopologySemantics(snapshot, semanticsError) ||
+        (options_.proveEffectiveHistory &&
+         !options_.proveEffectiveHistory(snapshot, semanticsError))) {
         error = "current physical password topology failed the semantic "
                 "proof (fail closed): " +
             semanticsError;

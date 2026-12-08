@@ -13,8 +13,12 @@
 * Rule G получил отдельный режим для классифицированных Local/NonLocal
   путей, раздельных producers и штатных password providers. Debian 13
   `pam_control_flow_analyzer_tests` прошёл, включая split и ForeignQuality.
-* History hooks пока прежние. Следующий шаг: связать новый режим с attach
-  и provider verification и переключить hooks вместе с их проверками.
+* Production C2 вызывает Rule G и проверяет источники/число providers
+  при admission, промежуточных состояниях и повторном применении после
+  выбора LocalUsersOnly для History. Native wiring driver использует тот
+  же factory. Тест отказа после публикации подтвердил компенсацию.
+* History hooks и scope пока прежние. Остаётся согласовать внешний
+  capability verifier с auxiliary producer и включить новую topology.
 * Debian 13 build для шести targeted test targets завершён. CTest 6/6
   с `umask 022`. Первый wiring run при исходном umask отклонил group-writable
   fixture provider. Podman доступен с эскалацией sandbox.

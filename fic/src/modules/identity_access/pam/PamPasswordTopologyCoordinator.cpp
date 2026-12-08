@@ -5,8 +5,6 @@
 
 #include <fic/core/config/ModuleConfigFileHandler.h>
 
-#include <rollback/DaemonMutationJournal.h>
-
 #include <charconv>
 #include <optional>
 #include <utility>
@@ -252,30 +250,5 @@ void PamPasswordTopologyCoordinator::
     executor_.setHistoryJournalCompletionFaultHookForTests(std::move(hook));
 }
 
-std::unique_ptr<PamPasswordTopologyCoordinator>
-PamPasswordTopologyCoordinator::makeProduction(
-    const fic::platform::PlatformExecutableResolver& executables,
-    const fic::platform::PlatformProfile& platform,
-    std::string& error) {
-    fic::rollback::MutationJournal* journal =
-        fic::rollback::DaemonMutationJournal::instance().tryGet(error);
-    if (journal == nullptr) {
-        error = "PAM mutation journal unavailable: " + error;
-        return nullptr;
-    }
-    std::unique_ptr<PamPasswordTopologyCoordinator> coordinator(
-        new PamPasswordTopologyCoordinator(*journal, executables));
-    // Production desired-state reader: ONE configuration snapshot carries
-    // the joint (Q, H) request AND the managed history options (per the
-    // platform pwhistory capability mode).
-    const fic::platform::PamPlatformConfig pamConfig = platform.pam;
-    coordinator->options_.desiredStateReader =
-        [pamConfig](PamPasswordRequestedState& requested,
-                    std::string& readerError) {
-            return readJointPasswordDesiredState(
-                requested, pamConfig, readerError);
-        };
-    return coordinator;
-}
 
 } // namespace fic::identity::pam

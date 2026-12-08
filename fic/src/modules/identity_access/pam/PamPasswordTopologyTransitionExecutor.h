@@ -69,6 +69,10 @@ namespace fic::identity::pam {
 // pam-auth-update remains the owner of the generated stack.
 
 struct PamPasswordTopologyExecutorOptions {
+    // Production verifies the effective graph on each proven C2 state.
+    std::function<bool(const PamPasswordTopologySnapshot&, std::string&)>
+        proveEffectiveHistory;
+
     // Native mutator seam (tests). When unset, the resolved pam-auth-update
     // executable runs through the default ProcessExecutor.
     std::function<ProcessResult(

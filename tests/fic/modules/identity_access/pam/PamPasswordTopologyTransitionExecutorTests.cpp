@@ -321,7 +321,7 @@ struct TestEnvironment {
         fic::platform::PlatformExecutables{}};
     std::unique_ptr<PamPasswordTopologyTransitionExecutor> executor;
 
-    TestEnvironment() {
+    explicit TestEnvironment(PamPasswordTopologyExecutorOptions options = {}) {
         std::filesystem::create_directories(tree.pamd());
         std::filesystem::create_directories(tree.state());
         // Package bootstrap: canonical neutral slot files.
@@ -337,7 +337,6 @@ struct TestEnvironment {
         std::string journalError;
         require(journal.initializeOrLoad(journalError),
             "journal initialization failed: " + journalError);
-        PamPasswordTopologyExecutorOptions options;
         options.runner =
             [this](const std::string& executable,
                 const std::vector<std::string>& arguments,
@@ -531,6 +530,26 @@ void testHistoryInitialDomainProducerProvenance() {
             !snapshot.generated.historyInitialDomainProducer &&
             !snapshot.coherenceError.empty(),
         "canonical graph with an unbound slot cannot prove provenance");
+}
+
+void testEffectiveHistoryProofRejectsPublishedBypass() {
+    PamPasswordTopologyExecutorOptions options;
+    unsigned historyProofs = 0;
+    options.proveEffectiveHistory =
+        [&](const PamPasswordTopologySnapshot& snapshot, std::string& error) {
+            if (!snapshot.selections.ficHistoryInitialSelected) return true;
+            ++historyProofs;
+            error = "test effective password-flow rejection";
+            return false;
+        };
+    TestEnvironment env(options);
+    std::string proofError;
+    const auto failed = env.run(false, true, proofError);
+    require(!failed.success && failed.compensated && failed.compensatedStateProven,
+        "failure of the effective History proof must trigger compensation");
+    require(historyProofs == 1 && !env.inspect().selections.ficHistoryInitialSelected &&
+            env.appliedCount() == 0,
+        "compensation must restore the pre-transition topology and ownership");
 }
 
 void testE3_noneToQualityPlusHistory() {
@@ -1558,6 +1577,7 @@ int main() {
         {"E1_noneToQuality", testE1_noneToQuality},
         {"E2_noneToHistory", testE2_noneToHistory},
         {"HistoryInitialDomainProducerProvenance", testHistoryInitialDomainProducerProvenance},
+        {"EffectiveHistoryProofRejectsPublishedBypass", testEffectiveHistoryProofRejectsPublishedBypass},
         {"E3_noneToQualityPlusHistory", testE3_noneToQualityPlusHistory},
         {"E4_qualityToNone", testE4_qualityToNone},
         {"E5_historyToNone", testE5_historyToNone},

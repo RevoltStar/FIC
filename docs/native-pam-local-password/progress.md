@@ -29,8 +29,19 @@ History, включая порядок получения токена, штат
 неприменимость History к доменной ветви покрыты тестами.
 Debian 13 build и `pam_control_flow_analyzer_tests` прошли.
 
-Далее нужны единые provenance/Rule G условия в production attach и
-provider verification. Пакетные History hooks пока прежние.
+## P1, production C2 postcondition
+
+Production factory добавляет проверку эффективных стеков штатных
+password services к существующему semantic gate C2 для LocalUsersOnly
+History. Rule I сверяет физические источники и количество provider
+rules на каждом входе. После публикации отказ gate приводит к
+существующей компенсации, что подтверждено executor test. Native
+wiring driver использует production factory.
+
+До включения History scope нужно согласовать standalone provider
+inspection с auxiliary producer, доказать consumer hook shape и
+обновить оба package hooks. Сборка wiring driver прошла. Прошли
+4 CTest: analyzer, executor, wiring, package release.
 
 ## Проверки
 
