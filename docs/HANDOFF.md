@@ -1,6 +1,24 @@
 # HANDOFF
 
-## Current base / task
+## Текущая задача: локальные Password History и Password Quality
+
+* Base `04e4847ee3d3715b2268ea7507366423633f2867`.
+* Выполнена часть P1 для Quality: C2 slot требует канонический аргумент
+  `local_users_only`. Профили Debian 12/13 и Ubuntu 24.04/26.04 объявляют
+  `LocalUsersOnly`. Такой же аргумент задан в пакетном FIC activation profile.
+* Точный хеш research archive и `SHA256SUMS` подтверждены. Production
+  History пока использует прежние hooks. Перед их переключением нужно
+  согласованно доказать происхождение producer в Rule I, локальную и
+  доменную ветви в Rule G и адаптировать provider inspection. Не включать
+  новый hook, пока прежний classifier трактует прямой producer как foreign.
+* Debian 13 build для шести targeted test targets завершён. CTest 6/6
+  с `umask 022`. Первый wiring run при исходном umask отклонил group-writable
+  fixture provider. Podman доступен с эскалацией sandbox.
+* P1 в целом, P2 и P3 остаются открыты. Реальные смены паролей, DEB
+  lifecycle, полные сборки и cross-platform приёмка пока не проверялись.
+  Подробности в [progress](native-pam-local-password/progress.md).
+
+## Предыдущая приёмка Grace B
 
 * main. G3-A/B/C и дополнительные F1–F5 Grace B на Debian 13 завершены.
   Production snapshot `c8ba197274a0c3fe56abc0bae840f922d491fa9c` неизменен.

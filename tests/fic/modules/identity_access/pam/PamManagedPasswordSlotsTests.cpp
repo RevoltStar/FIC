@@ -385,12 +385,14 @@ void testQualityBody() {
     // Canonical body passes (also covered by renderActiveQuality).
     expectState(
         qualitySpec(),
-        prefix + "password requisite pam_pwquality.so retry=3\n" + suffix,
+        prefix + "password requisite pam_pwquality.so retry=3 local_users_only\n" + suffix,
         ManagedPasswordSlotState::Active);
     // Failures (task section 31).
-    body("password requisite pam_cracklib.so retry=3");
+    body("password requisite pam_pwquality.so retry=3");
+    body("password requisite pam_pwquality.so retry=3 local_users_only local_users_only");
+    body("password requisite pam_cracklib.so retry=3 local_users_only");
     body("password requisite pam_pwquality.so retry=3 use_authtok");
-    body("password requisite pam_pwquality.so retry=4");
+    body("password requisite pam_pwquality.so retry=4 local_users_only");
     body("password requisite pam_pwquality.so retry=3 debug");
     body("password requisite pam_pwquality.so retry=3 retry=3");
     body("password requisite pam_pwquality.so");
@@ -403,8 +405,8 @@ void testQualityBody() {
     // Two full PAM rules.
     expectState(
         qualitySpec(),
-        prefix + "password requisite pam_pwquality.so retry=3\n" +
-            "password requisite pam_pwquality.so retry=3\n" + suffix,
+        prefix + "password requisite pam_pwquality.so retry=3 local_users_only\n" +
+            "password requisite pam_pwquality.so retry=3 local_users_only\n" + suffix,
         ManagedPasswordSlotState::Broken);
 }
 

@@ -148,7 +148,7 @@ PlatformProfile makeBuildPlatformProfile() {
          PamScope::EffectivePasswordStack,
          "/etc/security/pwquality.conf",
          PamTopologyStrategyKind::PamAuthUpdate, {}, std::nullopt,
-         PamIdentitySubjectScope::AllPamSubjects},
+         PamIdentitySubjectScope::LocalUsersOnly},
         {PamCapability::PasswordHistory, PamProviderKind::PamPwhistory,
          PamScope::EffectivePasswordStack, {},
          PamTopologyStrategyKind::PamAuthUpdate, {}, std::nullopt,

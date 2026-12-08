@@ -12,7 +12,7 @@ constexpr const char* kNeutralBody =
     "# FIC managed password slot: state=neutral\n";
 
 constexpr const char* kQualityBodyLine =
-    "password requisite pam_pwquality.so retry=3";
+    "password requisite pam_pwquality.so retry=3 local_users_only";
 
 constexpr std::uint64_t kMarkerVersion = 1;
 
@@ -314,9 +314,10 @@ bool parseBodyLine(
             error = tagName(spec) + ": wrong provider module " + module;
             return false;
         }
-        if (tokens.size() != 4 || tokens[3] != "retry=3") {
+        if (tokens.size() != 5 || tokens[3] != "retry=3" ||
+            tokens[4] != "local_users_only") {
             error = tagName(spec) +
-                ": quality slot must carry exactly retry=3";
+                ": quality slot must carry exactly retry=3 local_users_only";
             return false;
         }
         break;
