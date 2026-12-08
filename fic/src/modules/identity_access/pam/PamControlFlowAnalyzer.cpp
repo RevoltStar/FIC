@@ -125,8 +125,16 @@ struct Evidence {
     // Password-group token-state evidence (Rule G symbolic execution):
     // sticky per-path state carried by every symbolic state.
     bool passwordQualitySucceeded = false;
+    bool passwordUnscopedQualitySucceeded = false;
     bool passwordHistoryReached = false;
     bool passwordHistorySucceeded = false;
+    bool passwordInitialHistorySucceeded = false;
+    bool passwordAnyHistoryReached = false;
+    bool passwordLocalOnlyQualityReached = false;
+    bool passwordLocalOnlyQualitySucceeded = false;
+    bool passwordLocalProviderSucceeded = false;
+    bool passwordDomainProviderSucceeded = false;
+    bool passwordConsumerWithoutToken = false;
     // Sticky: once a pam_pwquality.so success happened on the path, the
     // token is produced for the rest of the execution.
     bool passwordTokenProduced = false;
@@ -153,6 +161,7 @@ struct ExecutionState {
 enum class SshMfaStage { None, Password, Totp, Invalid };
 
 struct ExecutionBudget {
+    bool localPasswordHistory = false;
     std::size_t transitions = 0;
     bool trackUnix = false;
     bool modelBlankPassword = false;
@@ -505,7 +514,8 @@ PamModuleRole moduleRole(const std::string& module) {
 void recordEvidence(ExecutionState& state,
                     const PamRule& rule,
                     const std::string& result,
-                    PamProviderKind provider, bool systemMfaForm) {
+                    PamProviderKind provider, bool systemMfaForm,
+                    bool localPasswordHistory) {
     const std::string module = moduleBaseName(rule);
     const bool expectedProvider = module == pamProviderModuleName(provider);
     if (expectedProvider) {
@@ -521,9 +531,29 @@ void recordEvidence(ExecutionState& state,
     // success later on the path must not retroactively satisfy the
     // producer-before-history invariant.
     if (rule.group == PamManagementGroup::Password) {
+        if (module == "pam_unix.so" || module == "pam_sss.so") {
+            state.evidence.passwordConsumerWithoutToken |=
+                hasArgument(rule, "use_authtok") && !state.evidence.passwordTokenProduced;
+            state.evidence.passwordLocalProviderSucceeded |=
+                module == "pam_unix.so" && result == "success";
+            state.evidence.passwordDomainProviderSucceeded |=
+                module == "pam_sss.so" && result == "success";
+        }
         if (module == "pam_pwquality.so") {
+            const bool localOnly = hasArgument(rule, "local_users_only");
+            state.evidence.passwordLocalOnlyQualityReached |= localOnly;
+            state.evidence.passwordLocalOnlyQualitySucceeded |= localOnly && result == "success";
             state.evidence.passwordQualitySucceeded |= result == "success";
+            state.evidence.passwordUnscopedQualitySucceeded |= !localOnly && result == "success";
             if (result == "success") {
+                state.evidence.passwordTokenProduced = true;
+            }
+        }
+        if (module == "pam_pwhistory.so") {
+            state.evidence.passwordAnyHistoryReached = true;
+            if (localPasswordHistory && !hasArgument(rule, "use_authtok") &&
+                result == "success") {
+                state.evidence.passwordInitialHistorySucceeded = true;
                 state.evidence.passwordTokenProduced = true;
             }
         }
@@ -599,13 +629,15 @@ void recordEvidence(ExecutionState& state,
 bool refineIdentitySubject(ExecutionState& state,
                            const PamRule& rule,
                            const std::string& result) {
-    if (moduleBaseName(rule) != "pam_localuser.so") {
+    if (moduleBaseName(rule) != "pam_localuser.so" ||
+        (rule.group == PamManagementGroup::Password && !rule.arguments.empty())) {
         return true;
     }
     IdentitySubject observed = IdentitySubject::Unknown;
     if (result == "success") {
         observed = IdentitySubject::Local;
-    } else if (result == "perm_denied" || result == "user_unknown") {
+    } else if (result == "perm_denied" ||
+               (result == "user_unknown" && rule.group != PamManagementGroup::Password)) {
         observed = IdentitySubject::NonLocal;
     }
     if (observed == IdentitySubject::Unknown) {
@@ -938,6 +970,14 @@ bool executeStack(const std::vector<PamStackEntry>& entries,
                 if (!refineIdentitySubject(state, entry.rule, result)) {
                     continue;
                 }
+                // In the supported files/SSSD password graph pam_unix
+                // updates local shadow and pam_sss updates the directory.
+                if (budget.localPasswordHistory && result == "success" &&
+                    ((state.subject == IdentitySubject::NonLocal &&
+                      moduleBaseName(rule) == "pam_unix.so") ||
+                     (state.subject == IdentitySubject::Local &&
+                      moduleBaseName(rule) == "pam_sss.so")))
+                    continue;
                 if (budget.trackUnix && result == "success" &&
                     moduleBaseName(entry.rule) == "pam_unix.so") {
                     // Debian pam_unix does not accept an empty token without
@@ -984,7 +1024,8 @@ bool executeStack(const std::vector<PamStackEntry>& entries,
                 }
                 recordEvidence(state, entry.rule, result, provider,
                                budget.mfaForm == PamMfaForm::SystemTwoBranch ||
-                               budget.sshStage != SshMfaStage::None);
+                               budget.sshStage != SshMfaStage::None,
+                               budget.localPasswordHistory);
                 const auto found = control.actions.find(result);
                 const ControlAction action = found == control.actions.end()
                     ? control.defaultAction
@@ -1322,6 +1363,7 @@ PasswordFlowResult analyzePasswordFlowInternal(
     // token-state evidence.
     std::vector<ExecutionState> states;
     ExecutionBudget budget;
+    budget.localPasswordHistory = requirements.localHistory;
     if (!executeStack(
             stack.entries,
             ExecutionState{},
@@ -1351,6 +1393,20 @@ PasswordFlowResult analyzePasswordFlowInternal(
         return PasswordFlowResult::Analyzed;
     }
 
+    bool hasSssd = false;
+    if (requirements.localHistory) {
+        std::vector<const PamStackEntry*> pending;
+        for (const auto& entry : stack.entries) pending.push_back(&entry);
+        while (!pending.empty()) {
+            const auto* entry = pending.back();
+            pending.pop_back();
+            hasSssd |= moduleBaseName(entry->rule) == "pam_sss.so";
+            for (const auto& child : entry->substack) pending.push_back(&child);
+        }
+    }
+
+    bool localSuccess = false;
+    bool domainSuccess = false;
     analysis.qualityNonBypassable = true;
     analysis.historyNonBypassable = true;
     analysis.historyAlwaysHasTokenProducer = true;
@@ -1358,10 +1414,43 @@ PasswordFlowResult analyzePasswordFlowInternal(
         if (!stackSucceeded(state)) {
             continue;
         }
-        const bool qualityOnPath = state.evidence.passwordQualitySucceeded;
-        const bool historyOnPath =
-            state.evidence.passwordHistoryReached &&
-            state.evidence.passwordHistorySucceeded;
+        const auto& evidence = state.evidence;
+        const bool nonLocal = state.subject == IdentitySubject::NonLocal;
+        if (requirements.localHistory) {
+            localSuccess |= state.subject == IdentitySubject::Local &&
+                evidence.passwordLocalProviderSucceeded;
+            domainSuccess |= nonLocal && evidence.passwordDomainProviderSucceeded;
+            if (analysis.violations.empty() &&
+                (state.subject == IdentitySubject::Unknown ||
+                 (nonLocal && evidence.passwordAnyHistoryReached) ||
+                 (requirements.historyInitial && !nonLocal &&
+                  evidence.passwordLocalOnlyQualityReached) ||
+                 (requirements.historyInitial && nonLocal &&
+                  !evidence.passwordLocalOnlyQualitySucceeded) ||
+                 evidence.passwordConsumerWithoutToken ||
+                 (nonLocal ? !evidence.passwordDomainProviderSucceeded
+                           : !evidence.passwordLocalProviderSucceeded))) {
+                PamFlowViolation violation;
+                violation.kind = PamFlowViolationKind::PasswordEnforcementBypass;
+                violation.service = stack.service;
+                violation.group = PamManagementGroup::Password;
+                violation.message =
+                    "successful password path lacks the required classified provider, "
+                    "branch isolation or prior token";
+                violation.path = state.trace;
+                violation.pathTruncated = state.traceTruncated;
+                analysis.violations.push_back(std::move(violation));
+            }
+        }
+        // Quality may succeed before the first classifier in Consumer mode.
+        const bool qualityOnPath = evidence.passwordUnscopedQualitySucceeded ||
+            ((!requirements.localHistory || state.subject == IdentitySubject::Local) &&
+             evidence.passwordQualitySucceeded);
+        const bool qualityRequired = requirements.requireQuality &&
+            !(requirements.localHistory && nonLocal);
+        const bool historyOnPath = requirements.historyInitial
+            ? evidence.passwordInitialHistorySucceeded
+            : evidence.passwordHistoryReached && evidence.passwordHistorySucceeded;
         // Token-state invariant: a history rule on the path requires the
         // token to have been produced BEFORE the history rule ran on that
         // same path. The sticky passwordTokenProduced flag alone would
@@ -1377,11 +1466,13 @@ PasswordFlowResult analyzePasswordFlowInternal(
         const bool producerBeforeHistory =
             state.evidence.passwordHistoryReached
                 ? state.evidence.passwordHistoryTokenAvailable
-                : qualityOnPath;
-        if (!qualityOnPath) {
+                : (requirements.historyInitial ? historyOnPath : qualityOnPath);
+        const bool historyRequired = requirements.requireHistory &&
+            !(requirements.localHistory && nonLocal);
+        if (!qualityOnPath && !(requirements.localHistory && nonLocal)) {
             analysis.qualityNonBypassable = false;
         }
-        if (!historyOnPath) {
+        if (!historyOnPath && !(requirements.localHistory && nonLocal)) {
             analysis.historyNonBypassable = false;
         }
         if (state.evidence.passwordHistoryReached &&
@@ -1389,16 +1480,15 @@ PasswordFlowResult analyzePasswordFlowInternal(
             analysis.historyAlwaysHasTokenProducer = false;
         }
         if (analysis.violations.empty() &&
-            ((requirements.requireQuality && !qualityOnPath) ||
-             (requirements.requireHistory &&
-              (!historyOnPath || !producerBeforeHistory)))) {
+            ((qualityRequired && !qualityOnPath) ||
+             (historyRequired && (!historyOnPath || !producerBeforeHistory)))) {
             PamFlowViolation violation;
             violation.kind =
                 PamFlowViolationKind::PasswordEnforcementBypass;
             violation.service = stack.service;
             violation.group = PamManagementGroup::Password;
             violation.message =
-                requirements.requireQuality && !qualityOnPath
+                qualityRequired && !qualityOnPath
                 ? "successful password-change path bypasses pam_pwquality.so"
                 : !historyOnPath
                 ? "successful password-change path bypasses "
@@ -1410,6 +1500,15 @@ PasswordFlowResult analyzePasswordFlowInternal(
             violation.pathTruncated = state.traceTruncated;
             analysis.violations.push_back(std::move(violation));
         }
+    }
+    if (requirements.localHistory && analysis.violations.empty() &&
+        (!localSuccess || (hasSssd && !domainSuccess))) {
+        PamFlowViolation violation;
+        violation.kind = PamFlowViolationKind::UnsupportedControlFlow;
+        violation.service = stack.service;
+        violation.group = PamManagementGroup::Password;
+        violation.message = "no successful path for a supported password subject";
+        analysis.violations.push_back(std::move(violation));
     }
     return PasswordFlowResult::Analyzed;
 }

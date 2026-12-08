@@ -10,9 +10,11 @@
   при канонических installed profile и generated block, единственном
   прямом правиле и точной привязке active slot к Prepared/Applied.
   При отсутствии этих доказательств producer не получает исключение.
-* History hooks пока прежние. Следующий шаг: перенести единое доказательство
-  в attach/provider verification, учесть предметные ветви в Rule G и
-  обновить hooks совместно с проверками.
+* Rule G получил отдельный режим для классифицированных Local/NonLocal
+  путей, раздельных producers и штатных password providers. Debian 13
+  `pam_control_flow_analyzer_tests` прошёл, включая split и ForeignQuality.
+* History hooks пока прежние. Следующий шаг: связать новый режим с attach
+  и provider verification и переключить hooks вместе с их проверками.
 * Debian 13 build для шести targeted test targets завершён. CTest 6/6
   с `umask 022`. Первый wiring run при исходном umask отклонил group-writable
   fixture provider. Podman доступен с эскалацией sandbox.

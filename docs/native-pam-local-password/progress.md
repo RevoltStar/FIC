@@ -18,9 +18,19 @@ HistoryInitial прямой producer исключается из ForeignQuality.
 Проверены canonical shape, отсутствующий profile, второй прямой provider,
 нарушение смежности jump и слот с чужим marker id.
 
-Остаются attach/provider verification и Rule G с доказательством
-обеих ветвей, штатного password provider и порядка токенов. Пакетные
-History hooks пока не переключены.
+## P1, Rule G
+
+Добавлен режим символического доказательства для local-only History.
+Проверены split HistoryInitial, Quality + History и ForeignQuality +
+History, включая порядок получения токена, штатный password provider и
+существование успешного пути каждого поддерживаемого subject. Доменный
+успех `pam_pwquality local_users_only` учитывается как получение токена.
+Отказ классификации, обход по PAM controls, неверный producer и
+неприменимость History к доменной ветви покрыты тестами.
+Debian 13 build и `pam_control_flow_analyzer_tests` прошли.
+
+Далее нужны единые provenance/Rule G условия в production attach и
+provider verification. Пакетные History hooks пока прежние.
 
 ## Проверки
 

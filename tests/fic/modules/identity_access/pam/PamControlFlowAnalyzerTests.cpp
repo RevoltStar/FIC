@@ -686,6 +686,60 @@ void testConditionalPasswordRequirements(const fs::path& root) {
     require(analysis.violations.empty(), "unrequired properties created violations");
 }
 
+void testLocalHistoryPasswordFlow(const fs::path& root) {
+    const std::string firstGate =
+        "password [success=ignore perm_denied=1 default=die] pam_localuser.so\n";
+    const std::string secondGate =
+        "password [success=1 perm_denied=ignore default=die] pam_localuser.so\n";
+    const std::string history = "password requisite pam_pwhistory.so\n";
+    const std::string producer =
+        "password requisite pam_pwquality.so retry=3 local_users_only\n";
+    const std::string unixRule =
+        "password [success=2 default=ignore] pam_unix.so use_authtok\n";
+    const std::string sss = "password sufficient pam_sss.so use_authtok\n";
+    const std::string tail = "password requisite pam_deny.so\n"
+                             "password required pam_permit.so\n";
+    const auto analyze = [&](const std::string& graph) {
+        return analyzePasswordFlowFixture(root, graph, {false, true, true, true});
+    };
+    auto analysis = analyze(firstGate + history + secondGate + producer + unixRule + sss + tail);
+    require(analysis.violations.empty() && analysis.historyNonBypassable &&
+            analysis.historyAlwaysHasTokenProducer,
+        "split HistoryInitial routes were not proven: " +
+        (analysis.violations.empty() ? std::string{} : analysis.violations.front().message));
+
+    require(!analyze(firstGate + history + secondGate +
+                     "password requisite pam_permit.so\n" + unixRule + sss + tail).violations.empty(),
+        "domain use_authtok without its producer was admitted");
+    require(!analyze(history + firstGate + "password optional pam_permit.so\n" +
+                     secondGate + producer + unixRule + sss + tail).violations.empty(),
+        "domain execution of local History was admitted");
+    require(!analyze(firstGate + history + producer + unixRule + sss + tail).violations.empty(),
+        "local execution of auxiliary Quality was admitted");
+    require(!analyze(firstGate + history + secondGate + producer +
+                     "password sufficient pam_permit.so\n" + unixRule + sss + tail).violations.empty(),
+        "auxiliary producer and permit cannot replace a stock provider");
+    require(!analyze(firstGate + history + secondGate + producer +
+                     "password optional pam_unix.so use_authtok\n" + sss + tail).violations.empty(),
+        "a graph with no successful local path was admitted");
+
+    require(!analyze(
+        "password [success=ignore perm_denied=1 default=ignore] pam_localuser.so\n" +
+        history + "password [success=1 perm_denied=ignore default=ignore] pam_localuser.so\n" +
+        producer + unixRule + sss + tail).violations.empty(),
+        "a successful path after an unresolved subject classification was admitted");
+
+    analysis = analyzePasswordFlowFixture(root,
+        producer + firstGate + "password requisite pam_pwhistory.so use_authtok\n" +
+        unixRule + sss + tail, {true, true, true, false});
+    require(analysis.violations.empty(), "local consumer with Quality producer was not proven");
+    analysis = analyzePasswordFlowFixture(root,
+        "password requisite pam_pwquality.so retry=3\n" + firstGate +
+        "password requisite pam_pwhistory.so use_authtok\n" + unixRule + sss + tail,
+        {true, true, true, false});
+    require(analysis.violations.empty(), "external Quality with local History was not proven");
+}
+
 // G1 positive: producer proven, history non-bypassable, token produced on
 // every successful path before the history rule.
 void testPasswordFlowPositive(const fs::path& root) {
@@ -1308,6 +1362,7 @@ int main() {
         testAuthsuccDenialBypassDetected(root);
         testProviderUnreachableAfterAuthfail(root);
         testConditionalPasswordRequirements(root);
+        testLocalHistoryPasswordFlow(root);
         testPasswordFlowPositive(root);
         testPasswordFlowProducerBypass(root);
         testPasswordFlowHistoryBypass(root);

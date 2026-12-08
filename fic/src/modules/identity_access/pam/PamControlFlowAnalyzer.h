@@ -81,6 +81,8 @@ struct PamControlFlowAnalysis {
 struct PamPasswordFlowRequirements {
     bool requireQuality = false;
     bool requireHistory = false;
+    bool localHistory = false;
+    bool historyInitial = false;
 };
 
 struct PamPasswordFlowAnalysis {
