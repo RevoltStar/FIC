@@ -1,0 +1,26 @@
+Error: File does not exist: /tmp/fic-dm-observational-4/config/AUDIT.conf
+[2026-12-08 04:11:59.528 +0000] [ERROR] uncontrolled selected/running DM: SDDM
+Error: File does not exist: /tmp/fic-dm-observational-4/config/AUDIT.conf
+[2026-12-08 04:11:59.536 +0000] [ERROR] uncontrolled selected/running DM: SDDM
+Error: File does not exist: /tmp/fic-dm-observational-4/config/AUDIT.conf
+[2026-12-08 04:11:59.542 +0000] [ERROR] unknown selected/running DM: custom.service
+Error: File does not exist: /tmp/fic-dm-observational-4/config/AUDIT.conf
+[2026-12-08 04:11:59.552 +0000] [ERROR] unknown selected/running DM: greeter 9: unknown-greeter
+Error: File does not exist: /tmp/fic-dm-observational-4/config/AUDIT.conf
+[2026-12-08 04:11:59.560 +0000] [ERROR] uncontrolled selected/running DM: SDDM
+Error: File does not exist: /tmp/fic-dm-observational-4/config/AUDIT.conf
+[2026-12-08 04:11:59.568 +0000] [ERROR] DM inventory command failed:
+Error: File does not exist: /tmp/fic-dm-observational-4/config/AUDIT.conf
+[2026-12-08 04:11:59.577 +0000] [ERROR] DM inventory command failed:
+Error: File does not exist: /tmp/fic-dm-observational-4/config/AUDIT.conf
+[2026-12-08 04:11:59.590 +0000] [ERROR] DM reconciliation failed: DM inventory command failed: injected unavailable package database
+PASS: DM template inventory regressions A-F and malformed identities
+PASS: batch sizes, coverage, reordered/duplicate aliases, incomplete/failed/truncated replies
+PASS: logind inventory A-H, empty values and exact property arguments
+Error: File does not exist: /tmp/fic-dm-scope-1/config/AUDIT.conf
+[2026-12-08 04:11:59.677 +0000] [ERROR] controlled_display_managers is empty (UNCONFIGURED)
+Error: File does not exist: /tmp/fic-dm-scope-1/config/AUDIT.conf
+Error: File does not exist: /tmp/fic-dm-scope-1/config/AUDIT.conf
+Error: File does not exist: /tmp/fic-dm-scope-1/config/AUDIT.conf
+[2026-12-08 04:11:59.846 +0000] [ERROR] DM reconciliation failed: injected inventory error
+PASS: DM transaction, ownership, native failure, crash recovery, scope and inventory contracts

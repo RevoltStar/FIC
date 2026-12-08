@@ -11,6 +11,10 @@ name="fic-c2-lifecycle-$$"
 cleanup() {
     local rc=$?
     if podman container exists "$name"; then
+        if [[ $rc -ne 0 ]]; then
+            timeout 10 podman exec "$name" journalctl -b -u fic.service --no-pager -n 100 \
+                > "$evidence/daemon-failure.log" 2>&1 || true
+        fi
         podman rm -f -t 10 "$name" >/dev/null
     fi
     if podman container exists "$name"; then

@@ -116,5 +116,6 @@ Debian 12 и Ubuntu 24.04 ещё выполняются. Ubuntu 26.04 строи
 Полный Debian 13-profile CTest на Ubuntu 26.04 без sandbox-ограничений
 на локальные сокеты дал 245 PASS, 14 SKIP и 1 root-only FAIL.
 Десять SKIP перепроверены под root в одноразовом Debian 13 и прошли.
-Остаются отдельный root-only DM test и четыре systemd-native checks
-общего suite. [Regression evidence](evidence/regression/).
+Единственный root-only FAIL, display manager, прошёл в отдельном
+Ubuntu 26.04 контейнере с совместимым Qt ABI. С учётом повторов
+256 тестов прошли, четыре systemd-native checks остались SKIP. [Regression evidence](evidence/regression/).

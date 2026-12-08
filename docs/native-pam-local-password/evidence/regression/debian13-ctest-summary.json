@@ -38,5 +38,15 @@
     "sssd_proven_removal_tests",
     "device_startup_readiness_tests"
   ],
-  "original_full_log_sha256": "a6c8d7d3f310b67e43e4a48e7938ab7aab4171b57b5f9b45130867be1541ebc0"
+  "original_full_log_sha256": "a6c8d7d3f310b67e43e4a48e7938ab7aab4171b57b5f9b45130867be1541ebc0",
+  "rechecked_in_disposable_ubuntu2604_as_root": [
+    "display_manager_transaction_tests"
+  ],
+  "passed_across_contexts": 256,
+  "remaining_native_skips": [
+    "daemon_singleton_startup_native",
+    "maintenance_preflight_native",
+    "package_pam_hooks_native",
+    "verified_config_service_native_tests"
+  ]
 }
