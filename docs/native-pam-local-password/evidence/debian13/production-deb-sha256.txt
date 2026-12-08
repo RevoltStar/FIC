@@ -1,0 +1,7 @@
+35329985e3cabdacc8545f009e5b89e534c7f1a911f0d1bfb5f6d32ed502bc8d  fic-cli_0.0.0~c2local.1_debian13_amd64.deb
+46d5a9bcf8c261f1d3a0eb4c53d760ea8ddc015799823571ac5ae0aee5ff6eb2  fic-dick_0.0.0~c2local.1_debian13_amd64.deb
+3cb8317792807bdb5a2b9cc0690f17d25a5b12d47434ea21f12c1de4ccc58361  fic-gui-system-qt_0.0.0~c2local.1_debian13_amd64.deb
+3810cf9e50ad84458e3b44328fcdf37ecfc7496214ea6ebf818976a8edbc3655  fic-gui_0.0.0~c2local.1_debian13_amd64.deb
+004a842c8dbde6c6d3e9a791c5a8d9ad9e297d9f3764a52e3449f2c231678385  fic-prelogin_0.0.0~c2local.1_debian13_amd64.deb
+730476e945c9b3f89c426ce9b5cb2b5a6454cc0840be86297c88b09fcf531b0d  fic-session-agent_0.0.0~c2local.1_debian13_amd64.deb
+92b28f2b7fe171b8eef3350e9225d8ca1856fbe7da88802f49828e8db34b9cf1  fic_0.0.0~c2local.1_debian13_amd64.deb

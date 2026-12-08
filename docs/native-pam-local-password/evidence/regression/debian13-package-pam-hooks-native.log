@@ -1,0 +1,6 @@
+  PASS: installed controlled PAM services reach the incident gate
+ REFUSED: FIC PAM package hooks remain selected/attached
+ PASS: incident gate is detached
+ PASS: incident gate is detached
+ PASS: incident gate is detached
+ PASS: native package infrastructure attach/detach, postconditions, exact no-op replay; not a full FIC lifecycle gate

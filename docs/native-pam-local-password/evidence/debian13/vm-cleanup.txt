@@ -1,0 +1,2 @@
+New SSH connection and sudo PASS; dpkg audit clean; lifecycle REMOVED
+QEMU exited 0; disposable disk, base image, NoCloud seed and SSH keys removed

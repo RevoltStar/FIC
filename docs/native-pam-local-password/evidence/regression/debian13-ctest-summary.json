@@ -42,11 +42,13 @@
   "rechecked_in_disposable_ubuntu2604_as_root": [
     "display_manager_transaction_tests"
   ],
-  "passed_across_contexts": 256,
+  "passed_across_contexts": 257,
   "remaining_native_skips": [
     "daemon_singleton_startup_native",
     "maintenance_preflight_native",
-    "package_pam_hooks_native",
     "verified_config_service_native_tests"
+  ],
+  "rechecked_in_debian13_systemd_podman": [
+    "package_pam_hooks_native"
   ]
 }

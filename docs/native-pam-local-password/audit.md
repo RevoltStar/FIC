@@ -17,7 +17,7 @@ Production snapshot `a04ec1d45884dd629a6f04e542372788261d2170`.
 
 ## Native password checks
 
-Нативные Podman fixtures Debian 13, Debian 12 и Ubuntu 24.04
+Нативные Podman fixtures Debian 13, Debian 12, Ubuntu 24.04 и Ubuntu 26.04
 использовали штатный passwd, PAM, SSSD LDAP и StartTLS bind. Проверки
 прошли для History-only, Quality-only, Q+H, OFF, ForeignQuality и
 основных переходов C2. Успешные доменные операции сохраняли локальное
@@ -34,6 +34,23 @@ Production snapshot `a04ec1d45884dd629a6f04e542372788261d2170`.
 Full Debian 13-profile build и unprivileged CTest выполнены на Ubuntu
 26.04. Итог и повтор root-only тестов изолированно описаны в
 [протоколе регрессий](evidence/regression/debian13-ctest-summary.json).
-У завершённых LDAP сценариев удалены контейнеры, сети и credential
-volumes. Production DEB lifecycle и оставшиеся платформенные сборки
-на момент этого отчёта выполняются.
+Всего 257 тестов подтверждены в нескольких контекстах. Три отдельные
+native-проверки daemon singleton, maintenance preflight и verified config
+service остались SKIP в полном прогоне. PAM regression suite включает
+существующие детерминированные тесты MFA и faillock.
+
+Пакетный прогон rootless Podman прошёл preinst с `SYS_PTRACE`, а затем
+остановился на старте `fic-device.service`. В этом окружении журнал
+зафиксировал ограничения nftables и xattr. Штатный package lifecycle
+подтверждён в отдельной Debian 13.8 QEMU/KVM VM. Первая штатная установка
+завершилась. Автоматический выбор только что установленного stock
+`pwquality` привёл к History Consumer, поэтому для сценария HistoryInitial
+оснастка предварительно установила этот пакет и явно отключила профиль.
+Повтор прошёл целиком. Active remove освободил 97 из 97 групп, затем
+`dpkg --purge` удалил journal и witness. Внешний стек Quality совпал с
+baseline побайтно.
+
+LDAP fixtures удалили контейнеры, сети и credential volumes. В VM после
+purge проверены независимый SSH, sudo и пустой `dpkg --audit`. Затем
+одноразовые диски, ключи и NoCloud seed удалены. Ранее выделенную VM
+оставили без изменений. Её SSH-адрес ответил с другим host key.

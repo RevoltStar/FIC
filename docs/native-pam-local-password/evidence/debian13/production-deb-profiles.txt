@@ -1,0 +1,3 @@
+fic-password-quality-hook: packaged profile matches source
+fic-password-history-hook: packaged profile matches source
+fic-password-history-initial-hook: packaged profile matches source

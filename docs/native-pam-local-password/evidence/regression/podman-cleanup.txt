@@ -1,0 +1,3 @@
+No remaining fic-c2 container resources
+No remaining fic-c2 network resources
+No remaining fic-c2 volume resources

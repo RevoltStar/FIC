@@ -1,39 +1,24 @@
 # HANDOFF
 
-## Текущая задача: локальные Password History и Password Quality
+## Password History и Password Quality local-only
 
 * Base `04e4847ee3d3715b2268ea7507366423633f2867`.
-* Выполнена часть P1 для Quality: C2 slot требует канонический аргумент
-  `local_users_only`. Профили Debian 12/13 и Ubuntu 24.04/26.04 объявляют
-  `LocalUsersOnly`. Такой же аргумент задан в пакетном FIC activation profile.
-* Rule I на уровне C2 snapshot распознаёт HistoryInitial domain producer
-  при канонических installed profile и generated block, единственном
-  прямом правиле и точной привязке active slot к Prepared/Applied.
-  При отсутствии этих доказательств producer не получает исключение.
-* Rule G получил отдельный режим для классифицированных Local/NonLocal
-  путей, раздельных producers и штатных password providers. Debian 13
-  `pam_control_flow_analyzer_tests` прошёл, включая split и ForeignQuality.
-* Production C2 вызывает Rule G и проверяет источники/число providers
-  при admission, промежуточных состояниях и повторном применении после
-  выбора LocalUsersOnly для History. Native wiring driver использует тот
-  же factory. Тест отказа после публикации подтвердил компенсацию.
-* History hooks и local-only scope включены для Debian/Ubuntu C2.
-  Provider inspection отличает auxiliary role от Quality. На Debian 13
-  Podman прошли History-only, Q+H, Quality-only, OFF с рабочим stock
-  stack, ForeignQuality и transitions. Настоящие passwd, SSSD и LDAP.
-* Нативные Debian 12 и Ubuntu 24.04 прошли шесть LDAP/C2 сценариев.
-  Debian 12 также подтвердил remember=7 и enforce_for_root в обеих
-  History variants. Production daemon/CLI сборки идут. Ubuntu 26.04
-  готовит test image.
-* Полная сборка Debian 13 PASS. CTest без sandbox-ограничений на локальные
-  сокеты дал 245 PASS, 14 SKIP и 1 root-only FAIL. Из пропущенных десять
-  отдельно прошли под root в Debian 13. Сборка production DEB идёт.
-* ALT p11: targeted regression 3/3 и наблюдение stock local-only
-  password stack в нативном контейнере. ALT Domain NOT_TESTED.
-* VM и Proxmox недоступны на прежних адресах. В изолированном Debian 13
-  Podman действующий systemd подтверждён как PID 1. Lifecycle gate с
-  установленным daemon поставлен в очередь после готовности production DEB.
-  [Матрица](native-pam-local-password/acceptance-matrix.md).
+  Production snapshot `a04ec1d45884dd629a6f04e542372788261d2170`.
+* Для Debian 12/13 и Ubuntu 24.04/26.04 FIC History и Quality применяются
+  только к локальным пользователям. В HistoryInitial Local и NonLocal
+  получают токен от разных producers. Rule I привязывает NonLocal
+  producer к каноническому hook и существующему ownership. Production
+  C2 применяет Rule G, сохраняет canonical History pair и MutationJournal.
+* Debian 13: шесть Podman сценариев с настоящими passwd, LDAP/SSSD и
+  StartTLS; семь DEB; install, enable, reapply, transitions, DISABLE и
+  штатный active remove/purge через установленный daemon в Debian 13.8 VM.
+* Debian 12 и Ubuntu 24.04/26.04: нативные daemon/CLI, шесть LDAP/C2
+  сценариев и по пять целевых CTest PASS. ALT p11: три целевых CTest и
+  stock probe PASS, domain NOT_TESTED, ALT architecture unchanged.
+* Полная Debian 13-profile сборка PASS. Подтверждены 257 CTest в разных
+  контекстах, три native-проверки остались SKIP. Тестовые ресурсы удалены.
+  [Матрица](native-pam-local-password/acceptance-matrix.md) и
+  [аудит](native-pam-local-password/audit.md).
 
 ## Предыдущая приёмка Grace B
 

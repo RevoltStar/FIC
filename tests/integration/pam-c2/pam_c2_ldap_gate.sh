@@ -38,7 +38,34 @@ scenario() (
     podman volume create "$shared" >/dev/null
     podman run -d --name "$ldap" --network "$net" --network-alias fic-pwh-ldap         -v "$shared:/shared" "$ldap_image" >/dev/null
     podman run -d --name "$client" --network "$net"         -v "$shared:/shared" -v "$fixture:/exp:ro"         -v "$repo/packaging/deb/pam-configs:/fic-profiles:ro"         -v "$driver:/fic-driver:ro" "$client_image" sleep infinity >/dev/null
-    podman exec "$client" sh /exp/scripts/client-identity.sh production         > "$output/setup.txt" 2>&1
+    # There is no systemd in this client to create SSSD's PID directory.
+    # Keep the foreground monitor running in a detached container exec.
+    podman exec "$client" sh -ec '
+        for attempt in $(seq 1 90); do
+            test ! -f /shared/ready || break
+            sleep 1
+        done
+        test -f /shared/ready
+        useradd -m -s /bin/bash fic-local
+        install -m 0644 /shared/tls/ca.pem /etc/sssd/fic-exp-ca.pem
+        install -m 0600 /exp/scripts/sssd.conf /etc/sssd/sssd.conf
+        install -d -m 0755 /run/sssd
+        sed -i -E "s/^(passwd|group|shadow):.*/\1: files sss/" /etc/nsswitch.conf
+    ' > "$output/setup.txt" 2>&1
+    podman exec -d "$client" /usr/sbin/sssd --logger=files -i
+    podman exec "$client" sh -ec '
+        for attempt in $(seq 1 60); do
+            if getent passwd fic-domain >/dev/null; then
+                ! grep -q "^fic-domain:" /etc/passwd || exit 1
+                ! grep -q "^fic-domain:" /etc/shadow || exit 1
+                echo "StartTLS LDAP identity resolves via SSSD and is absent from local files"
+                exit 0
+            fi
+            sleep 1
+        done
+        echo "SSSD did not resolve fic-domain" >&2
+        exit 1
+    ' >> "$output/setup.txt" 2>&1
     podman exec "$client" dpkg-query -W libpam-modules libpam-runtime libpam-pwquality sssd-ldap passwd         > "$output/packages.txt"
 
     podman exec "$client" sh -ec '
@@ -63,11 +90,20 @@ scenario() (
         grep -Fxq "topologyClass=$topology" "$output/latest.txt"
     }
     if [[ $label == transitions ]]; then
+        prove_transition() {
+            podman exec "$client" cat /etc/pam.d/common-password > "$output/$1-common-password"
+            podman exec -i "$client" python3 - --carry-domain "$2" "$3" \
+                < "$repo/tests/integration/pam-c2/pam_c2_ldap_acceptance.py" \
+                > "$output/$1-password-results.json"
+        }
         transition 01 FicHistoryInitial
         transition 11 FicQualityPlusFicHistory
+        prove_transition initial-to-consumer local-quality domain-quality
         transition 01 FicHistoryInitial
+        prove_transition consumer-to-initial local-history-weak domain-history-weak
         transition 11 FicQualityPlusFicHistory
         transition 10 FicQuality
+        prove_transition history-release local-quality-only domain-quality
         transition 11 FicQualityPlusFicHistory
         transition 10 FicQuality
         transition 00 None

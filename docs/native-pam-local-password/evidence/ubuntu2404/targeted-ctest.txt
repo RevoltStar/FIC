@@ -1,0 +1,20 @@
+Internal ctest changing into directory: /native/build
+Test project /native/build
+    Start  10: pam_packaging_static_checks
+1/5 Test  #10: pam_packaging_static_checks ............   Passed    0.78 sec
+    Start 145: pam_control_flow_analyzer_tests
+2/5 Test #145: pam_control_flow_analyzer_tests ........   Passed    1.99 sec
+    Start 155: pam_password_topology_executor_tests
+3/5 Test #155: pam_password_topology_executor_tests ...   Passed    2.67 sec
+    Start 157: pam_password_package_release_tests
+4/5 Test #157: pam_password_package_release_tests .....   Passed    1.48 sec
+    Start 183: platform_profile_tests
+5/5 Test #183: platform_profile_tests .................   Passed    0.04 sec
+
+100% tests passed, 0 tests failed out of 5
+
+Label Time Summary:
+static    =   0.78 sec*proc (1 test)
+unit      =   2.03 sec*proc (2 tests)
+
+Total Test time (real) =   7.09 sec

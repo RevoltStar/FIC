@@ -6,7 +6,8 @@ from pathlib import Path
 import sys
 
 history = Path('/etc/security/opasswd')
-plans = sys.argv[1:]
+carry_domain = '--carry-domain' in sys.argv
+plans = [arg for arg in sys.argv[1:] if arg != '--carry-domain']
 assert len(plans) == 2
 sys.path.insert(0, '/exp/scripts')
 observations = {}
@@ -18,6 +19,17 @@ for run, user, plan in zip(('local', 'domain'), ('fic-local', 'fic-domain'), pla
         ('weak-rejected', 'W', False), ('change-1', 'P1', True),
         ('reuse-previous', 'P0', True),
     ]
+    if run == 'domain' and carry_domain:
+        verify_password = driver.verify
+        current_password = None
+
+        def verify_and_remember(current, previous):
+            global current_password
+            result = verify_password(current, previous)
+            current_password = current
+            return result
+
+        driver.verify = verify_and_remember
     with redirect_stdout(sys.stderr):
         driver.main()
     evidence = Path('/evidence', run)
@@ -44,4 +56,8 @@ for run, user, plan in zip(('local', 'domain'), ('fic-local', 'fic-domain'), pla
         assert before != after and after is not None, plan
         output['local_history_written'] = True
     observations[run] = output
+    if run == 'domain' and carry_domain:
+        # This file stays on the fixture's private volume until cleanup.
+        assert current_password is not None
+        Path('/shared/domain-initial.pw').write_text(current_password + '\n')
 print(json.dumps(observations, indent=2))

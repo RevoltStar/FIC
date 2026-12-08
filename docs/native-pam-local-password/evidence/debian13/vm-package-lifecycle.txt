@@ -1,0 +1,29 @@
+QEMU accelerator: kvm
+Guest script exit code: 0
+FIC: installation infrastructure verified; policy apply results are available in the daemon journal
+policy enabled
+policy applied
+summary: total=1, applied=1, failed=0, disabled=0, not_found=0
+IDENTITY_ACCESS:PAM:enable_password_history applied - Политика успешно применена
+policy applied
+summary: total=1, applied=1, failed=0, disabled=0, not_found=0
+IDENTITY_ACCESS:PAM:enable_password_history applied - Политика успешно применена
+policy enabled
+policy applied
+summary: total=1, applied=1, failed=0, disabled=0, not_found=0
+IDENTITY_ACCESS:PAM:enable_password_quality applied - Политика успешно применена
+policy disabled
+policy disabled
+installed daemon HistoryInitial enable/reapply/consumer transition/release PASS
+policy enabled
+policy applied
+summary: total=1, applied=1, failed=0, disabled=0, not_found=0
+IDENTITY_ACCESS:PAM:enable_password_history applied - Политика успешно применена
+    "blocked": 0,
+    "failed": 0,
+    "final_physical_failed": 0,
+    "groups": 97,
+    "released": 97
+REMOVED: writers absent and PAM detached; policy configuration and journal retained
+FIC purge: deleting configuration and MutationJournal/witness; remaining OS policy settings are not adopted on reinstall
+ordinary active remove/purge PASS; foreign stack preserved byte-for-byte

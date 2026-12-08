@@ -57,65 +57,17 @@ producer и причину отказа baseline.
 Полная сборка и CTest запущены повторно после исправления списка
 исходников SSH test targets. Native compile отдельного legacy wiring
 gate столкнулся с конфликтом Qt versionless alias. Для headless
-wiring harness отключён графический fic-prelogin. P2 native DEB
-lifecycle и P3 cross-platform ещё открыты.
+wiring harness отключён графический fic-prelogin.
 
-## Проверки
+## Завершённая P2/P3 приёмка
 
-- `sha256sum -c SHA256SUMS --quiet` в research tree и SHA-256 исходного
-  архива прошли.
-- Шесть targets Debian 13 собраны в `build-check`. CTest с `umask 022`
-  прошёл 6/6: slots, profile, attach validator, executor, wiring и
-  package release. При исходном umask wiring-тест отклонил group-writable
-  fixture provider, повтор в ожидаемом контексте прошёл.
-- Rootless Podman подтверждён через escalated sandbox. Имеются исследовательские
-  образы Debian 13 клиента и OpenLDAP. На этом этапе контейнеры не запускались.
-- NOT_TESTED: полный CTest, native DEB lifecycle, остальные платформы и ALT regression.
-
-- После адаптации snapshot повторно пройдены build и CTest
-  `pam_password_topology_executor_tests` на Debian 13.
-
-
-## Штатный package lifecycle и межплатформенные прогоны
-
-Доступ к выделенной ВМ на 192.168.1.195 и прежнем 192.168.1.196 и к
-гипервизору на 192.168.1.200 не установлен. Изменений на ВМ не было.
-Debian 13 rootless Podman запускает `systemd` как PID 1 и отвечает
-`SystemState=running`. Для этого окружения подготовлен
-`pam_c2_systemd_lifecycle_gate.sh`. Он использует production DEB и
-установленный daemon через fic-cli. Lifecycle ещё выполняется после
-готовности пакетов, предварительный systemd probe удалён.
-
-Переиспользуемые образы cross-platform собираются из базовых образов
-соответствующих дистрибутивов. Нативный Debian 12 wiring driver собран
-в Debian 12. Запущены native LDAP gate этого драйвера, Ubuntu gates,
-ALT targeted build/CTest и общий Debian 13 CTest после сборки.
-
-
-Debian 12 завершил шесть LDAP/C2 сценариев в нативном окружении.
-Отдельный прогон production option policy доказал `remember=7` и
-`enforce_for_root` в Initial и Consumer. Первую попытку остановил
-отсутствующий coordinator factory тестового driver. После подключения
-того же factory, который использует daemon, прогон прошёл и штатно
-вернулся к None.
-
-ALT p11 target: три CTest PASS. Нативный stock probe подтвердил
-`pam_tcb`, `pam_passwdqc` и `control`. Production ALT не менялся.
-
-Debian 13 full build завершён. Первый полный CTest выявил устаревшие
-ожидания packaging static check и ограничения sandbox на локальные
-сокеты. Packaging check теперь сверяет канонические правила в обеих
-фазах всех трёх hooks и прошёл. Полный suite перепроверяется без этих
-sandbox-ограничений. Первый package builder отказал до сборки из-за
-формата версии. Повтор с SemVer `0.0.0-c2local.1` выполняется.
-
-Ubuntu 24.04 прошла шесть native LDAP/C2 сценариев, включая ForeignQuality
-и оба направления HistoryInitial/Consumer. Сборки production daemon/CLI
-Debian 12 и Ubuntu 24.04 ещё выполняются. Ubuntu 26.04 строит test image.
-
-Полный Debian 13-profile CTest на Ubuntu 26.04 без sandbox-ограничений
-на локальные сокеты дал 245 PASS, 14 SKIP и 1 root-only FAIL.
-Десять SKIP перепроверены под root в одноразовом Debian 13 и прошли.
-Единственный root-only FAIL, display manager, прошёл в отдельном
-Ubuntu 26.04 контейнере с совместимым Qt ABI. С учётом повторов
-256 тестов прошли, четыре systemd-native checks остались SKIP. [Regression evidence](evidence/regression/).
+* Debian 13: шесть функциональных LDAP/C2 сценариев, семь production DEB
+  и штатный lifecycle в одноразовой Debian 13.8 QEMU/KVM VM.
+* Debian 12, Ubuntu 24.04 и Ubuntu 26.04: нативные daemon/CLI, wiring
+  drivers, шесть LDAP/C2 сценариев и по пять целевых CTest. Debian 12
+  дополнительно подтвердил `remember=7` и `enforce_for_root` в обоих slots.
+* ALT p11: три целевых CTest и native stock probe. Domain NOT_TESTED.
+* Debian 13-profile full build и CTest: 257 PASS с учётом повторных
+  прогонов в соответствующих privilege contexts, три native SKIP.
+* Podman fixtures и локальная VM удалены. Результаты и ограничения
+  перечислены в [аудите](audit.md) и [матрице](acceptance-matrix.md).
