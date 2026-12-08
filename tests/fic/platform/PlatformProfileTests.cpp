@@ -557,6 +557,10 @@ void testSelectedProfile() {
         quality->subjectScope ==
             fic::platform::PamIdentitySubjectScope::LocalUsersOnly,
         "password-quality capability subject scope is incorrect");
+    require(history != nullptr &&
+        (profile.id == "alt-p11" || history->subjectScope ==
+            fic::platform::PamIdentitySubjectScope::LocalUsersOnly),
+        "C2 password history subject scope is incorrect");
     const bool legacyHistory = profile.id == "debian-12";
     const std::filesystem::path expectedHistoryConfig =
         profile.id == "alt-p11"

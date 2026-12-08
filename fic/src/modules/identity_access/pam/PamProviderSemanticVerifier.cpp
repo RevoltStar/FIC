@@ -538,6 +538,14 @@ bool pwqualityCapability(const PamProviderInspection& inspection,
             failure = PamProviderSemanticFailure::Broken;
             return false;
         }
+        if (capability.subjectScope ==
+                fic::platform::PamIdentitySubjectScope::LocalUsersOnly &&
+            rule.source.filename() == "fic-password-quality" &&
+            !PamProviderInspector::hasArgument(rule, "local_users_only")) {
+            failure = PamProviderSemanticFailure::Ineffective;
+            error = rule.source.string() + ": managed Quality requires local_users_only";
+            return false;
+        }
         if (requireSecurityEnforcement && state.enforcing == 0) {
             failure = PamProviderSemanticFailure::Ineffective;
             error = rule.source.string() + ":" +

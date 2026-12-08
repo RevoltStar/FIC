@@ -118,6 +118,7 @@ GATE_PLATFORM="$(
 )"
 cmake -S "$REPO" -B /tmp/fic-wiring-build \
     -DCMAKE_BUILD_TYPE=Release \
+    -DFIC_PRELOGIN_GRAPHICS=OFF \
     -DFIC_TARGET_PLATFORM="$GATE_PLATFORM" \
     > "$EVID/cmake-configure.log" 2>&1 || die_environment "cmake configure failed"
 cmake --build /tmp/fic-wiring-build --target fic-pam-c2-wiring-driver -j2 \

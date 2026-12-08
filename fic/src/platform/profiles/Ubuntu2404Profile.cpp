@@ -153,7 +153,8 @@ PlatformProfile makeBuildPlatformProfile() {
         {PamCapability::PasswordHistory, PamProviderKind::PamPwhistory,
          PamScope::EffectivePasswordStack,
          "/etc/security/pwhistory.conf",
-         PamTopologyStrategyKind::PamAuthUpdate, {}}
+         PamTopologyStrategyKind::PamAuthUpdate, {}, std::nullopt,
+         PamIdentitySubjectScope::LocalUsersOnly}
     };
     // Native functional and production wiring gates qualified C2 on this profile.
     profile.pam.passwordTopologyRuntimeMutable = true;

@@ -27,6 +27,30 @@ std::optional<PamProviderKind> providerForRule(
         PamProviderInspector::argumentValue(rule, "remember").has_value());
 }
 
+// A canonical HistoryInitial auxiliary producer cannot satisfy a Quality
+// capability. This is negative evidence only: C2 independently proves
+// profile selection, canonical slot, journal binding and full control flow.
+bool isHistoryInitialTokenProducer(const std::vector<PamRule>& rules,
+                                   std::size_t index) {
+    if (index < 3) return false;
+    const auto& producer = rules[index];
+    const auto& secondGate = rules[index - 1];
+    const auto& initial = rules[index - 2];
+    const auto& firstGate = rules[index - 3];
+    const auto matchesGate = [&](const PamRule& rule, const char* control) {
+        return rule.source == producer.source && rule.control == control &&
+            rule.module == "pam_localuser.so" && rule.arguments.empty();
+    };
+    return producer.source.filename() == "common-password" &&
+        producer.control == "requisite" && producer.module == "pam_pwquality.so" &&
+        producer.arguments == std::vector<std::string>{"retry=3", "local_users_only"} &&
+        matchesGate(firstGate, "[success=ignore perm_denied=1 default=die]") &&
+        initial.source == producer.source.parent_path() / "fic-password-history-initial" &&
+        initial.control == "requisite" && initial.module == "pam_pwhistory.so" &&
+        !PamProviderInspector::hasArgument(initial, "use_authtok") &&
+        matchesGate(secondGate, "[success=1 perm_denied=ignore default=die]");
+}
+
 bool inspectFaillockTopology(const std::vector<PamRule>& authRules,
                             const std::vector<PamRule>& accountRules,
                             std::string& error,
@@ -167,7 +191,11 @@ bool PamProviderInspector::inspect(
         }
 
         std::map<PamProviderKind, std::vector<PamRule>> providers;
-        for (const auto& rule : primaryRules) {
+        for (std::size_t index = 0; index < primaryRules.size(); ++index) {
+            if (capability == PamCapability::PasswordQuality &&
+                isHistoryInitialTokenProducer(primaryRules, index))
+                continue;
+            const auto& rule = primaryRules[index];
             const auto provider = providerForRule(rule, capability);
             if (provider.has_value()) {
                 providers[*provider].push_back(rule);

@@ -1,0 +1,5 @@
+libpam-modules:amd64	1.7.0-5
+libpam-pwquality:amd64	1.4.5-5
+libpam-runtime	1.7.0-5
+passwd	1:4.17.4-2+deb13u1
+sssd-ldap	2.10.1-2+deb13u1

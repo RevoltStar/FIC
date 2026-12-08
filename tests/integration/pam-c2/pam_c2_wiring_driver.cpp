@@ -114,7 +114,7 @@ int main(int argc, char** argv) {
     {
         const char* journalOverride = std::getenv("FIC_PAM_C2_JOURNAL_PATH");
         std::filesystem::path journalPath =
-            journalOverride != nullptr && *journalOverride != '\\0'
+            journalOverride != nullptr && *journalOverride != '\0'
                 ? std::filesystem::path(journalOverride)
                 : std::filesystem::path("/var/lib/fic/pam-c2-gate") /
                       "mutation-journal.json";
@@ -319,6 +319,10 @@ int main(int argc, char** argv) {
                               ? "Neutral"
                               : "Broken")
                   << "\n";
+        std::cout << "historyInitialDomainProducer="
+                  << (snapshot.generated.historyInitialDomainProducer ? 1 : 0) << "\n";
+        std::cout << "localHistoryConsumerHook="
+                  << (snapshot.generated.localHistoryConsumerHook ? 1 : 0) << "\n";
         std::cout << "foreignQualityProducer="
                   << (snapshot.foreignQualityProducer ? 1 : 0) << "\n";
         std::cout << "ficQualityOwned="

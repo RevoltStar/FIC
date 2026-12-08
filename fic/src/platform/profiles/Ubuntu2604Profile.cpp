@@ -163,7 +163,8 @@ PlatformProfile makeBuildPlatformProfile() {
         {PamCapability::PasswordHistory, PamProviderKind::PamPwhistory,
          PamScope::EffectivePasswordStack,
          "/etc/security/pwhistory.conf",
-         PamTopologyStrategyKind::PamAuthUpdate, {}}
+         PamTopologyStrategyKind::PamAuthUpdate, {}, std::nullopt,
+         PamIdentitySubjectScope::LocalUsersOnly}
     };
     profile.pam.capabilities[0].supportedFaillockStrategies = {
         PamFaillockStrategy::PreauthRequired,

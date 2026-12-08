@@ -148,17 +148,21 @@ std::vector<GeneratedStackLine> parseGeneratedPasswordStack(
 
 // pam-auth-update expands these four rules inline in both phases. Match
 // controls and arguments as tokens so generated trailing whitespace is harmless.
-const std::vector<std::vector<std::string>>& historyInitialHookRules() {
+const std::vector<std::vector<std::string>>& historyHookRules(bool initial) {
+    static const std::vector<std::vector<std::string>> consumer{
+        {"[success=ignore", "perm_denied=1", "default=die]", "pam_localuser.so"},
+        {"include", "fic-password-history"},
+    };
     static const std::vector<std::vector<std::string>> rules{
         {"[success=ignore", "perm_denied=1", "default=die]", "pam_localuser.so"},
         {"include", "fic-password-history-initial"},
         {"[success=1", "perm_denied=ignore", "default=die]", "pam_localuser.so"},
         {"requisite", "pam_pwquality.so", "retry=3", "local_users_only"},
     };
-    return rules;
+    return initial ? rules : consumer;
 }
 
-bool hasCanonicalHistoryInitialHook(const std::string& content) {
+bool hasCanonicalHistoryHook(const std::string& content, bool initial) {
     std::istringstream input(content);
     std::vector<std::vector<std::string>> actual;
     for (std::string line; std::getline(input, line);) {
@@ -166,39 +170,35 @@ bool hasCanonicalHistoryInitialHook(const std::string& content) {
         if (!tokens.empty()) actual.push_back(std::move(tokens));
     }
     std::vector<std::vector<std::string>> expected{
-        {"Name:", "FIC", "password", "history", "initial", "hook"},
+        initial ? std::vector<std::string>{"Name:", "FIC", "password", "history", "initial", "hook"}
+                : std::vector<std::string>{"Name:", "FIC", "password", "history", "hook"},
         {"Default:", "no"},
-        {"Priority:", "1022"},
+        {"Priority:", initial ? "1022" : "1023"},
         {"Password-Type:", "Primary"},
         {"Password:"},
     };
-    const auto& rules = historyInitialHookRules();
+    const auto& rules = historyHookRules(initial);
     expected.insert(expected.end(), rules.begin(), rules.end());
     expected.push_back({"Password-Initial:"});
     expected.insert(expected.end(), rules.begin(), rules.end());
     return actual == expected;
 }
 
-std::size_t historyInitialProducerPosition(const std::string& content) {
+bool hasUniqueGeneratedHistoryHook(const std::string& content, bool initial) {
     std::istringstream input(content);
     std::vector<std::vector<std::string>> rules;
-    std::vector<std::size_t> positions;
-    std::size_t lineNumber = 0;
-    for (std::string line; std::getline(input, line); ++lineNumber) {
+    for (std::string line; std::getline(input, line);) {
         auto tokens = splitWhitespaceTokens(line);
         if (tokens.empty() || tokens.front().front() == '#') continue;
-        positions.push_back(lineNumber);
         if (tokens.front() == "password") tokens.erase(tokens.begin());
         else tokens.clear();
         rules.push_back(std::move(tokens));
     }
-    const auto& canonical = historyInitialHookRules();
+    const auto& canonical = historyHookRules(initial);
     const auto found = std::search(rules.begin(), rules.end(),
                                    canonical.begin(), canonical.end());
-    if (found == rules.end() ||
-        std::search(found + 1, rules.end(), canonical.begin(), canonical.end()) != rules.end())
-        return kPamPasswordStackAbsent;
-    return positions[static_cast<std::size_t>(found - rules.begin()) + canonical.size() - 1];
+    return found != rules.end() &&
+        std::search(found + 1, rules.end(), canonical.begin(), canonical.end()) == rules.end();
 }
 
 const ManagedPasswordSlotSpec* slotForFileName(const std::string& name) {
@@ -325,9 +325,9 @@ bool inspectPamPasswordTopology(
             (configDirectory / stackFileName).string();
         return false;
     }
-    const auto candidate = historyInitialProducerPosition(content);
     std::size_t directQualityCount = 0;
     std::size_t historyInitialIncludeCount = 0;
+    std::size_t historyIncludeCount = 0;
     for (const GeneratedStackLine& parsed :
          parseGeneratedPasswordStack(content)) {
         if (parsed.kind == "include") {
@@ -340,6 +340,7 @@ bool inspectPamPasswordTopology(
                         parsed.position;
                     break;
                 case ManagedPasswordSlotRole::HistoryNormal:
+                    ++historyIncludeCount;
                     snapshot.generated.historyInclude = true;
                     snapshot.generated.historyIncludePosition =
                         parsed.position;
@@ -367,19 +368,28 @@ bool inspectPamPasswordTopology(
     }
     if (directQualityCount > 1)
         snapshot.coherenceError = "multiple direct pam_pwquality.so providers (Rule I violation)";
-    if (directQualityCount == 1 && historyInitialIncludeCount == 1 &&
-        candidate != kPamPasswordStackAbsent &&
-        snapshot.selections.ficHistoryInitialSelected &&
-        snapshot.historyInitialSlotState == ManagedPasswordSlotState::Active) {
-        const auto profiles = options.profileDirectory.empty()
-            ? std::filesystem::path("/usr/share/pam-configs")
-            : options.profileDirectory;
-        if (!readFileIfPresent(profiles / kFicPasswordHistoryInitialHookProfileId,
-                              present, content, error))
+    const auto profiles = options.profileDirectory.empty()
+        ? std::filesystem::path("/usr/share/pam-configs")
+        : options.profileDirectory;
+    const auto observeCanonicalHook = [&](bool initial, const char* profile, bool& observed) {
+        if (!hasUniqueGeneratedHistoryHook(content, initial)) return true;
+        bool profilePresent = false;
+        std::string profileContent;
+        if (!readFileIfPresent(profiles / profile, profilePresent, profileContent, error))
             return false;
-        if (present && hasCanonicalHistoryInitialHook(content))
-            snapshot.generated.historyInitialDomainProducerCandidate = true;
-    }
+        observed = profilePresent && hasCanonicalHistoryHook(profileContent, initial);
+        return true;
+    };
+    if (directQualityCount == 1 && historyInitialIncludeCount == 1 &&
+        snapshot.selections.ficHistoryInitialSelected &&
+        snapshot.historyInitialSlotState == ManagedPasswordSlotState::Active &&
+        !observeCanonicalHook(true, kFicPasswordHistoryInitialHookProfileId,
+                              snapshot.generated.historyInitialDomainProducerCandidate))
+        return false;
+    if (historyIncludeCount == 1 && snapshot.selections.ficHistorySelected &&
+        !observeCanonicalHook(false, kFicPasswordHistoryHookProfileId,
+                              snapshot.generated.localHistoryConsumerHook))
+        return false;
     return inspectPamPasswordTopologyTail(
         options, journal, snapshot, error);
 }

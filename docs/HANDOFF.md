@@ -17,14 +17,13 @@
   при admission, промежуточных состояниях и повторном применении после
   выбора LocalUsersOnly для History. Native wiring driver использует тот
   же factory. Тест отказа после публикации подтвердил компенсацию.
-* History hooks и scope пока прежние. Остаётся согласовать внешний
-  capability verifier с auxiliary producer и включить новую topology.
-* Debian 13 build для шести targeted test targets завершён. CTest 6/6
-  с `umask 022`. Первый wiring run при исходном umask отклонил group-writable
-  fixture provider. Podman доступен с эскалацией sandbox.
-* P1 в целом, P2 и P3 остаются открыты. Реальные смены паролей, DEB
-  lifecycle, полные сборки и cross-platform приёмка пока не проверялись.
-  Подробности в [progress](native-pam-local-password/progress.md).
+* History hooks и local-only scope включены для Debian/Ubuntu C2.
+  Provider inspection отличает auxiliary role от Quality. На Debian 13
+  Podman прошли History-only, Q+H, Quality-only, OFF с рабочим stock
+  stack, ForeignQuality и transitions. Настоящие passwd, SSSD и LDAP.
+* P2/P3 продолжаются. Остались штатный DEB lifecycle, platform matrix,
+  ALT regression и полный CTest. Сборка full уже запущена.
+  [Матрица](native-pam-local-password/acceptance-matrix.md).
 
 ## Предыдущая приёмка Grace B
 

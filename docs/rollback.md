@@ -1645,7 +1645,24 @@ slot. Package detach requires that neutral state and checks the physical
 absence of references after pam-auth-update. Manual edits to generated files
 can prevent detach. The package does not use --force.
 
-### C2 joint password topology rollback (Debian 12 / Ubuntu 24.04)
+### C2 joint password topology rollback (Debian 12/13 и Ubuntu 24.04/26.04)
+
+Password History и Password Quality FIC применяются только к локальным
+пользователям. При History-only `pam_localuser` направляет Local к
+каноническому HistoryInitial slot, а NonLocal к
+`pam_pwquality.so retry=3 local_users_only` из HistoryInitial hook.
+Этот вызов получает новый `PAM_AUTHTOK` для штатного provider, сохраняя
+Quality выключенной. В consumer-варианте токен получает FIC Quality
+или штатный ForeignQuality, а NonLocal пропускает FIC History.
+Внешний профиль Quality сохраняет собственную область применения.
+
+Rule I связывает дополнительный producer с выбранным каноническим
+HistoryInitial hook, сгенерированным блоком и существующей привязкой
+активного slot к журналу. Rule G проверяет достижимость исполнения
+History только для Local, предыдущий токен для `use_authtok` и штатный
+password provider каждой ветви. При снятии HistoryInitial hook регенерация `common-password` удаляет
+и дополнительный producer. Журнал продолжает владеть
+прежней парой History slots.
 
 Password Quality и Password History образуют ОДИН joint runtime topology
 domain. Записи managed password slot writer'а (activation identifiers

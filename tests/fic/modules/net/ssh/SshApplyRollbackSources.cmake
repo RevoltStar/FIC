@@ -37,6 +37,7 @@ set(FIC_SSH_APPLY_ROLLBACK_SOURCES
     ${FIC_SSH_TEST_ROOT}/fic/src/rollback/PamRollback.cpp
     ${FIC_SSH_TEST_ROOT}/fic/src/modules/identity_access/IdentityAccessPolicy.cpp
     ${FIC_SSH_TEST_ROOT}/fic/src/modules/identity_access/pam/PamPasswordTopologyCoordinator.cpp
+    "${FIC_SSH_TEST_ROOT}/fic/src/modules/identity_access/pam/PamPasswordTopologyProduction.cpp"
     ${FIC_SSH_TEST_ROOT}/fic/src/modules/identity_access/pam/PamPasswordTopologyState.cpp
     ${FIC_SSH_TEST_ROOT}/fic/src/modules/identity_access/pam/PamPasswordTopologyTransitionExecutor.cpp
     ${FIC_SSH_TEST_ROOT}/fic/src/modules/identity_access/pam/PamPasswordTopologyPlanner.cpp

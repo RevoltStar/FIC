@@ -471,6 +471,48 @@ struct WiringEnvironment {
 
 // ---- R1-R8: apply matrix through the joint configuration intent ----
 
+void testHistoryInitialAuxiliaryProviderIsNotQuality() {
+    using namespace fic::identity::pam;
+    using fic::platform::PamPlatformConfig;
+    TemporaryDirectory tree;
+    PamPlatformConfig platform;
+    platform.configDirectories = {tree.pamd()};
+    writeFile(tree.pamd() / "passwd", "password include common-password\n");
+    writeFile(tree.pamd() / "fic-password-history-initial",
+        "password requisite pam_pwhistory.so remember=3\n");
+    const std::string auxiliary = "password requisite pam_pwquality.so retry=3 local_users_only\n";
+    const std::string tail = "password required pam_unix.so use_authtok\n";
+    const std::string canonical =
+        "password [success=ignore perm_denied=1 default=die] pam_localuser.so\n"
+        "password include fic-password-history-initial\n"
+        "password [success=1 perm_denied=ignore default=die] pam_localuser.so\n"
+        + auxiliary + tail;
+    writeFile(tree.pamd() / "common-password", canonical);
+    {
+        PamConfiguration configuration(platform);
+        PamProviderInspection inspection;
+        PamProviderInspectionFailure failure;
+        std::string error;
+        require(!PamProviderInspector::inspect(configuration, {"passwd"},
+                    PamCapability::PasswordQuality, PamProviderKind::PamPwquality,
+                    inspection, error, &failure) &&
+                failure == PamProviderInspectionFailure::Inactive,
+            "an auxiliary HistoryInitial producer must not implement Quality");
+        require(PamProviderInspector::inspect(configuration, {"passwd"},
+                    PamCapability::PasswordHistory, PamProviderKind::PamPwhistory,
+                    inspection, error),
+            "HistoryInitial must retain its History provider");
+    }
+    writeFile(tree.pamd() / "common-password", auxiliary + tail);
+    PamConfiguration configuration(platform);
+    PamProviderInspection inspection;
+    std::string error;
+    require(PamProviderInspector::inspect(configuration, {"passwd"},
+                PamCapability::PasswordQuality, PamProviderKind::PamPwquality,
+                inspection, error),
+        "local_users_only alone must not identify an auxiliary producer");
+}
+
 void testR1_noneToQuality() {
     WiringEnvironment env;
     env.setIntent(true, false);
@@ -1799,6 +1841,7 @@ void testJointDesiredStateReaderOptions() {
 
 int main() {
     const std::vector<std::pair<const char*, void (*)()>> tests = {
+        {"historyInitialAuxiliaryProviderIsNotQuality", testHistoryInitialAuxiliaryProviderIsNotQuality},
         {"R1_noneToQuality", testR1_noneToQuality},
         {"R2_noneToHistory", testR2_noneToHistory},
         {"R3_noneToQualityPlusHistory", testR3_noneToQualityPlusHistory},

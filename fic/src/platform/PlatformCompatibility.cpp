@@ -610,13 +610,17 @@ bool validatePamComposition(const PamPlatformConfig& pam,
             break;
         case PamIdentitySubjectScope::LocalUsersOnly:
             if (capability.capability != PamCapability::PasswordQuality &&
+                !(capability.capability == PamCapability::PasswordHistory &&
+                  capability.provider == PamProviderKind::PamPwhistory &&
+                  capability.topology == PamTopologyStrategyKind::PamAuthUpdate &&
+                  capability.scope == PamScope::EffectivePasswordStack &&
+                  pam.passwordTopologyRuntimeMutable) &&
                 !(capability.capability ==
                       PamCapability::AuthenticationLockout &&
                   capability.topology ==
                       PamTopologyStrategyKind::AltTcbManaged)) {
-                error = "local-only PAM subject scope is only supported for "
-                    "password-quality or ALT-managed authentication-lockout "
-                    "capabilities";
+                error = "unsupported local-only PAM subject scope for this "
+                    "capability and topology";
                 return false;
             }
             break;

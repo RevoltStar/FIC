@@ -19,6 +19,10 @@ bool proveEffectiveLocalHistory(
         error = "HistoryInitial has no proven domain token producer";
         return false;
     }
+    if (!initial && !snapshot.generated.localHistoryConsumerHook) {
+        error = "History consumer has no proven local-only hook";
+        return false;
+    }
     const auto* scope = scopeConfig(platform, fic::platform::PamScope::EffectivePasswordStack);
     PamConfiguration configuration(platform);
     std::vector<std::string> services;

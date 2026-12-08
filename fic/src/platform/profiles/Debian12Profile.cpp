@@ -152,7 +152,7 @@ PlatformProfile makeBuildPlatformProfile() {
         {PamCapability::PasswordHistory, PamProviderKind::PamPwhistory,
          PamScope::EffectivePasswordStack, {},
          PamTopologyStrategyKind::PamAuthUpdate, {}, std::nullopt,
-         PamIdentitySubjectScope::AllPamSubjects,
+         PamIdentitySubjectScope::LocalUsersOnly,
          PamCapabilityConfigurationMode::ModuleArguments}
     };
     // Native functional and production wiring gates qualified C2 on this profile.

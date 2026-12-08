@@ -1,0 +1,123 @@
+#!/usr/bin/env bash
+# Runs native passwd/SSSD against the separately validated OpenLDAP fixture.
+# Arguments: driver built for the target profile, research fixture directory,
+# and a new evidence directory. Optionally select individual scenario names.
+set -euo pipefail
+
+driver=$(realpath "${1:?driver}")
+fixture=$(realpath "${2:?fixture directory}")
+evidence=$(realpath -m "${3:?new evidence directory}")
+shift 3
+repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../../.." && pwd)
+client_image=${FIC_C2_LDAP_CLIENT_IMAGE:-localhost/fic-pwh-client:trixie}
+ldap_image=${FIC_C2_LDAP_SERVER_IMAGE:-localhost/fic-pwh-ldap:trixie}
+mkdir "$evidence"
+sha256sum "$driver" | cut -d ' ' -f1 > "$evidence/driver.sha256"
+
+scenario() (
+    local label=$1 flags=$2 expected=$3 local_plan=$4 domain_plan=$5 nonce
+    local output="$evidence/$label"
+    mkdir "$output"
+    nonce="fic-c2-$$-$label"
+    local net="$nonce-net" shared="$nonce-shared" ldap="$nonce-ldap" client="$nonce-client"
+    cleanup() {
+        local rc=$?
+        podman rm -f "$client" "$ldap" >/dev/null 2>&1 || true
+        podman volume rm "$shared" >/dev/null 2>&1 || true
+        podman network rm "$net" >/dev/null 2>&1 || true
+        if podman container exists "$client" || podman container exists "$ldap" ||
+           podman volume exists "$shared" || podman network exists "$net"; then
+            printf '%s\n' 'cleanup FAIL' > "$output/cleanup.txt"
+            exit 1
+        fi
+        printf '%s\n' 'containers, private credential volume and internal network removed' > "$output/cleanup.txt"
+        exit "$rc"
+    }
+    trap cleanup EXIT
+    podman network create --internal "$net" >/dev/null
+    podman volume create "$shared" >/dev/null
+    podman run -d --name "$ldap" --network "$net" --network-alias fic-pwh-ldap         -v "$shared:/shared" "$ldap_image" >/dev/null
+    podman run -d --name "$client" --network "$net"         -v "$shared:/shared" -v "$fixture:/exp:ro"         -v "$repo/packaging/deb/pam-configs:/fic-profiles:ro"         -v "$driver:/fic-driver:ro" "$client_image" sleep infinity >/dev/null
+    podman exec "$client" sh /exp/scripts/client-identity.sh production         > "$output/setup.txt" 2>&1
+    podman exec "$client" dpkg-query -W libpam-modules libpam-runtime libpam-pwquality sssd-ldap passwd         > "$output/packages.txt"
+
+    podman exec "$client" sh -ec '
+        cp /fic-profiles/fic-password-quality-hook /fic-profiles/fic-password-history-hook            /fic-profiles/fic-password-history-initial-hook /usr/share/pam-configs/
+        pam-auth-update --disable pwquality
+        pam-auth-update --enable sss
+        mkdir -p /opt/fic/config /opt/fic/db /var/lib/fic/pam-c2-gate
+        touch /opt/fic/config/IDENTITY_ACCESS.conf
+        /fic-driver bootstrap
+    ' >> "$output/operations.txt"
+    transition() {
+        local request=$1 topology=$2
+        podman exec "$client" sh -ec '
+            /fic-driver intent "$1" "$2"
+            /fic-driver apply
+            /fic-driver inspect
+        ' sh "${request:0:1}" "${request:1:1}" > "$output/latest.txt" 2>&1 || {
+            cat "$output/latest.txt" >&2
+            return 1
+        }
+        cat "$output/latest.txt" >> "$output/operations.txt"
+        grep -Fxq "topologyClass=$topology" "$output/latest.txt"
+    }
+    if [[ $label == transitions ]]; then
+        transition 01 FicHistoryInitial
+        transition 11 FicQualityPlusFicHistory
+        transition 01 FicHistoryInitial
+        transition 11 FicQualityPlusFicHistory
+        transition 10 FicQuality
+        transition 11 FicQualityPlusFicHistory
+        transition 10 FicQuality
+        transition 00 None
+        transition 01 FicHistoryInitial
+        transition 00 None
+    fi
+    if [[ $label == foreign || $label == off ]]; then
+        # The stock SSSD password profile consumes a prior token. This
+        # fixture's working baseline uses the distro Quality producer.
+        podman exec "$client" pam-auth-update --enable pwquality
+        podman exec "$client" cat /etc/pam.d/common-password > "$output/baseline-common-password"
+        transition 00 ForeignQuality
+    fi
+    transition "$flags" "$expected"
+    transition "$flags" "$expected"
+    grep -Fxq 'changedSystemState=0' "$output/latest.txt"
+    podman exec "$client" cat /etc/pam.d/common-password > "$output/common-password"
+    if [[ $local_plan != - ]]; then
+        podman exec -i "$client" python3 - "$local_plan" "$domain_plan"           < "$repo/tests/integration/pam-c2/pam_c2_ldap_acceptance.py" > "$output/password-results.json"
+    fi
+    if [[ $label == foreign || $label == off ]]; then
+        transition 00 ForeignQuality
+        podman exec "$client" grep -Fxq 'Module: pwquality' /var/lib/pam/password
+        podman exec "$client" cat /etc/pam.d/common-password |
+            cmp - "$output/baseline-common-password"
+        printf '%s\n' 'stock generated graph restored byte-for-byte' >> "$output/operations.txt"
+    else
+        transition 00 None
+    fi
+    podman exec "$client" sh -ec '! grep -q "fic-password-history-initial" /etc/pam.d/common-password'
+    rm "$output/latest.txt"
+    printf 'PASS %s\n' "$label"
+)
+
+for requested in "${@:-all}"; do
+    case "$requested" in
+      all)
+        scenario history 01 FicHistoryInitial local-history-weak domain-history-weak
+        scenario joint 11 FicQualityPlusFicHistory local-quality domain-quality
+        scenario quality 10 FicQuality local-quality-only domain-quality
+        scenario off 00 ForeignQuality local-none domain-none
+        scenario foreign 01 ForeignQualityPlusFicHistory local-history domain-history
+        scenario transitions 00 None - -
+        ;;
+      history) scenario history 01 FicHistoryInitial local-history-weak domain-history-weak ;;
+      joint) scenario joint 11 FicQualityPlusFicHistory local-quality domain-quality ;;
+      quality) scenario quality 10 FicQuality local-quality-only domain-quality ;;
+      off) scenario off 00 ForeignQuality local-none domain-none ;;
+      foreign) scenario foreign 01 ForeignQualityPlusFicHistory local-history domain-history ;;
+      transitions) scenario transitions 00 None - - ;;
+      *) echo "Unknown scenario: $requested" >&2; exit 2 ;;
+    esac
+done

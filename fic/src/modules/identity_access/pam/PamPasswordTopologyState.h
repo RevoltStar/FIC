@@ -65,6 +65,7 @@ struct PamPasswordGeneratedStackEvidence {
     // A DIRECT pam_pwquality.so password rule (a module line, not the FIC
     // quality slot include): this is how a foreign/stock pwquality
     // producer appears in the generated stack.
+    bool localHistoryConsumerHook = false;
     bool historyInitialDomainProducerCandidate = false;
     bool historyInitialDomainProducer = false;
     bool foreignPwqualityDirectRule = false;

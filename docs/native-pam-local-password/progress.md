@@ -38,10 +38,27 @@ rules на каждом входе. После публикации отказ g
 существующей компенсации, что подтверждено executor test. Native
 wiring driver использует production factory.
 
-До включения History scope нужно согласовать standalone provider
-inspection с auxiliary producer, доказать consumer hook shape и
-обновить оба package hooks. Сборка wiring driver прошла. Прошли
-4 CTest: analyzer, executor, wiring, package release.
+## P1 activation и Debian 13 functional acceptance
+
+Local-only History включена в Debian/Ubuntu profile и обоих packaged
+hooks. Classifier подтверждает канонический Consumer hook. Auxiliary
+producer исключён из provider inspection Quality только при точном
+эффективном блоке HistoryInitial. Семантический verifier требует
+`local_users_only` на управляемом Quality slot.
+
+В Debian 13 Podman прошли отдельные History-only, Q+H, Quality-only,
+OFF, ForeignQuality и production C2 transitions. Реальный passwd,
+PAM login и StartTLS bind подтвердили результат для домена. Доменные
+операции сохранили существующий opasswd побайтно. OFF подтверждён
+со штатным stock pwquality, который нужен тестовому SSSD password
+stack как источник токена. Evidence включает первый OFF без этого
+producer и причину отказа baseline.
+
+Полная сборка и CTest запущены повторно после исправления списка
+исходников SSH test targets. Native compile отдельного legacy wiring
+gate столкнулся с конфликтом Qt versionless alias. Для headless
+wiring harness отключён графический fic-prelogin. P2 native DEB
+lifecycle и P3 cross-platform ещё открыты.
 
 ## Проверки
 
@@ -53,8 +70,7 @@ inspection с auxiliary producer, доказать consumer hook shape и
   fixture provider, повтор в ожидаемом контексте прошёл.
 - Rootless Podman подтверждён через escalated sandbox. Имеются исследовательские
   образы Debian 13 клиента и OpenLDAP. На этом этапе контейнеры не запускались.
-- NOT_TESTED: реальный локальный и LDAP парольный E2E через production FIC,
-  полный CTest и native DEB lifecycle, остальные платформы и ALT regression.
+- NOT_TESTED: полный CTest, native DEB lifecycle, остальные платформы и ALT regression.
 
 - После адаптации snapshot повторно пройдены build и CTest
   `pam_password_topology_executor_tests` на Debian 13.
