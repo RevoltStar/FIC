@@ -832,6 +832,35 @@ bool projectVerifiedUnlockService(
 }
 } // namespace
 
+bool verifySystemMfaAccountLockout(
+    const PamEffectiveStack& account, const fic::platform::PamPlatformConfig& platform,
+    std::optional<fic::platform::PamFaillockStrategy> strategy, std::string& error) {
+    unsigned total = 0;
+    unsigned canonical = 0;
+    const auto count = [&](const auto& visit, const std::vector<PamStackEntry>& entries) -> void {
+        for (const auto& entry : entries) {
+            if (entry.isSubstack()) {
+                visit(visit, entry.substack);
+            } else if (fs::path(entry.rule.module).filename() == "pam_faillock.so") {
+                ++total;
+                if (entry.rule.module == "pam_faillock.so" &&
+                    entry.rule.control == "required" &&
+                    entry.rule.arguments == std::vector<std::string>{"local_users_only"})
+                    ++canonical;
+            }
+        }
+    };
+    count(count, account.entries);
+    if (!strategy || *strategy == fic::platform::PamFaillockStrategy::Authsucc) {
+        if (total != 0)
+            return fail(error, "neutral/Authsucc account topology must not carry pam_faillock");
+        return true;
+    }
+    if (total != 1 || canonical != 1)
+        return fail(error, "preauth account topology requires exactly one canonical pam_faillock");
+    return proveAccountLockoutReachability(account, platform, error);
+}
+
 bool verifyDebian13SystemMfa(const fic::platform::PlatformProfile& platform,
                              const std::string& profileDirectory,
                              std::string& error) {
@@ -911,26 +940,8 @@ bool verifyDebian13SystemMfa(const fic::platform::PlatformProfile &platform,
         if (!configuration.buildEffectiveStack(service, PamManagementGroup::Account, account,
                                                error))
             return false;
-        const auto faillockAccount =
-            std::count_if(account.entries.begin(), account.entries.end(),
-                          [](const PamStackEntry& entry) {
-                              return entry.rule.module == "pam_faillock.so" &&
-                                     entry.rule.control == "required" &&
-                                     entry.rule.arguments == std::vector<std::string>{"local_users_only"};
-                          });
-        if (strategy && *strategy != fic::platform::PamFaillockStrategy::Authsucc) {
-            if (faillockAccount != 1)
-                return fail(error,
-                            "supported faillock strategy requires the account lockout rule for " +
-                                service);
-            if (!proveAccountLockoutReachability(account, platform.pam, error))
-                return fail(error, "account lockout proof failed for " + service + ": " +
-                                       error);
-        } else if (faillockAccount != 0) {
-            return fail(error,
-                        "neutral/Authsucc account topology must not carry the preauth "
-                        "account rule for " + service);
-        }
+        if (!verifySystemMfaAccountLockout(account, platform.pam, strategy, error))
+            return fail(error, "account lockout proof failed for " + service + ": " + error);
     }
     return true;
 }
@@ -1219,11 +1230,8 @@ bool verifySystemMfaLockoutScope(const fic::platform::PlatformProfile& platform,
         const auto strategy=detectPamFaillockStrategy(auth,error);
         if (!strategy) return fail(error,"lockout strategy is unproven for "+service+": "+error);
         if (!configuration.buildEffectiveStack(service,PamManagementGroup::Account,account,error)) return false;
-        if (*strategy!=fic::platform::PamFaillockStrategy::Authsucc) {
-            if (!proveAccountLockoutReachability(account,platform.pam,error)) return false;
-        } else if (std::any_of(account.entries.begin(),account.entries.end(),[](const auto& entry) {
-            return entry.rule.module=="pam_faillock.so";
-        })) return fail(error,"authsucc scope has unexpected account accounting: "+service);
+        if (!verifySystemMfaAccountLockout(account, platform.pam, strategy, error))
+            return fail(error, "account lockout proof failed for " + service + ": " + error);
     }
     return true;
 }

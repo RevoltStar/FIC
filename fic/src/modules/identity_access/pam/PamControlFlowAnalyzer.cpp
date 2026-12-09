@@ -402,7 +402,7 @@ std::vector<std::string> moduleOutcomes(
     }
     if (module == "pam_localuser.so") {
         return {"success", "perm_denied", "user_unknown", "service_err",
-                "system_err"};
+                "system_err", "buf_err", "conv_err", "incomplete"};
     }
     if (module == "pam_faillock.so") {
         return {"success", "auth_err", "buf_err", "conv_err",
@@ -646,14 +646,15 @@ bool refineIdentitySubject(ExecutionState& state,
                            const PamRule& rule,
                            const std::string& result) {
     if (moduleBaseName(rule) != "pam_localuser.so" ||
-        (rule.group == PamManagementGroup::Password && !rule.arguments.empty())) {
+        !rule.arguments.empty()) {
         return true;
     }
+    // Only membership in the default passwd file is identity evidence.
+    // Other statuses still affect the PAM control action.
     IdentitySubject observed = IdentitySubject::Unknown;
     if (result == "success") {
         observed = IdentitySubject::Local;
-    } else if (result == "perm_denied" ||
-               (result == "user_unknown" && rule.group != PamManagementGroup::Password)) {
+    } else if (result == "perm_denied") {
         observed = IdentitySubject::NonLocal;
     }
     if (observed == IdentitySubject::Unknown) {

@@ -6,6 +6,7 @@
 #include "modules/identity_access/pam/PamConfigFileTransaction.h"
 #include "modules/identity_access/pam/PamPolicy.h"
 #include "modules/identity_access/pam/PamProviderCatalog.h"
+#include "modules/identity_access/pam/PamProviderSemanticVerifier.h"
 #include "modules/identity_access/pam/PasswdqcConfigFile.h"
 #include "modules/identity_access/pam/policies/PamFailedAuthenticationCountingPeriodPolicy.h"
 #include "modules/identity_access/pam/policies/PamFailedAuthenticationAttemptsPolicy.h"
@@ -1411,13 +1412,19 @@ int main() {
             makePasswordHistoryPlatform(managedHistoryRoot);
         managedHistoryPlatform.capabilities[2].topology =
             fic::platform::PamTopologyStrategyKind::PamAuthUpdate;
-        writeFile(
-            managedHistoryRoot / "pam.d/passwd",
-            "password required pam_pwhistory.so conf=" +
-                managedHistoryPlatform.passwordHistoryConfigPath.string() +
-                "\n");
-        writeFile(
-            managedHistoryRoot / "security/pam_pwhistory.so", "test", 0555);
+        writeFile(managedHistoryRoot / "pam.d/passwd", "@include common-password\n");
+        writeFile(managedHistoryRoot / "pam.d/login", "auth required pam_unix.so\n");
+        managedHistoryPlatform.authenticationServices = {"login"};
+        const auto writeManagedHistoryStack = [&](const std::string& arguments) {
+            writeFile(managedHistoryRoot / "pam.d/common-password",
+                "password requisite pam_pwquality.so retry=3\n"
+                "password requisite pam_pwhistory.so use_authtok conf=" +
+                managedHistoryPlatform.passwordHistoryConfigPath.string() + arguments + "\n"
+                "password required pam_unix.so use_authtok\n");
+        };
+        writeManagedHistoryStack("");
+        writeFile(managedHistoryRoot / "security/pam_pwquality.so", "test", 0555);
+        writeFile(managedHistoryRoot / "security/pam_pwhistory.so", "test", 0555);
         const std::string managedHistoryForeign =
             "# admin comment\nremember = 3\nretry = 4\nremember = 7\n";
         writeFile(
@@ -1480,15 +1487,44 @@ int main() {
             "the managed flag apply must keep the managed BOF block valid "
             "and its remember entry unchanged");
 
+        {
+            using namespace fic::rollback;
+            std::string journalError;
+            auto* journal = DaemonMutationJournal::instance().tryGet(journalError);
+            require(journal != nullptr, journalError);
+            const auto depth = journal->activeRecords(
+                {"IDENTITY_ACCESS", "PAM", "password_history_depth"});
+            const auto flag = journal->activeRecords(
+                {"IDENTITY_ACCESS", "PAM", "password_history_enforce_for_root"});
+            require(depth.size() == 1 && flag.size() == 1 &&
+                    depth.front().id != flag.front().id &&
+                    depth.front().status == MutationStatus::Applied &&
+                    flag.front().status == MutationStatus::Applied,
+                "managed History depth and root flag must have independent applied ownership");
+        }
+
+        const auto requireRememberPreflightFailure = [&](const std::string& diagnostic) {
+            using namespace fic::identity::pam;
+            const auto& capability = managedHistoryPlatform.capabilities[2];
+            PamConfiguration configuration(managedHistoryPlatform);
+            PamProviderInspection inspection;
+            std::string error;
+            require(PamProviderInspector::inspect(configuration, {"passwd"},
+                capability.capability, capability.provider, inspection, error), error);
+            require(!PamProviderSemanticVerifier::canApplyOption(
+                inspection, capability, "remember", "10", error) &&
+                error.find(diagnostic) != std::string::npos, error);
+        };
+
         // §29 at policy level: a conflicting PAM argv remember must fail
         // the semantic preflight BEFORE any journal mutation — config and
         // journal stay untouched.
         rotateTestJournal(root, 6);
-        writeFile(
-            managedHistoryRoot / "pam.d/passwd",
-            "password required pam_pwhistory.so conf=" +
-                managedHistoryPlatform.passwordHistoryConfigPath.string() +
-                " use_authtok remember=20\n");
+        writeIdentityConfig(root, "yes", "yes",
+            "password_history_depth.status=ENABLE\n"
+            "password_history_depth.value=10\n");
+        writeManagedHistoryStack(" remember=20");
+        requireRememberPreflightFailure("effective pwhistory remember is 20, expected 10");
         PamPasswordHistoryDepthPolicy conflictingArgvDepth(
             managedHistoryPlatform);
         require(
@@ -1521,11 +1557,8 @@ int main() {
         // rejects the ambiguous argv set before state evaluation, so
         // neither pwhistory.conf nor the journal is touched and the
         // upstream last-wins effective value (20) is never accepted.
-        writeFile(
-            managedHistoryRoot / "pam.d/passwd",
-            "password required pam_pwhistory.so conf=" +
-                managedHistoryPlatform.passwordHistoryConfigPath.string() +
-                " remember=10 REMEMBER=20\n");
+        writeManagedHistoryStack(" remember=10 REMEMBER=20");
+        requireRememberPreflightFailure("duplicate");
         PamPasswordHistoryDepthPolicy duplicateArgvDepth(
             managedHistoryPlatform);
         require(

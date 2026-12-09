@@ -275,10 +275,13 @@ permit: между sss и permit допускается только ровно 
   отсутствующих в passwd пользователей, поэтому для Local он исключён из
   модели;
 * `PreauthRequired`/`PreauthRequisite`: каждая успешная auth-ветвь проходит
-  preauth; account lockout rule (`required pam_faillock.so`) обязателен,
-  достижим на каждом успешном account-пути, и его отказ не может быть
-  проигнорирован (`proveAccountLockoutReachability`);
-* `Authsucc`: account rule не требуется; сброс допустим только без позднего
+  preauth. В effective account stack, включая includes и substacks, ровно
+  один вызов `pam_faillock`, с точным телом
+  `account required pam_faillock.so local_users_only`. Вызов достижим на
+  каждом успешном account-пути, его отказ обязателен
+  (`proveAccountLockoutReachability`);
+* `Authsucc` и neutral: effective account stack не содержит вызовов
+  `pam_faillock`. Для `Authsucc` сброс допустим только без позднего
   обязательного отказа;
 * `PAM_NEW_AUTHTOK_REQD` с positive impression — успешный исход;
 * provider outage (`pam_sss` не-`auth_err`/`user_unknown` исходы) не требует

@@ -353,7 +353,8 @@ void testAltSshAuthsuccBeforeOuterNologinIsPremature(const fs::path& root) {
             "pam_nologin can fail after the tally reset");
 }
 
-void writeAltSssRouter(const fs::path& root, bool withLocalFaillock) {
+void writeAltSssRouter(const fs::path& root, bool withLocalFaillock,
+                       const std::string& faillockArgs = {}) {
     writeFile(root / "pam.d/system-auth",
               "auth include system-check-localuser\n"
               "auth substack system-auth-local-only\n"
@@ -376,11 +377,11 @@ void writeAltSssRouter(const fs::path& root, bool withLocalFaillock) {
               "pam_succeed_if.so uid >= 65536 quiet\n");
     writeFile(root / "pam.d/system-auth-local-only",
               withLocalFaillock
-                  ? "auth required pam_faillock.so preauth\n"
+                  ? "auth required pam_faillock.so preauth" + faillockArgs + "\n"
                     "auth [success=1 default=bad] pam_tcb.so shadow fork "
                     "nullok\n"
-                    "auth [default=die] pam_faillock.so authfail\n"
-                    "account required pam_faillock.so\n"
+                    "auth [default=die] pam_faillock.so authfail" + faillockArgs + "\n"
+                    "account required pam_faillock.so" + faillockArgs + "\n"
                     "account required pam_tcb.so shadow fork\n"
                   : "auth required pam_tcb.so shadow fork nullok\n"
                     "account required pam_tcb.so shadow fork\n");
@@ -409,6 +410,64 @@ void testAltLocalOnlyFaillockAcrossSssRouter(const fs::path& root) {
     require(hasViolation(analysis,
                          PamFlowViolationKind::AuthenticationBypass),
             "ALT SSS router accepted a local branch without pam_faillock");
+}
+
+void testUntrustedLocalUserSource(const fs::path& root) {
+    using namespace fic::identity::pam;
+    using namespace fic::platform;
+    auto platform = makePlatform(root);
+    platform.scopes.front().services = {"system-auth"};
+    platform.capabilities.front().topology = PamTopologyStrategyKind::AltTcbManaged;
+    platform.capabilities.front().subjectScope = PamIdentitySubjectScope::LocalUsersOnly;
+    const auto& capability = platform.capabilities.front();
+    writeAltSssRouter(root, true, " conf=" + capability.configPath.string());
+    writeFile(root / "security/pam_faillock.so", "fixture");
+    fs::permissions(root / "security/pam_faillock.so",
+                    fs::perms::owner_read | fs::perms::owner_exec);
+    writeFile(capability.configPath, "deny=3\n");
+    const auto verify = [&](bool expected) {
+        PamConfiguration configuration(platform);
+        PamCapabilityVerification proof;
+        const bool ok = PamCapabilityVerifier::verify(
+            configuration, platform, {"system-auth"}, capability.capability,
+            capability.provider, proof);
+        require(ok == expected, "full lockout verification unexpectedly returned " +
+                std::to_string(ok) + ": " + proof.detail);
+    };
+    require(analyzeService(platform, "system-auth").effective,
+            "canonical auth and account classifiers must prove local-only lockout");
+    verify(true);
+
+    const auto writeClassifier = [&](const std::string& auth,
+                                     const std::string& account) {
+        writeFile(root / "pam.d/system-check-localuser",
+                  "auth [success=1 perm_denied=ignore default=die] pam_localuser.so" +
+                  auth + "\n"
+                  "auth [success=2 auth_err=ignore default=bad] "
+                  "pam_succeed_if.so uid >= 65536 quiet\n"
+                  "account [success=1 perm_denied=ignore default=die] pam_localuser.so" +
+                  account + "\n"
+                  "account [success=2 auth_err=ignore default=bad] "
+                  "pam_succeed_if.so uid >= 65536 quiet\n");
+    };
+    for (const std::string arguments : {" file=/other/passwd", " unsupported"}) {
+        writeClassifier(arguments, "");
+        verify(false);
+        require(hasViolation(analyzeService(platform, "system-auth"),
+                             PamFlowViolationKind::AuthenticationBypass),
+                "untrusted auth classifier incorrectly exempted a path from lockout proof");
+        writeClassifier("", arguments);
+        verify(false);
+        require(!analyzeService(platform, "system-auth").effective,
+                "untrusted account classifier incorrectly exempted a path from lockout proof");
+    }
+
+    writeClassifier("", "");
+    writeFile(root / "pam.d/system-auth-common",
+              "auth optional pam_localuser.so file=/other/passwd\n"
+              "account optional pam_localuser.so file=/other/passwd\n");
+    verify(true);
+
 }
 
 void testSddmRootExclusionWithAuthsucc(const fs::path& root) {
@@ -1527,6 +1586,7 @@ int main() {
         testConditionalPasswordRequirements(root);
         testLocalHistoryPasswordFlow(root);
         testDomainAuthenticationDiscovery(root / "domain-auth");
+        testUntrustedLocalUserSource(root / "untrusted-localuser");
         testForeignPasswordScope(root / "foreign-scope");
         testForeignFaillockScope(root / "foreign-faillock-scope");
         testPasswordFlowPositive(root);

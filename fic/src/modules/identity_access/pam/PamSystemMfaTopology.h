@@ -109,6 +109,10 @@ bool verifySystemMfaUnlockResources(const fic::platform::PlatformProfile&,
 // derivative, prerequisites, effective graph and joint faillock invariants).
 // Used after publication, on repeated apply and when confirming a Prepared
 // record. Read-only.
+bool verifySystemMfaAccountLockout(
+    const PamEffectiveStack& account, const fic::platform::PamPlatformConfig& platform,
+    std::optional<fic::platform::PamFaillockStrategy> strategy, std::string& error);
+
 bool verifyDebian13SystemMfa(const fic::platform::PlatformProfile& platform,
                              const std::string& profileDirectory,
                              std::string& error);

@@ -476,6 +476,42 @@ bool accountRejects(const std::vector<std::string>& lines) {
         parseAccountStack(lines), testPlatform(), error);
 }
 
+void testSystemMfaAccountGrammar() {
+    using fic::platform::PamFaillockStrategy;
+    const auto canonical = "required pam_faillock.so local_users_only";
+    const auto incompatible = "required pam_faillock.so";
+    const auto unixRule = "required pam_unix.so";
+    for (const auto strategy : {PamFaillockStrategy::PreauthRequired,
+                                PamFaillockStrategy::PreauthRequisite}) {
+        std::string error;
+        require(pam::verifySystemMfaAccountLockout(
+            parseAccountStack({canonical, unixRule}), testPlatform(), strategy, error), error);
+        for (const auto& rules : std::vector<std::vector<std::string>>{
+                 {unixRule}, {incompatible, unixRule}, {canonical, incompatible, unixRule}}) {
+            require(!pam::verifySystemMfaAccountLockout(
+                        parseAccountStack(rules), testPlatform(), strategy, error) &&
+                    error.find("exactly one canonical") != std::string::npos,
+                    "invalid preauth account invocation accepted or incorrectly diagnosed: " + error);
+        }
+    }
+    for (const auto strategy : {std::optional<PamFaillockStrategy>{},
+                                std::optional{PamFaillockStrategy::Authsucc}}) {
+        std::string error;
+        require(pam::verifySystemMfaAccountLockout(
+            parseAccountStack({unixRule}), testPlatform(), strategy, error), error);
+        require(!pam::verifySystemMfaAccountLockout(
+                    parseAccountStack({incompatible, unixRule}), testPlatform(), strategy, error) &&
+                error.find("must not carry pam_faillock") != std::string::npos,
+                "unexpected account invocation accepted or incorrectly diagnosed: " + error);
+
+        auto nested = parseAccountStack({"substack other-account", unixRule});
+        nested.entries.front().substack = parseAccountStack({incompatible}).entries;
+        require(!pam::verifySystemMfaAccountLockout(nested, testPlatform(), strategy, error) &&
+                error.find("must not carry pam_faillock") != std::string::npos,
+                "unexpected account invocation accepted or incorrectly diagnosed: " + error);
+    }
+}
+
 pam::PamEffectiveStack stockRouteStack(const std::string& sssControl,
                                        const std::string& denyControl) {
     return parseStack({
@@ -732,6 +768,7 @@ int main() {
         testSssdDerivative();
         testFaillock();
         testAccountLockout();
+        testSystemMfaAccountGrammar();
         testSssdStockFailurePath();
     } catch (const std::exception& failure) {
         std::cerr << "FAIL: " << failure.what() << "\n";
