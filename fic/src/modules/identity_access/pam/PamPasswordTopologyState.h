@@ -69,6 +69,7 @@ struct PamPasswordGeneratedStackEvidence {
     bool historyInitialDomainProducerCandidate = false;
     bool historyInitialDomainProducer = false;
     bool foreignPwqualityDirectRule = false;
+    std::size_t directHistoryRules = 0;
     std::size_t foreignPwqualityPosition = kPamPasswordStackAbsent;
 };
 

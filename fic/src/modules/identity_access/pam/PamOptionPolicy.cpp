@@ -58,8 +58,20 @@ bool PamOptionPolicy::verifyCapability(
             };
         }
     }
-    return PamCapabilityVerifier::verify(configuration,platformConfig_,services,capability,provider,
-                                          verification,mode,graph);
+    if (!PamCapabilityVerifier::verify(configuration, platformConfig_, services,
+                                       capability, provider, verification, mode, graph))
+        return false;
+    const auto* configured = capabilityConfig(platformConfig_, capability);
+    if (!PamCapabilityVerifier::verifyPasswordQualityScope(
+            configuration, platformConfig_, *configured, verification.inspection,
+            verification.detail) ||
+        !PamCapabilityVerifier::verifyForeignHistoryScope(
+            configuration, platformConfig_, *configured, verification.inspection,
+            verification.detail)) {
+        verification.state = PamEnforcementState::Ineffective;
+        return false;
+    }
+    return true;
 }
 
 bool PamOptionPolicy::applyPam(const std::string& expectedValue) {

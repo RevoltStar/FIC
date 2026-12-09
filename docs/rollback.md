@@ -1654,7 +1654,30 @@ Password History и Password Quality FIC применяются только к 
 Этот вызов получает новый `PAM_AUTHTOK` для штатного provider, сохраняя
 Quality выключенной. В consumer-варианте токен получает FIC Quality
 или штатный ForeignQuality, а NonLocal пропускает FIC History.
-Внешний профиль Quality сохраняет собственную область применения.
+Когда FIC Quality выключена, внешний Quality может работать как
+источник токена для FIC History Consumer. FIC при этом сохраняет
+область действия и параметры внешнего Quality.
+
+При применении FIC Quality или признании внешнего History FIC проверяет
+эффективные PAM auth stacks служб профиля. Учитываются `include`,
+`substack` и пути модулей. Наличие `pam_sss`, `pam_winbind`,
+`pam_ldap` или `pam_krb5` требует доказанного local-only enforcement
+для принимаемого внешнего provider. При отсутствии этих модулей
+исключение допустимо после успешного разбора всех обнаруженных служб
+профиля. Это свойство PAM-конфигурации и оно не доказывает отсутствие
+членства машины в домене. Apply и reapply проверяют текущее состояние.
+
+Для внешнего `pam_pwquality` подтверждается эффективный
+`local_users_only` из штатной конфигурации или argv либо изоляция
+в поддерживаемом password control flow. Внешний History в C2
+поддерживается как обязательный прямой `pam_pwhistory use_authtok`
+в `common-password` с уже выбранным штатным Quality producer. Для
+mixed stack Rule G проверяет локальный gate, обязательное применение
+History и предыдущий токен. Foreign History не получает MutationId
+слота. Штатный provider config допускает изменение поддерживаемых
+параметров при сохранении scope. На профилях с module arguments FIC
+отклоняет запрос изменения параметра чужого правила. DISABLE,
+rollback и uninstall освобождают только принадлежащие FIC изменения.
 
 Rule I связывает дополнительный producer с выбранным каноническим
 HistoryInitial hook, сгенерированным блоком и существующей привязкой

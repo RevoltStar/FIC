@@ -140,6 +140,9 @@ struct PamPasswordTopology {
     // Foreign producer/capability discovered independently (stock distro
     // pwquality provider in the effective Primary password stack).
     bool foreignQualityProducer = false;
+    // Direct external History consumer, using the existing stock producer.
+    // Admission proves its enforcement separately from physical discovery.
+    bool foreignHistoryConsumer = false;
 };
 
 // Coarse classification of a topology. Every state from the accepted C2

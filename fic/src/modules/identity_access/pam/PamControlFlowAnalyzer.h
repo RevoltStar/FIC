@@ -83,6 +83,8 @@ struct PamPasswordFlowRequirements {
     bool requireHistory = false;
     bool localHistory = false;
     bool historyInitial = false;
+    bool requireLocalHistoryReach = false;
+    bool requireLocalQualityReach = false;
 };
 
 struct PamPasswordFlowAnalysis {

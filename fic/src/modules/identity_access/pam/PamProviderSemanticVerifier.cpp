@@ -1208,6 +1208,23 @@ const SemanticBackend& backendFor(
 
 } // namespace
 
+bool PamProviderSemanticVerifier::verifyLocalPwquality(
+    const PamProviderInspection& inspection,
+    const fic::platform::PamCapabilityConfig& capability,
+    std::string& error) {
+    for (const auto& rule : inspection.providerRules) {
+        PwqualityEffectiveState state;
+        if (!evaluatePwquality(inspection, capability, rule, state, error))
+            return false;
+        if (!state.localUsersOnly) {
+            error = rule.source.string() + ":" + std::to_string(rule.line) +
+                ": password Quality is not proven local-only with a domain PAM provider";
+            return false;
+        }
+    }
+    return true;
+}
+
 bool PamProviderSemanticVerifier::verifyCapability(
     const PamProviderInspection& inspection,
     const fic::platform::PamCapabilityConfig& capability,

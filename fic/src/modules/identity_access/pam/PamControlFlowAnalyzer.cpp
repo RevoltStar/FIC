@@ -125,11 +125,13 @@ struct Evidence {
     // Password-group token-state evidence (Rule G symbolic execution):
     // sticky per-path state carried by every symbolic state.
     bool passwordQualitySucceeded = false;
+    bool passwordQualityReachedWithoutLocalSubject = false;
     bool passwordUnscopedQualitySucceeded = false;
     bool passwordHistoryReached = false;
     bool passwordHistorySucceeded = false;
     bool passwordInitialHistorySucceeded = false;
     bool passwordAnyHistoryReached = false;
+    bool passwordHistoryReachedWithoutLocalSubject = false;
     bool passwordLocalOnlyQualityReached = false;
     bool passwordLocalOnlyQualitySucceeded = false;
     bool passwordLocalProviderSucceeded = false;
@@ -541,6 +543,8 @@ void recordEvidence(ExecutionState& state,
         }
         if (module == "pam_pwquality.so") {
             const bool localOnly = hasArgument(rule, "local_users_only");
+            state.evidence.passwordQualityReachedWithoutLocalSubject |=
+                state.subject != IdentitySubject::Local;
             state.evidence.passwordLocalOnlyQualityReached |= localOnly;
             state.evidence.passwordLocalOnlyQualitySucceeded |= localOnly && result == "success";
             state.evidence.passwordQualitySucceeded |= result == "success";
@@ -551,6 +555,8 @@ void recordEvidence(ExecutionState& state,
         }
         if (module == "pam_pwhistory.so") {
             state.evidence.passwordAnyHistoryReached = true;
+            state.evidence.passwordHistoryReachedWithoutLocalSubject |=
+                state.subject != IdentitySubject::Local;
             if (localPasswordHistory && !hasArgument(rule, "use_authtok") &&
                 result == "success") {
                 state.evidence.passwordInitialHistorySucceeded = true;
@@ -807,8 +813,18 @@ bool sameState(const ExecutionState& left, const ExecutionState& right) {
         a.guardTokenFailureObserved == b.guardTokenFailureObserved &&
         a.primaryProviderUnavailable == b.primaryProviderUnavailable &&
         a.passwordQualitySucceeded == b.passwordQualitySucceeded &&
+        a.passwordQualityReachedWithoutLocalSubject == b.passwordQualityReachedWithoutLocalSubject &&
+        a.passwordUnscopedQualitySucceeded == b.passwordUnscopedQualitySucceeded &&
         a.passwordHistoryReached == b.passwordHistoryReached &&
         a.passwordHistorySucceeded == b.passwordHistorySucceeded &&
+        a.passwordInitialHistorySucceeded == b.passwordInitialHistorySucceeded &&
+        a.passwordAnyHistoryReached == b.passwordAnyHistoryReached &&
+        a.passwordHistoryReachedWithoutLocalSubject == b.passwordHistoryReachedWithoutLocalSubject &&
+        a.passwordLocalOnlyQualityReached == b.passwordLocalOnlyQualityReached &&
+        a.passwordLocalOnlyQualitySucceeded == b.passwordLocalOnlyQualitySucceeded &&
+        a.passwordLocalProviderSucceeded == b.passwordLocalProviderSucceeded &&
+        a.passwordDomainProviderSucceeded == b.passwordDomainProviderSucceeded &&
+        a.passwordConsumerWithoutToken == b.passwordConsumerWithoutToken &&
         a.passwordTokenProduced == b.passwordTokenProduced &&
         a.passwordHistoryTokenAvailable == b.passwordHistoryTokenAvailable &&
         sameTrustedAuthenticationBypass(
@@ -1363,7 +1379,7 @@ PasswordFlowResult analyzePasswordFlowInternal(
     // token-state evidence.
     std::vector<ExecutionState> states;
     ExecutionBudget budget;
-    budget.localPasswordHistory = requirements.localHistory;
+    budget.localPasswordHistory = requirements.localHistory || requirements.requireLocalQualityReach;
     if (!executeStack(
             stack.entries,
             ExecutionState{},
@@ -1393,8 +1409,10 @@ PasswordFlowResult analyzePasswordFlowInternal(
         return PasswordFlowResult::Analyzed;
     }
 
+    const bool requireClassifiedProviders =
+        requirements.localHistory || requirements.requireLocalQualityReach;
     bool hasSssd = false;
-    if (requirements.localHistory) {
+    if (requireClassifiedProviders) {
         std::vector<const PamStackEntry*> pending;
         for (const auto& entry : stack.entries) pending.push_back(&entry);
         while (!pending.empty()) {
@@ -1411,18 +1429,27 @@ PasswordFlowResult analyzePasswordFlowInternal(
     analysis.historyNonBypassable = true;
     analysis.historyAlwaysHasTokenProducer = true;
     for (const auto& state : states) {
+        if (((requirements.requireLocalHistoryReach &&
+              state.evidence.passwordHistoryReachedWithoutLocalSubject) ||
+             (requirements.requireLocalQualityReach &&
+              state.evidence.passwordQualityReachedWithoutLocalSubject)) &&
+            analysis.violations.empty()) {
+            analysis.violations.push_back(violationForState(
+                PamFlowViolationKind::PasswordEnforcementBypass, stack,
+                "password enforcement is reachable without a proven local subject", state));
+        }
         if (!stackSucceeded(state)) {
             continue;
         }
         const auto& evidence = state.evidence;
         const bool nonLocal = state.subject == IdentitySubject::NonLocal;
-        if (requirements.localHistory) {
+        if (requireClassifiedProviders) {
             localSuccess |= state.subject == IdentitySubject::Local &&
                 evidence.passwordLocalProviderSucceeded;
             domainSuccess |= nonLocal && evidence.passwordDomainProviderSucceeded;
             if (analysis.violations.empty() &&
                 (state.subject == IdentitySubject::Unknown ||
-                 (nonLocal && evidence.passwordAnyHistoryReached) ||
+                 (requirements.localHistory && nonLocal && evidence.passwordAnyHistoryReached) ||
                  (requirements.historyInitial && !nonLocal &&
                   evidence.passwordLocalOnlyQualityReached) ||
                  (requirements.historyInitial && nonLocal &&
@@ -1447,7 +1474,7 @@ PasswordFlowResult analyzePasswordFlowInternal(
             ((!requirements.localHistory || state.subject == IdentitySubject::Local) &&
              evidence.passwordQualitySucceeded);
         const bool qualityRequired = requirements.requireQuality &&
-            !(requirements.localHistory && nonLocal);
+            !((requirements.localHistory || requirements.requireLocalQualityReach) && nonLocal);
         const bool historyOnPath = requirements.historyInitial
             ? evidence.passwordInitialHistorySucceeded
             : evidence.passwordHistoryReached && evidence.passwordHistorySucceeded;
@@ -1501,7 +1528,7 @@ PasswordFlowResult analyzePasswordFlowInternal(
             analysis.violations.push_back(std::move(violation));
         }
     }
-    if (requirements.localHistory && analysis.violations.empty() &&
+    if (requireClassifiedProviders && analysis.violations.empty() &&
         (!localSuccess || (hasSssd && !domainSuccess))) {
         PamFlowViolation violation;
         violation.kind = PamFlowViolationKind::UnsupportedControlFlow;

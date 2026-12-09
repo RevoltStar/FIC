@@ -15,6 +15,8 @@
 #include "modules/identity_access/pam/policies/PamPasswordHistoryOptionPolicy.h"
 #include "modules/identity_access/pam/policies/PamPasswordHistoryDepthPolicy.h"
 #include "modules/identity_access/pam/policies/PamPasswordHistoryEnforceForRootPolicy.h"
+#include "modules/identity_access/pam/policies/PamPasswordMinLengthPolicy.h"
+#include "modules/identity_access/pam/policies/PamCapabilityActivationPolicy.h"
 #include "modules/identity_access/pam/PamPasswordTopologyState.h"
 #include "platform/PlatformExecutableResolver.h"
 #include "platform/PlatformProfile.h"
@@ -188,6 +190,20 @@ int main(int argc, char** argv) {
                   << (profile.pam.passwordTopologyRuntimeMutable ? 1 : 0)
                   << "\n";
         return 0;
+    }
+
+    if (command == "quality-min-length") {
+        if (argc != 3) return 2;
+        ModuleConfigFileHandler config("IDENTITY_ACCESS");
+        if (!config.loadConfig() ||
+            !config.setPolicyStatus("password_min_length", "ENABLE") ||
+            !config.setPolicyValue("password_min_length", argv[2]) ||
+            !config.saveConfig()) return 2;
+        const auto profile = fic::platform::makeBuildPlatformProfile();
+        PamPasswordMinLengthPolicy policy(profile.pam);
+        const bool ok = policy.apply();
+        std::cout << "success=" << (ok ? 1 : 0) << '\n';
+        return ok ? 0 : 1;
     }
 
     if (command == "provider-option") {
@@ -377,6 +393,23 @@ int main(int argc, char** argv) {
         return 0;
     }
 
+    if (command == "activate-quality" || command == "activate-history") {
+        const auto profile = fic::platform::makeBuildPlatformProfile();
+        using fic::platform::PamCapability;
+        PamCapabilityActivationPolicyOptions options;
+        options.passwordCoordinatorFactory = [] {
+            std::string error;
+            return makeGateCoordinator(error);
+        };
+        PamCapabilityActivationPolicy policy(profile.pam,
+            command == "activate-quality" ? PamCapability::PasswordQuality
+                                           : PamCapability::PasswordHistory,
+            std::move(options));
+        const bool ok = policy.apply();
+        std::cout << "success=" << (ok ? 1 : 0) << '\n';
+        return ok ? 0 : 1;
+    }
+
     if (command == "apply") {
         // The FULL production wiring: the coordinator reads the joint
         // requested state from the configuration intent and performs ONE
@@ -389,7 +422,7 @@ int main(int argc, char** argv) {
         std::string error;
         const bool ok = coordinator->applyJointRequestedState(error);
         const auto& result = coordinator->lastResult();
-        std::cout << "success=" << (result.success ? 1 : 0) << "\n";
+        std::cout << "success=" << (ok ? 1 : 0) << "\n";
         std::cout << "changedSystemState="
                   << (result.changedSystemState ? 1 : 0) << "\n";
         std::cout << "executedActions=";

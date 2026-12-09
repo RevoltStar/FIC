@@ -358,6 +358,8 @@ bool inspectPamPasswordTopology(
                 snapshot.generated.pamUnixPosition ==
                     kPamPasswordStackAbsent) {
                 snapshot.generated.pamUnixPosition = parsed.position;
+            } else if (std::filesystem::path(parsed.target).filename() == "pam_pwhistory.so") {
+                ++snapshot.generated.directHistoryRules;
             } else if (parsed.target == "pam_pwquality.so") {
                 ++directQualityCount;
                 snapshot.generated.foreignPwqualityDirectRule = true;
@@ -593,6 +595,7 @@ bool inspectPamPasswordTopologyOwnershipTail(
     PamPasswordTopology& topology = snapshot.topology;
     topology.selections = snapshot.selections;
     topology.foreignQualityProducer = snapshot.foreignQualityProducer;
+    topology.foreignHistoryConsumer = snapshot.generated.directHistoryRules != 0;
     topology.producer =
         snapshot.selections.ficQualitySelected
         ? PamPasswordProducerKind::FicQuality

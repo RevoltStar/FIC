@@ -57,11 +57,18 @@ PamPasswordTopologyPlan planPamPasswordTopology(
     // producer satisfies the quality capability: FIC never adds a second
     // quality producer and never removes the foreign one.
     const bool foreignProducer = current.foreignQualityProducer;
+    if (current.foreignHistoryConsumer && !foreignProducer &&
+        (qualityRequested || historyRequested)) {
+        plan.error = "external History requires the existing stock Quality token producer";
+        return plan;
+    }
     plan.wantFicQuality = qualityRequested && !foreignProducer;
     const bool desiredProducerExists =
         foreignProducer || plan.wantFicQuality;
-    plan.wantFicHistoryConsumer = historyRequested && desiredProducerExists;
-    plan.wantFicHistoryInitial = historyRequested && !desiredProducerExists;
+    plan.wantFicHistoryConsumer =
+        historyRequested && !current.foreignHistoryConsumer && desiredProducerExists;
+    plan.wantFicHistoryInitial =
+        historyRequested && !current.foreignHistoryConsumer && !desiredProducerExists;
 
     const IdentityPlanInput identities[] = {
         {kFicPasswordQualityHookProfileId,

@@ -200,7 +200,8 @@ bool PamPasswordTopologyTransitionExecutor::driftGate(
         fresh.qualitySlotState != expected.qualitySlotState ||
         fresh.historySlotState != expected.historySlotState ||
         fresh.historyInitialSlotState != expected.historyInitialSlotState ||
-        fresh.foreignQualityProducer != expected.foreignQualityProducer) {
+        fresh.foreignQualityProducer != expected.foreignQualityProducer ||
+        fresh.generated.directHistoryRules != expected.generated.directHistoryRules) {
         error =
             "drift detected: the physical password topology no longer "
             "matches the proven intermediate state of this transition "

@@ -19,6 +19,7 @@ for run, user, plan in zip(('local', 'domain'), ('fic-local', 'fic-domain'), pla
         ('weak-rejected', 'W', False), ('change-1', 'P1', True),
         ('reuse-previous', 'P0', True),
     ]
+    driver.PLANS['domain-foreign-history'] = [('change-1', 'P1', True)]
     if run == 'domain' and carry_domain:
         verify_password = driver.verify
         current_password = None

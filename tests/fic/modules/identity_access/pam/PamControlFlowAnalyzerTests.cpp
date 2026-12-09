@@ -3,6 +3,7 @@
 #include "modules/identity_access/pam/PamNopasswdloginFragment.h"
 #include "modules/identity_access/pam/PamControlFlowAnalyzer.h"
 #include "modules/identity_access/pam/PamConfiguration.h"
+#include "modules/identity_access/pam/PamCapabilityVerifier.h"
 #include "../../../platform/SddmTestProfiles.h"
 
 #include <algorithm>
@@ -738,6 +739,110 @@ void testLocalHistoryPasswordFlow(const fs::path& root) {
         "password requisite pam_pwhistory.so use_authtok\n" + unixRule + sss + tail,
         {true, true, true, false});
     require(analysis.violations.empty(), "external Quality with local History was not proven");
+
+    // Both results of pam_sss leave the same status, impression and subject.
+    // A successful permit cannot compensate for a failed password provider.
+    analysis = analyze(firstGate + history + secondGate + producer +
+        "password [success=2 default=ignore] pam_unix.so use_authtok\n"
+        "password [success=ignore default=ignore] pam_sss.so use_authtok\n"
+        "password required pam_permit.so\n"
+        "password required pam_permit.so\n");
+    require(!analysis.violations.empty(),
+        "a successful terminal path without password-provider evidence was lost");
+}
+
+void testDomainAuthenticationDiscovery(const fs::path& root) {
+    using fic::identity::pam::PamCapabilityVerifier;
+    auto platform = makePlatform(root);
+    auto check = [&](bool expectedSuccess, bool expectedPresent) {
+        PamConfiguration configuration(platform);
+        std::string error;
+        bool present = false;
+        const bool ok = PamCapabilityVerifier::inspectDomainAuthentication(
+            configuration, platform, present, error);
+        require(ok == expectedSuccess && (!ok || present == expectedPresent), error);
+    };
+    writeFile(root / "pam.d/login", "auth include shared-auth\n");
+    writeFile(root / "pam.d/shared-auth", "auth substack leaf-auth\n");
+    const auto leaf = root / "pam.d/leaf-auth";
+    writeFile(leaf,
+        "auth required pam_unix.so\nauth optional pam_tcb.so\n"
+        "auth optional pam_pkcs11.so\nauth optional pam_ccreds.so\n");
+    check(true, false);
+    for (const std::string provider : {"sss", "winbind", "ldap", "krb5"}) {
+        writeFile(leaf, "auth sufficient /usr/lib/security/pam_" + provider + ".so\n");
+        check(true, true);
+    }
+    writeFile(leaf, "auth include missing-auth\n");
+    check(false, false);
+}
+
+void testForeignPasswordScope(const fs::path& root) {
+    using namespace fic::identity::pam;
+    using namespace fic::platform;
+    auto platform = makePlatform(root);
+    const auto auth = root / "pam.d/login";
+    const auto password = root / "pam.d/common-password";
+    const auto config = root / "pwquality.conf";
+    const PamCapabilityConfig quality{
+        PamCapability::PasswordQuality, PamProviderKind::PamPwquality,
+        PamScope::EffectivePasswordStack, config, PamTopologyStrategyKind::PamAuthUpdate,
+        {}, PamProviderConfigTopology{.primaryPath = config}, PamIdentitySubjectScope::LocalUsersOnly};
+    PamCapabilityConfig history{
+        PamCapability::PasswordHistory, PamProviderKind::PamPwhistory,
+        PamScope::EffectivePasswordStack, root / "pwhistory.conf",
+        PamTopologyStrategyKind::PamAuthUpdate};
+    history.configurationMode = PamCapabilityConfigurationMode::ModuleArguments;
+    const std::string qualityRule = "password requisite pam_pwquality.so retry=3\n";
+    const std::string historyRule = "password requisite pam_pwhistory.so use_authtok\n";
+    const std::string gate =
+        "password [success=ignore perm_denied=1 default=die] pam_localuser.so\n";
+    const std::string local = "password required pam_unix.so use_authtok\n";
+    const std::string mixed =
+        "password [success=2 default=ignore] pam_unix.so use_authtok\n"
+        "password sufficient pam_sss.so\n"
+        "password requisite pam_deny.so\n"
+        "password required pam_permit.so\n";
+    const auto check = [&](const PamCapabilityConfig& capability, bool expected,
+                           bool managedArguments = false) {
+        PamConfiguration configuration(platform);
+        PamProviderInspection inspection;
+        std::string error;
+        require(PamProviderInspector::inspect(configuration, {"common-password"},
+            capability.capability, capability.provider, inspection, error), error);
+        const bool ok = capability.capability == PamCapability::PasswordQuality
+            ? PamCapabilityVerifier::verifyPasswordQualityScope(
+                configuration, platform, capability, inspection, error)
+            : PamCapabilityVerifier::verifyForeignHistoryScope(
+                configuration, platform, capability, inspection, error, managedArguments);
+        require(ok == expected, "foreign scope proof returned an unexpected result: " + error);
+    };
+    writeFile(auth, "auth required pam_unix.so\n");
+    writeFile(config, "minlen = 12\n");
+    writeFile(password, qualityRule + historyRule + local);
+    check(quality, true);
+    check(history, true);
+    writeFile(auth, "auth sufficient pam_sss.so\n");
+    writeFile(password, qualityRule + historyRule + mixed);
+    check(quality, false);
+    check(history, false);
+    writeFile(config, "local_users_only\n");
+    check(quality, true);
+    writeFile(config, "local_users_only\nenforcing = 0\n");
+    check(quality, false);
+    writeFile(config, "minlen = 12\n");
+    writeFile(password, "password requisite pam_pwquality.so retry=3 local_users_only\n" + mixed);
+    check(quality, true);
+    writeFile(password, gate + qualityRule + gate + mixed);
+    check(quality, true);
+    writeFile(password, qualityRule + gate + historyRule + mixed);
+    check(history, true);
+    check(history, false, true);
+    writeFile(password, qualityRule + gate +
+        "password requisite pam_pwhistory.so use_authtok remember=0\n" + mixed);
+    check(history, false);
+    writeFile(password, qualityRule + gate + "password optional pam_pwhistory.so use_authtok\n" + mixed);
+    check(history, false);
 }
 
 // G1 positive: producer proven, history non-bypassable, token produced on
@@ -1363,6 +1468,8 @@ int main() {
         testProviderUnreachableAfterAuthfail(root);
         testConditionalPasswordRequirements(root);
         testLocalHistoryPasswordFlow(root);
+        testDomainAuthenticationDiscovery(root / "domain-auth");
+        testForeignPasswordScope(root / "foreign-scope");
         testPasswordFlowPositive(root);
         testPasswordFlowProducerBypass(root);
         testPasswordFlowHistoryBypass(root);

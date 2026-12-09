@@ -89,6 +89,115 @@ scenario() (
         cat "$output/latest.txt" >> "$output/operations.txt"
         grep -Fxq "topologyClass=$topology" "$output/latest.txt"
     }
+    if [[ $label == foreign-quality-before ]]; then
+        podman exec "$client" pam-auth-update --enable pwquality
+        podman exec "$client" sh -ec '
+            getent passwd fic-domain >/dev/null
+            grep pam_sss.so /etc/pam.d/common-auth
+            grep pam_pwquality.so /etc/pam.d/common-password
+            ! grep -q local_users_only /etc/pam.d/common-password || exit 1
+            /fic-driver intent 1 0
+            /fic-driver apply
+            /fic-driver quality-min-length 17
+            grep -xE "minlen[[:space:]]*=[[:space:]]*17" /etc/security/pwquality.conf
+        ' >> "$output/operations.txt"
+        printf 'PASS %s\n' "$label"
+        exit 0
+    fi
+    if [[ $label == foreign-quality-scope || $label == foreign-history-scope ]]; then
+        podman exec -i "$client" bash -se -- "$label" >> "$output/operations.txt" <<'GUEST'
+snapshot() {
+    files=(/etc/pam.d/common-password /var/lib/pam/password /etc/pam.d/fic-password-*
+           /etc/security/pwquality.conf /etc/security/pwhistory.conf)
+    sha256sum "${files[@]}"
+}
+refuse() {
+    snapshot > /tmp/fic-before
+    result=0
+    "$@" || result=$?
+    if [[ $result != 1 ]]; then
+        echo "expected policy refusal, got exit status $result"
+        exit 1
+    fi
+    snapshot > /tmp/fic-after
+    cmp /tmp/fic-before /tmp/fic-after
+    echo 'refusal preserved PAM stack, slots, profile selection and parameter files'
+}
+pam-auth-update --enable pwquality
+pam-auth-update --disable sss
+if [[ $1 == foreign-quality-scope ]]; then
+    /fic-driver intent 1 0
+    /fic-driver activate-quality
+    /fic-driver quality-min-length 17
+    pam-auth-update --enable sss
+    refuse /fic-driver activate-quality
+    refuse /fic-driver quality-min-length 18
+    /fic-driver intent 1 1
+    refuse /fic-driver activate-quality
+    /fic-driver intent 0 1
+    /fic-driver activate-history
+    /fic-driver inspect | grep -Fx 'topologyClass=ForeignQualityPlusFicHistory'
+    /fic-driver intent 0 0
+    /fic-driver apply
+    /fic-driver intent 1 0
+    printf '\nlocal_users_only\n' >> /etc/security/pwquality.conf
+    /fic-driver activate-quality
+    /fic-driver quality-min-length 18
+else
+    external=/usr/share/pam-configs/fixture-history
+    write_history_profile() {
+        cat > "$external" <<'PROFILE'
+Name: External History test fixture
+Default: no
+Priority: 900
+Password-Type: Primary
+Password:
+PROFILE
+        if [[ $1 == local ]]; then
+            printf '\t%s\n' '[success=ignore perm_denied=1 default=die] pam_localuser.so' >> "$external"
+        fi
+        printf '\t%s pam_pwhistory.so use_authtok\n' "$2" >> "$external"
+        pam-auth-update --enable fixture-history
+    }
+    write_history_profile all requisite
+    /fic-driver intent 0 1
+    /fic-driver activate-history
+    pam-auth-update --enable sss
+    refuse /fic-driver activate-history
+    write_history_profile local optional
+    refuse /fic-driver activate-history
+    write_history_profile local requisite
+    /fic-driver activate-history
+    /fic-driver provider-option depth 7
+    grep -xE 'remember[[:space:]]*=[[:space:]]*7' /etc/security/pwhistory.conf
+    printf '\nlocal_users_only\n' >> /etc/security/pwquality.conf
+    /fic-driver intent 1 1
+    /fic-driver activate-quality
+    /fic-driver activate-history
+fi
+/fic-driver inspect
+GUEST
+        if [[ $label == foreign-quality-scope ]]; then
+            local_plan=local-quality-only
+            domain_plan=domain-quality
+        else
+            local_plan=local-history
+            domain_plan=domain-foreign-history
+        fi
+        podman exec "$client" cat /etc/pam.d/common-password > "$output/common-password"
+        podman exec -i "$client" python3 - "$local_plan" "$domain_plan" \
+            < "$repo/tests/integration/pam-c2/pam_c2_ldap_acceptance.py" \
+            > "$output/password-results.json"
+        podman exec "$client" sh -ec '
+            cp /etc/pam.d/common-password /tmp/fic-external-stack
+            /fic-driver intent 0 0
+            /fic-driver apply
+            /fic-driver rollback enable_password_history
+            cmp /tmp/fic-external-stack /etc/pam.d/common-password
+        ' >> "$output/operations.txt"
+        printf 'PASS %s\n' "$label"
+        exit 0
+    fi
     if [[ $label == transitions ]]; then
         prove_transition() {
             podman exec "$client" cat /etc/pam.d/common-password > "$output/$1-common-password"
@@ -153,6 +262,8 @@ for requested in "${@:-all}"; do
       quality) scenario quality 10 FicQuality local-quality-only domain-quality ;;
       off) scenario off 00 ForeignQuality local-none domain-none ;;
       foreign) scenario foreign 01 ForeignQualityPlusFicHistory local-history domain-history ;;
+      foreign-quality-before) scenario foreign-quality-before 10 ForeignQuality - - ;;
+      foreign-quality-scope|foreign-history-scope) scenario "$requested" 00 ForeignQuality - - ;;
       transitions) scenario transitions 00 None - - ;;
       *) echo "Unknown scenario: $requested" >&2; exit 2 ;;
     esac

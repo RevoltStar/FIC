@@ -7,12 +7,133 @@
 #include <algorithm>
 
 namespace fic::identity::pam {
+namespace {
+
+bool hasDomainAuthenticationProvider(const std::vector<PamStackEntry>& entries) {
+    return std::any_of(entries.begin(), entries.end(), [](const auto& entry) {
+        const auto module = std::filesystem::path(entry.rule.module).filename();
+        return module == "pam_sss.so" || module == "pam_winbind.so" ||
+            module == "pam_ldap.so" || module == "pam_krb5.so" ||
+            hasDomainAuthenticationProvider(entry.substack);
+    });
+}
+
+bool provePasswordFlow(
+    PamConfiguration& configuration,
+    const fic::platform::PamPlatformConfig& platform,
+    const PamProviderInspection& inspection,
+    const PamPasswordFlowRequirements& requirements, std::string& error) {
+    error.clear();
+    for (const auto& service : inspection.services) {
+        PamEffectiveStack stack;
+        PamPasswordFlowAnalysis analysis;
+        if (!configuration.buildEffectiveStack(service, PamManagementGroup::Password, stack, error) ||
+            !analyzePasswordFlow(stack, platform, requirements, analysis, error))
+            return false;
+        if (!analysis.violations.empty()) {
+            error = formatPamFlowViolation(analysis.violations.front());
+            return false;
+        }
+    }
+    return true;
+}
+
+} // namespace
+
+bool PamCapabilityVerifier::inspectDomainAuthentication(
+    PamConfiguration& configuration,
+    const fic::platform::PamPlatformConfig& platform,
+    bool& present, std::string& error) {
+    present = false;
+    const auto* scope = scopeConfig(
+        platform, fic::platform::PamScope::EffectiveAuthenticationStack);
+    std::vector<std::string> services;
+    if (!scope || !configuration.existingServices(scope->services, services, error) ||
+        services.empty()) {
+        if (error.empty()) error = "no PAM authentication services for subject-scope proof";
+        return false;
+    }
+    for (const auto& service : services) {
+        PamEffectiveStack stack;
+        if (!configuration.buildEffectiveStack(service, PamManagementGroup::Auth, stack, error))
+            return false;
+        present |= hasDomainAuthenticationProvider(stack.entries);
+    }
+    return true;
+}
+
+bool PamCapabilityVerifier::verifyPasswordQualityScope(
+    PamConfiguration& configuration,
+    const fic::platform::PamPlatformConfig& platform,
+    const fic::platform::PamCapabilityConfig& capability,
+    const PamProviderInspection& inspection, std::string& error) {
+    if (capability.capability != PamCapability::PasswordQuality ||
+        capability.topology != fic::platform::PamTopologyStrategyKind::PamAuthUpdate ||
+        capability.subjectScope != fic::platform::PamIdentitySubjectScope::LocalUsersOnly ||
+        std::all_of(inspection.providerRules.begin(), inspection.providerRules.end(),
+            [](const auto& rule) {
+                return rule.source.filename() == PamManagedPasswordSlots::qualitySlot().fileName;
+            })) return true;
+    if (capability.provider != PamProviderKind::PamPwquality) {
+        error = "unsupported foreign local-only Quality provider";
+        return false;
+    }
+    PamProviderSemanticFailure failure;
+    if (!PamProviderSemanticVerifier::verifyCapability(
+            inspection, capability, true, failure, error)) return false;
+    bool domain = false;
+    if (!inspectDomainAuthentication(configuration, platform, domain, error)) return false;
+    if (!domain) return true;
+    if (PamProviderSemanticVerifier::verifyLocalPwquality(inspection, capability, error))
+        return true;
+    return provePasswordFlow(configuration, platform, inspection,
+        {.requireQuality = true, .requireLocalQualityReach = true}, error);
+}
+
+bool PamCapabilityVerifier::verifyForeignHistoryScope(
+    PamConfiguration& configuration,
+    const fic::platform::PamPlatformConfig& platform,
+    const fic::platform::PamCapabilityConfig& capability,
+    const PamProviderInspection& inspection, std::string& error,
+    bool requireManagedArguments) {
+    if (capability.capability != PamCapability::PasswordHistory ||
+        capability.topology != fic::platform::PamTopologyStrategyKind::PamAuthUpdate)
+        return true;
+    if (std::all_of(inspection.providerRules.begin(), inspection.providerRules.end(),
+            [](const auto& rule) {
+                const auto name = rule.source.filename();
+                return name == PamManagedPasswordSlots::historyNormalSlot().fileName ||
+                       name == PamManagedPasswordSlots::historyInitialSlot().fileName;
+            })) return true;
+    if (requireManagedArguments) {
+        error = "cannot manage module arguments of an external History provider";
+        return false;
+    }
+    if (capability.provider != PamProviderKind::PamPwhistory ||
+        platform.configDirectories.empty() ||
+        !std::all_of(inspection.providerRules.begin(), inspection.providerRules.end(),
+            [&](const auto& rule) {
+                return rule.source == platform.configDirectories.front() / "common-password" &&
+                    (rule.control == "requisite" || rule.control == "required") &&
+                    PamProviderInspector::hasArgument(rule, "use_authtok");
+            })) {
+        error = "outside the supported direct external History consumer topology";
+        return false;
+    }
+    PamProviderSemanticFailure failure;
+    if (!PamProviderSemanticVerifier::verifyCapability(
+            inspection, capability, true, failure, error)) return false;
+    bool domain = false;
+    if (!inspectDomainAuthentication(configuration, platform, domain, error)) return false;
+    return provePasswordFlow(configuration, platform, inspection,
+        {.requireHistory = true, .localHistory = domain, .requireLocalHistoryReach = domain}, error);
+}
 
 bool PamCapabilityVerifier::verifyPasswordDomain(
     const fic::platform::PamPlatformConfig& platformConfig,
     PamCapability requiredCapability, bool qualityRequested,
     bool historyRequested, bool after, std::string& proofError,
-    const StructuralProof& customProof) {
+    const StructuralProof& customProof, bool requireManagedHistoryArguments) {
     const auto verifyFresh = [&](const fic::platform::PamCapabilityConfig& config,
                                  const std::vector<std::string>& services,
                                  PamCapabilityVerification& proof) {
@@ -59,18 +180,15 @@ bool PamCapabilityVerifier::verifyPasswordDomain(
                     fic::identity::pam::formatPamCapabilityVerification(proof);
                 return false;
             }
-        } else if (member == fic::platform::PamCapability::PasswordHistory &&
-            std::any_of(proof.inspection.providerRules.begin(), proof.inspection.providerRules.end(),
-                [](const auto& rule) {
-                    const auto name = rule.source.filename();
-                    return name != fic::identity::pam::PamManagedPasswordSlots::historyNormalSlot().fileName &&
-                        name != fic::identity::pam::PamManagedPasswordSlots::historyInitialSlot().fileName;
-                })) {
-            // C2 supports foreign quality, but has no foreign-history
-            // state. Its own full slot grammar/ownership is proven by
-            // the coordinator, never inferred from this file name.
-            proofError = "foreign password history is outside the supported C2 topology";
-            return false;
+        } else if (member == PamCapability::PasswordQuality && required) {
+            PamConfiguration configuration(platformConfig);
+            if (!verifyPasswordQualityScope(configuration, platformConfig, *config,
+                                            proof.inspection, proofError)) return false;
+        } else if (member == PamCapability::PasswordHistory && (required || qualityRequested)) {
+            PamConfiguration configuration(platformConfig);
+            if (!verifyForeignHistoryScope(configuration, platformConfig, *config,
+                                           proof.inspection, proofError,
+                                           requireManagedHistoryArguments)) return false;
         }
     }
     return true;

@@ -32,6 +32,23 @@ struct PamCapabilityVerification {
 
 class PamCapabilityVerifier {
 public:
+    static bool inspectDomainAuthentication(
+        PamConfiguration& configuration,
+        const fic::platform::PamPlatformConfig& platform,
+        bool& present, std::string& error);
+
+    static bool verifyPasswordQualityScope(
+        PamConfiguration& configuration,
+        const fic::platform::PamPlatformConfig& platform,
+        const fic::platform::PamCapabilityConfig& capability,
+        const PamProviderInspection& inspection, std::string& error);
+    static bool verifyForeignHistoryScope(
+        PamConfiguration& configuration,
+        const fic::platform::PamPlatformConfig& platform,
+        const fic::platform::PamCapabilityConfig& capability,
+        const PamProviderInspection& inspection, std::string& error,
+        bool requireManagedArguments = false);
+
     using StructuralProof = std::function<bool(
         const fic::platform::PamCapabilityConfig&, const std::vector<std::string>&,
         PamCapabilityVerification&)>;
@@ -41,7 +58,7 @@ public:
         const fic::platform::PamPlatformConfig& platformConfig,
         PamCapability requiredCapability, bool qualityRequested,
         bool historyRequested, bool after, std::string& error,
-        const StructuralProof& proof = {});
+        const StructuralProof& proof = {}, bool requireManagedHistoryArguments = false);
 
     static bool verify(
         PamConfiguration& configuration,

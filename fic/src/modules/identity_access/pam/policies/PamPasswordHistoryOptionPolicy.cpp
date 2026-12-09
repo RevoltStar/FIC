@@ -81,7 +81,7 @@ bool PamPasswordHistoryOptionPolicy::applyPam(
                 return fic::identity::pam::PamCapabilityVerifier::verifyPasswordDomain(
                     platformConfig_, fic::platform::PamCapability::PasswordHistory,
                     requested.qualityRequested, requested.historyRequested,
-                    false, proofError);
+                    false, proofError, {}, true);
             })) {
         this->log("PAM joint password topology transition failed for " +
                       this->policyName + ": " + error,
@@ -91,7 +91,7 @@ bool PamPasswordHistoryOptionPolicy::applyPam(
     if (!fic::identity::pam::PamCapabilityVerifier::verifyPasswordDomain(
             platformConfig_, fic::platform::PamCapability::PasswordHistory,
             appliedRequest.qualityRequested, appliedRequest.historyRequested,
-            true, error)) {
+            true, error, {}, true)) {
         this->log("PAM joint parameter Structural postcondition failed: " + error, logLevel::ERROR);
         return false;
     }
