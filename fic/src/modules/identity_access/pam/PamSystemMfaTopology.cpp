@@ -26,11 +26,12 @@ constexpr char google[] = "pam_google_authenticator.so";
 constexpr char succeedIf[] = "pam_succeed_if.so";
 constexpr char localUser[] = "pam_localuser.so";
 
-constexpr char beforeSelectorControl[] = "[success=ignore auth_err=3 default=die]";
+constexpr char beforeSelectorControl[] = "[success=ignore auth_err=4 default=die]";
 constexpr char beforeGuardControl[] = "[success=ignore default=die]";
-constexpr char afterSelectorControl[] = "[success=3 auth_err=ignore default=die]";
+constexpr char afterSelectorControl[] = "[success=4 auth_err=ignore default=die]";
 constexpr char unlockControl[] = "[success=1 ignore=ignore default=die]";
 constexpr char afterFactorControl[] = "[success=ok default=die]";
+constexpr char factorLocalUserControl[] = "[success=ignore perm_denied=3 default=die]";
 constexpr char guardLocalUserControl[] = "[success=ignore perm_denied=1 default=die]";
 constexpr char guardUnixControl[] = "[success=ok default=die]";
 constexpr char sssFailFastControl[] =
@@ -183,6 +184,7 @@ std::vector<ExpectedRule> mfaBeforeBlock() {
     const std::string secret = std::string("secret=") + systemMfaTotpSecret;
     return {
         {succeedIf, beforeSelectorControl, {"service", "in", selector, "quiet"}},
+        {localUser, factorLocalUserControl, {}},
         {succeedIf, beforeGuardControl, {"user", "!~", "*/*", "quiet"}},
         {unlock::module, unlockControl, {"forward_pass"}},
         {google, beforeGuardControl, {"user=root", secret, "noskewadj", "forward_pass"}},
@@ -202,6 +204,7 @@ std::vector<ExpectedRule> mfaAfterBlock() {
     const std::string secret = std::string("secret=") + systemMfaTotpSecret;
     return {
         {succeedIf, afterSelectorControl, {"service", "in", selector, "quiet"}},
+        {localUser, factorLocalUserControl, {}},
         {succeedIf, beforeGuardControl, {"user", "!~", "*/*", "quiet"}},
         {unlock::module, unlockControl, {}},
         {google, afterFactorControl, {"user=root", secret, "noskewadj"}},
@@ -313,6 +316,7 @@ bool buildDebian13SystemMfaProfiles(PamSystemMfaProfileContent& profiles,
         {
             std::string(beforeSelectorControl) + " pam_succeed_if.so service in " +
                 selector + " quiet",
+            std::string(factorLocalUserControl) + " pam_localuser.so",
             std::string(beforeGuardControl) + " pam_succeed_if.so user !~ */* quiet",
             std::string(unlockControl) + " " + unlock::module + " forward_pass",
             std::string(beforeGuardControl) +
@@ -333,6 +337,7 @@ bool buildDebian13SystemMfaProfiles(PamSystemMfaProfileContent& profiles,
         {
             std::string(afterSelectorControl) + " pam_succeed_if.so service in " +
                 selector + " quiet",
+            std::string(factorLocalUserControl) + " pam_localuser.so",
             std::string(beforeGuardControl) + " pam_succeed_if.so user !~ */* quiet",
             std::string(unlockControl) + " " + unlock::module,
             std::string(afterFactorControl) +
@@ -458,6 +463,13 @@ bool proveSystemMfaAuthGraph(const PamEffectiveStack &stack, const std::string &
                      }))
         return fail(error,
                     "single-input MFA requires a Unix primary that accepts the forwarded token");
+    if (hasSssdPasswordRoute &&
+        (unixPrimary >= sssPrimary ||
+         std::find(unixRule.arguments.begin(), unixRule.arguments.end(), "try_first_pass") ==
+             unixRule.arguments.end() ||
+         std::find(unixRule.arguments.begin(), unixRule.arguments.end(), "use_first_pass") !=
+             unixRule.arguments.end()))
+        return fail(error, "SSSD requires an earlier Unix primary that can obtain a token");
     if (!proveSuccessLanding(stack.entries, unixPrimary, unixRule, "Unix primary", error))
         return false;
     if (sssPrimary != std::string::npos &&
@@ -1177,6 +1189,16 @@ bool verifyDebian13SystemMfaAbsent(const fic::platform::PlatformProfile& platfor
         return fail(error, "SSSD topology conflict after release: " + route.detail);
     if (route.route == SssdRoute::Derivative)
         return fail(error, "FIC SSSD derivative remains selected after release");
+    if (route.route == SssdRoute::None) {
+        const auto stock = readTrustedPamFile(fs::path(profileDirectory) / "sss", 0644,
+                                              16 * 1024, error);
+        // A system without libpam-sss has no stock profile to restore.
+        // Never excuse a missing or untrusted selected provider.
+        if (stock.status == SecureStateReadStatus::Missing) {
+            error.clear();
+            return true;
+        }
+    }
     if (!verifySystemMfaSssdProfile(profileDirectory, stateDirectory, false, error))
         return false;
     return true;

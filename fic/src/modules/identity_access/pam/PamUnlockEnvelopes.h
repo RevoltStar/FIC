@@ -1,6 +1,8 @@
 #ifndef FIC_PAM_UNLOCK_ENVELOPES_H
 #define FIC_PAM_UNLOCK_ENVELOPES_H
 
+#include <string>
+
 // Immutable compiled templates for policy-owned active unlock envelopes. The bounded
 // renderer adds each service's mandatory gates before publishing these bodies.
 //
@@ -40,13 +42,23 @@ inline constexpr char unlockEnvelopeXfce[] = "xfce4-screensaver";
 // OTP-only envelope of the established non-duplex conversation.
 inline constexpr char unlockEnvelopeOtpOnly[] = "fic-unlock-totp";
 
-inline constexpr char unlockFullEnvelopeBody[] =
-    "@include /etc/pam.d/common-auth\n"
-    "auth required pam_fic_unlock_stage.so role=receipt\n";
+inline std::string fullUnlockEnvelope(const std::string& mandatory) {
+    return mandatory +
+        "auth [success=ignore perm_denied=1 default=die] pam_localuser.so\n"
+        "auth [success=done default=die] pam_fic_unlock_stage.so role=receipt\n"
+        "auth required pam_fic_unlock_stage.so role=domain\n";
+}
 
-inline constexpr char unlockPasswordEnvelopeBody[] =
-    "auth required pam_fic_unlock_stage.so role=skip\n"
-    "@include /etc/pam.d/common-auth\n";
+inline std::string passwordUnlockEnvelope(const std::string& mandatory) {
+    return "auth required pam_fic_unlock_stage.so role=skip\n" + mandatory +
+        "auth [success=1 perm_denied=ignore default=die] pam_localuser.so\n"
+        "auth required pam_fic_unlock_stage.so role=domain\n";
+}
+
+inline const std::string unlockFullEnvelopeBody =
+    fullUnlockEnvelope("@include /etc/pam.d/common-auth\n");
+inline const std::string unlockPasswordEnvelopeBody =
+    passwordUnlockEnvelope("@include /etc/pam.d/common-auth\n");
 
 inline constexpr char unlockEnvelopeStageModule[] = "pam_fic_unlock_stage.so";
 

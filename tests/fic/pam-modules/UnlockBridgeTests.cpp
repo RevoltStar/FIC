@@ -649,7 +649,7 @@ void testProcessCompletion(const std::filesystem::path &base) {
                     !channel.read(answer, maxAnswerBytes) ||
                     !channel.control(BridgeControl::PromptOtp) ||
                     !channel.read(answer, maxAnswerBytes))
-                    return false;
+                    return BridgeControl::ResultFail;
                 mode.transaction.otpReceipt = scenario != 1;
                 if (scenario == 2)
                     source.facts.clear();
@@ -661,7 +661,7 @@ void testProcessCompletion(const std::filesystem::path &base) {
                 const auto trust =
                     publishUnlockBridgeTrust(mode.transaction, source, fixture.activation,
                                              fixture.grace, fixture.pam, fixture.graph);
-                return !trust.fatal;
+                return trust.fatal ? BridgeControl::ResultFail : BridgeControl::ResultOk;
             });
             close(pair[1]);
             _exit(sent ? 0 : 1);

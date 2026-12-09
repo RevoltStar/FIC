@@ -86,6 +86,8 @@ struct Evidence {
     bool mfaFactorAfterPrimary = false;
     bool mfaFactorBeforePrimary = false;
     bool mfaFactorVerified = false;
+    bool mfaFactorReached = false;
+    bool unixPrimaryTokenSourceReached = false;
     bool mfaForwardedToken = false;
     bool mfaSelectorReached = false;
     bool mfaPreauthFailed = false;
@@ -800,6 +802,8 @@ bool sameState(const ExecutionState& left, const ExecutionState& right) {
         a.mfaFactorAfterPrimary == b.mfaFactorAfterPrimary &&
         a.mfaFactorBeforePrimary == b.mfaFactorBeforePrimary &&
         a.mfaFactorVerified == b.mfaFactorVerified &&
+        a.mfaFactorReached == b.mfaFactorReached &&
+        a.unixPrimaryTokenSourceReached == b.unixPrimaryTokenSourceReached &&
         a.mfaForwardedToken == b.mfaForwardedToken &&
         a.mfaSelectorReached == b.mfaSelectorReached &&
         a.providerReached == b.providerReached &&
@@ -1029,6 +1033,13 @@ bool executeStack(const std::vector<PamStackEntry>& entries,
                     }
                     state.evidence.unixSucceeded = true;
                 }
+                if (budget.mfaForm == PamMfaForm::SystemTwoBranch &&
+                    budget.mfaPrimarySource && rule.source == *budget.mfaPrimarySource &&
+                    rule.module == "pam_unix.so" &&
+                    hasArgument(rule, "try_first_pass") && !hasArgument(rule, "use_first_pass")) {
+                    state.evidence.unixPrimaryTokenSourceReached = true;
+                }
+                state.evidence.mfaFactorReached |= factor;
                 if (selector) state.evidence.mfaSelectorReached = true;
                 if (mfaPreauth && result != "success") state.evidence.mfaPreauthFailed = true;
                 if (budget.mfaPrimarySource && result == "success") {
@@ -1043,10 +1054,14 @@ bool executeStack(const std::vector<PamStackEntry>& entries,
                     if (primary && rule.source == *budget.mfaPrimarySource) {
                         const bool tokenAccepted =
                             budget.mfaForm == PamMfaForm::SystemTwoBranch
-                                ? (budget.unlockPasswordOnly || !budget.mfaSingleInputService ||
-                                   (state.evidence.mfaForwardedToken &&
-                                    (hasArgument(rule, "use_first_pass") ||
-                                     hasArgument(rule, "try_first_pass"))))
+                                ? (state.subject == IdentitySubject::NonLocal
+                                    ? (rule.module == "pam_sss.so" &&
+                                       state.evidence.unixPrimaryTokenSourceReached &&
+                                       hasArgument(rule, "use_first_pass"))
+                                    : (budget.unlockPasswordOnly || !budget.mfaSingleInputService ||
+                                       (state.evidence.mfaForwardedToken &&
+                                        (hasArgument(rule, "use_first_pass") ||
+                                         hasArgument(rule, "try_first_pass")))))
                                 : (budget.mfaForm != PamMfaForm::SingleInputForwardPass ||
                                    (state.evidence.mfaForwardedToken &&
                                     hasArgument(rule, "use_first_pass")));
@@ -2138,6 +2153,8 @@ bool proveMfaAuthenticationPaths(
             if (!stackSucceeded(state)) continue;
             const auto& e = state.evidence;
             bool verified = false;
+            const bool domainContinuation = stage == SshMfaStage::Totp &&
+                hasSssdPasswordRoute && state.subject == IdentitySubject::NonLocal;
             switch (stage) {
             case SshMfaStage::None:
                 verified = e.mfaPrimaryVerified &&
@@ -2148,12 +2165,13 @@ bool proveMfaAuthenticationPaths(
                 verified = e.mfaSelectorReached && e.mfaPrimaryVerified;
                 break;
             case SshMfaStage::Totp:
-                verified = e.mfaSelectorReached && e.mfaFactorVerified;
+                verified = e.mfaSelectorReached &&
+                    (domainContinuation ? !e.mfaFactorReached : e.mfaFactorVerified);
                 break;
             case SshMfaStage::Invalid:
                 break;
             }
-            if (requireSshPreauth &&
+            if (requireSshPreauth && !domainContinuation &&
                 ((!e.preauthSucceeded && !e.scopedPreauthSkipped) || e.mfaPreauthFailed)) {
                 error = "SSH MFA success without successful faillock preauth";
                 return false;
@@ -2177,7 +2195,10 @@ bool proveMfaAuthenticationPaths(
            proveSubject(IdentitySubject::Local, true, primaryStage) &&
            (!hasSssdPasswordRoute || proveSubject(IdentitySubject::NonLocal, false, primaryStage)) &&
            (form != PamMfaForm::SshStagedAuthentication ||
-            (proveSubject(IdentitySubject::Unknown, false, SshMfaStage::Totp) &&
+            (proveSubject(IdentitySubject::Local, false, SshMfaStage::Totp) &&
+             (!hasSssdPasswordRoute ||
+              proveSubject(IdentitySubject::NonLocal, false, SshMfaStage::Totp)) &&
+             proveSubject(IdentitySubject::Unknown, false, SshMfaStage::Totp) &&
              proveSubject(IdentitySubject::Unknown, false, SshMfaStage::Invalid)));
 }
 
@@ -2294,20 +2315,21 @@ bool proveSystemMfaAuthenticationPaths(const PamEffectiveStack &stack,
             if (e.trustedAuthenticationBypass) continue;
             const bool verified =
                 e.mfaPrimaryVerified &&
-                (unlockPasswordOnly   ? !e.mfaFactorVerified
+                (subject == IdentitySubject::NonLocal ? !e.mfaFactorReached
+                 : unlockPasswordOnly   ? !e.mfaFactorVerified
                  : singleInputService ? (e.mfaFactorBeforePrimary && e.mfaForwardedToken)
                                       : e.mfaFactorAfterPrimary);
             if (blank || !verified) {
                 error = blank
                     ? "empty primary password reaches a successful MFA path"
-                    : "MFA success bypasses the required primary/TOTP evidence";
+                    : "authentication success lacks the required subject-specific MFA evidence";
                 return false;
             }
             mfaSuccess = true;
         }
         if (blank) return true;
         if (!mfaSuccess) {
-            error = "no successful two-factor path for the declared PAM route";
+            error = "no successful path for the declared System MFA subject";
             return false;
         }
         return true;

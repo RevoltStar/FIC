@@ -18,6 +18,7 @@ constexpr Entry entries[] = {
     {BridgeControl::PromptCombined, "v2 prompt combined"},
     {BridgeControl::PromptOtp, "v2 prompt otp"},
     {BridgeControl::ResultOk, "v2 result ok"},
+    {BridgeControl::ResultDomain, "v2 result domain"},
     {BridgeControl::ResultFail, "v2 result fail"},
 };
 

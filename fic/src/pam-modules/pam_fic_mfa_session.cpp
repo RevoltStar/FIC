@@ -72,10 +72,12 @@ int tail(pam_handle_t *handle) {
     std::string error;
     MfaActivationContextLease lease(MfaActivationPaths::production(), false, error);
     auto source = makeSystemdUnlockSessionSource();
-    if (!lease.held() && context->mode.mode == UnlockAuthenticationMode::PasswordOnly)
+    const bool grace = !context->domainAuthenticated &&
+                       context->mode.mode == UnlockAuthenticationMode::PasswordOnly;
+    if (!lease.held() && grace)
         return PAM_AUTH_ERR;
     const auto checked =
-        context->mode.mode == UnlockAuthenticationMode::PasswordOnly
+        grace
             ? bridge::completePasswordOnlyAttempt(
                   context->mode.transaction, context->subject, ::getpid(), *source,
                   MfaActivationPaths::production(), UnlockGraceStorePaths::production(),
@@ -119,6 +121,13 @@ extern "C" FIC_PAM_EXPORT int pam_sm_authenticate(pam_handle_t *handle, int, int
     try {
         if (std::strcmp(argv[0], "role=begin") == 0)
             return begin(handle);
+        if (std::strcmp(argv[0], "role=domain") == 0) {
+            auto* context = rootDmPamContext(handle);
+            if (!context || !context->admitted)
+                return PAM_IGNORE;
+            return rootDmContextCurrent(handle, *context) && context->markDomainAuthentication()
+                ? PAM_SUCCESS : PAM_AUTH_ERR;
+        }
         if (std::strcmp(argv[0], "role=auth-tail") == 0)
             return tail(handle);
         return PAM_SERVICE_ERR;
@@ -130,7 +139,8 @@ extern "C" FIC_PAM_EXPORT int pam_sm_setcred(pam_handle_t *handle, int flags, in
                                              const char **argv) {
     if (!handle || argc != 1 || !argv || !argv[0])
         return PAM_SERVICE_ERR;
-    if (std::strcmp(argv[0], "role=begin") == 0)
+    if (std::strcmp(argv[0], "role=begin") == 0 ||
+        std::strcmp(argv[0], "role=domain") == 0)
         return PAM_IGNORE;
     if (std::strcmp(argv[0], "role=auth-tail") != 0)
         return PAM_SERVICE_ERR;

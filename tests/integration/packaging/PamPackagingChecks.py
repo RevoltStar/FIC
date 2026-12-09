@@ -337,9 +337,12 @@ def main() -> int:
             "the MFA branches must not use success=done")
     require("forward_pass" in before and "forward_pass" not in after,
             "only the single-input branch forwards the primary password")
-    require("[success=3 auth_err=ignore default=die]" in after and
+    require("[success=4 auth_err=ignore default=die]" in after and
             after.count("[success=1 ignore=ignore default=die] pam_fic_unlock_totp.so") == 1,
             "unlock must fail closed and skip exactly the in-process OTP on success")
+    require(all(profile.count("[success=ignore perm_denied=3 default=die] pam_localuser.so") == 1
+                for profile in (before, after)),
+            "MFA profiles must skip their factor only for non-local subjects")
     fixed_service = (root / "fic/src/resources/pam/fic-unlock-totp").read_text(encoding="utf-8")
     require(fixed_service == "auth [success=ok default=die] pam_google_authenticator.so "
             "user=root secret=/etc/security/fic-mfa/totp-${USER} noskewadj\n",

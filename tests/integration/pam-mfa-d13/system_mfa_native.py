@@ -537,6 +537,17 @@ def main():
           Path("/etc/pam.d/common-auth").read_bytes() == before and
           Path("/etc/pam.d/common-auth").stat().st_mtime_ns == before_mtime)
 
+    # A non-files credential source is not safe behind a files classifier.
+    nss = Path("/etc/nsswitch.conf")
+    original_nss = nss.read_bytes()
+    try:
+        nss.write_bytes(original_nss.replace(b"passwd: files\n", b"passwd: files systemd\n"))
+        _, proof = driver("verify")
+        check("System MFA refuses an additional passwd credential source",
+              "verify=FAIL" in proof and "unsupported NSS passwd route" in proof)
+    finally:
+        nss.write_bytes(original_nss)
+
     # Interactive branch: password, then TOTP.
     faillock_reset()
     code, output = pam_auth("login", USER, PASSWORD, totp(secret))
@@ -622,17 +633,31 @@ def main():
     check("repeated apply recovers after the profile is restored", "apply=1" in output,
           output.splitlines()[-1] if output else "")
 
-    # Compensation: a real publication reported as failed must be rolled back
-    # through pam-auth-update and proven absent.
-    code, output = driver("release")
-    check("release of the active topology", code == 0 and "release=1" in output,
-          output.splitlines()[-1] if output else "")
-    check("release leaves no MFA resource", inspect() == "ABSENT", inspect())
+    # With no selected SSSD route, an optional absent stock profile
+    # must not prevent release of the local System owner.
+    stock = Path("/usr/share/pam-configs/sss")
+    held_stock = Path("/usr/share/fic-native-test-sss")
+    assert not held_stock.exists()
+    has_stock = stock.exists()
+    if has_stock:
+        stock.rename(held_stock)
+    try:
+        code, output = driver("release")
+        check("release of the active topology without libpam-sss",
+              code == 0 and "release=1" in output,
+              output.splitlines()[-1] if output else "")
+        check("release leaves no MFA resource", inspect() == "ABSENT", inspect())
+        check("post-release absence without stock SSSD is proven",
+              "absent=1" in driver("release-absent")[1])
+    finally:
+        if has_stock:
+            held_stock.rename(stock)
+            run(["pam-auth-update", "--disable", "sss"], check=True)
     (EVIDENCE / "common-auth.released").write_text(Path("/etc/pam.d/common-auth").read_text())
     (EVIDENCE / "selection.released").write_text(Path("/var/lib/pam/auth").read_text())
-    check("post-release absence is proven",
-          driver("release-absent")[0] == 0 and "absent=1" in driver("release-absent")[1])
 
+    # Compensation: a real publication reported as failed must be rolled back
+    # through pam-auth-update and proven absent.
     code, output = driver("apply-compensate")
     check("failed publication is compensated", code == 0 and "apply=0" in output,
           output.splitlines()[-1] if output else "")

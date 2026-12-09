@@ -22,7 +22,7 @@ namespace fic::identity::pam::unlock {
 //   adapter -> helper   "v2 style single" | "v2 style interactive"
 //   helper -> adapter   "v2 prompt password" | "v2 prompt otp" | "v2 prompt combined"
 //   adapter -> helper   <answer>                    (user input, 1..512 bytes)
-//   helper -> adapter   "v2 result ok" | "v2 result fail"
+//   helper -> adapter   "v2 result ok" | "v2 result domain" | "v2 result fail"
 //
 // Any other frame, an oversized frame, an embedded NUL/CR or a missing
 // terminator fails closed. The established OTP-only request (a single frame of
@@ -41,6 +41,7 @@ enum class BridgeControl {
     PromptCombined,
     PromptOtp,
     ResultOk,
+    ResultDomain,
     ResultFail
 };
 

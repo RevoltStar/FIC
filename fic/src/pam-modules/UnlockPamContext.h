@@ -15,6 +15,7 @@ struct UnlockPamContext {
     bool passwordOnly = false;
     bool otpStage = false;
     bool otpReceipt = false;
+    bool domainReceipt = false;
 };
 
 inline UnlockPamContext *unlockPamContext(pam_handle_t *pamh) {

@@ -46,6 +46,17 @@ int main() {
         CHECK(good.operation == RootDmOperation::FullWithoutTrust);
         CHECK(!good.otpReceipt);
     }
+    RootDmHandleState domain;
+    CHECK(domain.begin("gdm-password", 1000, context(true), e));
+    CHECK(domain.markDomainAuthentication());
+    CHECK(!domain.markOtpStage());
+    CHECK(domain.authTail(12));
+    CHECK(!domain.otpReceipt && domain.fullTimestamp == 0);
+    CHECK(domain.credentials(RootDmCredentialStep::Reinitialize) ==
+          RootDmCredentialAction::None);
+    CHECK(domain.begin("gdm-password", 1000, context(true), e));
+    CHECK(domain.markOtpStage());
+    CHECK(!domain.markDomainAuthentication());
     RootDmHandleState noCache;
     CHECK(noCache.begin("gdm-password",1000,context(),e));
     CHECK(noCache.markOtpStage());CHECK(noCache.authTail(0));

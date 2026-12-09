@@ -792,6 +792,7 @@ bool releaseSystemMfa(const fic::platform::PlatformProfile& platform,
             publishReleasedActivationState(mutationId, options.activationStateFile);
             return true;
         }
+        failure = reason;
     }
     // Post-error / partial-mutation reconciliation: the command may have
     // already removed the derivative without restoring the stock provider.

@@ -16,21 +16,25 @@ def probe_unlock_forwarding(run, user, password, otp, wrong_otp, configured_stra
     service = Path('/etc/pam.d/kde')
     assert not service.exists(), 'do not overwrite an installed desktop service'
     service.write_text('auth include common-auth\naccount include common-account\n')
+    domain = '@' in user
+    factor = (lambda: '') if domain else otp
     outcomes = []
     try:
         uid = int(run('runuser', '-u', user, '--', 'id', '-u').stdout.strip())
         assert uid != 0
-        for label, primary, factor, accepted, expected_tally in (
-            ('correct', password, otp, True, 0),
-            ('wrong-primary', 'invalid-native-password', otp, False,
-             0 if configured_strategy == 'none' else 1),
-            ('wrong-otp', password, wrong_otp, False, 0),
-            ('correct-retry', password, otp, True, 0),
-        ):
+        cases = [
+            ('correct', password, factor, True, 0),
+            ('wrong-primary', 'invalid-native-password', factor, False,
+             0 if domain or configured_strategy == 'none' else 1),
+            ('correct-retry', password, factor, True, 0),
+        ]
+        if not domain:
+            cases.insert(2, ('wrong-otp', password, wrong_otp, False, 0))
+        for label, primary, reply, accepted, expected_tally in cases:
             run('faillock', '--user', user, '--reset')
             time.sleep(3.1)
             result = run('runuser', '-u', user, '--', '/var/tmp/d13-pam-auth', 'kde', user,
-                         input=primary + factor() + '\n-\n', expected=accepted)
+                         input=primary + reply() + '\n-\n', expected=accepted)
             assert 'password_prompts=1 otp_prompts=0' in result.stdout, result.stdout
             tally = run('faillock', '--user', user).stdout
             count = sum(tally.count(' ' + kind + ' ') for kind in ('RHOST', 'TTY', 'SVC'))
@@ -89,6 +93,9 @@ def exercise_unified(run, user, password, otp, wrong_otp, authenticate):
     run(cli, 'policy', 'enable', 'NET', 'ssh_mfa_required', expected=False)
     run(cli, 'policy', 'enable', 'IDENTITY_ACCESS', 'mfa_required', expected=False)
     assert 'ssh_mfa_required.status' not in Path('/opt/fic/config/NET.conf').read_text()
+    domain = '@' in user
+    password_prompts = ['password'] if domain else ['password', 'otp']
+    key_prompts = [] if domain else ['otp']
     seed = secrets.token_hex(4)
     evidence = []
     def invoke(action, expected=True, fault=""):
@@ -183,7 +190,8 @@ esac
                     for p in sorted(files) if p.is_file()}
         def local_mfa():
             authenticate('System-only partial DISABLE',user,password,otp(),True)
-            authenticate('System-only wrong OTP',user,password,wrong_otp(),False)
+            if not domain:
+                authenticate('System-only wrong OTP',user,password,wrong_otp(),False)
         try:
             enabled=invoke('enable')
             assert sum(r['active'] for r in enabled['owners'])==2
@@ -276,8 +284,8 @@ esac
             if not observational and not partial and initial=='preauth_required' and target=='preauth_requisite':
                 assert policy('apply','IDENTITY_ACCESS',lockout).returncode==0
                 invoke('enable')
-                login('password,keyboard-interactive',True,expected_prompts=['password','otp'])
-                login('publickey,keyboard-interactive',True,key_auth=True,expected_prompts=['otp'])
+                login('password,keyboard-interactive',True,expected_prompts=password_prompts)
+                login('publickey,keyboard-interactive',True,key_auth=True,expected_prompts=key_prompts)
                 invoke('disable')
                 evidence.append({'change_after_mfa_disable':'PASS','new_strategy':target,'reenable':'PASS'})
             if observational and target=='authsucc':
@@ -301,12 +309,12 @@ esac
                     assert tally()==1
                     login('publickey,keyboard-interactive',False,key_auth=True,bad_otp=True)
                     assert tally()==1
-                    login('publickey,keyboard-interactive',True,key_auth=True,expected_prompts=['otp'])
+                    login('publickey,keyboard-interactive',True,key_auth=True,expected_prompts=key_prompts)
                     assert tally()==0
                     for _ in range(3):login('password,keyboard-interactive',False,bad_password=True)
                     login('publickey,keyboard-interactive',False,key_auth=True)
                     run('faillock','--user',user,'--reset')
-                    login('password,keyboard-interactive',True,expected_prompts=['password','otp'])
+                    login('password,keyboard-interactive',True,expected_prompts=password_prompts)
                     evidence.append({'authsucc_post_otp_prototype':'PASS'})
                 finally: slot.write_bytes(original)
             removed=subprocess.run(['apt-get','-y','remove','fic'],capture_output=True,text=True,timeout=240)
@@ -340,8 +348,8 @@ esac
             assert 'pamservicename fic-sshd-mfa' in effective
             assert 'authenticationmethods publickey,keyboard-interactive:pam password,keyboard-interactive:pam' in effective
         run('/usr/sbin/sshd','-t')
-        login('password,keyboard-interactive', True, expected_prompts=['password','otp'])
-        login('publickey,keyboard-interactive', True, key_auth=True, expected_prompts=['otp'])
+        login('password,keyboard-interactive', True, expected_prompts=password_prompts)
+        login('publickey,keyboard-interactive', True, key_auth=True, expected_prompts=key_prompts)
         if '@' in user:
             # Real loopback LDAP/SSSD supplied by r2_auth.py, not a mock provider.
             import signal,base64
@@ -352,7 +360,7 @@ esac
                 return sum(text.count(' '+kind+' ') for kind in ('RHOST','TTY','SVC'))
             run('faillock','--user',user,'--reset')
             login('password,keyboard-interactive',False,bad_password=True)
-            before_outage=count_tally(); assert before_outage==1
+            before_outage=count_tally(); assert before_outage==0
             os.kill(ldap_pid,signal.SIGSTOP)
             try:
                 login('password,keyboard-interactive',False)
@@ -368,20 +376,20 @@ esac
             finally:
                 os.kill(ldap_pid,signal.SIGCONT)
                 run('systemctl','restart','sssd.service')
-            login('password,keyboard-interactive',True,expected_prompts=['password','otp'])
+            login('password,keyboard-interactive',True,expected_prompts=password_prompts)
             assert count_tally()==0
             # Cache credentials online, then prove a real offline password login.
             sssd_conf=Path('/etc/sssd/sssd.conf')
             text=sssd_conf.read_text(); assert 'cache_credentials = false' in text
             sssd_conf.write_text(text.replace('cache_credentials = false','cache_credentials = true'))
             run('systemctl','restart','sssd.service')
-            login('password,keyboard-interactive',True,expected_prompts=['password','otp'])
+            login('password,keyboard-interactive',True,expected_prompts=password_prompts)
             os.kill(ldap_pid,signal.SIGSTOP)
             try:
-                login('password,keyboard-interactive',True,expected_prompts=['password','otp'])
+                login('password,keyboard-interactive',True,expected_prompts=password_prompts)
                 login('password,keyboard-interactive',False,bad_password=True)
-                assert count_tally()==1
-                login('publickey,keyboard-interactive',True,key_auth=True,expected_prompts=['otp'])
+                assert count_tally()==0
+                login('publickey,keyboard-interactive',True,key_auth=True,expected_prompts=key_prompts)
                 assert count_tally()==0
                 rejected=invoke('apply',False)
                 assert 'cache_credentials=false' in rejected['detail'],rejected
@@ -395,36 +403,44 @@ esac
             invoke('apply')
         login('password', False)
         login('publickey', False, key_auth=True)
-        login('publickey,keyboard-interactive', False, key_auth=True, bad_otp=True)
+        if not domain:
+            login('publickey,keyboard-interactive', False, key_auth=True, bad_otp=True)
         def tally():
             text=run('faillock','--user',user).stdout
             return sum(text.count(' '+kind+' ') for kind in ('RHOST','TTY','SVC'))
         run('faillock','--user',user,'--reset')
         login('password,keyboard-interactive',False,bad_password=True)
-        assert tally()==(0 if configured_strategy=='none' else 1)
-        login('password,keyboard-interactive',False,bad_otp=True)
-        login('publickey,keyboard-interactive',False,key_auth=True,bad_otp=True)
-        assert tally()==(0 if configured_strategy=='none' else 1)
-        login('publickey,keyboard-interactive',True,key_auth=True,expected_prompts=['otp'])
+        assert tally()==(0 if domain or configured_strategy=='none' else 1)
+        if not domain:
+            login('password,keyboard-interactive',False,bad_otp=True)
+            login('publickey,keyboard-interactive',False,key_auth=True,bad_otp=True)
+        assert tally()==(0 if domain or configured_strategy=='none' else 1)
+        login('publickey,keyboard-interactive',True,key_auth=True,expected_prompts=key_prompts)
         assert tally()==0
-        if configured_strategy!='none':
+        if configured_strategy!='none' and not domain:
             for _ in range(3):login('password,keyboard-interactive',False,bad_password=True)
             assert tally()==3
             login('publickey,keyboard-interactive',False,key_auth=True)
             login('password,keyboard-interactive',False)
             run('faillock','--user',user,'--reset')
             run(cli,'policy','apply','IDENTITY_ACCESS','enable_authentication_lockout')
-        registration=Path('/etc/security/fic-mfa')/('totp-'+user)
-        held=registration.with_suffix('.held')
-        registration.rename(held)
-        try:
-            login('password,keyboard-interactive',False)
-            login('publickey,keyboard-interactive',False,key_auth=True)
-            assert tally()==0
-        finally:held.rename(registration)
-        evidence.append({'faillock_strategy':configured_strategy,'accounting':'PASS',
-                         'blocked_account':'not configured' if configured_strategy=='none' else 'PASS',
-                         'missing_registration':'denied'})
+        registration = Path('/etc/security/fic-mfa') / ('totp-' + user)
+        if domain:
+            assert not registration.exists()
+            login('password,keyboard-interactive', True, expected_prompts=password_prompts)
+            login('publickey,keyboard-interactive', True, key_auth=True, expected_prompts=key_prompts)
+            assert tally() == 0
+        else:
+            held = registration.with_suffix('.held')
+            registration.rename(held)
+            try:
+                login('password,keyboard-interactive', False)
+                login('publickey,keyboard-interactive', False, key_auth=True)
+                assert tally() == 0
+            finally:
+                held.rename(registration)
+        evidence.append({'faillock_strategy': configured_strategy, 'accounting': 'PASS',
+                         'missing_registration': 'allowed for domain' if domain else 'denied'})
         if '@' not in user and configured_strategy=='preauth_required':
             # Dispatcher semantics probe only, not a substitute for FIC topology
             # verification or a domain-login claim. Production paths ran above.
@@ -464,7 +480,7 @@ esac
         run(cli,'policy','enable','NET','ssh_root_login')
         run(cli,'policy','apply','NET','ssh_root_login')
         assert 'ssh_root_login' in main.read_text()
-        login('publickey,keyboard-interactive',True,key_auth=True,expected_prompts=['otp'])
+        login('publickey,keyboard-interactive',True,key_auth=True,expected_prompts=key_prompts)
         active = Path('/etc/pam.d/common-auth').read_bytes()
         selected = Path('/var/lib/pam/auth').read_bytes()
         reapplied = invoke('apply')
@@ -475,7 +491,7 @@ esac
         # real adapter must re-capture it, with no second OTP in the session.
         Path('/etc/pam.d/common-auth').write_bytes(active+b'\n# unified native generation change\n')
         invoke('apply')
-        login('publickey,keyboard-interactive', True, key_auth=True, expected_prompts=['otp'])
+        login('publickey,keyboard-interactive', True, key_auth=True, expected_prompts=key_prompts)
         Path('/etc/pam.d/common-auth').write_bytes(active)
         # Tampered dedicated body refuses disable in PREPARE: desired ENABLE
         # remains and neither backend is physically detached.
@@ -517,7 +533,7 @@ esac
         assert 'ssh_root_login' in main.read_text()
         invoke('disable')
         invoke('enable')
-        login('password,keyboard-interactive',True,expected_prompts=['password','otp'])
+        login('password,keyboard-interactive',True,expected_prompts=password_prompts)
         assert Path('/usr/share/pam-configs/sss').read_bytes()==stock_sss
         # Real package uninstall must find both hidden owners and preserve
         # values. Administrative management is docker exec, not SSH.

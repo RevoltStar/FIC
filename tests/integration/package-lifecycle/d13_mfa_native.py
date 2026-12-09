@@ -238,6 +238,7 @@ def exercise_sssd():
         return
     if os.environ.get("FIC_D13_MFA_PACKAGE_LIFECYCLE")=="unified-sssd":
         from unified_cases import exercise_unified
+        registration.unlink()
         exercise_unified(run,domain,primary,lambda:totp(key),lambda:wrong_totp(key),authenticate)
         return
     if os.environ.get("FIC_D13_SSH_CUTOVER") == "sssd":
@@ -395,8 +396,9 @@ def main():
     # proof keeps shadow local even after the fixture enables SSSD passwd.
     nss_file = Path("/etc/nsswitch.conf")
     (out / "nsswitch.image").write_text(nss_file.read_text())
-    nss = re.sub(r"(?m)^passwd:.*$", "passwd: files systemd", nss_file.read_text())
-    nss_file.write_text(re.sub(r"(?m)^shadow:.*$", "shadow: files systemd", nss))
+    sources = "files" if scenario in ("unified", "unified-sssd") else "files systemd"
+    nss = re.sub(r"(?m)^passwd:.*$", "passwd: " + sources, nss_file.read_text())
+    nss_file.write_text(re.sub(r"(?m)^shadow:.*$", "shadow: " + sources, nss))
     run("useradd", user)
     run("chpasswd", input=f"{user}:{password}\n")
     run("useradd", empty)

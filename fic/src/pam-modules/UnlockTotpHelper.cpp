@@ -216,9 +216,8 @@ int transactionalConversation(int count, const pam_message** messages,
     } else if (state.havePassword)
         answer = state.password;
     else {
-        // SingleInput FULL must encounter the OTP-first gate before Primary.
-        ok = (!state.single || state.context.passwordOnly) &&
-             state.channel->control(bridge::BridgeControl::PromptPassword) &&
+        // The admitted domain route reaches Primary without an OTP stage.
+        ok = state.channel->control(bridge::BridgeControl::PromptPassword) &&
              state.channel->read(answer, bridge::maxAnswerBytes);
         if (ok) {
             state.password = answer;
@@ -240,7 +239,7 @@ int transactionalConversation(int count, const pam_message** messages,
 // plus the mandatory OTP gate) is produced here, inside the privileged process.
 int runEnvelope(const std::string &confdir, const std::string &service, const std::string &user,
                 bool single, uid_t subject, bool only, bridge::UnlockBridgeChannel &channel,
-                bool &receipt) {
+                bool &receipt, bool &domainReceipt) {
     Conversation conversation;
     conversation.subject = subject;
     conversation.context.passwordOnly = only;
@@ -273,6 +272,9 @@ int runEnvelope(const std::string &confdir, const std::string &service, const st
             status = PAM_AUTH_ERR;
     }
     receipt = conversation.context.otpReceipt && conversation.otpAnswered && conversation.lane >= 0;
+    domainReceipt = conversation.context.domainReceipt &&
+                    !conversation.context.otpStage && !conversation.otpAnswered &&
+                    conversation.havePassword;
     const int end = pam_end(handle, status);
     if (end != PAM_SUCCESS) return PAM_AUTH_ERR;
     return status == PAM_SUCCESS ? PAM_SUCCESS : PAM_AUTH_ERR;
@@ -328,27 +330,37 @@ int authenticate() {
         if (std::find(resolved.transaction.transactionServices.begin(),
                       resolved.transaction.transactionServices.end(),
                       route) == resolved.transaction.transactionServices.end())
-            return false;
+            return bridge::BridgeControl::ResultFail;
         const auto confdir =
             (std::filesystem::path(::fic::core::path_defaults::DATA_DIR) /
              (only ? pam::unlockEnvelopePasswordDirectoryName : pam::unlockEnvelopeDirectoryName))
                 .string();
         bool receipt = false;
-        if (runEnvelope(confdir, route, *name, single, caller, only, channel, receipt) !=
+        bool domainReceipt = false;
+        if (runEnvelope(confdir, route, *name, single, caller, only, channel, receipt, domainReceipt) !=
             PAM_SUCCESS)
-            return false;
+            return bridge::BridgeControl::ResultFail;
+        if (domainReceipt) {
+            const auto checked = bridge::recheckUnlockBridgeContext(
+                resolved.transaction, *sessions, pam::MfaActivationPaths::production(),
+                pam::MfaAuthGraphPaths::production());
+            return checked.consistent ? bridge::BridgeControl::ResultDomain
+                                      : bridge::BridgeControl::ResultFail;
+        }
         if (only)
             return bridge::completePasswordOnlyAttempt(resolved.transaction, caller, ::getpid(),
                                                        *sessions,
                                                        pam::MfaActivationPaths::production(),
                                                        pam::UnlockGraceStorePaths::production(),
                                                        pam::MfaAuthGraphPaths::production())
-                .consistent;
+                .consistent ? bridge::BridgeControl::ResultOk
+                            : bridge::BridgeControl::ResultFail;
         resolved.transaction.otpReceipt = receipt;
         const auto trust = bridge::publishUnlockBridgeTrust(
             resolved.transaction, *sessions, pam::MfaActivationPaths::production(),
             pam::UnlockGraceStorePaths::production(), pam::MfaAuthGraphPaths::production());
-        return !trust.fatal;
+        return trust.fatal ? bridge::BridgeControl::ResultFail
+                           : bridge::BridgeControl::ResultOk;
     });
     return sent ? 0 : 1;
 }

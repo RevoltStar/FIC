@@ -105,6 +105,8 @@ bool runUnlockBridgeClient(UnlockBridgeChannel &channel, bool single,
             return false;
         if (control == BridgeControl::ResultFail)
             return false;
+        if (control == BridgeControl::ResultDomain)
+            return password && !otp && channel.eof();
         if (control == BridgeControl::ResultOk)
             return password && (only || otp) && channel.eof();
         if (control == BridgeControl::PromptCombined) {
@@ -112,7 +114,7 @@ bool runUnlockBridgeClient(UnlockBridgeChannel &channel, bool single,
                 return false;
             password = otp = true;
         } else if (control == BridgeControl::PromptPassword) {
-            if (password || (single && !only))
+            if (password || otp)
                 return false;
             password = true;
         } else if (control == BridgeControl::PromptOtp) {
@@ -130,7 +132,7 @@ bool runUnlockBridgeClient(UnlockBridgeChannel &channel, bool single,
     }
 }
 bool runUnlockBridgeServer(UnlockBridgeChannel &channel, bool passwordOnly,
-                           const std::function<bool(bool)> &operation) {
+                           const std::function<BridgeControl(bool)> &operation) {
     // ModeQuery has already been consumed by the fixed helper request dispatcher.
     if (!channel.control(passwordOnly ? BridgeControl::ModePassword : BridgeControl::ModeFull))
         return false;
@@ -138,8 +140,11 @@ bool runUnlockBridgeServer(UnlockBridgeChannel &channel, bool passwordOnly,
     if (!channel.readControl(style) ||
         (style != BridgeControl::StyleSingle && style != BridgeControl::StyleInteractive))
         return false;
-    const bool success = operation(style == BridgeControl::StyleSingle);
-    return channel.control(success ? BridgeControl::ResultOk : BridgeControl::ResultFail);
+    const auto result = operation(style == BridgeControl::StyleSingle);
+    if (result != BridgeControl::ResultOk && result != BridgeControl::ResultDomain &&
+        result != BridgeControl::ResultFail)
+        return false;
+    return channel.control(result);
 }
 bool finishUnlockBridgeChild(pid_t child, bool protocolSuccess, std::chrono::milliseconds timeout) {
     if (!protocolSuccess)

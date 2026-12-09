@@ -29,7 +29,8 @@ fi
 """
 
 
-def exercise_ssh(run, subject, password, valid_code, wrong_code, registration, sssd, faillock=None):
+def exercise_ssh(run, subject, password, valid_code, wrong_code, registration, sssd,
+                 faillock=None, *, check_incident=True):
     mode = "sssd" if sssd else "local"
     family = "ssh" if faillock is None else f"ssh-{faillock}"
     def render(part):
@@ -55,13 +56,14 @@ def exercise_ssh(run, subject, password, valid_code, wrong_code, registration, s
         # The lifecycle runner mounts /tmp noexec. ssh must execute askpass.
         with tempfile.TemporaryDirectory(prefix="fic-native-ssh-", dir="/var/tmp") as path:
             run_matrix(run, Path(path), subject, password, valid_code, wrong_code,
-                       registration, mode, faillock)
+                       registration, mode, faillock, check_incident)
     finally:
         service.unlink()
         slot.unlink()
 
 
-def run_matrix(run, directory, subject, password, valid_code, wrong_code, registration, mode, faillock):
+def run_matrix(run, directory, subject, password, valid_code, wrong_code, registration,
+               mode, faillock, check_incident=True):
     account = pwd.getpwnam(subject)
     home = Path(account.pw_dir)
     home.mkdir(exist_ok=True)
@@ -113,7 +115,7 @@ AuthenticationMethods {CHAINS}
         if retry:
             (directory / f"first-bad-{retry}").touch()
         trace.write_text("")
-        original_registration = registration.read_bytes()
+        original_registration = registration.read_bytes() if registration.exists() else None
         if no_registration:
             registration.unlink()
         elif label == "damaged registration":
@@ -148,8 +150,11 @@ AuthenticationMethods {CHAINS}
                 server.terminate()
                 server.wait(timeout=10)
                 if no_registration or label == "damaged registration":
-                    registration.write_bytes(original_registration)
-                    registration.chmod(0o600)
+                    if original_registration is None:
+                        registration.unlink(missing_ok=True)
+                    else:
+                        registration.write_bytes(original_registration)
+                        registration.chmod(0o600)
 
         observed = (directory / "prompts").read_text().splitlines()
         calls = trace.read_text().splitlines()
@@ -188,6 +193,28 @@ AuthenticationMethods {CHAINS}
 
     pwd_method = "password,keyboard-interactive"
     key_method = "publickey,keyboard-interactive"
+    if mode == "sssd":
+        original_registration = registration.read_bytes() if registration.exists() else None
+        registration.unlink(missing_ok=True)
+        try:
+            def domain_tally():
+                return sum(line.rstrip().endswith("V") for line in
+                           run("faillock", "--user", subject).stdout.splitlines())
+
+            before = domain_tally() if faillock else None
+            attempt("domain password with no registration", pwd_method, ["password"], success=True)
+            attempt("domain key with no registration", key_method, [], success=True, key="valid-key")
+            attempt("domain wrong password", pwd_method, ["password"], bad_password=True)
+            attempt("domain wrong key", key_method, [], key="wrong-key")
+            attempt("domain malformed stage", key_method, [], key="valid-key", fault="malformed")
+            if faillock:
+                assert domain_tally() == before
+            print(f"{mode} real OpenSSH local-only matrix passed", flush=True)
+        finally:
+            if original_registration is not None:
+                registration.write_bytes(original_registration)
+                registration.chmod(0o600)
+        return
     if faillock is not None:
         def tally():
             raw = run("faillock", "--user", subject).stdout
@@ -237,24 +264,25 @@ AuthenticationMethods {CHAINS}
             assert tally() == 0
             attempt("missing evidence with faillock", key_method, [], key="valid-key", fault="publish")
             attempt("malformed evidence with faillock", key_method, [], key="valid-key", fault="malformed")
-            mode_file = Path("/opt/fic/config/GLOBAL.conf")
-            original_mode = mode_file.read_text()
-            assert "incident_response_mode.status=" in original_mode
-            assert "incident_response_mode.value=" in original_mode
-            active_mode = "\n".join(
-                "incident_response_mode.status=ENABLE" if line.startswith("incident_response_mode.status=")
-                else "incident_response_mode.value=ACTIVE" if line.startswith("incident_response_mode.value=")
-                else line for line in original_mode.split("\n"))
-            run("systemctl", "stop", "fic.service")
-            try:
-                mode_file.write_text(active_mode)
-                attempt("incident ACTIVE after valid password and OTP", pwd_method, ["password", "otp"],
-                        auth_rc=0, account_rc=6)
-                attempt("incident ACTIVE after valid key and OTP", key_method, ["otp"], key="valid-key",
-                        auth_rc=0, account_rc=6)
-            finally:
-                mode_file.write_text(original_mode)
-                run("systemctl", "start", "fic.service")
+            if check_incident:
+                mode_file = Path("/opt/fic/config/GLOBAL.conf")
+                original_mode = mode_file.read_text()
+                assert "incident_response_mode.status=" in original_mode
+                assert "incident_response_mode.value=" in original_mode
+                active_mode = "\n".join(
+                    "incident_response_mode.status=ENABLE" if line.startswith("incident_response_mode.status=")
+                    else "incident_response_mode.value=ACTIVE" if line.startswith("incident_response_mode.value=")
+                    else line for line in original_mode.split("\n"))
+                run("systemctl", "stop", "fic.service")
+                try:
+                    mode_file.write_text(active_mode)
+                    attempt("incident ACTIVE after valid password and OTP", pwd_method, ["password", "otp"],
+                            auth_rc=0, account_rc=6)
+                    attempt("incident ACTIVE after valid key and OTP", key_method, ["otp"], key="valid-key",
+                            auth_rc=0, account_rc=6)
+                finally:
+                    mode_file.write_text(original_mode)
+                    run("systemctl", "start", "fic.service")
             print(f"{mode} {faillock} SSH faillock passed", flush=True)
         finally:
             run("faillock", "--user", subject, "--reset")

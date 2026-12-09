@@ -34,6 +34,7 @@ struct RootDmHandleState {
     unlock::UnlockBridgeModeResult mode;
     bool otpStage = false;
     bool otpReceipt = false;
+    bool domainAuthenticated = false;
     std::uint64_t fullTimestamp = 0;
     bool sessionHookSeen = false;
     // Initial handle owns this identity until close/end; reauth never owns it.
@@ -42,6 +43,7 @@ struct RootDmHandleState {
     void clearAttempt();
     bool begin(const std::string &, uid_t, unlock::UnlockBridgeModeResult, std::string &error);
     bool markOtpStage();
+    bool markDomainAuthentication();
     bool authTail(std::uint64_t conservativeTimestamp);
     RootDmCredentialAction credentials(RootDmCredentialStep);
     // Consumes BEFORE external binding/context/storage checks. A rejected

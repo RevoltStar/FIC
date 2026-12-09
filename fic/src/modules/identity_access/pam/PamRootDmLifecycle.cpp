@@ -50,6 +50,7 @@ void RootDmHandleState::clearAttempt() {
     mode = {};
     otpStage = false;
     otpReceipt = false;
+    domainAuthenticated = false;
     fullTimestamp = 0;
     // sessionHookSeen/ownedSession belong to the handle's session lifecycle.
 }
@@ -94,16 +95,22 @@ bool RootDmHandleState::begin(const std::string &name, uid_t uid,
     return true;
 }
 bool RootDmHandleState::markOtpStage() {
-    if (!admitted || phase != RootDmPhase::Begun || otpStage ||
+    if (!admitted || phase != RootDmPhase::Begun || otpStage || domainAuthenticated ||
         mode.mode != UnlockAuthenticationMode::FullMfa)
         return false;
     otpStage = true;
     return true;
 }
+bool RootDmHandleState::markDomainAuthentication() {
+    if (!admitted || phase != RootDmPhase::Begun || otpStage || domainAuthenticated)
+        return false;
+    domainAuthenticated = true;
+    return true;
+}
 bool RootDmHandleState::authTail(std::uint64_t stamp) {
     if (!admitted || phase != RootDmPhase::Begun)
         return false;
-    if (mode.mode == UnlockAuthenticationMode::PasswordOnly) {
+    if (domainAuthenticated || mode.mode == UnlockAuthenticationMode::PasswordOnly) {
         if (otpStage)
             return false;
         phase = RootDmPhase::PasswordCompleted;

@@ -32,7 +32,7 @@ bool runUnlockBridgeClient(UnlockBridgeChannel &, bool single, const UnlockBridg
 // Actual helper exchange: authenticateAndComplete returns only after mandatory
 // completion. Optional cache write failure is handled inside that operation.
 bool runUnlockBridgeServer(UnlockBridgeChannel &, bool passwordOnly,
-                           const std::function<bool(bool single)> &authenticateAndComplete);
+                           const std::function<BridgeControl(bool single)> &authenticateAndComplete);
 // Bounded wait; cancellation/transport failure cannot leave a PAM child behind.
 bool finishUnlockBridgeChild(pid_t child, bool protocolSuccess,
                              std::chrono::milliseconds timeout = std::chrono::seconds(2));

@@ -140,7 +140,7 @@ bool proveSssdPasswordConfiguration(std::string& error) {
            equals(section, "ldap_auth_disable_tls_never_use_in_production", "");
 }
 
-bool proveIdentitySources(bool sssd, std::string& error) {
+bool proveIdentitySources(bool sssd, bool requireFiles, std::string& error) {
     const auto nss = readTrusted("/etc/nsswitch.conf", 0, 16384, error);
     if (nss.status != SecureStateReadStatus::Proven)
         return reject(error, "MFA NSS configuration cannot be proven");
@@ -164,14 +164,14 @@ bool proveIdentitySources(bool sssd, std::string& error) {
             if (sssd && std::find(services.begin(), services.end(), "systemd") != services.end())
                 return reject(error, "unsupported NSS passwd route for MFA: systemd can overlap the SSSD namespace");
             if ((!sssd && services != std::vector<std::string>{"files"} &&
-                 services != std::vector<std::string>{"files", "systemd"}) ||
+                 (requireFiles || services != std::vector<std::string>{"files", "systemd"})) ||
                 (sssd && services != std::vector<std::string>{"files", "sss"}))
                 return reject(error, "unsupported NSS passwd route for MFA");
         } else {
             ++shadowRules;
             // Keep the mixed-route Unix credential source restricted to files.
             if (services != std::vector<std::string>{"files"} &&
-                (sssd || services != std::vector<std::string>{"files", "systemd"}))
+                (sssd || requireFiles || services != std::vector<std::string>{"files", "systemd"}))
                 return reject(error, "unsupported NSS shadow route for MFA");
         }
     }
@@ -285,8 +285,8 @@ bool checkRule(const PamRule& rule, const fs::path& primary, const fs::path& ser
             rule.module == "pam_rootok.so");
 }
 
-bool provePasswordIdentities(bool sssd, std::string& error) {
-    if (!proveIdentitySources(sssd, error) ||
+bool provePasswordIdentities(bool sssd, std::string& error, bool requireFiles = false) {
+    if (!proveIdentitySources(sssd, requireFiles, error) ||
         (sssd && !proveSssdPasswordConfiguration(error))) return false;
     const auto passwd = readTrusted("/etc/passwd", 0, 1024 * 1024, error);
     if (passwd.status != SecureStateReadStatus::Proven)
@@ -389,21 +389,30 @@ bool buildDebian13MfaTopology(PamMfaForm form, bool hasSssdPasswordRoute,
         topology.requiredSlot = std::string(mfaIdentityGuard) +
             "auth [success=ok default=die] " + mfaGoogleOptions + " forward_pass\n";
         break;
-    case PamMfaForm::SshStagedAuthentication:
+    case PamMfaForm::SshStagedAuthentication: {
         topology.slotName = mfaSshAuthSlot;
         // The password stage skips the entire OTP branch, including its
         // terminal deny. Use the same faillock provider and configuration as
         // the owned preauth slot, with an SSH-only control that rejects IGNORE.
-        topology.requiredSlot = std::string("auth [success=") + (sshFaillock ? "4" : "2") +
+        const unsigned totpRules = (sshFaillock ? 4 : 2) +
+                                   (hasSssdPasswordRoute ? 2 : 0);
+        topology.requiredSlot = "auth [success=" + std::to_string(totpRules) +
             " auth_err=ignore ignore=ignore default=die] pam_fic_ssh_stage.so\n";
         topology.requiredSlot += mfaIdentityGuard;
+        if (hasSssdPasswordRoute) {
+            topology.requiredSlot += std::string("auth [success=ignore perm_denied=") +
+                (sshFaillock ? "2" : "1") + " default=die] pam_localuser.so\n";
+        }
         if (sshFaillock)
             topology.requiredSlot += "auth [success=ok default=die] pam_faillock.so preauth local_users_only\n";
         topology.requiredSlot += std::string("auth [success=done default=die] ") + mfaGoogleOptions + "\n";
+        if (hasSssdPasswordRoute)
+            topology.requiredSlot += "auth [success=done default=die] pam_permit.so\n";
         if (sshFaillock)
             topology.requiredSlot += "auth requisite pam_deny.so\n"
                 "auth [success=ok default=die] pam_faillock.so preauth local_users_only\n";
         break;
+    }
     default:
         return reject(error, "unsupported Debian 13 MFA topology");
     }
@@ -576,9 +585,10 @@ bool proveDebian13MfaPrerequisites(const fic::platform::PlatformProfile& platfor
     error.clear();
     if (platform.id != "debian-13" || platform.pam.configDirectories.empty())
         return reject(error, "system MFA prerequisites are only defined on Debian 13");
-    // The same TOTP store, NSS namespace and supported LDAP/SSSD proof is
-    // required for the common-auth topology and for the staged SSH backend.
-    return provePasswordIdentities(hasSssdPasswordRoute, error) && proveTotpStore(error);
+    // System MFA trusts the default pam_localuser file as its scope boundary.
+    // Even without SSSD, an NSS provider outside files must not supply a
+    // primary credential for an account which the gate would classify remote.
+    return provePasswordIdentities(hasSssdPasswordRoute, error, true) && proveTotpStore(error);
 }
 
 bool buildDebian13SshMfaCandidate(const fic::platform::PlatformProfile& platform,

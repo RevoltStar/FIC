@@ -30,6 +30,8 @@ void require(bool ok, const char *message) {
 }
 enum class Outcome {
     Success,
+    DomainSuccess,
+    MissingOtp,
     AuthFailure,
     CompletionFailure,
     Cancel,
@@ -40,6 +42,7 @@ enum class Outcome {
 };
 
 void exchange(bool single, bool only, Outcome outcome) {
+    const bool noOtp = only || outcome == Outcome::DomainSuccess || outcome == Outcome::MissingOtp;
     int pair[2];
     require(socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, pair) == 0, "socketpair");
     const pid_t child = fork();
@@ -58,23 +61,26 @@ void exchange(bool single, bool only, Outcome outcome) {
         bool stages = false;
         const bool sent = runUnlockBridgeServer(channel, only, [&](bool selectedSingle) {
             if (selectedSingle != single)
-                return false;
+                return BridgeControl::ResultFail;
             std::string answer;
-            if (!channel.control(single && !only ? BridgeControl::PromptCombined
+            if (!channel.control(single && !noOtp ? BridgeControl::PromptCombined
                                                  : BridgeControl::PromptPassword) ||
                 !channel.read(answer, maxAnswerBytes))
-                return false;
-            if (answer != (single && !only ? "password123456654321" : "password123456"))
-                return false;
-            if (!single && !only) {
+                return BridgeControl::ResultFail;
+            if (answer != (single && !noOtp ? "password123456654321" : "password123456"))
+                return BridgeControl::ResultFail;
+            if (!single && !noOtp) {
                 if (!channel.control(BridgeControl::PromptOtp) ||
                     !channel.read(answer, maxAnswerBytes) || answer != "654321")
-                    return false;
+                    return BridgeControl::ResultFail;
             }
             stages = true;
             // Same production server completion boundary: a rejected completion
             // must never publish an earlier successful authentication result.
-            return outcome != Outcome::AuthFailure && outcome != Outcome::CompletionFailure;
+            if (outcome == Outcome::DomainSuccess)
+                return BridgeControl::ResultDomain;
+            return outcome != Outcome::AuthFailure && outcome != Outcome::CompletionFailure
+                ? BridgeControl::ResultOk : BridgeControl::ResultFail;
         });
         if (outcome == Outcome::ExtraResult)
             channel.control(BridgeControl::ResultFail);
@@ -100,14 +106,15 @@ void exchange(bool single, bool only, Outcome outcome) {
         });
     close(pair[0]);
     const bool success = finishUnlockBridgeChild(child, protocol, 100ms);
-    if (success != (outcome == Outcome::Success))
+    if (success != (outcome == Outcome::Success || outcome == Outcome::DomainSuccess ||
+                    (only && outcome == Outcome::MissingOtp)))
         throw std::runtime_error("wrong final process result: single=" + std::to_string(single) +
                                  " only=" + std::to_string(only) +
                                  " outcome=" + std::to_string(static_cast<int>(outcome)) +
                                  " protocol=" + std::to_string(protocol) +
                                  " prompts=" + std::to_string(prompts.size()));
     if (success)
-        require(prompts.size() == (single || only ? 1U : 2U), "extra/missing prompts");
+        require(prompts.size() == (single || noOtp ? 1U : 2U), "extra/missing prompts");
 }
 void framing() {
     for (const auto &frame :
@@ -160,7 +167,8 @@ int main() {
         for (bool single : {false, true})
             for (bool only : {false, true})
                 for (auto outcome :
-                     {Outcome::Success, Outcome::AuthFailure, Outcome::CompletionFailure,
+                     {Outcome::Success, Outcome::DomainSuccess, Outcome::MissingOtp,
+                      Outcome::AuthFailure, Outcome::CompletionFailure,
                       Outcome::Cancel, Outcome::AbnormalExit, Outcome::ExtraResult,
                       Outcome::Timeout, Outcome::Eof}) {
                     exchange(single, only, outcome);

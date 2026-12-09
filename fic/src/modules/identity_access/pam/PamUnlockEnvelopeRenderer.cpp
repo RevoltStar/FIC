@@ -133,7 +133,10 @@ UnlockEnvelopeRenderResult renderRoot(const UnlockEnvelopeRoute& route,
         ++number;
         if(number==first)output<<"auth required pam_fic_mfa_session.so role=begin\n";
         output<<line<<'\n';
-        if(number==last)output<<"auth required pam_fic_mfa_session.so role=auth-tail\n";
+        if (number == last)
+            output << "auth [success=1 perm_denied=ignore default=die] pam_localuser.so\n"
+                      "auth required pam_fic_mfa_session.so role=domain\n"
+                      "auth required pam_fic_mfa_session.so role=auth-tail\n";
         if(number==sessionLine)output<<"session optional pam_fic_mfa_session.so role=session\n";
     }
     result.body=output.str();result.fullBody=result.body;result.passwordBody=result.body;
@@ -217,8 +220,8 @@ UnlockEnvelopeRenderResult renderUnlockOuterEnvelope(const UnlockEnvelopeRoute &
         return result;
     }
     const auto mandatory = full.str();
-    result.fullBody = mandatory + "auth required pam_fic_unlock_stage.so role=receipt\n";
-    result.passwordBody = "auth required pam_fic_unlock_stage.so role=skip\n" + mandatory;
+    result.fullBody = fullUnlockEnvelope(mandatory);
+    result.passwordBody = passwordUnlockEnvelope(mandatory);
     std::istringstream input(currentBody);
     std::ostringstream output;
     std::string line;
@@ -380,10 +383,12 @@ bool proveUnlockEnvelopeGraphs(const UnlockEnvelopeRoute &route, const std::stri
                 effective.entries.insert(effective.entries.end(), common.entries.begin(),
                                          common.entries.end());
             else if (rule.group==PamManagementGroup::Auth && rule.includeKind==PamIncludeKind::None &&
-                     rule.module != unlockEnvelopeStageModule && rule.module != rootDmModule)
+                     rule.module != unlockEnvelopeStageModule && rule.module != rootDmModule &&
+                     rule.module != "pam_localuser.so")
                 effective.entries.push_back({rule, {}});
-            // Exact body proof above admits only the fixed skip head / receipt
-            // tail. Runtime module proof supplies those same-handle facts.
+            // The renderer supplies the exact skip head and subject-specific
+            // completion tail. Analyze only the shared credential graph and
+            // the service gates here; completion uses same-handle evidence.
         }
         if (!proveSystemMfaAuthGraph(effective, route.service, platform,
                                      pamDirectory / "common-auth", sssd, error, std::nullopt,

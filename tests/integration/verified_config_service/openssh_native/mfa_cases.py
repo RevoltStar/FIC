@@ -221,7 +221,7 @@ def exercise_verified_cutover(run, user, password, otp, wrong_otp, sssd=False):
         hold = registration.with_suffix(".inactive")
         registration.rename(hold)
         try:
-            launch("publickey,keyboard-interactive", False, use_key=True)
+            launch("publickey,keyboard-interactive", sssd, use_key=True)
         finally:
             hold.rename(registration)
 
@@ -250,8 +250,8 @@ def exercise_verified_cutover(run, user, password, otp, wrong_otp, sssd=False):
         run("faillock", "--user", user, "--reset")
         for _ in range(3):
             launch("password,keyboard-interactive", False, primary_password="invalid fixture password")
-        launch("password,keyboard-interactive", False)
-        launch("publickey,keyboard-interactive", False, use_key=True)
+        launch("password,keyboard-interactive", sssd)
+        launch("publickey,keyboard-interactive", sssd, use_key=True)
         run("faillock", "--user", user, "--reset")
         launch("password,keyboard-interactive", True)
         launch("publickey,keyboard-interactive", True, use_key=True)
@@ -288,7 +288,7 @@ def exercise_verified_cutover(run, user, password, otp, wrong_otp, sssd=False):
             print("Failed reload retained the MFA listener and was refused by the adapter", flush=True)
         finally:
             main.write_bytes(active_bytes)
-        launch("password,keyboard-interactive", False, wrong_otp())
+        launch("password,keyboard-interactive", sssd, wrong_otp())
         legacy = install(False, True)
         launch("password", False)
         assert invoke("adapter", legacy, label="rollback").get("adapter_success")

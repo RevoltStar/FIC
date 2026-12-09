@@ -22,7 +22,7 @@
 
 namespace {
 
-enum class StageRole { Skip, Receipt };
+enum class StageRole { Skip, Receipt, Domain };
 
 int failClosed() { return PAM_AUTH_ERR; }
 
@@ -37,6 +37,8 @@ extern "C" FIC_PAM_EXPORT int pam_sm_authenticate(pam_handle_t* pamh, int,
         role = StageRole::Skip;
     } else if (std::strcmp(argv[0], "role=receipt") == 0) {
         role = StageRole::Receipt;
+    } else if (std::strcmp(argv[0], "role=domain") == 0) {
+        role = StageRole::Domain;
     } else {
         return failClosed();
     }
@@ -48,8 +50,12 @@ extern "C" FIC_PAM_EXPORT int pam_sm_authenticate(pam_handle_t* pamh, int,
     if (role == StageRole::Skip) {
         if (!context->passwordOnly)
             return failClosed();
+    } else if (role == StageRole::Domain) {
+        if (context->otpStage || context->otpReceipt || context->domainReceipt)
+            return failClosed();
+        context->domainReceipt = true;
     } else {
-        if (context->passwordOnly || !context->otpStage || context->otpReceipt)
+        if (context->domainReceipt || context->passwordOnly || !context->otpStage || context->otpReceipt)
             return failClosed();
         context->otpReceipt = true;
     }

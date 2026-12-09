@@ -49,11 +49,16 @@ bool selfTest() {
                 if (!rejects(" forward_pass", "") || !rejects(" use_first_pass", "") ||
                     !rejects("success=ok default=die", "success=ok ignore=ignore default=die"))
                     return false;
-            } else if (!rejects("success=2 auth_err=ignore", "success=1 auth_err=ignore") ||
-                       !rejects("ignore=ignore default=die] pam_fic_ssh_stage.so",
-                                "ignore=ignore default=ignore] pam_fic_ssh_stage.so") ||
-                       !rejects("success=done default=die", "success=ignore default=die")) {
-                return false;
+            } else {
+                const std::string selector = sssd ? "success=4 auth_err=ignore" : "success=2 auth_err=ignore";
+                if (!rejects(selector, "success=1 auth_err=ignore") ||
+                    !rejects("ignore=ignore default=die] pam_fic_ssh_stage.so",
+                             "ignore=ignore default=ignore] pam_fic_ssh_stage.so"))
+                    return false;
+                if (sssd ? !rejects("success=ignore perm_denied=1 default=die",
+                                    "success=1 perm_denied=1 default=die")
+                         : !rejects("success=done default=die", "success=ignore default=die"))
+                    return false;
             }
         }
     }
