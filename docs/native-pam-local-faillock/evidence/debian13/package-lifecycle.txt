@@ -1,0 +1,39 @@
+status: done
+PRETTY_NAME="Debian GNU/Linux 13 (trixie)"
+NAME="Debian GNU/Linux"
+VERSION_ID="13"
+VERSION="13 (trixie)"
+VERSION_CODENAME=trixie
+DEBIAN_VERSION_FULL=13.8
+ID=debian
+HOME_URL="https://www.debian.org/"
+SUPPORT_URL="https://www.debian.org/support"
+BUG_REPORT_URL="https://bugs.debian.org/"
+6.12.121+deb13-cloud-amd64
+clean install and neutral slots PASS
+auth required pam_faillock.so preauth local_users_only
+auth [default=die] pam_faillock.so authfail local_users_only
+account required pam_faillock.so local_users_only
+auth [default=die] pam_faillock.so authfail local_users_only
+auth required pam_faillock.so authsucc local_users_only
+auth requisite pam_faillock.so preauth local_users_only
+auth [default=die] pam_faillock.so authfail local_users_only
+account required pam_faillock.so local_users_only
+enable, exact reapply, transitions, disable and enable PASS
+    "blocked": 0,
+    "failed": 0,
+    "final_physical_failed": 0,
+    "groups": 97,
+    "released": 97
+REMOVED: writers absent and PAM detached; policy configuration and journal retained
+release receipts PASS {'rolled_back': 2}
+no orphaned active slots after remove PASS
+dpkg: warning: while removing fic, directory '/opt/fic/log' not empty so not removed
+dpkg: warning: while removing fic, directory '/lib/x86_64-linux-gnu/security' not empty so not removed
+dpkg: warning: ignoring request to remove fic-cli which isn't installed
+dpkg: warning: while removing fic-dick, directory '/lib/systemd/system' not empty so not removed
+dpkg: warning: ignoring request to remove fic-session-agent which isn't installed
+active remove and native purge PASS
+fic-faillock-debian13
+post-purge SSH, sudo and dpkg audit PASS
+lifecycle exit=0

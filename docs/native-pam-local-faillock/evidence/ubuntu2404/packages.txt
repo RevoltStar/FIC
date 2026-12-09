@@ -1,0 +1,4 @@
+Ubuntu 24.04.5 LTS
+libpam-modules:amd64	1.5.3-5ubuntu5.7
+libpam-runtime	1.5.3-5ubuntu5.7
+sssd-ldap	2.9.4-1.1ubuntu6.9

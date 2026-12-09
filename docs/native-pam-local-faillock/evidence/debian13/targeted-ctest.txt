@@ -1,0 +1,25 @@
+Test project /home/admsys/FIC_GIT/FIC/build-check
+    Start  12: pam_packaging_static_checks
+1/8 Test  #12: pam_packaging_static_checks ..............   Passed    0.29 sec
+    Start 147: pam_control_flow_analyzer_tests
+2/8 Test #147: pam_control_flow_analyzer_tests ..........   Passed    2.15 sec
+    Start 148: pam_system_mfa_topology_tests
+3/8 Test #148: pam_system_mfa_topology_tests ............   Passed    0.13 sec
+    Start 149: pam_auth_update_topology_tests
+4/8 Test #149: pam_auth_update_topology_tests ...........   Passed    1.73 sec
+    Start 162: pam_capability_activation_policy_tests
+5/8 Test #162: pam_capability_activation_policy_tests ...   Passed    2.13 sec
+    Start 185: platform_profile_tests
+6/8 Test #185: platform_profile_tests ...................   Passed    0.15 sec
+    Start 256: d13_mfa_topology_tests
+7/8 Test #256: d13_mfa_topology_tests ...................   Passed    0.12 sec
+    Start 257: d13_mfa_ssh_stage_tests
+8/8 Test #257: d13_mfa_ssh_stage_tests ..................   Passed    0.04 sec
+
+100% tests passed, 0 tests failed out of 8
+
+Label Time Summary:
+static    =   0.29 sec*proc (1 test)
+unit      =   4.32 sec*proc (6 tests)
+
+Total Test time (real) =   6.86 sec

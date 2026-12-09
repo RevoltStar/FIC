@@ -217,15 +217,15 @@ void writeActiveTopology(const TestTree& tree, PamFaillockStrategy strategy,
                 (strategy == PamFaillockStrategy::PreauthRequisite
                      ? "requisite"
                      : "required") +
-                " pam_faillock.so preauth";
+                " pam_faillock.so preauth local_users_only";
         } else if (slot == "authfail") {
-            rule = "auth [default=die] pam_faillock.so authfail";
+            rule = "auth [default=die] pam_faillock.so authfail local_users_only";
         } else if (slot == "authsucc") {
             used = strategy == PamFaillockStrategy::Authsucc;
-            rule = "auth required pam_faillock.so authsucc";
+            rule = "auth required pam_faillock.so authsucc local_users_only";
         } else {
             used = strategy != PamFaillockStrategy::Authsucc;
-            rule = "account required pam_faillock.so";
+            rule = "account required pam_faillock.so local_users_only";
         }
         writeFile(paths[index],
                   used ? activeSlot(slot, rule, name, mutationId)
@@ -570,7 +570,7 @@ void testMixedMutationIdsFail(const TestTree& tree) {
     writeActiveTopology(tree, PamFaillockStrategy::PreauthRequired, id);
     writeFile(tree.root / "pam.d/fic-faillock-authfail",
               activeSlot("authfail",
-                         "auth [default=die] pam_faillock.so authfail",
+                         "auth [default=die] pam_faillock.so authfail local_users_only",
                          "preauth_required", id + 1));
     requireUnsafe(tree, tree.journalPath());
 }
@@ -609,7 +609,7 @@ void testModifiedSlotBodyFails(const TestTree& tree) {
         seedOwnedJournal(tree.journalPath(), MutationStatus::Applied);
     writeActiveTopology(tree, PamFaillockStrategy::PreauthRequired, id);
     writeFile(tree.root / "pam.d/fic-faillock-account",
-              activeSlot("account", "account required pam_faillock.so",
+              activeSlot("account", "account required pam_faillock.so local_users_only",
                          "preauth_required", id) +
                   "# foreign tail\n");
     requireUnsafe(tree, tree.journalPath());

@@ -1,5 +1,25 @@
 # HANDOFF
 
+## Production Authentication Lockout local-only
+
+* Base `30f2118ef468ceff090ee951fcf080ea6b1fdc51`, production snapshot
+  `f89596b1066d9055dca070a643d85449abdd487e`.
+* Debian/Ubuntu добавляют `local_users_only` к каждому active owned
+  role. Foreign apply и параметры требуют доказанного scope при
+  доменном auth provider. Scoped skip в анализаторе не является
+  доказательством проверки блокировки или аутентификации. ALT p11
+  сохраняет штатное local-only placement. Контракты MutationJournal
+  и release сохранены.
+* Все три стратегии прошли native Local/LDAP на Debian 12/13 и Ubuntu
+  24.04/26.04. Debian 13 также прошла Foreign scope, Local/Domain system
+  MFA и active remove/purge настоящих DEB. Staged SSH и privileged
+  unlock прошли deterministic tests, native маршруты NOT_TESTED.
+* Полный Debian 13 profile CTest с повторами: 258 PASS, 1 существующий
+  FAIL в ForeignHistory fixture, 1 systemd SKIP. Cross-platform native
+  сборки и по пять CTest прошли. ALT p11: три CTest и stock placement
+  PASS, native domain NOT_TESTED.
+* [Матрица, ограничения и evidence](native-pam-local-faillock/acceptance-matrix.md).
+
 ## Foreign Quality и Foreign History hardening
 
 * Base `5baee10047c67c624e9ca01e9e4a5d6463093c81`.

@@ -1,0 +1,4 @@
+requisite old domain tally digest=538bb161188779fc82a0d8e58da548029ed8b2c037d31db695576205943fdf04
+required old domain tally digest=f78285c7a79a702b80dd492aa6bdbcbbbd00767e006d0bcef1b2bdb8fd38f729
+authsucc old domain tally digest=a4a4de86909aa88de711d45b955a3432b797e9b7a5ab805f68239e4cd8fb81b6
+rollback record=1 state=Released message=FIC PAM managed slots released

@@ -1,0 +1,13 @@
+[PASS] interactive correct password + correct OTP pam=0 password_prompts=1 otp_prompts=1
+[PASS] interactive success leaves the tally empty 0
+[PASS] interactive wrong password + correct OTP is denied pam=6 password_prompts=1 otp_prompts=0
+[PASS] wrong password increments the tally 1
+[PASS] interactive correct password + wrong OTP is denied pam=7 password_prompts=1 otp_prompts=1
+[PASS] wrong OTP does not increment the tally 0
+[PASS] single-input combined password+OTP pam=0 password_prompts=1 otp_prompts=0
+[PASS] single-input success leaves the tally empty 0
+[PASS] single-input wrong password + correct OTP is denied pam=6 password_prompts=1 otp_prompts=0
+[PASS] single-input wrong password increments the tally 1
+[PASS] three wrong passwords reach the lock threshold 3
+[PASS] locked account cannot bypass lockout through MFA pam=7 password_prompts=1 otp_prompts=1
+RESULT scenario=preauth_required pass=57 fail=0 skips=1

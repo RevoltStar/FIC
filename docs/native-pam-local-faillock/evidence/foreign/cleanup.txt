@@ -1,0 +1,1 @@
+Private containers, network and volume removed

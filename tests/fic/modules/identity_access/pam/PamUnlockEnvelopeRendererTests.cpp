@@ -419,8 +419,8 @@ void testRootDm(const std::filesystem::path& base) {
             replace(common,sssd?"[success=2 default=ignore] pam_unix.so":"[success=1 default=ignore] pam_unix.so",
                 sssd?"[success=3 default=ignore] pam_unix.so":"[success=2 default=ignore] pam_unix.so");
             if(sssd)replace(common,"[success=1 auth_err=ignore","[success=2 auth_err=ignore");
-            replace(common,"auth requisite pam_deny.so\n","auth [default=die] pam_faillock.so authfail\nauth requisite pam_deny.so\n");
-            common="auth "+std::string(strategy)+" pam_faillock.so preauth\n"+common;
+            replace(common,"auth requisite pam_deny.so\n","auth [default=die] pam_faillock.so authfail local_users_only\nauth requisite pam_deny.so\n");
+            common="auth "+std::string(strategy)+" pam_faillock.so preauth local_users_only\n"+common;
         }
         Fixture::write(f.pam,"common-auth",common);
         for(const auto* name:{"sddm","lightdm","gdm-password"}) {

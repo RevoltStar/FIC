@@ -1,0 +1,7 @@
+PASS foreign without domain provider, activation and parameter
+PASS foreign reapply and parameter refusal after domain appears, files unchanged
+PASS scoped config
+PASS missing account scope rejected
+PASS scoped argv
+rollback NothingToDo no active records
+PASS release preserves foreign stack and configuration

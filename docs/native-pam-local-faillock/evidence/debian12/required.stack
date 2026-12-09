@@ -1,0 +1,68 @@
+#
+# /etc/pam.d/common-auth - authentication settings common to all services
+#
+# This file is included from other service-specific PAM config files,
+# and should contain a list of the authentication modules that define
+# the central authentication scheme for use on the system
+# (e.g., /etc/shadow, LDAP, Kerberos, etc.).  The default is to use the
+# traditional Unix authentication mechanisms.
+#
+# As of pam 1.0.1-6, this file is managed by pam-auth-update by default.
+# To take advantage of this, it is recommended that you configure any
+# local modules either before or after the default block, and use
+# pam-auth-update to manage selection of other modules.  See
+# pam-auth-update(8) for details.
+
+# here are the per-package modules (the "Primary" block)
+auth	include                     fic-faillock-preauth
+auth	[success=3 default=ignore]	pam_unix.so nullok try_first_pass
+auth	[success=2 default=ignore]	pam_sss.so use_first_pass
+auth	include                     fic-faillock-authfail
+# here's the fallback if no module succeeds
+auth	requisite			pam_deny.so
+# prime the stack with a positive return value if there isn't one already;
+# this avoids us returning an error just because nothing sets a success code
+# since the modules above will each just jump around
+auth	required			pam_permit.so
+# and here are more per-package modules (the "Additional" block)
+auth	include                     fic-faillock-authsucc
+# end of pam-auth-update config
+#
+# /etc/pam.d/common-account - authorization settings common to all services
+#
+# This file is included from other service-specific PAM config files,
+# and should contain a list of the authorization modules that define
+# the central access policy for use on the system.  The default is to
+# only deny service to users whose accounts are expired in /etc/shadow.
+#
+# As of pam 1.0.1-6, this file is managed by pam-auth-update by default.
+# To take advantage of this, it is recommended that you configure any
+# local modules either before or after the default block, and use
+# pam-auth-update to manage selection of other modules.  See
+# pam-auth-update(8) for details.
+#
+
+# here are the per-package modules (the "Primary" block)
+account	include                     fic-faillock-account
+account	[success=1 new_authtok_reqd=done default=ignore]	pam_unix.so
+# here's the fallback if no module succeeds
+account	requisite			pam_deny.so
+# prime the stack with a positive return value if there isn't one already;
+# this avoids us returning an error just because nothing sets a success code
+# since the modules above will each just jump around
+account	required			pam_permit.so
+# and here are more per-package modules (the "Additional" block)
+account	sufficient			pam_localuser.so
+account	[default=bad success=ok user_unknown=ignore]	pam_sss.so
+# end of pam-auth-update config
+#@FIC_PAM_SLOT_BEGIN version=1 capability=enable_authentication_lockout mutation=1 slot=preauth strategy=preauth_required
+auth required pam_faillock.so preauth local_users_only
+#@FIC_PAM_SLOT_END capability=enable_authentication_lockout mutation=1 slot=preauth
+#@FIC_PAM_SLOT_BEGIN version=1 capability=enable_authentication_lockout mutation=1 slot=authfail strategy=preauth_required
+auth [default=die] pam_faillock.so authfail local_users_only
+#@FIC_PAM_SLOT_END capability=enable_authentication_lockout mutation=1 slot=authfail
+#@FIC_PAM_SLOT_NEUTRAL version=1 capability=enable_authentication_lockout slot=authsucc
+auth optional pam_deny.so
+#@FIC_PAM_SLOT_BEGIN version=1 capability=enable_authentication_lockout mutation=1 slot=account strategy=preauth_required
+account required pam_faillock.so local_users_only
+#@FIC_PAM_SLOT_END capability=enable_authentication_lockout mutation=1 slot=account

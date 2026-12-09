@@ -1,0 +1,4 @@
+Debian GNU/Linux 12 (bookworm)
+libpam-modules:amd64	1.5.2-6+deb12u3
+libpam-runtime	1.5.2-6+deb12u3
+sssd-ldap	2.8.2-4+deb12u1

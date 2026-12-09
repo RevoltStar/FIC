@@ -1,0 +1,46 @@
+Test project /home/admsys/FIC_GIT/FIC/build-check
+    Start 222: daemon_singleton_startup_native
+1/3 Test #222: daemon_singleton_startup_native ...***Failed    0.13 sec
+Traceback (most recent call last):
+  File "/home/admsys/FIC_GIT/FIC/tests/integration/daemon-singleton/startup_native.py", line 44, in <module>
+    assert result.returncode!=0 and 'unsupported maintenance command/action' in result.stderr, result.stderr
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: incompatible host platform: compiled profile 'debian-13' expects os-release ID in [debian], detected 'ubuntu'
+
+
+    Start 223: maintenance_preflight_native
+2/3 Test #223: maintenance_preflight_native ......   Passed    0.06 sec
+    Start 228: package_pam_hooks_native
+3/3 Test #228: package_pam_hooks_native ..........***Failed    0.05 sec
+Traceback (most recent call last):
+  File "/home/admsys/FIC_GIT/FIC/tests/integration/maintenance-lifecycle/native_pam_hooks.py", line 26, in <module>
+    assert not Path('/opt/fic').exists(), 'existing FIC state; fixture refuses adoption'
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: existing FIC state; fixture refuses adoption
+
+
+33% tests passed, 2 tests failed out of 3
+
+Label Time Summary:
+native    =   0.05 sec*proc (1 test)
+root      =   0.05 sec*proc (1 test)
+
+Total Test time (real) =   0.25 sec
+
+The following tests FAILED:
+	222 - daemon_singleton_startup_native (Failed)
+	228 - package_pam_hooks_native (Failed)                 native root
+Errors while running CTest
+PASS: real daemon default/custom socket refused before startup effects; read-only scope, crash/restart
+PASS: actual daemon/standalone lifecycle gate rejects Installing/Removed/corrupt/missing proof before security effects
+Test project /home/admsys/FIC_GIT/FIC/build-check
+    Start 228: package_pam_hooks_native
+1/1 Test #228: package_pam_hooks_native .........   Passed    1.22 sec
+
+100% tests passed, 0 tests failed out of 1
+
+Label Time Summary:
+native    =   1.22 sec*proc (1 test)
+root      =   1.22 sec*proc (1 test)
+
+Total Test time (real) =   1.22 sec

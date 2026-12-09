@@ -1,0 +1,4 @@
+Debian GNU/Linux 13 (trixie)
+libpam-modules:amd64	1.7.0-5
+libpam-runtime	1.7.0-5
+sssd-ldap	2.10.1-2+deb13u1

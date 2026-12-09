@@ -1,0 +1,35 @@
+243 Passed in the original run
+99% tests passed, 3 tests failed out of 260
+The following tests did not run:
+	187 - command_hash_batch_tests (Skipped)
+	217 - verified_config_service_native_tests (Skipped)
+	220 - daemon_instance_lock_tests (Skipped)
+	222 - daemon_singleton_startup_native (Skipped)
+	223 - maintenance_preflight_native (Skipped)
+	226 - package_writer_processes_tests (Skipped)
+	227 - package_pam_hooks_tests (Skipped)
+	228 - package_pam_hooks_native (Skipped)
+	231 - uninstall_lifecycle_tests (Skipped)
+	232 - uninstall_override_tests (Skipped)
+	235 - package_state_store_tests (Skipped)
+	236 - sssd_uninstall_inspection_tests (Skipped)
+	245 - sssd_proven_removal_tests (Skipped)
+	253 - device_startup_readiness_tests (Skipped)
+
+The following tests FAILED:
+	150 - pam_slot_attach_validator_tests (Failed)          unit
+	176 - identity_policy_hierarchy_tests (Failed)          unit
+	209 - display_manager_transaction_tests (Failed)        root unit
+Errors while running CTest
+Test project /home/admsys/FIC_GIT/FIC/build-check
+    Start 150: pam_slot_attach_validator_tests
+1/1 Test #150: pam_slot_attach_validator_tests ...   Passed    0.88 sec
+
+100% tests passed, 0 tests failed out of 1
+
+Label Time Summary:
+unit    =   0.88 sec*proc (1 test)
+
+Total Test time (real) =   0.97 sec
+IdentityPolicyHierarchyTests failed: managed pwhistory depth BOF apply failed
+PASS: unrelated ForeignHistory fixture failure reproduced with base verifier 30f2118e

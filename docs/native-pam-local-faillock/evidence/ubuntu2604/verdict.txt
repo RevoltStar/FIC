@@ -1,0 +1,4 @@
+PASS requisite: active roles, reapply, local/domain, stale tally, root, isolation
+PASS required: active roles, reapply, local/domain, stale tally, root, isolation
+PASS authsucc: active roles, reapply, local/domain, stale tally, root, isolation
+PASS production release and scoped argv with unscoped global config

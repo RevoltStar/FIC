@@ -1,0 +1,19 @@
+Test project /build
+    Start  10: pam_packaging_static_checks
+1/5 Test  #10: pam_packaging_static_checks ..............   Passed    0.29 sec
+    Start 145: pam_control_flow_analyzer_tests
+2/5 Test #145: pam_control_flow_analyzer_tests ..........   Passed    2.02 sec
+    Start 147: pam_auth_update_topology_tests
+3/5 Test #147: pam_auth_update_topology_tests ...........   Passed    1.70 sec
+    Start 160: pam_capability_activation_policy_tests
+4/5 Test #160: pam_capability_activation_policy_tests ...   Passed    2.11 sec
+    Start 183: platform_profile_tests
+5/5 Test #183: platform_profile_tests ...................   Passed    0.06 sec
+
+100% tests passed, 0 tests failed out of 5
+
+Label Time Summary:
+static    =   0.29 sec*proc (1 test)
+unit      =   3.78 sec*proc (3 tests)
+
+Total Test time (real) =   6.22 sec

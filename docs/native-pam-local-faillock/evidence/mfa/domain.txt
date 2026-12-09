@@ -1,0 +1,8 @@
+[PASS] production system MFA applied with real SSSD fixture [LOCK_DEBUG][12:07:52] PID 113: ExclusivePidLock destroyed, PID: 113
+[PASS] SSSD fail-fast derivative selected
+[PASS] Domain correct password and valid OTP True pam=0 password_prompts=1 otp_prompts=1
+[PASS] Domain wrong primary refused True pam=6 password_prompts=1 otp_prompts=0
+[PASS] Domain tally after wrong primary True 0
+[PASS] Domain outage fails closed with scoped faillock pam=9 password_prompts=1 otp_prompts=0
+[PASS] Domain outage does not increment the local tally 0
+RESULT scenario=sssd pass=8 fail=0 skips=0

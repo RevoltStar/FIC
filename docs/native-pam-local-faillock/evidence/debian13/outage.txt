@@ -1,0 +1,7 @@
+LDAP stopped requisite: exit=1 result=end=0
+pam=6 password_prompts=1 otp_prompts=0
+LDAP stopped required: exit=1 result=end=0
+pam=6 password_prompts=1 otp_prompts=0
+LDAP stopped authsucc: exit=1 result=end=0
+pam=6 password_prompts=1 otp_prompts=0
+Domain tally unchanged in all three strategies

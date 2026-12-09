@@ -1,0 +1,22 @@
+pam-1.7.1-alt1.x86_64
+pam0_tcb-1.2-alt2.x86_64
+pam-config-1.10.0-alt0.p11.2.noarch
+pam-config-control-1.10.0-alt0.p11.2.noarch
+local
+local
+
+/etc/pam.d/system-auth
+auth		include		system-auth-local-only
+account		include		system-auth-local-only
+password	include		system-auth-local-only
+session		include		system-auth-local-only
+
+/etc/pam.d/system-auth-local-only
+auth		required	pam_tcb.so shadow fork nullok
+account		required	pam_tcb.so shadow fork
+password	required	pam_tcb.so use_authtok shadow fork nullok write_to=tcb
+session		required	pam_tcb.so
+
+/etc/pam.d/system-auth-use_first_pass-local-only
+auth		required	pam_tcb.so shadow fork nullok use_first_pass
+password	required	pam_tcb.so use_authtok shadow fork nullok write_to=tcb

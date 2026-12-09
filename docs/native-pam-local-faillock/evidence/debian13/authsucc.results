@@ -1,0 +1,43 @@
+D3-good fic-domain exit=0 tally=2 digest=832f81196ed2ae716ab0d7d263caaa038b1f98893936482b0a70ead988586689 authenticate=0 account=0 establish=0 open=0 close=0 delete=0 end=0
+pam=0 password_prompts=1 otp_prompts=0
+D3-wrong fic-domain exit=1 tally=2 digest=832f81196ed2ae716ab0d7d263caaa038b1f98893936482b0a70ead988586689 end=0
+pam=6 password_prompts=1 otp_prompts=0
+I1-local fic-local exit=1 tally=1 digest=8dd11450a7c64c343ddf9806a03f5f1af4075f0f8a3e040b2adc63dc4ebd2e1d end=0
+pam=6 password_prompts=1 otp_prompts=0
+I1-domain fic-domain exit=1 tally=2 digest=832f81196ed2ae716ab0d7d263caaa038b1f98893936482b0a70ead988586689 end=0
+pam=6 password_prompts=1 otp_prompts=0
+I1 PASS both peer tally files unchanged
+L1-wrong1 fic-local exit=1 tally=1 digest=e07c4c37728df80cd4d8ca4fe38f2e12bc95836c28111170bdf868a7063d5af3 end=0
+pam=6 password_prompts=1 otp_prompts=0
+L1-wrong2 fic-local exit=1 tally=2 digest=160df82ba07683c602e31b18b1bd43c1e73a16bf4bed703ba46bf54a6b8bf874 end=0
+pam=6 password_prompts=1 otp_prompts=0
+L2-correct-locked fic-local exit=1 tally=2 digest=160df82ba07683c602e31b18b1bd43c1e73a16bf4bed703ba46bf54a6b8bf874 end=0
+pam=7 password_prompts=1 otp_prompts=0
+I1-domain-wrong-while-local-locked fic-domain exit=1 tally=0 digest=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 end=0
+pam=6 password_prompts=1 otp_prompts=0
+L3-reset fic-local exit=0 tally=0 digest=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 authenticate=0 account=0 establish=0 open=0 close=0 delete=0 end=0
+pam=0 password_prompts=1 otp_prompts=0
+L4-wrong fic-local exit=1 tally=1 digest=01863417815421b27f150c8e13813e1b05ca64e098cac6eb6555bc684006336f end=0
+pam=6 password_prompts=1 otp_prompts=0
+L4-good fic-local exit=0 tally=0 digest=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 authenticate=0 account=0 establish=0 open=0 close=0 delete=0 end=0
+pam=0 password_prompts=1 otp_prompts=0
+D1-wrong1 fic-domain exit=1 tally=0 digest=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 end=0
+pam=6 password_prompts=1 otp_prompts=0
+D1-wrong2 fic-domain exit=1 tally=0 digest=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 end=0
+pam=6 password_prompts=1 otp_prompts=0
+D1-wrong3 fic-domain exit=1 tally=0 digest=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 end=0
+pam=6 password_prompts=1 otp_prompts=0
+D2-good fic-domain exit=0 tally=0 digest=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 authenticate=0 account=0 establish=0 open=0 close=0 delete=0 end=0
+pam=0 password_prompts=1 otp_prompts=0
+I2-root-default-wrong root exit=1 tally=1 digest=c34fba21b5957298c81602a0376550695f6e98a0b0e9de6e9ecf8e42339afc31 end=0
+pam=6 password_prompts=1 otp_prompts=0
+I2-root-default-wrong2 root exit=1 tally=2 digest=a5916a97dd4e11d6c371f55a29fde81b300b1ddcb2dab4e62d78c4a53e3ca38c end=0
+pam=6 password_prompts=1 otp_prompts=0
+I2-root-default-correct root exit=0 tally=0 digest=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 authenticate=0 account=0 establish=0 open=0 close=0 delete=0 end=0
+pam=0 password_prompts=1 otp_prompts=0
+I2-root-enforce1 root exit=1 tally=1 digest=94b9e66d2a3f364e6efc77db5a00c2d68f4d3334d0c8aebfd242b995a6575223 end=0
+pam=6 password_prompts=1 otp_prompts=0
+I2-root-enforce2 root exit=1 tally=2 digest=64dc73527466e873e1c3c34627d3ee9912b91b5bcc19094c2d73085411bf4b5e end=0
+pam=6 password_prompts=1 otp_prompts=0
+I2-root-correct-locked root exit=1 tally=2 digest=64dc73527466e873e1c3c34627d3ee9912b91b5bcc19094c2d73085411bf4b5e end=0
+pam=7 password_prompts=1 otp_prompts=0

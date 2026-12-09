@@ -1,0 +1,6 @@
+Disposable Debian 13 VM powered off; QEMU exit=0
+VM disk, seed and temporary SSH key deleted
+0 cleanup-containers.txt
+0 cleanup-networks.txt
+0 cleanup-volumes.txt
+0 total
