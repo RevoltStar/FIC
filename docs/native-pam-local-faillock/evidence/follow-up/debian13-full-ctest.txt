@@ -1,0 +1,102 @@
+Snapshot f311e0aa75dac7573ae905295943ced3a876ba5c
+Original full run: 245
+Passed count above.
+147/260 Test #147: pam_control_flow_analyzer_tests ..................   Passed    2.40 sec
+148/260 Test #148: pam_system_mfa_topology_tests ....................   Passed    0.14 sec
+176/260 Test #176: identity_policy_hierarchy_tests ..................   Passed    8.05 sec
+DM filesystem tests require disposable root container
+99% tests passed, 1 tests failed out of 260
+Total Test time (real) = 192.80 sec
+The following tests did not run:
+	187 - command_hash_batch_tests (Skipped)
+	217 - verified_config_service_native_tests (Skipped)
+	220 - daemon_instance_lock_tests (Skipped)
+	222 - daemon_singleton_startup_native (Skipped)
+	223 - maintenance_preflight_native (Skipped)
+	226 - package_writer_processes_tests (Skipped)
+	227 - package_pam_hooks_tests (Skipped)
+	228 - package_pam_hooks_native (Skipped)
+	231 - uninstall_lifecycle_tests (Skipped)
+	232 - uninstall_override_tests (Skipped)
+	235 - package_state_store_tests (Skipped)
+	236 - sssd_uninstall_inspection_tests (Skipped)
+	245 - sssd_proven_removal_tests (Skipped)
+	253 - device_startup_readiness_tests (Skipped)
+
+The following tests FAILED:
+	209 - display_manager_transaction_tests (Failed)        root unit
+Errors while running CTest
+
+Root container repeat:
+Test project /home/admsys/FIC_GIT/FIC/build-check
+      Start 187: command_hash_batch_tests
+ 1/15 Test #187: command_hash_batch_tests ...............   Passed    0.03 sec
+      Start 209: display_manager_transaction_tests
+ 2/15 Test #209: display_manager_transaction_tests ......   Passed    0.15 sec
+      Start 217: verified_config_service_native_tests
+ 3/15 Test #217: verified_config_service_native_tests ...***Skipped   0.01 sec
+      Start 220: daemon_instance_lock_tests
+ 4/15 Test #220: daemon_instance_lock_tests .............   Passed    0.01 sec
+      Start 222: daemon_singleton_startup_native
+ 5/15 Test #222: daemon_singleton_startup_native ........***Skipped   0.08 sec
+      Start 223: maintenance_preflight_native
+ 6/15 Test #223: maintenance_preflight_native ...........***Skipped   0.03 sec
+      Start 226: package_writer_processes_tests
+ 7/15 Test #226: package_writer_processes_tests .........   Passed    0.03 sec
+      Start 227: package_pam_hooks_tests
+ 8/15 Test #227: package_pam_hooks_tests ................   Passed    0.21 sec
+      Start 228: package_pam_hooks_native
+ 9/15 Test #228: package_pam_hooks_native ...............***Skipped   0.21 sec
+      Start 231: uninstall_lifecycle_tests
+10/15 Test #231: uninstall_lifecycle_tests ..............   Passed    0.06 sec
+      Start 232: uninstall_override_tests
+11/15 Test #232: uninstall_override_tests ...............   Passed    0.18 sec
+      Start 235: package_state_store_tests
+12/15 Test #235: package_state_store_tests ..............   Passed    0.05 sec
+      Start 236: sssd_uninstall_inspection_tests
+13/15 Test #236: sssd_uninstall_inspection_tests ........   Passed    0.03 sec
+      Start 245: sssd_proven_removal_tests
+14/15 Test #245: sssd_proven_removal_tests ..............   Passed    0.16 sec
+      Start 253: device_startup_readiness_tests
+15/15 Test #253: device_startup_readiness_tests .........   Passed    3.43 sec
+
+100% tests passed, 0 tests failed out of 15
+
+Label Time Summary:
+integration    =   0.03 sec*proc (1 test)
+native         =   0.22 sec*proc (2 tests)
+root           =   3.83 sec*proc (5 tests)
+unit           =   3.74 sec*proc (3 tests)
+
+Total Test time (real) =   4.71 sec
+
+The following tests did not run:
+	217 - verified_config_service_native_tests (Skipped)
+	222 - daemon_singleton_startup_native (Skipped)
+	223 - maintenance_preflight_native (Skipped)
+	228 - package_pam_hooks_native (Skipped)
+
+Package hooks (fresh opt-in root container):
+Test project /home/admsys/FIC_GIT/FIC/build-check
+    Start 228: package_pam_hooks_native
+1/1 Test #228: package_pam_hooks_native .........   Passed    1.59 sec
+
+100% tests passed, 0 tests failed out of 1
+
+Label Time Summary:
+native    =   1.59 sec*proc (1 test)
+root      =   1.59 sec*proc (1 test)
+
+Total Test time (real) =   1.60 sec
+
+Native Debian 13 ELF, clean opt-in containers:
+[100%] Built target fic
+Built target daemon_instance_lock_tests
+PASS: real daemon default/custom socket refused before startup effects; read-only scope, crash/restart
+PASS: actual daemon/standalone lifecycle gate rejects Installing/Removed/corrupt/missing proof before security effects
+PASS: check-persistent virgin read-only refusal
+PASS: validate-pam-slots-before-attach virgin read-only refusal
+PASS: check-persistent corrupt read-only refusal
+PASS: validate-pam-slots-before-attach corrupt read-only refusal
+
+Final by unique test: PASS=259 FAIL=0 SKIP=1 (verified_config_service_native_tests)

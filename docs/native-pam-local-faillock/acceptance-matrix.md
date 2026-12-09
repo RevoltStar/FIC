@@ -109,3 +109,31 @@ includes отсоединены. Purge удалил slots и пару journal/wi
 [Полный CTest](evidence/debian13/full-ctest-summary.txt),
 [root CTest](evidence/debian13/root-ctest-retry.txt),
 [native повторы](evidence/debian13/native-ctest-retries.txt).
+
+## Follow-up F1–F3
+
+Snapshot `f311e0aa75dac7573ae905295943ced3a876ba5c`.
+
+| Профиль | Сборка | Регрессии |
+|---|---|---|
+| Debian 13 | Полная профильная сборка и native daemon в Debian 13 | 16/16 целевых. Полный CTest с повторами 259 PASS, 0 FAIL, 1 SKIP |
+| Debian 12 | Целевые тестовые binaries | 2/2, analyzer и platform profile |
+| Ubuntu 24.04 | Целевые тестовые binaries | 2/2, analyzer и platform profile |
+| Ubuntu 26.04 | Целевые тестовые binaries | 2/2, analyzer и platform profile |
+| ALT p11 | Целевые тестовые binaries | 3/3, включая ALT topology и scope |
+
+Первый полный CTest Debian 13 profile дал 245 PASS, 1 FAIL и 14 SKIP.
+`display_manager_transaction_tests` требовал disposable root и прошёл
+при повторе. Ещё 13 тестов прошли в соответствующих root-контекстах,
+включая singleton и maintenance preflight с текущим ELF в Debian 13 и
+PAM hooks в отдельном opt-in контейнере.
+`verified_config_service_native_tests` сохранил SKIP, поскольку
+opt-in systemd-контекст для него не запускался.
+[Полный результат с повторами](evidence/follow-up/debian13-full-ctest.txt).
+
+`identity_policy_hierarchy_tests` PASS. Контрольные прогоны F1 и F2
+падали при возврате исходной логики. Native staged SSH и privileged
+unlock сохраняют статус NOT_TESTED. Полные LDAP/SSSD, GUI, native MFA и
+package lifecycle не повторялись в рамках follow-up.
+[Целевой набор](evidence/follow-up/debian13-targeted-ctest.txt),
+[отрицательные контроли](evidence/follow-up/negative-controls.txt).

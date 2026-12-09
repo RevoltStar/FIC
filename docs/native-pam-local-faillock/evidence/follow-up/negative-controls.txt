@@ -1,0 +1,14 @@
+Native Debian12/13 Ubuntu24.04/26.04 required/requisite CFG PASS
+PamControlFlowAnalyzerTests failed: full lockout verification unexpectedly returned 1: pam_faillock is effective for all configured PAM services
+
+Negative control exit=1
+unexpected proof failure: successful MFA path bypasses pam_faillock preauth
+FAIL: invalid preauth account invocation accepted or incorrectly diagnosed: preauth account topology requires exactly one canonical pam_faillock
+
+Negative control exit=1
+unexpected proof failure: successful MFA path bypasses pam_faillock preauth
+FAIL: unexpected account invocation accepted or incorrectly diagnosed:
+
+Negative control exit=1
+
+Expected failure in each independently relinked negative control.

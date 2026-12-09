@@ -14,10 +14,18 @@
   24.04/26.04. Debian 13 также прошла Foreign scope, Local/Domain system
   MFA и active remove/purge настоящих DEB. Staged SSH и privileged
   unlock прошли deterministic tests, native маршруты NOT_TESTED.
-* Полный Debian 13 profile CTest с повторами: 258 PASS, 1 существующий
-  FAIL в ForeignHistory fixture, 1 systemd SKIP. Cross-platform native
-  сборки и по пять CTest прошли. ALT p11: три CTest и stock placement
-  PASS, native domain NOT_TESTED.
+* Follow-up F1–F3 `f311e0aa75dac7573ae905295943ced3a876ba5c`.
+  Только canonical `pam_localuser.so` без argv классифицирует subject
+  по `PAM_SUCCESS` / `PAM_PERM_DENIED`. System MFA проверяет в
+  effective account stack один canonical scoped вызов при preauth и
+  отсутствие любых вызовов при Authsucc/neutral. Контроли на базовой
+  логике воспроизвели ложные положительные результаты. Устаревшие
+  ForeignHistory fixtures исправлены, `identity_policy_hierarchy_tests`
+  проходит.
+* Follow-up полный Debian 13 profile CTest с повторами 259 PASS, 0 FAIL,
+  1 SKIP (`verified_config_service_native_tests`). Целевые проверки
+  всех пяти профилей прошли. Native staged SSH, privileged unlock,
+  ALT domain остаются NOT_TESTED.
 * [Матрица, ограничения и evidence](native-pam-local-faillock/acceptance-matrix.md).
 
 ## Foreign Quality и Foreign History hardening

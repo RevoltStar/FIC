@@ -1,0 +1,40 @@
+Test project /home/admsys/FIC_GIT/FIC/build-check
+      Start 118: pam_provider_managed_entry_executor_tests
+ 1/16 Test #118: pam_provider_managed_entry_executor_tests ...   Passed    1.31 sec
+      Start 119: pam_provider_managed_flag_executor_tests
+ 2/16 Test #119: pam_provider_managed_flag_executor_tests ....   Passed    0.59 sec
+      Start 145: pam_unlock_envelope_renderer_tests
+ 3/16 Test #145: pam_unlock_envelope_renderer_tests ..........   Passed    2.58 sec
+      Start 147: pam_control_flow_analyzer_tests
+ 4/16 Test #147: pam_control_flow_analyzer_tests .............   Passed    2.42 sec
+      Start 148: pam_system_mfa_topology_tests
+ 5/16 Test #148: pam_system_mfa_topology_tests ...............   Passed    0.16 sec
+      Start 149: pam_auth_update_topology_tests
+ 6/16 Test #149: pam_auth_update_topology_tests ..............   Passed    2.17 sec
+      Start 156: pam_password_topology_planner_tests
+ 7/16 Test #156: pam_password_topology_planner_tests .........   Passed    0.01 sec
+      Start 157: pam_password_topology_executor_tests
+ 8/16 Test #157: pam_password_topology_executor_tests ........   Passed    3.24 sec
+      Start 158: pam_password_wiring_tests
+ 9/16 Test #158: pam_password_wiring_tests ...................   Passed    3.95 sec
+      Start 162: pam_capability_activation_policy_tests
+10/16 Test #162: pam_capability_activation_policy_tests ......   Passed    2.32 sec
+      Start 176: identity_policy_hierarchy_tests
+11/16 Test #176: identity_policy_hierarchy_tests .............   Passed    7.77 sec
+      Start 185: platform_profile_tests
+12/16 Test #185: platform_profile_tests ......................   Passed    0.09 sec
+      Start 256: d13_mfa_topology_tests
+13/16 Test #256: d13_mfa_topology_tests ......................   Passed    0.12 sec
+      Start 257: d13_mfa_ssh_stage_tests
+14/16 Test #257: d13_mfa_ssh_stage_tests .....................   Passed    0.05 sec
+      Start 258: d13_root_dm_module_tests
+15/16 Test #258: d13_root_dm_module_tests ....................   Passed    0.20 sec
+      Start 259: d13_unlock_totp_module_tests
+16/16 Test #259: d13_unlock_totp_module_tests ................   Passed    0.06 sec
+
+100% tests passed, 0 tests failed out of 16
+
+Label Time Summary:
+unit    =  15.62 sec*proc (10 tests)
+
+Total Test time (real) =  27.25 sec

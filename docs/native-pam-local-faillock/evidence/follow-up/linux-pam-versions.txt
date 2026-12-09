@@ -1,0 +1,4 @@
+Debian GNU/Linux 12 (bookworm) 1.5.2-6+deb12u3
+Debian GNU/Linux 13 (trixie) 1.7.0-5
+Ubuntu 24.04.5 LTS 1.5.3-5ubuntu5.7
+Ubuntu 26.04.1 LTS 1.7.0-5ubuntu3.2

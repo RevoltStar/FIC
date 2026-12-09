@@ -26,3 +26,9 @@ argv. Существующий контракт `conf=` ограничивает
 другие вызовы, читающие общий `faillock.conf`. Управление `deny` и
 остальными параметрами использует существующий writer. System MFA,
 staged SSH и privileged unlock сохраняют прежние правила факторов.
+
+При анализе PAM графа только `pam_localuser.so` без аргументов
+даёт evidence о Local или NonLocal. `PAM_SUCCESS` подтверждает
+присутствие имени в `/etc/passwd`, `PAM_PERM_DENIED` его отсутствие.
+Остальные результаты и вызовы с argv сохраняют прежнюю классификацию
+субъекта и участвуют в PAM control flow. [Follow-up аудит](audit.md).
