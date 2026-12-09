@@ -1,0 +1,17 @@
+Test project /home/admsys/FIC_GIT/FIC/build-check
+    Start 147: pam_control_flow_analyzer_tests
+1/1 Test #147: pam_control_flow_analyzer_tests ...***Failed    1.05 sec
+Native Debian12/13 Ubuntu24.04/26.04 required/requisite CFG PASS
+PamControlFlowAnalyzerTests failed: a successful terminal path without password-provider evidence was lost
+
+
+0% tests passed, 1 tests failed out of 1
+
+Label Time Summary:
+unit    =   1.05 sec*proc (1 test)
+
+Total Test time (real) =   1.11 sec
+
+The following tests FAILED:
+	147 - pam_control_flow_analyzer_tests (Failed)          unit
+Errors while running CTest

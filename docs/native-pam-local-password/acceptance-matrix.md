@@ -1,5 +1,8 @@
 # Приёмка local-only password policies
 
+Матрица первоначальной реализации. Уточнения admission для внешних
+провайдеров и последующий прогон описаны в [Foreign hardening](foreign-hardening.md).
+
 | Платформа | Production build | Local History + Quality | Domain LDAP/SSSD | C2 transitions | Release |
 |---|---|---|---|---|---|
 | Debian 13 | PASS, семь production DEB | PASS, реальные passwd и PAM login | PASS, реальный SSSD и StartTLS bind | PASS, production coordinator | PASS, DISABLE и штатный DEB remove/purge в Debian 13 VM |

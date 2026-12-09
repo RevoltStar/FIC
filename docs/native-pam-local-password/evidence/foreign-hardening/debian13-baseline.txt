@@ -1,0 +1,13 @@
+bootstrap "/etc/pam.d/fic-password-quality" Created
+bootstrap "/etc/pam.d/fic-password-history" Created
+bootstrap "/etc/pam.d/fic-password-history-initial" Created
+bootstrap complete=true changedSystemState=true
+auth	[success=1 default=ignore]	pam_sss.so use_first_pass
+password	requisite			pam_pwquality.so retry=3
+intent ok quality=1 history=0
+success=1
+changedSystemState=0
+executedActions=
+error=
+success=1
+minlen = 17

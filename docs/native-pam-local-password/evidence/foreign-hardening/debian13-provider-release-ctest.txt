@@ -1,0 +1,9 @@
+Test project /home/admsys/FIC_GIT/FIC/build-check
+    Start 97: pam_provider_rollback_tests
+1/2 Test #97: pam_provider_rollback_tests ..........   Passed    0.70 sec
+    Start 98: pam_provider_package_release_tests
+2/2 Test #98: pam_provider_package_release_tests ...   Passed    0.35 sec
+
+100% tests passed, 0 tests failed out of 2
+
+Total Test time (real) =   1.12 sec

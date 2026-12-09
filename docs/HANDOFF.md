@@ -1,5 +1,25 @@
 # HANDOFF
 
+## Foreign Quality и Foreign History hardening
+
+* Base `5baee10047c67c624e9ca01e9e4a5d6463093c81`.
+  Production snapshot `14587bf60c08f3d38bb0adbcee4c3c564946b015`.
+* Production проверяет auth graphs platform scope при обычном admission
+  и apply параметров. Внешний Quality как токен для FIC History остаётся
+  допустимым при выключенной FIC Quality.
+* C2 признаёт обязательный внешний History Consumer за штатным Quality
+  producer. Допуск проверяет Rule G, а обнаружение прямого правила не
+  создаёт ownership или MutationJournal записи для профиля. Параметры
+  чужих argv отклоняются.
+* `sameState()` сравнивает всю password evidence. В отрицательном
+  контрольном прогоне без восьми сравнений регрессионный тест падал.
+  Debian 13 build и десять целевых CTest прошли. Native Debian 13
+  Podman: две внешние топологии и пять LDAP-регрессий PASS.
+* Debian 12 и Ubuntu 24.04/26.04: нативные сборки и по пять CTest PASS.
+  ALT p11 target: daemon и четыре CTest PASS. Временные Podman-ресурсы
+  удалены. Расширенный LDAP-прогон за пределами Debian 13 не выполнялся.
+* [Аудит и приёмка](native-pam-local-password/foreign-hardening.md).
+
 ## Password History и Password Quality local-only
 
 * Base `04e4847ee3d3715b2268ea7507366423633f2867`.

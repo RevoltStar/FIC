@@ -1,0 +1,44 @@
+bootstrap "/etc/pam.d/fic-password-quality" Created
+bootstrap "/etc/pam.d/fic-password-history" Created
+bootstrap "/etc/pam.d/fic-password-history-initial" Created
+bootstrap complete=true changedSystemState=true
+intent ok quality=0 history=1
+success=1
+[2026-12-09 04:12:17.909 +0000] [ERROR] PAM joint password topology transition failed for enable_password_history: C2 joint password topology transition failed: PAM Structural preflight failed: password_enforcement_bypass for PAM service passwd (password): password enforcement is reachable without a proven local subject
+  /etc/pam.d/common-password:25 pam_pwquality.so -> PAM_SUCCESS control=requisite action=ok
+  /etc/pam.d/common-password:26 pam_pwhistory.so -> PAM_SYSTEM_ERR control=requisite action=die
+success=0
+refusal preserved PAM stack, slots, profile selection and parameter files
+[2026-12-09 04:12:18.447 +0000] [ERROR] PAM joint password topology transition failed for enable_password_history: C2 joint password topology transition failed: PAM Structural preflight failed: enable_password_history: state=ineffective: password_enforcement_bypass for PAM service passwd (password): successful password-change path bypasses pam_pwhistory
+  /etc/pam.d/common-password:25 pam_pwquality.so -> PAM_SUCCESS control=requisite action=ok
+  /etc/pam.d/common-password:26 pam_localuser.so -> PAM_SUCCESS control=[success=ignore perm_denied=1 default=die] action=ignore
+  /etc/pam.d/common-password:27 pam_pwhistory.so -> PAM_SYSTEM_ERR control=optional action=ignore
+  /etc/pam.d/common-password:28 pam_unix.so -> PAM_AUTHTOK_ERR control=[success=2 default=ignore] action=ignore
+  /etc/pam.d/common-password:29 pam_sss.so -> PAM_SUCCESS control=sufficient action=done
+success=0
+refusal preserved PAM stack, slots, profile selection and parameter files
+success=1
+success=1
+remember = 7
+intent ok quality=1 history=1
+success=1
+success=1
+ficQualitySelected=0
+ficHistorySelected=0
+ficHistoryInitialSelected=0
+qualitySlotState=Neutral
+historySlotState=Neutral
+historyInitialSlotState=Neutral
+historyInitialDomainProducer=0
+localHistoryConsumerHook=0
+foreignQualityProducer=1
+ficQualityOwned=0
+ficHistoryOwned=0
+ficHistoryInitialOwned=0
+topologyClass=ForeignQuality
+intent ok quality=0 history=0
+success=1
+changedSystemState=0
+executedActions=
+error=
+rollback NothingToDo no active records
