@@ -62,16 +62,16 @@ bool selfTest() {
         if (!buildDebian13MfaTopology(form, sssd, rendered, error, true)) return false;
         auto graph = rendered.requiredSlot;
         if (!replaceOnce(graph, "auth include fic-faillock-authfail\n",
-                         "auth [default=die] pam_faillock.so authfail\n") ||
+                         "auth [default=die] pam_faillock.so authfail local_users_only\n") ||
             !proveRenderedGraph(form, sssd, graph, true)) return false;
         if (sssd) {
             auto outage=graph;
             if (!replaceOnce(outage,"auth_err=ignore user_unknown=ignore default=die] pam_sss.so","default=ignore] pam_sss.so") ||
                 proveRenderedGraph(form,sssd,outage,true)) return false;
         }
-        const std::string preauth = "[success=ok default=die] pam_faillock.so preauth";
-        for (const auto* replacement : {"required pam_permit.so", "required pam_faillock.so preauth",
-                                       "[success=ok default=bad ignore=ignore] pam_faillock.so preauth"}) {
+        const std::string preauth = "[success=ok default=die] pam_faillock.so preauth local_users_only";
+        for (const auto* replacement : {"required pam_permit.so", "required pam_faillock.so preauth local_users_only",
+                                       "[success=ok default=bad ignore=ignore] pam_faillock.so preauth local_users_only"}) {
             auto otp = graph;
             auto password = graph;
             const auto pos = password.rfind(preauth);
@@ -82,7 +82,7 @@ bool selfTest() {
                 proveRenderedGraph(form, sssd, password, true)) return false;
         }
         auto fallthrough = graph;
-        if (!replaceOnce(fallthrough, preauth, "required pam_faillock.so preauth") ||
+        if (!replaceOnce(fallthrough, preauth, "required pam_faillock.so preauth local_users_only") ||
             !replaceOnce(fallthrough, "auth requisite pam_deny.so", "auth optional pam_deny.so") ||
             proveRenderedGraph(form, sssd, fallthrough, true)) return false;
     }

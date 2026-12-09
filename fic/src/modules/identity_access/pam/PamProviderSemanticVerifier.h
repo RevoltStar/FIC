@@ -13,6 +13,10 @@ enum class PamProviderSemanticFailure {
 
 class PamProviderSemanticVerifier {
 public:
+    static bool verifyLocalFaillock(
+        const PamProviderInspection& inspection,
+        const fic::platform::PamCapabilityConfig& capability,
+        std::string& error);
     static bool verifyLocalPwquality(
         const PamProviderInspection& inspection,
         const fic::platform::PamCapabilityConfig& capability,

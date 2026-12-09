@@ -273,9 +273,9 @@ bool checkRule(const PamRule& rule, const fs::path& primary, const fs::path& ser
                (rule.module == "pam_unix.so" &&
                 rule.arguments == std::vector<std::string>{"use_first_pass"});
     if (rule.module == "pam_faillock.so")
-        return (source == "fic-faillock-preauth" && rule.arguments == std::vector<std::string>{"preauth"}) ||
-               (source == "fic-faillock-authfail" && rule.arguments == std::vector<std::string>{"authfail"}) ||
-               (source == "fic-faillock-authsucc" && rule.arguments == std::vector<std::string>{"authsucc"});
+        return (source == "fic-faillock-preauth" && rule.arguments == std::vector<std::string>{"preauth", "local_users_only"}) ||
+               (source == "fic-faillock-authfail" && rule.arguments == std::vector<std::string>{"authfail", "local_users_only"}) ||
+               (source == "fic-faillock-authsucc" && rule.arguments == std::vector<std::string>{"authsucc", "local_users_only"});
     if (rule.source == service && service.filename() == "lightdm" &&
         rule.module == "pam_gnome_keyring.so")
         return rule.control == "optional" && rule.arguments.empty();
@@ -339,7 +339,7 @@ bool expandMfaFaillockSlots(const fs::path& dir, fic::platform::PamFaillockStrat
     if (!readSlot("fic-faillock-preauth", preauth)) return false;
     const auto expected = strategy == PamFaillockStrategy::PreauthRequisite ? "requisite" : "required";
     if (preauth.module != "pam_faillock.so" || preauth.control != expected ||
-        preauth.arguments != std::vector<std::string>{"preauth"})
+        preauth.arguments != std::vector<std::string>{"preauth", "local_users_only"})
         return reject(error, "incompatible SSH MFA faillock preauth slot");
 
     std::vector<PamRule> expanded;
@@ -351,7 +351,7 @@ bool expandMfaFaillockSlots(const fs::path& dir, fic::platform::PamFaillockStrat
         PamRule child;
         if (!readSlot(rule.includeTarget, child)) return false;
         const bool matches = rule.includeTarget == "fic-faillock-authfail" &&
-            child.module == "pam_faillock.so" && child.arguments == std::vector<std::string>{"authfail"} &&
+            child.module == "pam_faillock.so" && child.arguments == std::vector<std::string>{"authfail", "local_users_only"} &&
             child.control == "[default=die]";
         if (!matches) return reject(error, "incompatible SSH MFA faillock slot: " + rule.includeTarget);
         expanded.push_back(std::move(child));
@@ -398,11 +398,11 @@ bool buildDebian13MfaTopology(PamMfaForm form, bool hasSssdPasswordRoute,
             " auth_err=ignore ignore=ignore default=die] pam_fic_ssh_stage.so\n";
         topology.requiredSlot += mfaIdentityGuard;
         if (sshFaillock)
-            topology.requiredSlot += "auth [success=ok default=die] pam_faillock.so preauth\n";
+            topology.requiredSlot += "auth [success=ok default=die] pam_faillock.so preauth local_users_only\n";
         topology.requiredSlot += std::string("auth [success=done default=die] ") + mfaGoogleOptions + "\n";
         if (sshFaillock)
             topology.requiredSlot += "auth requisite pam_deny.so\n"
-                "auth [success=ok default=die] pam_faillock.so preauth\n";
+                "auth [success=ok default=die] pam_faillock.so preauth local_users_only\n";
         break;
     default:
         return reject(error, "unsupported Debian 13 MFA topology");
@@ -705,7 +705,7 @@ bool verifyDebian13SshMfaInputs(const fic::platform::PlatformProfile& platform, 
             const auto count = std::count_if(dedicated.entries.begin(), dedicated.entries.end(), [&](const auto& entry) {
                 return entry.rule.source == pam.configDirectories.front() / "fic-faillock-account" &&
                     entry.rule.module == "pam_faillock.so" && entry.rule.control == "required" &&
-                    entry.rule.arguments.empty();
+                    entry.rule.arguments == std::vector<std::string>{"local_users_only"};
             });
             if (count != 1) return reject(error, "SSH MFA lacks the required faillock account rule");
         }

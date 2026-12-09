@@ -851,6 +851,58 @@ void testForeignPasswordScope(const fs::path& root) {
     check(history, false);
 }
 
+void testForeignFaillockScope(const fs::path& root) {
+    using namespace fic::identity::pam;
+    using namespace fic::platform;
+    auto platform = makePlatform(root);
+    auto& capability = platform.capabilities.front();
+    capability.topology = PamTopologyStrategyKind::PamAuthUpdate;
+    capability.subjectScope = PamIdentitySubjectScope::LocalUsersOnly;
+    writeFile(root / "security/pam_faillock.so", "fixture");
+    fs::permissions(root / "security/pam_faillock.so",
+                    fs::perms::owner_read | fs::perms::owner_exec);
+    writeFile(capability.configPath, "deny=3\n");
+    const auto render = [&](bool domain, bool scoped, bool partial,
+                            bool otherConfig = false) {
+        const std::string conf = " conf=" + capability.configPath.string();
+        const std::string flag = scoped ? " local_users_only" : "";
+        const std::string accountConf = otherConfig
+            ? " conf=" + (root / "other.conf").string() : conf;
+        writeFile(root / "pam.d/login",
+            "auth required pam_faillock.so preauth" + conf + flag + "\n" +
+            (domain ? "auth [success=3 default=ignore] pam_unix.so\n"
+                      "auth [success=2 default=ignore] pam_sss.so\n"
+                    : "auth [success=2 default=ignore] pam_unix.so\n") +
+            "auth [default=die] pam_faillock.so authfail" + conf + flag + "\n" +
+            "auth requisite pam_deny.so\n"
+            "auth required pam_permit.so\n"
+            "account required pam_faillock.so" + accountConf + (partial ? "" : flag) + "\n"
+            "account required pam_unix.so\n");
+    };
+    const auto check = [&](bool expected) {
+        PamConfiguration configuration(platform);
+        PamCapabilityVerification verification;
+        const bool ok = PamCapabilityVerifier::verify(
+            configuration, platform, {"login"}, capability.capability,
+            capability.provider, verification);
+        require(ok == expected, "unexpected Foreign faillock result: " + verification.detail);
+    };
+    render(false, false, false);
+    check(true);
+    render(true, false, false);
+    check(false);
+    writeFile(capability.configPath, "deny=3\nlocal_users_only\n");
+    check(true);
+    writeFile(capability.configPath, "deny=3\n");
+    render(true, true, false);
+    check(true);
+    render(true, true, true);
+    check(false);
+    writeFile(root / "other.conf", "local_users_only\n");
+    render(true, true, false, true);
+    check(false);
+}
+
 // G1 positive: producer proven, history non-bypassable, token produced on
 // every successful path before the history rule.
 void testPasswordFlowPositive(const fs::path& root) {
@@ -1476,6 +1528,7 @@ int main() {
         testLocalHistoryPasswordFlow(root);
         testDomainAuthenticationDiscovery(root / "domain-auth");
         testForeignPasswordScope(root / "foreign-scope");
+        testForeignFaillockScope(root / "foreign-faillock-scope");
         testPasswordFlowPositive(root);
         testPasswordFlowProducerBypass(root);
         testPasswordFlowHistoryBypass(root);

@@ -113,7 +113,8 @@ public:
                         PamCapability capability,
                         PamProviderKind provider,
                         PamControlFlowAnalysis& analysis,
-                        std::string& error);
+                        std::string& error,
+                        bool allFaillockInvocationsScoped = false);
 };
 
 // Check for successful paths containing a local pam_unix success with a

@@ -105,13 +105,13 @@ std::string managedSlotRule(
         return std::string("auth ") +
             (strategy == fic::platform::PamFaillockStrategy::PreauthRequisite
                 ? "requisite" : "required") +
-            " pam_faillock.so preauth";
+            " pam_faillock.so preauth local_users_only";
     case ManagedFaillockSlotRole::Authfail:
-        return "auth [default=die] pam_faillock.so authfail";
+        return "auth [default=die] pam_faillock.so authfail local_users_only";
     case ManagedFaillockSlotRole::Authsucc:
-        return "auth required pam_faillock.so authsucc";
+        return "auth required pam_faillock.so authsucc local_users_only";
     case ManagedFaillockSlotRole::Account:
-        return "account required pam_faillock.so";
+        return "account required pam_faillock.so local_users_only";
     }
     return {};
 }

@@ -617,8 +617,10 @@ bool validatePamComposition(const PamPlatformConfig& pam,
                   pam.passwordTopologyRuntimeMutable) &&
                 !(capability.capability ==
                       PamCapability::AuthenticationLockout &&
-                  capability.topology ==
-                      PamTopologyStrategyKind::AltTcbManaged)) {
+                  (capability.topology == PamTopologyStrategyKind::AltTcbManaged ||
+                   (capability.topology == PamTopologyStrategyKind::PamAuthUpdate &&
+                    capability.provider == PamProviderKind::PamFaillock &&
+                    capability.scope == PamScope::EffectiveAuthenticationStack)))) {
                 error = "unsupported local-only PAM subject scope for this "
                     "capability and topology";
                 return false;

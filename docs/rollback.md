@@ -1522,6 +1522,12 @@ Foreign relation / root-определение без активной запи�
 
 ## PAM capability topology rollback (IDENTITY_ACCESS/PAM)
 
+Проверка области действия Authentication Lockout применяется при activation и записи
+параметров. На Debian/Ubuntu exact active slots содержат
+`local_users_only` в argv. Release опирается на каноническое тело и
+MutationId, а не на обнаружение доменных провайдеров. Внешняя область
+действия и соответствие требованиям не создают права на чужие rules.
+
 C2 ordinary apply проверяет ownership **обоих** password-доменов до planner
 и новых slot/native mutations, после существующего exact selected Active
 Prepared HistoryNormal/HistoryInitial completion. Structural preflight

@@ -1,6 +1,7 @@
 #include "modules/identity_access/pam/PamProviderSemanticVerifier.h"
 
 #include "modules/identity_access/pam/PamProviderCatalog.h"
+#include "modules/identity_access/pam/PamOptionFile.h"
 #include "modules/identity_access/pam/PasswdqcConfigFile.h"
 #include "modules/identity_access/pam/PamPwhistoryArguments.h"
 #include "modules/identity_access/pam/PwqualityConfigFile.h"
@@ -1207,6 +1208,33 @@ const SemanticBackend& backendFor(
 }
 
 } // namespace
+
+bool PamProviderSemanticVerifier::verifyLocalFaillock(
+    const PamProviderInspection& inspection,
+    const fic::platform::PamCapabilityConfig& capability,
+    std::string& error) {
+    if (inspection.provider != PamProviderKind::PamFaillock ||
+        inspection.providerRules.empty() ||
+        !PamProviderInspector::verifyExternalConfigContract(inspection, capability, error)) {
+        if (error.empty()) error = "no proven pam_faillock invocations";
+        return false;
+    }
+    // The external config contract binds every conf= to this same path.
+    // Linux-PAM parses that file before argv and the flag is set-only.
+    const bool needsConfigProof = std::any_of(
+        inspection.providerRules.begin(), inspection.providerRules.end(),
+        [](const PamRule& rule) {
+            return !PamProviderInspector::hasArgument(rule, "local_users_only");
+        });
+    if (!needsConfigProof) return true;
+
+    PamProviderInspection configSource;
+    configSource.configurationFiles.push_back(capability.configPath);
+    return PamProviderInspector::verifyConfigurationFiles(configSource, error) &&
+        PamOptionFile::hasFlag(capability.configPath, "local_users_only", true,
+                               error, PamOptionKeyMatchMode::CaseSensitive,
+                               PamOptionFlagSyntax::SetPresence);
+}
 
 bool PamProviderSemanticVerifier::verifyLocalPwquality(
     const PamProviderInspection& inspection,

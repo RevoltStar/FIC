@@ -107,6 +107,9 @@ struct Evidence {
     bool authsuccReached = false;
     bool authsuccSucceeded = false;
     bool authsuccDenied = false;
+    bool scopedPreauthSkipped = false;
+    bool scopedAuthfailSkipped = false;
+    bool scopedAuthsuccSkipped = false;
     bool accountSucceeded = false;
     // Account-phase pam_faillock lockout rule (preauth strategies).
     bool accountLockoutReached = false;
@@ -164,6 +167,7 @@ enum class SshMfaStage { None, Password, Totp, Invalid };
 
 struct ExecutionBudget {
     bool localPasswordHistory = false;
+    bool allFaillockInvocationsScoped = false;
     std::size_t transitions = 0;
     bool trackUnix = false;
     bool modelBlankPassword = false;
@@ -517,7 +521,7 @@ void recordEvidence(ExecutionState& state,
                     const PamRule& rule,
                     const std::string& result,
                     PamProviderKind provider, bool systemMfaForm,
-                    bool localPasswordHistory) {
+                    bool localPasswordHistory, bool scopedFaillockSkip) {
     const std::string module = moduleBaseName(rule);
     const bool expectedProvider = module == pamProviderModuleName(provider);
     if (expectedProvider) {
@@ -574,6 +578,12 @@ void recordEvidence(ExecutionState& state,
     }
 
     if (provider == PamProviderKind::PamFaillock && expectedProvider) {
+        if (scopedFaillockSkip) {
+            state.evidence.scopedPreauthSkipped |= hasArgument(rule, "preauth");
+            state.evidence.scopedAuthfailSkipped |= hasArgument(rule, "authfail");
+            state.evidence.scopedAuthsuccSkipped |= hasArgument(rule, "authsucc");
+            return;
+        }
         if (rule.group == PamManagementGroup::Account) {
             if (result == "success") state.evidence.accountSucceeded = true;
             state.evidence.accountLockoutReached = true;
@@ -804,6 +814,9 @@ bool sameState(const ExecutionState& left, const ExecutionState& right) {
         a.authsuccReached == b.authsuccReached &&
         a.authsuccSucceeded == b.authsuccSucceeded &&
         a.authsuccDenied == b.authsuccDenied &&
+        a.scopedPreauthSkipped == b.scopedPreauthSkipped &&
+        a.scopedAuthfailSkipped == b.scopedAuthfailSkipped &&
+        a.scopedAuthsuccSkipped == b.scopedAuthsuccSkipped &&
         a.accountSucceeded == b.accountSucceeded &&
         a.accountLockoutReached == b.accountLockoutReached &&
         a.accountLockoutDenied == b.accountLockoutDenied &&
@@ -967,6 +980,14 @@ bool executeStack(const std::vector<PamStackEntry>& entries,
             if (budget.unlockPasswordOnly && moduleBaseName(rule) == unlock::module)
                 results = {"success"}; // proven same-handle private skip, not factor evidence
             if (mfaPreauth) results.push_back("system_err");
+            const bool scopedFaillockSkip = incoming.subject == IdentitySubject::NonLocal &&
+                moduleBaseName(rule) == "pam_faillock.so" &&
+                (budget.allFaillockInvocationsScoped || hasArgument(rule, "local_users_only"));
+            if (scopedFaillockSkip) {
+                // Linux-PAM returns success before reading or writing the
+                // tally of a known NSS user absent from the local passwd file.
+                results = {"success"};
+            }
             if (moduleBaseName(rule) == "pam_faillock.so" &&
                 hasArgument(rule, "authsucc") &&
                 incoming.subject == IdentitySubject::Local) {
@@ -1041,7 +1062,7 @@ bool executeStack(const std::vector<PamStackEntry>& entries,
                 recordEvidence(state, entry.rule, result, provider,
                                budget.mfaForm == PamMfaForm::SystemTwoBranch ||
                                budget.sshStage != SshMfaStage::None,
-                               budget.localPasswordHistory);
+                               budget.localPasswordHistory, scopedFaillockSkip);
                 const auto found = control.actions.find(result);
                 const ControlAction action = found == control.actions.end()
                     ? control.defaultAction
@@ -1544,7 +1565,8 @@ bool analyzeFaillockStack(PamConfiguration& configuration,
                           const fic::platform::PamPlatformConfig& platformConfig,
                           const std::string& service,
                           PamControlFlowAnalysis& analysis,
-                          std::string& error) {
+                          std::string& error,
+                          bool allFaillockInvocationsScoped) {
     PamEffectiveStack authStack;
     if (!configuration.buildEffectiveStack(
             service, PamManagementGroup::Auth, authStack, error)) {
@@ -1552,6 +1574,7 @@ bool analyzeFaillockStack(PamConfiguration& configuration,
     }
     std::vector<ExecutionState> authStates;
     ExecutionBudget authBudget;
+    authBudget.allFaillockInvocationsScoped = allFaillockInvocationsScoped;
     if (!executeStack(
             authStack.entries,
             ExecutionState{},
@@ -1638,6 +1661,13 @@ bool analyzeFaillockStack(PamConfiguration& configuration,
         if (!subjectIsRelevant(
                 state, platformConfig,
                 PamCapability::AuthenticationLockout)) {
+            if (allFaillockInvocationsScoped && terminatedPositively(state) &&
+                !state.evidence.authenticationSuccessObserved &&
+                !state.evidence.trustedAuthenticationBypass.has_value()) {
+                addFirstViolation(analysis, violationForState(
+                    PamFlowViolationKind::AuthenticationBypass, authStack,
+                    "successful nonlocal path has no credential-provider success", state));
+            }
             continue;
         }
         if (terminatedPositively(state)) {
@@ -1745,6 +1775,7 @@ bool analyzeFaillockStack(PamConfiguration& configuration,
     }
     std::vector<ExecutionState> accountStates;
     ExecutionBudget accountBudget;
+    accountBudget.allFaillockInvocationsScoped = allFaillockInvocationsScoped;
     if (!executeStack(
             accountStack.entries,
             ExecutionState{},
@@ -1960,12 +1991,14 @@ bool PamControlFlowAnalyzer::analyze(
     PamCapability capability,
     PamProviderKind provider,
     PamControlFlowAnalysis& analysis,
-    std::string& error) {
+    std::string& error,
+    bool allFaillockInvocationsScoped) {
     analysis = PamControlFlowAnalysis{};
     bool analyzed = false;
     if (capability == PamCapability::AuthenticationLockout) {
         analyzed = analyzeFaillockStack(
-            configuration, platformConfig, service, analysis, error);
+            configuration, platformConfig, service, analysis, error,
+            allFaillockInvocationsScoped);
     } else {
         PamEffectiveStack stack;
         if (!configuration.buildEffectiveStack(
@@ -2119,7 +2152,8 @@ bool proveMfaAuthenticationPaths(
             case SshMfaStage::Invalid:
                 break;
             }
-            if (requireSshPreauth && (!e.preauthSucceeded || e.mfaPreauthFailed)) {
+            if (requireSshPreauth &&
+                ((!e.preauthSucceeded && !e.scopedPreauthSkipped) || e.mfaPreauthFailed)) {
                 error = "SSH MFA success without successful faillock preauth";
                 return false;
             }
@@ -2206,6 +2240,7 @@ bool proveSystemMfaAuthenticationPaths(const PamEffectiveStack &stack,
                     if (e.authenticationFailureObserved &&
                         !e.authenticationSuccessObserved &&
                         (e.authfailExecutions != 1 || e.authfailIgnored) &&
+                        !e.scopedAuthfailSkipped &&
                         !e.primaryProviderUnavailable && !e.preauthDenied &&
                         !e.preauthFailedClosed) {
                         error = "wrong primary password is not accounted exactly once "
@@ -2218,7 +2253,7 @@ bool proveSystemMfaAuthenticationPaths(const PamEffectiveStack &stack,
                                     "path that finally fails authentication";
                             return false;
                         }
-                        if (positive && !e.authsuccReached) {
+                        if (positive && !e.authsuccReached && !e.scopedAuthsuccSkipped) {
                             error = "successful MFA path bypasses pam_faillock "
                                     "authsucc (early success)";
                             return false;
@@ -2240,7 +2275,7 @@ bool proveSystemMfaAuthenticationPaths(const PamEffectiveStack &stack,
                             return false;
                         }
                     } else {
-                        if (positive && !e.preauthReached) {
+                        if (positive && !e.preauthReached && !e.scopedPreauthSkipped) {
                             // Both preauth strategies are backed by the verified
                             // REQUIRED account lockout rule; the preauth rule must
                             // still be executed on every successful path (a PAM

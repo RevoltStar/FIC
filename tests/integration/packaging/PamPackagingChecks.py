@@ -248,17 +248,24 @@ def main() -> int:
     notify = (profile_dir / "fic-faillock-notify").read_text(encoding="utf-8")
     require(field(notify, "Auth-Type") == "Primary", "notify profile Auth-Type is not Primary")
     require(field(notify, "Account-Type") == "Primary", "notify profile Account-Type is not Primary")
-    require("requisite\t\t\tpam_faillock.so preauth" in notify, "notify profile has wrong preauth control")
+    require("requisite\t\t\tpam_faillock.so preauth local_users_only" in notify,
+            "notify profile has wrong preauth control or scope")
+    require("required\t\t\tpam_faillock.so local_users_only" in notify,
+            "notify profile has wrong account control or scope")
 
     authfail = (profile_dir / "fic-faillock-authfail").read_text(encoding="utf-8")
     require(field(authfail, "Auth-Type") == "Primary", "authfail profile Auth-Type is not Primary")
+    require("[default=die]\t\t\tpam_faillock.so authfail local_users_only" in authfail,
+            "authfail profile has wrong control or scope")
     preauth_required = (profile_dir / "fic-faillock-preauth-required").read_text(encoding="utf-8")
     require(field(preauth_required, "Auth-Type") == "Primary",
             "preauth-required profile Auth-Type is not Primary")
     require(field(preauth_required, "Account-Type") == "Primary",
             "preauth-required profile Account-Type is not Primary")
-    require("required\t\t\tpam_faillock.so preauth" in preauth_required,
-            "preauth-required profile has wrong preauth control")
+    require("required\t\t\tpam_faillock.so preauth local_users_only" in preauth_required,
+            "preauth-required profile has wrong preauth control or scope")
+    require("required\t\t\tpam_faillock.so local_users_only" in preauth_required,
+            "preauth-required profile has wrong account control or scope")
     authsucc = (profile_dir / "fic-faillock-authsucc").read_text(encoding="utf-8")
     # authsucc must run in the Additional auth block: a Primary authsucc is
     # jumped over by successful primary credential providers (success=N
@@ -267,7 +274,7 @@ def main() -> int:
     require(field(authsucc, "Auth-Type") == "Additional",
             "authsucc profile Auth-Type is not Additional; Primary authsucc "
             "is bypassed by primary provider success jumps")
-    require("required\t\t\tpam_faillock.so authsucc" in authsucc,
+    require("required\t\t\tpam_faillock.so authsucc local_users_only" in authsucc,
             "authsucc profile has wrong control; upstream sufficient must not "
             "be copied blindly and the denial must not be skippable")
     require("sufficient" not in authsucc, "authsucc profile must not use sufficient control")

@@ -4,7 +4,7 @@ Priority: 1025
 Conflicts: fic-faillock-preauth-required, fic-faillock-authsucc
 Auth-Type: Primary
 Auth:
-	requisite			pam_faillock.so preauth
+	requisite			pam_faillock.so preauth local_users_only
 Account-Type: Primary
 Account:
-	required			pam_faillock.so
+	required			pam_faillock.so local_users_only

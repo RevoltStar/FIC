@@ -3,4 +3,4 @@ Default: no
 Priority: 1
 Auth-Type: Primary
 Auth:
-	[default=die]			pam_faillock.so authfail
+	[default=die]			pam_faillock.so authfail local_users_only

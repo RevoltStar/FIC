@@ -916,7 +916,7 @@ bool verifyDebian13SystemMfa(const fic::platform::PlatformProfile &platform,
                           [](const PamStackEntry& entry) {
                               return entry.rule.module == "pam_faillock.so" &&
                                      entry.rule.control == "required" &&
-                                     entry.rule.arguments.empty();
+                                     entry.rule.arguments == std::vector<std::string>{"local_users_only"};
                           });
         if (strategy && *strategy != fic::platform::PamFaillockStrategy::Authsucc) {
             if (faillockAccount != 1)

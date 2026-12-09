@@ -992,6 +992,32 @@ void testManagedSlotOwnershipAndCrashRelease(const TestTree& tree) {
                     std::optional<std::uint64_t>{42},
             "managed-slot mutation id/strategy was not proven");
 
+    for (const auto strategy : {PamFaillockStrategy::PreauthRequisite,
+                                PamFaillockStrategy::PreauthRequired,
+                                PamFaillockStrategy::Authsucc}) {
+        require(manager.enableStrategy(strategy, error), error);
+        for (const std::string role : {"preauth", "authfail", "authsucc", "account"}) {
+            const auto path = tree.root / "pam.d" / ("fic-faillock-" + role);
+            const std::string canonical = readFile(path);
+            const auto flag = canonical.find(" local_users_only");
+            const bool expectedActive = role == "authfail" ||
+                (strategy == PamFaillockStrategy::Authsucc
+                    ? role == "authsucc" : role == "preauth" || role == "account");
+            require((flag != std::string::npos) == expectedActive,
+                    "wrong scope or activation state for role " + role);
+            if (!expectedActive) continue;
+            std::string unscoped = canonical;
+            unscoped.erase(flag, std::string(" local_users_only").size());
+            TestTree::writeFile(path, unscoped);
+            require(!manager.inspect(status, error) &&
+                        status.state == fic::identity::pam::PamTopologyState::Broken,
+                    "managed role accepted without local_users_only: " + role);
+            TestTree::writeFile(path, canonical);
+        }
+    }
+
+    require(manager.enableStrategy(PamFaillockStrategy::PreauthRequired, error), error);
+
     const std::string ownedAuthfail =
         readFile(tree.root / "pam.d/fic-faillock-authfail");
     int wrongCalls = 0;

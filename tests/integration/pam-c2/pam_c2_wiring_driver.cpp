@@ -10,13 +10,17 @@
 // tests/integration/pam-c2/pam_c2_wiring_gate.sh. Never run against a real
 // host policy state outside the gate harness.
 #include "modules/identity_access/IdentityAccessPolicy.h"
+#include "modules/identity_access/pam/PamAuthUpdateTopologyManager.h"
 #include "modules/identity_access/pam/PamManagedPasswordSlotBootstrap.h"
 #include "modules/identity_access/pam/PamPasswordTopologyCoordinator.h"
+#include "modules/identity_access/pam/PamSystemMfaTopology.h"
+#include "modules/identity_access/pam/PamSystemMfaTransaction.h"
 #include "modules/identity_access/pam/policies/PamPasswordHistoryOptionPolicy.h"
 #include "modules/identity_access/pam/policies/PamPasswordHistoryDepthPolicy.h"
 #include "modules/identity_access/pam/policies/PamPasswordHistoryEnforceForRootPolicy.h"
 #include "modules/identity_access/pam/policies/PamPasswordMinLengthPolicy.h"
 #include "modules/identity_access/pam/policies/PamCapabilityActivationPolicy.h"
+#include "modules/identity_access/pam/policies/PamFailedAuthenticationAttemptsPolicy.h"
 #include "modules/identity_access/pam/PamPasswordTopologyState.h"
 #include "platform/PlatformExecutableResolver.h"
 #include "platform/PlatformProfile.h"
@@ -45,8 +49,7 @@ using fic::rollback::PamRollbackState;
 
 namespace {
 
-std::unique_ptr<PamPasswordTopologyCoordinator> makeGateCoordinator(
-    std::string& error) {
+const fic::platform::PlatformExecutableResolver& gateExecutables() {
     fic::platform::PlatformExecutables executables;
     fic::platform::PlatformExecutableSpec spec;
     spec.id = fic::platform::ExecutableId::PamAuthUpdate;
@@ -56,8 +59,21 @@ std::unique_ptr<PamPasswordTopologyCoordinator> makeGateCoordinator(
         std::filesystem::path("/sbin/pam-auth-update")};
     executables.entries.push_back(spec);
     static fic::platform::PlatformExecutableResolver resolver(executables);
+    return resolver;
+}
+
+std::unique_ptr<PamPasswordTopologyCoordinator> makeGateCoordinator(
+    std::string& error) {
     return PamPasswordTopologyCoordinator::makeProduction(
-        resolver, fic::platform::makeBuildPlatformProfile(), error);
+        gateExecutables(), fic::platform::makeBuildPlatformProfile(), error);
+}
+
+std::unique_ptr<fic::identity::pam::PamTopologyManager> makeGateLockoutManager(
+    const fic::platform::PamCapabilityConfig& capability,
+    const std::vector<std::string>& services, std::string&) {
+    return std::make_unique<fic::identity::pam::PamAuthUpdateTopologyManager>(
+        fic::platform::makeBuildPlatformProfile().pam, capability, services,
+        gateExecutables());
 }
 
 PamRollbackOptions::JointTransitionOutcome runTransition(
@@ -190,6 +206,39 @@ int main(int argc, char** argv) {
                   << (profile.pam.passwordTopologyRuntimeMutable ? 1 : 0)
                   << "\n";
         return 0;
+    }
+
+    if (command == "lockout-activate" || command == "lockout-deny") {
+        if (argc != 3) return 2;
+        const bool activate = command == "lockout-activate";
+        const std::string name = activate ? "enable_authentication_lockout"
+                                         : "failed_authentication_attempts";
+        ModuleConfigFileHandler config("IDENTITY_ACCESS");
+        if (!config.loadConfig() ||
+            !config.setPolicyStatus(name, "ENABLE") ||
+            !config.setPolicyValue(name, argv[2]) ||
+            !config.saveConfig()) return 2;
+        const auto profile = fic::platform::makeBuildPlatformProfile();
+        if (!activate) {
+            PamFailedAuthenticationAttemptsPolicy policy(profile.pam);
+            return policy.apply() ? 0 : 1;
+        }
+        PamCapabilityActivationPolicyOptions options;
+        options.managerFactory = makeGateLockoutManager;
+        if (profile.pam.systemMfaFaillockCompatibilityGuard) {
+            options.systemMfaProofs = PamSystemMfaCompatibilityProofs{
+                [&profile](const auto& record, auto strategy, auto& error) {
+                    return fic::identity::pam::proveSystemMfaFaillockCompatibility(
+                        profile, record, strategy, error);
+                },
+                [&profile](const auto& services, auto& error) {
+                    return fic::identity::pam::verifySystemMfaLockoutScope(
+                        profile, services, error);
+                }};
+        }
+        PamCapabilityActivationPolicy policy(profile.pam,
+            fic::platform::PamCapability::AuthenticationLockout, std::move(options));
+        return policy.apply() ? 0 : 1;
     }
 
     if (command == "quality-min-length") {
@@ -467,6 +516,10 @@ int main(int argc, char** argv) {
             // Production PAM rollback backend (the exact function
             // RollbackExecutor dispatches to for PAM records).
             PamRollbackOptions options;
+            if (policyName == "enable_authentication_lockout") {
+                options.platform = fic::platform::makeBuildPlatformProfile().pam;
+                options.managerFactory = makeGateLockoutManager;
+            }
             options.jointTransition =
                 [](bool qualityRequested, bool historyRequested,
                     std::string& transitionError) {
@@ -487,6 +540,13 @@ int main(int argc, char** argv) {
                 };
             const PamRollbackResult result = fic::rollback::undoPamCapability(
                 options, record.id, *payload);
+            if (policyName == "enable_authentication_lockout" &&
+                (result.state == PamRollbackState::Released ||
+                 result.state == PamRollbackState::AlreadyReleased) &&
+                !journal->setStatus(record.id, fic::rollback::MutationStatus::RolledBack, error)) {
+                std::cerr << "rollback journal update failed: " << error << '\n';
+                return 1;
+            }
             const char* stateName = "Failed";
             if (result.state == PamRollbackState::Released) {
                 stateName = "Released";

@@ -4,4 +4,4 @@ Priority: 1025
 Conflicts: fic-faillock-notify, fic-faillock-preauth-required
 Auth-Type: Additional
 Auth:
-	required			pam_faillock.so authsucc
+	required			pam_faillock.so authsucc local_users_only

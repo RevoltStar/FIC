@@ -1510,9 +1510,12 @@ void testInvalidProfileIsRejected() {
         localLockout->topology =
             fic::platform::PamTopologyStrategyKind::StaticVerifyOnly;
         localLockout->managedTopologyTargets.clear();
+        require(!fic::platform::validatePlatformProfile(profile, error),
+                "static ALT lockout accepted unsupported local-only subject scope");
+    } else {
+        require(fic::platform::validatePlatformProfile(profile, error),
+                "managed pam-auth-update lockout rejected local-only scope: " + error);
     }
-    require(!fic::platform::validatePlatformProfile(profile, error),
-            "non-ALT lockout capability accepted local-only subject scope");
 
     profile = fic::platform::makeBuildPlatformProfile();
     pamCapability(profile.pam,

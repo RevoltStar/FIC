@@ -284,6 +284,40 @@ bool PamCapabilityVerifier::verify(
         return false;
     }
 
+    bool scopedFaillock = false;
+    if (capability == PamCapability::AuthenticationLockout &&
+        configuredCapability->topology == fic::platform::PamTopologyStrategyKind::PamAuthUpdate &&
+        configuredCapability->subjectScope ==
+            fic::platform::PamIdentitySubjectScope::LocalUsersOnly) {
+        bool allManaged = !verification.inspection.providerRules.empty();
+        for (const auto& rule : verification.inspection.providerRules) {
+            const auto name = rule.source.filename();
+            const bool managed =
+                name == "fic-faillock-preauth" || name == "fic-faillock-authfail" ||
+                name == "fic-faillock-authsucc" || name == "fic-faillock-account";
+            allManaged &= managed;
+            if (managed && !PamProviderInspector::hasArgument(rule, "local_users_only")) {
+                verification.state = PamEnforcementState::Broken;
+                verification.detail = "managed faillock invocation requires local_users_only: " +
+                    rule.source.string();
+                return false;
+            }
+        }
+        if (!allManaged) {
+            bool domain = false;
+            if (!inspectDomainAuthentication(configuration, platformConfig, domain, error) ||
+                (domain && !PamProviderSemanticVerifier::verifyLocalFaillock(
+                    verification.inspection, *configuredCapability, error))) {
+                verification.state = PamEnforcementState::Ineffective;
+                verification.detail = error;
+                return false;
+            }
+            scopedFaillock = domain;
+        } else {
+            scopedFaillock = true;
+        }
+    }
+
     // Provider trust/configuration/semantic checks above are never bypassed.
     // A caller owning a composite topology may supply its existing full-scope
     // graph proof instead of the standalone capability control-flow model.
@@ -298,7 +332,8 @@ bool PamCapabilityVerifier::verify(
                 capability,
                 provider,
                 analysis,
-                error)) {
+                error,
+                scopedFaillock)) {
             verification.state = PamEnforcementState::Broken;
             verification.detail = error;
             return false;

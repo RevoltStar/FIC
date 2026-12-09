@@ -521,7 +521,7 @@ def main():
     common_auth = Path("/etc/pam.d/common-auth").read_text()
     log("--- common-auth ---\n" + common_auth)
     check("real pam-auth-update generated the before gate",
-          "pam_succeed_if.so service in sddm:xrdp-sesman:tigervnc:vnc" in common_auth and
+          "pam_succeed_if.so service in kde:sddm:xrdp-sesman:tigervnc:vnc" in common_auth and
           "forward_pass" in common_auth)
     check("real pam-auth-update generated the early inline guard",
           "[success=ignore perm_denied=1 default=die] pam_localuser.so" in common_auth)

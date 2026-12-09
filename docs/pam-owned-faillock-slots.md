@@ -3,6 +3,22 @@
 This document records the staged PAM ownership model introduced after
 `b11a23308c58aa0650870f2cb137bbe45179b0b1`.
 
+## Local-only на Debian и Ubuntu
+
+Каждая действующая FIC-owned роль `pam_faillock` содержит
+`local_users_only` в argv. Это часть канонической грамматики active
+slot. Для preauth-стратегий область действия применяется к preauth,
+authfail и account. Для Authsucc применяются authfail и authsucc.
+Специальные SSH MFA вызовы используют тот же аргумент со своими
+существующими controls. Глобальный `faillock.conf` сохраняет штатное
+управление параметрами блокировки.
+
+Для известного NSS пользователя без записи в локальном `/etc/passwd`
+успех вызова scoped faillock не подтверждает первичную аутентификацию,
+lockout check или изменение tally. Старый доменный tally сохраняется.
+Контроль `[default=die]` сохраняет отказ на пути неверного первичного
+пароля. [Приёмка](native-pam-local-faillock/acceptance-matrix.md).
+
 ## Problem
 
 `pam-auth-update` profile identifiers are selection state, not causal

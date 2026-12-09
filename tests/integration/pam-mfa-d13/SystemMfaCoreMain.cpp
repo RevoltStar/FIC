@@ -135,19 +135,19 @@ void install(const fs::path& packaging, const std::string& strategy,
               "# FIC empty-password slot v1 neutral\n" + neutral, 0644);
     writeFile(slotDir / "fic-faillock-preauth",
               strategy == "preauth_required"
-                  ? "auth required pam_faillock.so preauth\n"
+                  ? "auth required pam_faillock.so preauth local_users_only\n"
                   : strategy == "preauth_requisite"
-                        ? "auth requisite pam_faillock.so preauth\n"
+                        ? "auth requisite pam_faillock.so preauth local_users_only\n"
                         : neutral,
               0644);
     writeFile(slotDir / "fic-faillock-authfail",
-              strategy == "none" ? neutral : "auth [default=die] pam_faillock.so authfail\n", 0644);
+              strategy == "none" ? neutral : "auth [default=die] pam_faillock.so authfail local_users_only\n", 0644);
     writeFile(slotDir / "fic-faillock-authsucc",
-              strategy == "authsucc" ? "auth required pam_faillock.so authsucc\n" : neutral,
+              strategy == "authsucc" ? "auth required pam_faillock.so authsucc local_users_only\n" : neutral,
               0644);
     writeFile(slotDir / "fic-faillock-account",
               strategy == "authsucc" || strategy == "none" ? accountNeutral
-                                     : "account required pam_faillock.so\n",
+                                     : "account required pam_faillock.so local_users_only\n",
               0644);
     require(run({"--force"}) == 0, "pam-auth-update --force failed");
     require(run({"--enable", "fic-faillock-hook-preauth", "fic-faillock-hook-authfail",
