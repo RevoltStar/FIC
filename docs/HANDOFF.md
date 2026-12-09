@@ -7,10 +7,16 @@
 * Production проверяет auth graphs platform scope при обычном admission
   и apply параметров. Внешний Quality как токен для FIC History остаётся
   допустимым при выключенной FIC Quality.
-* C2 признаёт обязательный внешний History Consumer за штатным Quality
-  producer. Допуск проверяет Rule G, а обнаружение прямого правила не
+* C2 признаёт внешний History Consumer с `requisite` за штатным Quality
+  producer, в том числе в конфигурациях без доменного провайдера.
+  При `required` стек может продолжиться после ошибки History, а Rule G
+  не доказывает отсутствие физических изменений пароля на пути с
+  итоговой ошибкой PAM. Обнаружение прямого правила не
   создаёт ownership или MutationJournal записи для профиля. Параметры
   чужих argv отклоняются.
+* После ограничения control flag собран `fic` для профиля Debian 13,
+  прошли 6 целевых CTest. Матрица `requisite`/`required`/`optional`
+  проверена с доменным провайдером и без него.
 * `sameState()` сравнивает всю password evidence. В отрицательном
   контрольном прогоне без восьми сравнений регрессионный тест падал.
   Debian 13 build и десять целевых CTest прошли. Native Debian 13

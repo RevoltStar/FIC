@@ -20,14 +20,18 @@ Production hardening `14587bf60c08f3d38bb0adbcee4c3c564946b015`.
   эффективный `local_users_only` из штатной конфигурации или argv либо
   доказанный локальный PAM route. При выключенной FIC Quality внешний
   Quality может обеспечивать токен для FIC History Consumer.
-* ForeignHistory поддерживается как единственный обязательный прямой
-  `pam_pwhistory use_authtok` в `common-password` за существующим
-  штатным Quality producer. В mixed scope Rule G требует доказанный
+* ForeignHistory поддерживается как единственный прямой
+  `pam_pwhistory use_authtok` с control flag `requisite` в `common-password`
+  за существующим штатным Quality producer. В mixed scope Rule G требует доказанный
   локальный subject до исполнения History. Совместное применение с
   FIC Quality возможно, когда тот же внешний Quality независимо
   удовлетворяет её требованиям. Foreign History в роли первоначального
   producer и добавление FIC Quality перед самостоятельным Foreign
   History остаются за пределами поддержанной топологии.
+  `requisite` требуется и без доменного провайдера, и в mixed scope.
+  С `required` стек может продолжиться после ошибки History, а анализ
+  успешных путей не доказывает, что последующие модули не изменят пароль
+  физически на пути с итоговой ошибкой PAM.
 * Допуск внешнего провайдера не создаёт ownership профиля. Параметры
   изменяются только штатным writer при доказанном provider config.
   Для чужих argv FIC отказывает. В Debian 13 проверена запись

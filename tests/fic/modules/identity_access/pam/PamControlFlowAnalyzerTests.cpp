@@ -817,11 +817,19 @@ void testForeignPasswordScope(const fs::path& root) {
                 configuration, platform, capability, inspection, error, managedArguments);
         require(ok == expected, "foreign scope proof returned an unexpected result: " + error);
     };
+    const auto checkHistoryControls = [&](const std::string& routing,
+                                          const std::string& tail) {
+        for (const std::string control : {"requisite", "required", "optional"}) {
+            writeFile(password, qualityRule + routing + "password " + control +
+                " pam_pwhistory.so use_authtok\n" + tail);
+            check(history, control == "requisite");
+        }
+    };
     writeFile(auth, "auth required pam_unix.so\n");
     writeFile(config, "minlen = 12\n");
     writeFile(password, qualityRule + historyRule + local);
     check(quality, true);
-    check(history, true);
+    checkHistoryControls("", local);
     writeFile(auth, "auth sufficient pam_sss.so\n");
     writeFile(password, qualityRule + historyRule + mixed);
     check(quality, false);
@@ -835,13 +843,11 @@ void testForeignPasswordScope(const fs::path& root) {
     check(quality, true);
     writeFile(password, gate + qualityRule + gate + mixed);
     check(quality, true);
+    checkHistoryControls(gate, mixed);
     writeFile(password, qualityRule + gate + historyRule + mixed);
-    check(history, true);
     check(history, false, true);
     writeFile(password, qualityRule + gate +
         "password requisite pam_pwhistory.so use_authtok remember=0\n" + mixed);
-    check(history, false);
-    writeFile(password, qualityRule + gate + "password optional pam_pwhistory.so use_authtok\n" + mixed);
     check(history, false);
 }
 

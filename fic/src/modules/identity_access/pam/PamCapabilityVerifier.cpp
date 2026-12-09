@@ -114,10 +114,10 @@ bool PamCapabilityVerifier::verifyForeignHistoryScope(
         !std::all_of(inspection.providerRules.begin(), inspection.providerRules.end(),
             [&](const auto& rule) {
                 return rule.source == platform.configDirectories.front() / "common-password" &&
-                    (rule.control == "requisite" || rule.control == "required") &&
+                    rule.control == "requisite" &&
                     PamProviderInspector::hasArgument(rule, "use_authtok");
             })) {
-        error = "outside the supported direct external History consumer topology";
+        error = "external History requires a direct requisite pam_pwhistory use_authtok rule in common-password";
         return false;
     }
     PamProviderSemanticFailure failure;

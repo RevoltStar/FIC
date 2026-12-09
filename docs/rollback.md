@@ -1670,7 +1670,7 @@ Quality выключенной. В consumer-варианте токен полу
 Для внешнего `pam_pwquality` подтверждается эффективный
 `local_users_only` из штатной конфигурации или argv либо изоляция
 в поддерживаемом password control flow. Внешний History в C2
-поддерживается как обязательный прямой `pam_pwhistory use_authtok`
+поддерживается как прямой `pam_pwhistory use_authtok` с control flag `requisite`
 в `common-password` с уже выбранным штатным Quality producer. Для
 mixed stack Rule G проверяет локальный gate, обязательное применение
 History и предыдущий токен. Foreign History не получает MutationId
@@ -1678,6 +1678,9 @@ History и предыдущий токен. Foreign History не получае�
 параметров при сохранении scope. На профилях с module arguments FIC
 отклоняет запрос изменения параметра чужого правила. DISABLE,
 rollback и uninstall освобождают только принадлежащие FIC изменения.
+При `required` стек может продолжиться после ошибки History. Анализ
+успешных путей не доказывает отсутствие физических изменений пароля
+на таком пути с итоговой ошибкой PAM, поэтому нужен `requisite`.
 
 Rule I связывает дополнительный producer с выбранным каноническим
 HistoryInitial hook, сгенерированным блоком и существующей привязкой
