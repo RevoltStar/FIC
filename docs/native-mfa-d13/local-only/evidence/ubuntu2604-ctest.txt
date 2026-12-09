@@ -1,0 +1,12 @@
+Test project /home/admsys/FIC_GIT/FIC/build-check-u2604
+    Start 147: pam_control_flow_analyzer_tests
+1/2 Test #147: pam_control_flow_analyzer_tests ...   Passed    4.40 sec
+    Start 185: platform_profile_tests
+2/2 Test #185: platform_profile_tests ............   Passed    0.10 sec
+
+100% tests passed, 0 tests failed out of 2
+
+Label Time Summary:
+unit    =   4.50 sec*proc (2 tests)
+
+Total Test time (real) =   4.69 sec

@@ -1,5 +1,28 @@
 # HANDOFF
 
+## Debian 13 MFA local-only
+
+* Base `711cacd8ae8dace2478c11a1b21da5ffa780e4fe`, production
+  snapshot `cbb4e86102d921aa91e67d5d545ea27d9195e7b5`.
+* Local поддерживает прежний TOTP и Grace. Domain использует проверенный
+  парольный SSSD или уже подтверждённый SSH key, сохраняя проверку
+  account/session. Domain unlock completion не создаёт OTP receipt и trust.
+* System без SSSD требует files-only для passwd/shadow. Mixed route
+  использует существующие SSSD LDAP/StartTLS prerequisites. Release
+  допускает отсутствие невостребованного stock SSSD профиля.
+* Native System и реальный staged SSH пройдены. KDE/XFCE SUID helper
+  проверен с vendor PAM profiles. Debian 13 DEB lifecycle, sudo и su
+  прошли. Полный CTest с повторами 259 PASS, 1 systemd SKIP.
+* Local FULL и DISABLE проверены на KDE X11/Wayland, XFCE X11 и GNOME Wayland.
+  KDE X11/Wayland, XFCE X11 и GNOME Wayland прошли PASSWORD в окне Grace и FULL после истечения.
+  Реальный pkexec прошёл Local с TOTP и Domain без TOTP.
+  Domain KDE X11/Wayland, XFCE X11 и GNOME Wayland прошли отказ при неверном
+  пароле и недоступном LDAP, затем разблокировку после возвращения LDAP.
+  GNOME X11 acceptance заблокирована: штатный locker теряет D-Bus
+  соединение на этой VM и при отсутствующей System MFA. PAM/NSS
+  восстановлены побайтно, тестовые LDAP/SSSD и pkexec удалены.
+* [Контракт, матрица и evidence](native-mfa-d13/local-only/README.md).
+
 ## Production Authentication Lockout local-only
 
 * Base `30f2118ef468ceff090ee951fcf080ea6b1fdc51`, production snapshot

@@ -1,0 +1,6 @@
+PASS: real daemon default/custom socket refused before startup effects; read-only scope, crash/restart
+PASS: actual daemon/standalone lifecycle gate rejects Installing/Removed/corrupt/missing proof before security effects
+PASS: check-persistent virgin read-only refusal
+PASS: validate-pam-slots-before-attach virgin read-only refusal
+PASS: check-persistent corrupt read-only refusal
+PASS: validate-pam-slots-before-attach corrupt read-only refusal

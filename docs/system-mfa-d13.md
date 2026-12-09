@@ -95,9 +95,9 @@ stock sss profile. Проверены реальные online LDAP/SSSD и provi
 
 | Профиль | Priority | Тип | Назначение |
 |---|---|---|---|
-| `fic-mfa-before` | 50000 | Primary | single-input: selector + early TOTP (`forward_pass`) |
+| `fic-mfa-before` | 50000 | Primary | single-input: selector, local scope и early TOTP (`forward_pass`) |
 | `fic-mfa-empty-password-guard` | -99998 | Additional | inline guard пустого primary token |
-| `fic-mfa-after` | -99999 | Additional | interactive: TOTP после Primary |
+| `fic-mfa-after` | -99999 | Additional | interactive: local scope и TOTP после Primary |
 | `fic-sss-failfast` | 128 | Primary | производный SSSD profile (только при SSSD route) |
 
 Селектор single-input — компилируемый каталог
@@ -368,8 +368,9 @@ bash tests/integration/pam-mfa-d13/run-system-mfa-native.sh
 
 KDE/XFCE используют `pam_fic_unlock_totp.so transaction [forward_pass]` и
 SUID `/usr/libexec/fic/fic-unlock-totp`. Helper выполняет весь approved private
-PAM graph: mandatory service gates, live common-auth, actual OTP receipt и
-aggregate result. Existing common-auth gate сохраняет отдельный OTP-only path;
+PAM graph: mandatory service gates, live common-auth и aggregate result.
+Local FULL требует actual OTP receipt, Domain использует completion без записи trust.
+Existing common-auth gate сохраняет отдельный OTP-only path;
 новая transaction не запускается из него. GDM сохраняет root worker, его
 reauthentication/initial-login integration не входит в G2-B/G2-C.
 
@@ -424,3 +425,13 @@ contract; value-only apply не заявляет новый SSH runtime proof.
 Выключенная MFA не включается companion value. Public discovery остаётся скрытым.
 Authoritative контракт desired/applied и ошибок:
 [mfa-unlock-grace.md](mfa-unlock-grace.md#внутренний-configurationapply-путь-g2-e3).
+
+## Область действия MFA
+
+Canonical `pam_localuser.so` без аргументов в before и after ограничивает
+собственные факторы FIC локальными учётными записями. В смешанной
+топологии SSSD сохраняет fail-fast и проверяет полный пароль, который
+Unix primary получает через `try_first_pass`. Дополнительные NSS
+источники в passwd/shadow System scope исключены. Обе до/после ветви,
+empty-password guard и account proof сохраняют прежнее назначение.
+[Local-only контракт и evidence](native-mfa-d13/local-only/README.md).

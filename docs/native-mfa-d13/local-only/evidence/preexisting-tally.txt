@@ -1,0 +1,5 @@
+Domain with preexisting tally correct login authenticate=0 account=0 establish=0 open=0 close=0 delete=0 end=0
+Domain with preexisting tally wrong login end=0
+Domain with preexisting tally correct sddm authenticate=0 account=0 establish=0 open=0 close=0 delete=0 end=0
+Domain with preexisting tally wrong sddm end=0
+Domain preexisting faillock tally unchanged byte-for-byte PASS

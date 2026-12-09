@@ -1,0 +1,8 @@
+START kde-wayland
+22:19:20 reapply-idempotent: PASS
+22:19:39 correct-password-otp: PASS
+22:20:01 wrong-otp: PASS
+22:20:21 wrong-otp-correct-retry: PASS
+22:20:38 repeat-lock-requires-both: PASS
+22:20:56 disable-restores-password-only: PASS
+PASS kde-wayland

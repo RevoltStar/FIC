@@ -1,0 +1,6 @@
+START gnome-wayland
+22:36:22 domain-wrong-password: PASS
+22:36:36 domain-password-no-secret: PASS
+22:37:00 domain-ldap-unavailable: PASS
+22:37:31 domain-password-after-outage: PASS
+PASS gnome-wayland

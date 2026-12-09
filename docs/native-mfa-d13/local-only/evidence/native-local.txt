@@ -1,0 +1,36 @@
+[PASS] System MFA refuses an additional passwd credential source
+[PASS] interactive correct password + correct OTP pam=0 password_prompts=1 otp_prompts=1
+[PASS] interactive correct password + wrong OTP is denied pam=7 password_prompts=1 otp_prompts=1
+[PASS] missing TOTP registration is denied pam=7 password_prompts=1 otp_prompts=1
+[PASS] single-input combined password+OTP pam=0 password_prompts=1 otp_prompts=0
+[PASS] locked account cannot bypass lockout through MFA pam=7 password_prompts=1 otp_prompts=1
+[PASS] release of the active topology without libpam-sss
+[PASS] post-release absence without stock SSSD is proven
+RESULT scenario=preauth_required pass=58 fail=0 skips=1
+[PASS] System MFA refuses an additional passwd credential source
+[PASS] interactive correct password + correct OTP pam=0 password_prompts=1 otp_prompts=1
+[PASS] interactive correct password + wrong OTP is denied pam=7 password_prompts=1 otp_prompts=1
+[PASS] missing TOTP registration is denied pam=7 password_prompts=1 otp_prompts=1
+[PASS] single-input combined password+OTP pam=0 password_prompts=1 otp_prompts=0
+[PASS] locked account cannot bypass lockout through MFA pam=7 password_prompts=0 otp_prompts=0
+[PASS] release of the active topology without libpam-sss
+[PASS] post-release absence without stock SSSD is proven
+RESULT scenario=preauth_requisite pass=58 fail=0 skips=1
+local preauth-required SSH faillock passed
+local preauth-required wrong password: rc=255 command=False prompts=['password']
+local preauth-required wrong password: rc=255 command=False prompts=['password']
+local preauth-required wrong OTP after valid password: rc=255 command=False prompts=['password', 'otp']
+local preauth-required wrong OTP after valid key: rc=255 command=False prompts=['otp']
+local preauth-required reaches threshold: rc=255 command=False prompts=['password']
+local preauth-required locked despite valid factors: rc=255 command=False prompts=['password']
+local preauth-required locked despite valid key and OTP: rc=255 command=False prompts=[]
+local preauth-required locked despite valid key and OTP: rc=255 command=False prompts=[]
+local preauth-required password and OTP after reset: rc=0 command=True prompts=['password', 'otp']
+local preauth-required wrong password after reset: rc=255 command=False prompts=['password']
+local preauth-required complete authentication clears the tally: rc=0 command=True prompts=['password', 'otp']
+local preauth-required wrong password before key login: rc=255 command=False prompts=['password']
+local preauth-required key and OTP clears the tally: rc=0 command=True prompts=['otp']
+local preauth-required preauth I/O error in OTP stage: rc=255 command=False prompts=[]
+local preauth-required preauth I/O error in password stage: rc=255 command=False prompts=['password']
+local missing evidence with faillock: rc=255 command=False prompts=[]
+local malformed evidence with faillock: rc=255 command=False prompts=[]

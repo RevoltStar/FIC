@@ -1,0 +1,81 @@
+Full Debian 13 profile CTest: {'Passed': 245, 'Skipped': 14, 'Failed': 1}
+187/260 Test #187: command_hash_batch_tests .........................***Skipped   0.01 sec
+209/260 Test #209: display_manager_transaction_tests ................***Failed    0.01 sec
+217/260 Test #217: verified_config_service_native_tests .............***Skipped   0.01 sec
+220/260 Test #220: daemon_instance_lock_tests .......................***Skipped   0.01 sec
+222/260 Test #222: daemon_singleton_startup_native ..................***Skipped   0.04 sec
+223/260 Test #223: maintenance_preflight_native .....................***Skipped   0.04 sec
+226/260 Test #226: package_writer_processes_tests ...................***Skipped   0.01 sec
+227/260 Test #227: package_pam_hooks_tests ..........................***Skipped   0.00 sec
+228/260 Test #228: package_pam_hooks_native .........................***Skipped   0.05 sec
+231/260 Test #231: uninstall_lifecycle_tests ........................***Skipped   0.00 sec
+232/260 Test #232: uninstall_override_tests .........................***Skipped   0.01 sec
+235/260 Test #235: package_state_store_tests ........................***Skipped   0.00 sec
+236/260 Test #236: sssd_uninstall_inspection_tests ..................***Skipped   0.01 sec
+245/260 Test #245: sssd_proven_removal_tests ........................***Skipped   0.01 sec
+253/260 Test #253: device_startup_readiness_tests ...................***Skipped   0.00 sec
+Test project /home/admsys/FIC_GIT/FIC/build-check
+      Start 187: command_hash_batch_tests
+ 1/15 Test #187: command_hash_batch_tests ...............   Passed    0.25 sec
+      Start 209: display_manager_transaction_tests
+ 2/15 Test #209: display_manager_transaction_tests ......   Passed    1.74 sec
+      Start 217: verified_config_service_native_tests
+ 3/15 Test #217: verified_config_service_native_tests ...***Skipped   0.02 sec
+      Start 220: daemon_instance_lock_tests
+ 4/15 Test #220: daemon_instance_lock_tests .............   Passed    0.05 sec
+      Start 222: daemon_singleton_startup_native
+ 5/15 Test #222: daemon_singleton_startup_native ........***Skipped   0.51 sec
+      Start 223: maintenance_preflight_native
+ 6/15 Test #223: maintenance_preflight_native ...........***Skipped   0.12 sec
+      Start 226: package_writer_processes_tests
+ 7/15 Test #226: package_writer_processes_tests .........   Passed    0.17 sec
+      Start 227: package_pam_hooks_tests
+ 8/15 Test #227: package_pam_hooks_tests ................   Passed    0.57 sec
+      Start 228: package_pam_hooks_native
+ 9/15 Test #228: package_pam_hooks_native ...............***Skipped   0.23 sec
+      Start 231: uninstall_lifecycle_tests
+10/15 Test #231: uninstall_lifecycle_tests ..............   Passed    0.14 sec
+      Start 232: uninstall_override_tests
+11/15 Test #232: uninstall_override_tests ...............   Passed    0.42 sec
+      Start 235: package_state_store_tests
+12/15 Test #235: package_state_store_tests ..............   Passed    0.13 sec
+      Start 236: sssd_uninstall_inspection_tests
+13/15 Test #236: sssd_uninstall_inspection_tests ........   Passed    0.03 sec
+      Start 245: sssd_proven_removal_tests
+14/15 Test #245: sssd_proven_removal_tests ..............   Passed    0.34 sec
+      Start 253: device_startup_readiness_tests
+15/15 Test #253: device_startup_readiness_tests .........   Passed    3.33 sec
+
+100% tests passed, 0 tests failed out of 15
+
+Label Time Summary:
+integration    =   0.25 sec*proc (1 test)
+native         =   0.25 sec*proc (2 tests)
+root           =   5.57 sec*proc (5 tests)
+unit           =   5.41 sec*proc (3 tests)
+
+Total Test time (real) =   8.35 sec
+
+The following tests did not run:
+	217 - verified_config_service_native_tests (Skipped)
+	222 - daemon_singleton_startup_native (Skipped)
+	223 - maintenance_preflight_native (Skipped)
+	228 - package_pam_hooks_native (Skipped)
+Test project /home/admsys/FIC_GIT/FIC/build-check
+    Start 228: package_pam_hooks_native
+1/1 Test #228: package_pam_hooks_native .........   Passed    4.68 sec
+
+100% tests passed, 0 tests failed out of 1
+
+Label Time Summary:
+native    =   4.68 sec*proc (1 test)
+root      =   4.68 sec*proc (1 test)
+
+Total Test time (real) =   4.70 sec
+PASS: real daemon default/custom socket refused before startup effects; read-only scope, crash/restart
+PASS: actual daemon/standalone lifecycle gate rejects Installing/Removed/corrupt/missing proof before security effects
+PASS: check-persistent virgin read-only refusal
+PASS: validate-pam-slots-before-attach virgin read-only refusal
+PASS: check-persistent corrupt read-only refusal
+PASS: validate-pam-slots-before-attach corrupt read-only refusal
+Combined by unique test: PASS=259 FAIL=0 SKIP=1 (verified_config_service_native_tests)

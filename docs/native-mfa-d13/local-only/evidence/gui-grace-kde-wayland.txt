@@ -1,0 +1,5 @@
+START kde-wayland
+22:38:32 local-full-before-grace: PASS
+22:38:49 local-password-in-grace: PASS
+22:40:12 local-full-after-expiry: PASS
+PASS kde-wayland

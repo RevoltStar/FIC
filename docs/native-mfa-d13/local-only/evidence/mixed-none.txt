@@ -1,0 +1,39 @@
+Domain correct login authenticate=0 account=0 establish=0 open=0 close=0 delete=0 end=0
+pam=0 password_prompts=1 otp_prompts=0
+Domain wrong primary login end=0
+pam=7 password_prompts=1 otp_prompts=0
+Domain wrong primary login end=0
+pam=7 password_prompts=1 otp_prompts=0
+Domain wrong primary login end=0
+pam=7 password_prompts=1 otp_prompts=0
+Domain correct sddm authenticate=0 account=0 establish=0 open=0 close=0 delete=0 end=0
+pam=0 password_prompts=1 otp_prompts=0
+Domain wrong primary sddm end=0
+pam=7 password_prompts=1 otp_prompts=0
+Domain wrong primary sddm end=0
+pam=7 password_prompts=1 otp_prompts=0
+Domain wrong primary sddm end=0
+pam=7 password_prompts=1 otp_prompts=0
+Local interactive correct login authenticate=0 account=0 establish=0 open=0 close=0 delete=0 end=0
+pam=0 password_prompts=1 otp_prompts=1
+Local single-input correct sddm authenticate=0 account=0 establish=0 open=0 close=0 delete=0 end=0
+pam=0 password_prompts=1 otp_prompts=0
+Local wrong TOTP login end=0
+pam=7 password_prompts=1 otp_prompts=1
+Local wrong primary login end=0
+pam=7 password_prompts=1 otp_prompts=0
+sudo Local PASS rc=0 otp_prompt=True
+sudo Domain PASS rc=0 otp_prompt=False
+su Local PASS rc=0 otp_prompt=True
+su Domain PASS rc=0 otp_prompt=False
+sssd real OpenSSH local-only matrix passed
+sssd domain password with no registration: rc=0 command=True prompts=['password']
+sssd domain key with no registration: rc=0 command=True prompts=[]
+sssd domain wrong password: rc=255 command=False prompts=['password']
+sssd domain wrong key: rc=255 command=False prompts=[]
+sssd domain malformed stage: rc=255 command=False prompts=[]
+Domain LDAP offline login end=0
+pam=9 password_prompts=1 otp_prompts=0
+Domain LDAP offline sddm end=0
+pam=9 password_prompts=1 otp_prompts=0
+System MFA release restores stock sss and clears ownership PASS

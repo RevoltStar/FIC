@@ -1,0 +1,10 @@
+START xfce
+22:14:40 local-full-before-grace: PASS
+22:14:50 local-password-in-grace: PASS
+22:16:10 local-full-after-expiry: PASS
+PASS xfce
+START gnome-wayland
+22:16:42 local-full-before-grace: PASS
+22:16:53 local-password-in-grace: PASS
+22:18:15 local-full-after-expiry: PASS
+PASS gnome-wayland

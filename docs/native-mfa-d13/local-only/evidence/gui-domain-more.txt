@@ -1,0 +1,8 @@
+START kde-wayland
+22:32:29 domain-wrong-password: PASS
+22:32:46 domain-password-no-secret: PASS
+22:33:12 domain-ldap-unavailable: PASS
+22:33:42 domain-password-after-outage: PASS
+PASS kde-wayland
+START gnome-x11
+FAILED gnome-x11

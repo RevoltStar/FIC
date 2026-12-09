@@ -1,0 +1,12 @@
+START kde-x11
+22:23:55 domain-wrong-password: PASS
+22:24:10 domain-password-no-secret: PASS
+22:24:35 domain-ldap-unavailable: PASS
+AssertionError: screen lock state did not become False
+FAILED kde-x11
+START xfce
+22:25:25 domain-wrong-password: PASS
+22:25:38 domain-password-no-secret: PASS
+22:26:01 domain-ldap-unavailable: PASS
+AssertionError: screen lock state did not become False
+FAILED xfce

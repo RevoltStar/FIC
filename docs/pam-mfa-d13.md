@@ -117,9 +117,9 @@ conversation error is a separate case.
 
 | Form | Auth attachment | Successful path |
 |---|---|---|
-| `InteractiveTwoPrompt` | Existing D13-2 `fic-mfa` hook | Strict UNIX or proven LDAP/SSSD Primary, then Google TOTP |
-| `SingleInputForwardPass` | Exact dedicated `xrdp-sesman` auth substack `fic-mfa-forward` | Google TOTP via `forward_pass`, then strict UNIX or optional proven LDAP/SSSD Primary with `use_first_pass` |
-| `SshStagedAuthentication` | Exact dedicated `fic-sshd-mfa` auth substack `fic-mfa-ssh-auth` | Strict password at the initial stage, or Google TOTP at a stage with previously verified password/key |
+| `InteractiveTwoPrompt` | Existing D13-2 `fic-mfa` hook | Strict UNIX then Google TOTP for Local, or verified LDAP/SSSD primary for Domain |
+| `SingleInputForwardPass` | Exact dedicated `xrdp-sesman` auth substack `fic-mfa-forward` | Google TOTP via `forward_pass` then strict UNIX for Local, or full password token passed to verified LDAP/SSSD for Domain |
+| `SshStagedAuthentication` | Exact dedicated `fic-sshd-mfa` auth substack `fic-mfa-ssh-auth` | Strict password at the initial stage; continuation after a verified password/key requires Google TOTP for Local |
 
 The original renderer API and the D13-2 Candidate and Installed proof
 remain available. The same credential store, module trust checks and
@@ -204,14 +204,13 @@ of these fields and conflicting Includes before `sshd -t` and
 `sshd -T -C`. See the [SSH adapter contract](ssh-verified-activation-adapter.md).
 
 The staged service supports the FIC-owned `preauth_required` and
-`preauth_requisite` strategies. It verifies the owned preauth slot and
-calls the same provider with the same configuration in both SSH auth
-stages. The SSH-specific control `[success=ok default=die]` also rejects
-`PAM_IGNORE`. The dispatcher keeps an earlier failure when a later
-control returns `done`. Within the auth substack the password jump
-skips four instructions: the name guard, OTP preauth, Google TOTP,
-and a terminal deny that prevents fallthrough into the password branch.
-The symbolic proof requires successful preauth on each successful stage.
+`preauth_requisite` strategies. The password stage and Local continuation
+use the same faillock provider and configuration. The SSH-specific
+control `[success=ok default=die]` rejects `PAM_IGNORE` on those paths.
+The password jump skips the entire continuation, including the terminal
+deny used where a faillock tail is present. In the mixed route only a
+verified previous method and a canonical NonLocal classifier can reach
+domain continuation without the factor.
 
 Only the password branch reaches the existing authfail slot. An OTP
 failure leaves the password tally intact, and a password-stage success
@@ -298,3 +297,12 @@ SSH detaches before system MFA, ordinary SSH owners and its PAM/SSSD inputs;
 system MFA releases before shared providers. Port remains last among ordinary
 SSH owners. UNINSTALLING, writer and physical-absence fences remain required;
 policy selections are preserved. No legacy installation conversion is supported.
+
+## Domain continuation в staged SSH
+
+В поддерживаемом mixed route `pam_localuser.so` без аргументов выбирает
+domain continuation после доказанного предыдущего SSH метода.
+У локального продолжения сохраняются обязательный TOTP и принятый
+faillock preauth. Доменные password/key маршруты сохраняют те же
+OpenSSH protocol chains и штатную account verification.
+[Local-only контракт и evidence](native-mfa-d13/local-only/README.md).

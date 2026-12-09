@@ -1,0 +1,4 @@
+START gnome-x11
+stock GNOME X11, FIC System MFA absent
+Ошибка: GDBus.Error:org.freedesktop.DBus.Error.NoReply: Message recipient disconnected from message bus without replying
+stock locker return code: 1

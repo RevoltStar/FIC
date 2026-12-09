@@ -1,0 +1,3 @@
+local-polkit PASS
+local-polkit-wrong-otp PASS
+domain-polkit PASS

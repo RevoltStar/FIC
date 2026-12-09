@@ -1,0 +1,2 @@
+active
+PASS: original NSS and common PAM files, GDM, SDDM/SSSD inactive, no test polkit rule, CA, LDAP listener, package or account

@@ -1,0 +1,27 @@
+START kde-x11
+22:03:53 reapply-idempotent: PASS
+22:04:07 correct-password-otp: PASS
+22:04:24 wrong-otp: PASS
+22:04:38 wrong-otp-correct-retry: PASS
+22:04:51 repeat-lock-requires-both: PASS
+22:05:04 disable-restores-password-only: PASS
+GUI suite complete: kde-x11
+PASS kde-x11
+START xfce
+22:05:15 reapply-idempotent: PASS
+22:05:29 correct-password-otp: PASS
+22:05:47 wrong-otp: PASS
+22:06:02 wrong-otp-correct-retry: PASS
+22:06:16 repeat-lock-requires-both: PASS
+22:06:27 disable-restores-password-only: PASS
+GUI suite complete: xfce
+PASS xfce
+START gnome-wayland
+22:06:43 reapply-idempotent: PASS
+22:07:00 correct-password-otp: PASS
+22:07:20 wrong-otp: PASS
+22:07:37 wrong-otp-correct-retry: PASS
+22:07:54 repeat-lock-requires-both: PASS
+22:08:06 disable-restores-password-only: PASS
+GUI suite complete: gnome-wayland
+PASS gnome-wayland

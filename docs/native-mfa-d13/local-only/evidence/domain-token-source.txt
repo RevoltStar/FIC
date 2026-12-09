@@ -1,0 +1,16 @@
+fic-native-scope-interactive online correct: authenticate=0 account=0 establish=0 open=0 close=0 delete=0 end=0
+pam=0 password_prompts=1 otp_prompts=0
+fic-native-scope-interactive online wrong: end=0
+pam=7 password_prompts=1 otp_prompts=0
+fic-native-scope-single online correct: authenticate=0 account=0 establish=0 open=0 close=0 delete=0 end=0
+pam=0 password_prompts=1 otp_prompts=0
+fic-native-scope-single online wrong: end=0
+pam=7 password_prompts=1 otp_prompts=0
+fic-native-scope-interactive offline correct: end=0
+pam=9 password_prompts=1 otp_prompts=0
+fic-native-scope-interactive offline wrong: end=0
+pam=9 password_prompts=1 otp_prompts=0
+fic-native-scope-single offline correct: end=0
+pam=9 password_prompts=1 otp_prompts=0
+fic-native-scope-single offline wrong: end=0
+pam=9 password_prompts=1 otp_prompts=0

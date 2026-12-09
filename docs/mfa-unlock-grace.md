@@ -382,7 +382,7 @@ Adapter использует `fork` + `socketpair` + `execve`, проксиру�
 | adapter → helper | `v2 style single` / `v2 style interactive` |
 | helper → adapter | `v2 prompt combined` / `v2 prompt password` / `v2 prompt otp` |
 | adapter → helper | значение |
-| helper → adapter | `v2 result ok` / `v2 result fail` |
+| helper → adapter | `v2 result ok` / `v2 result domain` / `v2 result fail` |
 
 Общий `UnlockBridgeTransport` владеет LF framing, bounded frames, absolute
 180 s deadline, partial IO/EINTR, MSG_NOSIGNAL и terminal EOF. Child wait
@@ -405,7 +405,7 @@ OTP stage; повторный receipt запрещён. Helper дополнит�
 и захваченный admission lane. Lane захватывается после пользовательского
 ввода, перед actual OTP verification; ожидание ввода его не держит.
 
-FULL требует receipt даже без session binding. Для bound FULL completion
+Local FULL требует receipt даже без session binding. Для bound FULL completion
 повторяет исходный direct binding либо ENODATA/unique-local-session predicate,
 identity/incarnation, activation generation/revision и graph digest. PASSWORD
 повторяет своё исходное решение и фиксированный deadline. Неверный пароль,
@@ -619,3 +619,14 @@ Follow-up подтвердил native GDM/SSSD initial FULL и reauthentication,
 LDAP, отдельный PASSWORD после нового initial FULL на новом boot и
 неизменность существующего trust при штатных SSH password/key + OTP.
 [Матрица F1–F5](native-mfa-d13/grace-g3/acceptance-matrix.md#дополнительная-native-приёмка).
+
+## Domain completion
+
+Штатная доменная проверка credentials завершается отдельным результатом
+`v2 result domain` в доверенном helper, после aggregate PAM, UID и
+повторной проверки session/activation/graph контекста. Такой результат
+допустим после одного обычного password prompt, в том числе в
+single-input client. Local FULL по-прежнему требует OTP evidence.
+Domain completion и root DM domain marker не формируют OTP receipt,
+timestamp или session trust. Режимы выбора Grace сохраняются.
+[Local-only контракт и evidence](native-mfa-d13/local-only/README.md).

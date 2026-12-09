@@ -1,0 +1,11 @@
+lifecycle exit=0, post-purge SSH, sudo and dpkg audit PASS
+clean install neutral MFA PASS
+ENABLE, reapply, DISABLE, ENABLE PASS
+four MFA release receipts rolled_back PASS
+active remove and purge PASS
+    "blocked": 0,
+    "failed": 0,
+    "final_physical_failed": 0,
+    "groups": 97,
+    "released": 97
+VM powered off, QEMU exit=0; disk, cloud-init seed and temporary SSH key removed.

@@ -1,0 +1,18 @@
+START kde-x11
+22:27:10 domain-wrong-password: PASS
+22:27:25 domain-password-no-secret: PASS
+22:27:50 domain-ldap-unavailable: PASS
+22:28:19 domain-password-after-outage: PASS
+PASS kde-x11
+START xfce
+22:28:43 domain-wrong-password: PASS
+22:28:56 domain-password-no-secret: PASS
+22:29:19 domain-ldap-unavailable: PASS
+22:29:46 domain-password-after-outage: PASS
+PASS xfce
+START gnome-wayland
+22:30:19 domain-wrong-password: PASS
+22:30:33 domain-password-no-secret: PASS
+22:30:57 domain-ldap-unavailable: PASS
+AssertionError: screen lock state did not become False
+FAILED gnome-wayland
