@@ -209,11 +209,22 @@ void testUnlockBridge() {
     for (const auto* invalid : {"", "12345", "1234567", "12345x", " 123456", "123456\n"})
         require(!bridge::validOtp(invalid), "malformed helper requests must fail");
     require(!bridge::callerName(0), "helper cannot choose an arbitrary root subject");
+    const auto acceptsOptions = [&]<std::size_t Size>(const char* (&options)[Size]) {
+        return bridge::validOptions(static_cast<int>(Size), options);
+    };
     const char* forwarding[] = {"forward_pass"};
+    const char* transaction[] = {"transaction"};
+    const char* forwardingTransaction[] = {"transaction", "forward_pass"};
+    require(bridge::validOptions(0, nullptr) && acceptsOptions(forwarding) &&
+            acceptsOptions(transaction) && acceptsOptions(forwardingTransaction),
+            "accept each supported bridge mode");
     const char* arbitrary[] = {"user=root"};
-    require(bridge::validOptions(0, nullptr) && bridge::validOptions(1, forwarding) &&
-            !bridge::validOptions(1, arbitrary) && !bridge::validOptions(2, forwarding),
-            "only the existing forward_pass mode is configurable; no helper identity/path options");
+    const char* duplicate[] = {"forward_pass", "forward_pass"};
+    const char* reversed[] = {"forward_pass", "transaction"};
+    const char* extra[] = {"transaction", "forward_pass", "user=root"};
+    require(!acceptsOptions(arbitrary) && !acceptsOptions(duplicate) &&
+            !acceptsOptions(reversed) && !acceptsOptions(extra),
+            "reject unsupported options, ordering and argument counts");
     const std::string seed(32, 'A');
     require(pam::validGoogleTotpCredential(seed + "\n\" TOTP_AUTH\n"), "existing TOTP-only format");
     for (const auto& invalid : {seed, seed + "\n", seed + "\n\" HOTP_COUNTER 0\n",
