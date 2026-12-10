@@ -10,6 +10,7 @@
 #include <QTimer>
 #include <QTableView>
 #include <QElapsedTimer>
+#include <QTimeZone>
 #include <atomic>
 #include <thread>
 #include <chrono>
@@ -63,7 +64,7 @@ int main(int argc, char** argv) {
     assert(offline.status().failure == IncidentService::Failure::Transport);
     IncidentSnapshot state;
     assert(state.accept(1, {}, "first failure", false)); assert(!state.status && !state.stale);
-    const auto timestamp = QDateTime::fromSecsSinceEpoch(1000, Qt::UTC);
+    const auto timestamp = QDateTime::fromSecsSinceEpoch(1000, QTimeZone::utc());
     assert(state.accept(2, IncidentStatus::parse(valid()), {}, true, timestamp));
     assert(state.accept(3, {}, "connection lost", false));
     assert(state.stale && state.status->severity == "ISOLATE" && state.status->network && state.status->pam);
