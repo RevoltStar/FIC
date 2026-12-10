@@ -18,6 +18,7 @@
 #include "service/VerifiedConfigLaunchContract.h"
 #include <algorithm>
 #include <cstdlib>
+#include <dlfcn.h>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -346,6 +347,101 @@ void xattrCases() {
     if (WEXITSTATUS(status) == 77) skip("user namespace creation unavailable");
     else { require(WEXITSTATUS(status) == 0, "remapped root with namespace capabilities accepted"); pass("root with CAP_SYS_ADMIN only inside noninitial user namespace refused"); }
     clean(original);
+}
+
+void moduleMappingCases() {
+    const auto before = configurationDigest();
+    const auto platform = fic::platform::makeBuildPlatformProfile();
+    fs::path pamUnix;
+    for (const auto& directory : platform.pam.moduleDirectories) {
+        const auto candidate = directory / "pam_unix.so";
+        if (fs::exists(candidate)) {
+            pamUnix = candidate;
+            break;
+        }
+    }
+    require(!pamUnix.empty(), "native fixture requires stock pam_unix.so");
+    const auto moduleRoot = root + "/modules";
+    const auto module = moduleRoot + "/pam_unix.so";
+    fs::create_directory(moduleRoot);
+    fs::copy_file(pamUnix, module);
+    auto modules = ControlledPath{moduleRoot, ControlledPathKind::Directory, "",
+                                  {{"pam_unix.so", digest(read(module))}}};
+    const auto checkLibrary = [&](bool expected) {
+        // A short-lived PAM consumer releases even partially mapped segments
+        // before the activator attempts its ordinary umount.
+        const auto child = ::fork();
+        require(child >= 0, "fork PAM module consumer");
+        if (child == 0) {
+            void* library = ::dlopen(module.c_str(), RTLD_NOW | RTLD_LOCAL);
+            const bool loaded = library != nullptr;
+            if (loaded) ::dlclose(library);
+            if (loaded != expected) {
+                const char* error = loaded ? nullptr : ::dlerror();
+                std::cerr << "unexpected PAM mapping: " << (error ? error : "loaded") << '\n';
+            }
+            ::_exit(loaded == expected ? 0 : 1);
+        }
+        int status = 0;
+        require(::waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 0,
+                "published PAM module mapping did not match contract");
+    };
+    checkLibrary(true);
+    d::TestHooks load;
+    load.checkpoint = [&](d::TestPhase phase, const std::string&) {
+        if (phase == d::TestPhase::Watching) checkLibrary(modules.pamModuleMappings);
+    };
+    require(activate(request({one(), modules}), load).success(), "ordinary noexec control");
+    clean(before);
+    modules.pamModuleMappings = true;
+    const auto mixed = request({one(), modules});
+    require(VerifiedConfigServiceActivator::activate(mixed).status == ActivationStatus::UnsupportedConfiguration,
+            "generic activation accepted PAM module mappings");
+    require(activate(mixed, load).success(), "PAM module mappings rejected");
+    clean(before);
+    pass("published stock PAM library loads with executable mapping while default noexec blocks it");
+
+    bool attributeRejected = false;
+    d::TestHooks wrongFlag;
+    wrongFlag.checkpoint = [&](d::TestPhase phase, const std::string&) {
+        if (phase != d::TestPhase::Watching) return;
+        auto fd = d::openAbsolute(moduleRoot, O_RDONLY);
+        const auto expected = d::identity(fd.get());
+        const auto mounts = d::readMountInfo();
+        const auto published = std::find_if(mounts.begin(), mounts.end(),
+            [&](const auto& record) { return record.id == expected.mount; });
+        require(published != mounts.end(), "find published PAM module mount");
+        require(::mount(nullptr, moduleRoot.c_str(), nullptr,
+                        MS_BIND | MS_REMOUNT | MS_RDONLY | MS_NODEV | MS_NOSUID | MS_NOEXEC,
+                        nullptr) == 0, "change published module flags for negative control");
+        try {
+            d::requireReadOnly(moduleRoot, expected, "tmpfs", published->source, false);
+        } catch (const d::Failure& error) {
+            attributeRejected = error.status == ActivationStatus::InterferenceDetected;
+        }
+    };
+    const auto tampered = activate(mixed, wrongFlag);
+    require(attributeRejected && tampered.status == ActivationStatus::InterferenceDetected,
+            "executable mount attribute mismatch did not fail the verifier");
+    clean(before);
+
+    const auto restrictedRoot = root + "/restricted";
+    fs::create_directory(restrictedRoot);
+    require(::mount("probe", restrictedRoot.c_str(), "tmpfs", MS_NOEXEC | MS_NODEV | MS_NOSUID,
+                    "size=4m,mode=0755") == 0, "mount admin noexec parent");
+    auto restricted = modules;
+    restricted.path = restrictedRoot + "/modules";
+    fs::create_directory(restricted.path);
+    fs::copy_file(pamUnix, restricted.path / "pam_unix.so");
+    const auto denied = activate(request({one(), restricted}));
+    require(::umount2(restrictedRoot.c_str(), 0) == 0, "clean admin noexec parent");
+    require(denied.status == ActivationStatus::UnsupportedConfiguration &&
+            denied.diagnostic.find("source mount must permit executable mappings") != std::string::npos,
+            "administrative noexec did not block publication");
+    clean(before);
+    fs::remove_all(moduleRoot);
+    fs::remove(restrictedRoot);
+    pass("mount verifier rejects changed flags and preserves administrative noexec");
 }
 
 void basicCases() {
@@ -1161,7 +1257,7 @@ int main(int argc, char** argv) {
                     "unsupported distro SSH adapter attempted activation");
             pass("SSH adapter unadmitted profile/fixture negative before capture/mount/restart");
         }
-        unitSourceCases(); stockUnitSourceCase(); active(); vendorFixtureCase(); xattrCases(); basicCases(); originalReadNegativeCase(); launchCases(); environmentFileCases(); namespaceRaces(); crossNamespaceCases(); topologyCases(); cleanupCases(); cleanupRetryCases(); sharedPublicationCases();
+        unitSourceCases(); stockUnitSourceCase(); active(); vendorFixtureCase(); xattrCases(); basicCases(); moduleMappingCases(); originalReadNegativeCase(); launchCases(); environmentFileCases(); namespaceRaces(); crossNamespaceCases(); topologyCases(); cleanupCases(); cleanupRetryCases(); sharedPublicationCases();
         mustCtl({"stop", unit});
         std::cout << "NATIVE verified-config: " << checks << " PASS, " << skips << " SKIP\n";
         return 0;

@@ -256,8 +256,31 @@ Capture capture(const ActivationRequest& request, bool published = false, bool p
     }
     return out;
 }
+std::set<std::filesystem::path> pamModuleRoots(const fic::platform::PlatformProfile& platform) {
+    std::set<std::filesystem::path> roots;
+    if (platform.id != "debian-13") return roots;
+    for (const auto& candidate : platform.pam.moduleDirectories) {
+        std::error_code error;
+        auto resolved = std::filesystem::canonical(candidate, error);
+        if (error == std::errc::no_such_file_or_directory) continue;
+        if (error) unsupported("unable to resolve Debian 13 PAM module directory");
+        roots.insert(std::move(resolved));
+    }
+    if (roots.empty()) unsupported("Debian 13 PAM module directory unavailable");
+    return roots;
+}
 void validateCaptured(const SshVerifiedActivationRequest& request, const Capture& observed,
                       const fic::identity::pam::PamSshMfaCandidate* candidate = nullptr) {
+    // First-enable and release projections can carry the PAM closure
+    // while verifying SSH semantics with MFA inactive.
+    const bool hasModuleMappings = std::any_of(request.reference.paths.begin(), request.reference.paths.end(),
+        [](const auto& input) { return input.pamModuleMappings; });
+    const auto moduleRoots = request.mfa || hasModuleMappings
+        ? pamModuleRoots(fic::platform::makeBuildPlatformProfile())
+        : std::set<std::filesystem::path>{};
+    for (const auto& input : request.reference.paths)
+        if (input.pamModuleMappings != (moduleRoots.count(input.path) != 0))
+            unsupported("SSH executable mappings are restricted to canonical PAM module directories");
     if(request.allowReleasedPortSet&&(request.intent!=SshActivationIntent::ConfigurationRelease||request.policies.count("ssh_port")))
         unsupported("released Port set is not a selected policy contract");
     const auto closure = detail::validateClosure(request.reference, observed.bytes, request.policies,
@@ -311,7 +334,7 @@ std::string referenceIdentity(const SshVerifiedActivationRequest& request, const
         paths.push_back(Json{{"mfa", true}, {"sssd", mfa.sssd},
             {"faillock", mfa.faillock ? static_cast<int>(*mfa.faillock) : -1}});
     }
-    for(const auto& p:request.reference.paths) paths.push_back({p.path.string(),static_cast<int>(p.kind),p.sha256,p.manifest,p.directories,p.debianPamAliases});
+    for(const auto& p:request.reference.paths) paths.push_back({p.path.string(),static_cast<int>(p.kind),p.sha256,p.manifest,p.directories,p.debianPamAliases,p.pamModuleMappings});
     auto boot=d::openAbsolute("/proc/sys/kernel/random/boot_id",O_RDONLY);
     // procfs virtual files have zero st_size; bounded descriptor read, no path fallback.
     char bytes[80]; const auto count=::read(boot.get(),bytes,sizeof(bytes));
@@ -692,7 +715,7 @@ SshMfaReference SshVerifiedActivationAdapter::captureMfaPamSources(
         unsupported("Debian 13 PAM source capture required");
     SshMfaReference result{requirement, {}};
     std::uint64_t budget = ActivationRequest{}.maxSnapshotBytes;
-    const auto add = [&](const Path& path, Kind kind) {
+    const auto add = [&](const Path& path, Kind kind, bool pamModuleMappings = false) {
         std::string error;
         if (!fic::ssh::trustedSshInput(path, kind == Kind::Directory, false, error))
             throw d::Failure(ActivationStatus::UnsupportedConfiguration, error);
@@ -702,6 +725,7 @@ SshMfaReference SshVerifiedActivationAdapter::captureMfaPamSources(
         input.path = path;
         input.kind = kind;
         input.debianPamAliases=path=="/etc/pam.d";
+        input.pamModuleMappings = pamModuleMappings;
         for (const auto& [name, content] : tree.files) {
             const auto digest = fic::core::ContentDigest::sha256Hex(content);
             if (kind == Kind::File) input.sha256 = digest;
@@ -713,15 +737,8 @@ SshMfaReference SshVerifiedActivationAdapter::captureMfaPamSources(
         result.pamInputs.push_back(std::move(input));
     };
     add(platform.pam.configDirectories.front(), Kind::Directory);
-    std::set<Path> moduleRoots;
-    for (const auto& candidate : platform.pam.moduleDirectories) {
-        std::error_code error;
-        const auto resolved = std::filesystem::canonical(candidate, error);
-        if (error == std::errc::no_such_file_or_directory) continue;
-        if (error) unsupported("unable to resolve Debian 13 PAM module directory");
-        if (moduleRoots.insert(resolved).second) add(resolved, Kind::Directory);
-    }
-    if (moduleRoots.empty()) unsupported("Debian 13 PAM module directory unavailable");
+    for (const auto& root : pamModuleRoots(platform))
+        add(root, Kind::Directory, true);
     add("/etc/security/fic-mfa", Kind::Directory);
     add("/etc/passwd", Kind::File);
     add("/etc/nsswitch.conf", Kind::File);
@@ -1081,7 +1098,7 @@ bool SshVerifiedActivationAdapter::sameInputGeneration(const SshVerifiedActivati
     if(expected!=actual)return false;
     for(std::size_t i=0;i<before.reference.paths.size();++i) {
         const auto& a=before.reference.paths[i];const auto& b=after.reference.paths[i];
-        if(a.path!=b.path||a.kind!=b.kind||a.manifest!=b.manifest||a.directories!=b.directories||a.debianPamAliases!=b.debianPamAliases||
+        if(a.path!=b.path||a.kind!=b.kind||a.manifest!=b.manifest||a.directories!=b.directories||a.debianPamAliases!=b.debianPamAliases||a.pamModuleMappings!=b.pamModuleMappings||
            (!(mainMayDiffer&&a.path==main)&&a.sha256!=b.sha256))return false;
     }
     return true;

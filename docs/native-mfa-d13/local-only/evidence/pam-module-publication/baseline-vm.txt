@@ -1,0 +1,21 @@
+Result=exit-code
+ActiveState=failed
+enable {"calls": 1124, "inside": 98, "failures": 100, "rc": 0}
+module flags ['ro,nosuid,nodev,noexec,relatime']
+inside failures 98 / 98
+inside stderr examples ['sudo: PAM account management error: Module is unknown\nsudo: a password is required\n']
+{
+  "activation": {
+    "generation": 6494149311398,
+    "grace": 0,
+    "revision": 0
+  },
+  "applied": false,
+  "desired": {
+    "enabled": true,
+    "grace": 0
+  },
+  "detail": "DISABLE saved; SSH release: RecoveryRequired: Verified activation failed: primaryStatus=Success status=CleanupFailed; primaryDiagnostic=notify readiness and pinned configuration confirmed within documented observation model; cleanup target=/usr/lib/x86_64-linux-gnu/security stage=umount2 reason=ordinary umount errno=16 (Устройство или ресурс занято); retry deadline exhausted; attempts=52 elapsed_ms=5000",
+  "ok": false,
+  "saved": true
+}

@@ -302,6 +302,8 @@ void validateRequest(const ActivationRequest& r) {
         const auto& p = r.paths[i];
         if(p.debianPamAliases && (p.path!="/etc/pam.d"||p.kind!=ControlledPathKind::Directory||r.unit!="ssh.service"))
             invalid("PAM alias read snapshot is restricted to the canonical SSH PAM directory");
+        if (p.pamModuleMappings && (p.kind != ControlledPathKind::Directory || p.debianPamAliases))
+            invalid("PAM module mappings require a module directory");
         if (!cleanPath(p.path, true)) invalid("controlled path must be absolute, normalized, bounded and non-root");
         for (std::size_t j = 0; j < i; ++j)
             if (p.path == r.paths[j].path || below(p.path, r.paths[j].path) || below(r.paths[j].path, p.path))
@@ -437,7 +439,7 @@ bool MountObserver::changed(int timeoutMs) {
     return changed_;
 }
 void requireReadOnly(const std::string& path, const Identity& expected,
-                     const std::string& type, const std::string& source, PublicationPropagationPolicy propagation) {
+                     const std::string& type, const std::string& source, bool expectNoexec, PublicationPropagationPolicy propagation) {
     auto fd = openAbsolute(path, O_RDONLY);
     const auto observed = identity(fd.get());
     if (!sameObject(observed, expected) || observed.mount != expected.mount)
@@ -446,8 +448,10 @@ void requireReadOnly(const std::string& path, const Identity& expected,
     for (const auto& r : readMountInfo()) if (r.id == observed.mount) {
         found = r.target == path && r.type == type && r.source == source &&
                 supportsPublicationPropagation(r, propagation) &&
-                mountOption(r.options, "ro") && mountOption(r.superOptions, "ro");
+                mountOption(r.options, "ro") && mountOption(r.superOptions, "ro") &&
+                mountOption(r.options, "nosuid") && mountOption(r.options, "nodev") &&
+                mountOption(r.options, "noexec") == expectNoexec;
     }
-    if (!found) throw Failure(ActivationStatus::InterferenceDetected, "mount/superblock read-only proof failed");
+    if (!found) throw Failure(ActivationStatus::InterferenceDetected, "published mount attribute proof failed");
 }
 } // namespace fic::service::detail

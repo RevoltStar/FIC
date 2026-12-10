@@ -1,5 +1,30 @@
 # HANDOFF
 
+## Verified Config Service Activator: публикация PAM-модулей
+
+* Base `6827505b025861d116bc2084abf2fca6fcb371e4`. Debian 13 SSH MFA
+  выставляет executable mappings только для канонических PAM module roots.
+  Активатор применяет per-mount атрибуты к detached bind до публикации.
+  Единый superblock остаётся read-only. Source `noexec` отклоняется.
+* Debian 13 VM `192.168.1.134`, mixed LDAP/SSSD через StartTLS.
+  ENABLE, reapply и DISABLE прошли, 2557 параллельных вызовов sudo,
+  включая 167 целиком внутри publication, без отказов и loader errors.
+  Local MFA и Domain password-only SSH прошли. Открытый SSH пережил
+  reapply. После DISABLE прошли штатные входы Local и Domain.
+* Целевые Debian 13 CTest 6/6 PASS. Activator unit PASS для Debian 12,
+  Ubuntu 24.04/26.04 и ALT p11. Новые native cases загрузки PAM,
+  нарушения mount flags и административного `noexec` прошли.
+  Общие native Activator/OpenSSH suites остановились на снятии
+  чужого mount в тестовых сценариях cleanup. Для Activator тот же
+  отказ воспроизведён на исходном HEAD.
+* Native baseline с прежними реализациями SSH adapter и Activator:
+  98/98 sudo внутри `noexec` publication завершились `PAM_MODULE_UNKNOWN`;
+  всего 100 отказов из 1124 вызовов. После baseline потребовался
+  recovery из-за EBUSY и незавершённого release. VM восстановлена,
+  исходные пакеты и PAM/NSS/SSH сверены, новый SSH/sudo и GDM прошли.
+* [Контракт](verified-config-service-activator.md#атрибуты-публикации-pam-модулей).
+  [Результаты и методика](native-mfa-d13/local-only/evidence/pam-module-publication/README.md).
+
 ## Debian 13 MFA local-only, follow-up F1–F4
 
 * Base `fb21bc64ba755d472b16bf3b2d8e4a50c8ecda3c`, production

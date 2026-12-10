@@ -26,6 +26,8 @@ struct ControlledPath {
     // alternative to regular snapshot bytes. Never authorizes writes/aliases
     // elsewhere; default reader still refuses every symlink.
     bool debianPamAliases = false;
+    // Set by the closed SSH MFA adapter for canonical PAM module directories.
+    bool pamModuleMappings = false;
 };
 struct ActivationRequest {
     std::vector<ControlledPath> paths;

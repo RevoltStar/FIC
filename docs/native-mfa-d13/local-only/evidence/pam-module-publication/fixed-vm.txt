@@ -1,0 +1,23 @@
+Result=success
+ActiveState=inactive
+enable {"calls": 903, "inside": 74, "failures": 0, "rc": 0}
+enabled local 0
+enabled domain 0
+held ssh established
+apply {"calls": 782, "inside": 48, "failures": 0, "rc": 0}
+held ssh survived reapply
+enabled local 0
+enabled domain 0
+disable {"calls": 872, "inside": 45, "failures": 0, "rc": 0}
+disabled local 0
+disabled domain 0
+PAM loader diagnostics in the VM run (anchored journal match): 0
+enable module mount flags ['ro,nosuid,nodev,relatime']
+enable config mount flags ['ro,nosuid,nodev,noexec,relatime']
+apply module mount flags ['ro,nosuid,nodev,relatime']
+apply config mount flags ['ro,nosuid,nodev,noexec,relatime']
+disable module mount flags ['ro,nosuid,nodev,relatime']
+disable config mount flags ['ro,nosuid,nodev,noexec,relatime']
+PAM/NSS/SSH baseline byte comparison PASS
+active
+fresh SSH/sudo, dpkg audit, no activator mounts PASS

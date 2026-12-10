@@ -14,6 +14,8 @@
 #include <thread>
 #include <sys/file.h>
 #include <sys/mount.h>
+#include <sys/syscall.h>
+#include <linux/mount.h>
 #include <sys/random.h>
 #include <unistd.h>
 
@@ -100,6 +102,13 @@ void requireSameSnapshot(const std::map<std::string, struct stat>& expected,
     }
 }
 struct OwnedMount { std::string path; Identity expected; bool mounted = false; };
+void requireExecutableSourceMount(std::uint64_t mountId, const std::vector<MountRecord>& records) {
+    const auto source = std::find_if(records.begin(), records.end(),
+        [mountId](const auto& record) { return record.id == mountId; });
+    if (source == records.end() || mountOption(source->options, "noexec"))
+        throw Failure(ActivationStatus::UnsupportedConfiguration,
+                      "PAM module source mount must permit executable mappings");
+}
 struct Operation {
     const Hooks& hooks;
     const PublicationPropagationPolicy propagation;
@@ -236,9 +245,27 @@ struct Operation {
             throw Failure(ActivationStatus::InterferenceDetected, "controlled target changed before bind");
         auto sourceFd = openAbsolute(snapshot, O_RDONLY);
         const auto sourceIdentity = identity(sourceFd.get());
-        const int injected = hooks.fault("bind", i); if (injected) errno = injected;
-        if (injected || ::mount(fdPath(sourceFd.get()).c_str(), fdPath(target.get()).c_str(), nullptr, MS_BIND, nullptr))
+        const int injected = hooks.fault("bind", i);
+        if (injected) {
+            errno = injected;
             osFailure(ActivationStatus::MountFailed, "publish snapshot bind");
+        }
+        if (path.pamModuleMappings) {
+            requireExecutableSourceMount(original.mount, readMountInfo());
+            Fd detached(::syscall(SYS_open_tree, sourceFd.get(), "",
+                                  AT_EMPTY_PATH | OPEN_TREE_CLONE | OPEN_TREE_CLOEXEC));
+            if (!detached) osFailure(ActivationStatus::MountFailed, "clone PAM module snapshot bind");
+            struct mount_attr attributes{};
+            attributes.attr_set = MOUNT_ATTR_RDONLY | MOUNT_ATTR_NOSUID | MOUNT_ATTR_NODEV;
+            attributes.attr_clr = MOUNT_ATTR_NOEXEC;
+            if (::syscall(SYS_mount_setattr, detached.get(), "", AT_EMPTY_PATH, &attributes, sizeof(attributes)))
+                osFailure(ActivationStatus::MountFailed, "set detached PAM module mount attributes");
+            if (::syscall(SYS_move_mount, detached.get(), "", target.get(), "",
+                          MOVE_MOUNT_F_EMPTY_PATH | MOVE_MOUNT_T_EMPTY_PATH))
+                osFailure(ActivationStatus::MountFailed, "publish PAM module snapshot bind");
+        } else if (::mount(fdPath(sourceFd.get()).c_str(), fdPath(target.get()).c_str(), nullptr, MS_BIND, nullptr)) {
+            osFailure(ActivationStatus::MountFailed, "publish snapshot bind");
+        }
         mounts.push_back({path.path.string(), {}, true});
         auto installed = openAbsolute(path.path, O_RDONLY);
         const auto now = identity(installed.get());
@@ -250,6 +277,15 @@ ActivationResult perform(const ActivationRequest& request, const Hooks& hooks, c
     ActivationResult result;
     const auto profile=proof?proof->profile:ActivationProfile::ActiveNotifyService;
     try { validateRequest(request);
+        const bool specialized = proof
+#ifdef FIC_ACTIVATOR_TESTING
+            || hooks.tests
+#endif
+            ;
+        if (!specialized && std::any_of(request.paths.begin(), request.paths.end(),
+                                 [](const auto& path) { return path.pamModuleMappings; }))
+            throw Failure(ActivationStatus::UnsupportedConfiguration,
+                          "PAM module mappings require a specialized activation proof");
         if(profile!=ActivationProfile::SssdNotify)for(const auto& path:request.paths)
             if(!path.directories.empty())throw Failure(ActivationStatus::UnsupportedConfiguration,"exact directories require closed SSSD profile");
     } catch (const Failure& e) {
@@ -324,7 +360,7 @@ ActivationResult perform(const ActivationRequest& request, const Hooks& hooks, c
             if (injected || ::mount(nullptr, fdPath(root.get()).c_str(), nullptr, MS_REMOUNT|MS_RDONLY|MS_NOSUID|MS_NODEV|MS_NOEXEC, nullptr))
                 osFailure(ActivationStatus::SnapshotFailed, "remount tmpfs superblock read-only");
         }
-        requireReadOnly(operation.directory, operation.mounts.front().expected, "tmpfs", operation.source, propagation);
+        requireReadOnly(operation.directory, operation.mounts.front().expected, "tmpfs", operation.source, true, propagation);
         auto snapshotFd = openAbsolute(operation.directory, O_RDONLY|O_DIRECTORY);
         // Whole snapshot also includes empty controlled roots (not inferable
         // from an empty file manifest), so pin its exact attributes directly.
@@ -352,13 +388,14 @@ ActivationResult perform(const ActivationRequest& request, const Hooks& hooks, c
         const auto verifyPublished = [&] {
             service->remaining();
             if (namespaceIdentity(::getpid()) != operation.ns) throw Failure(ActivationStatus::InterferenceDetected, "activator namespace changed");
-            requireReadOnly(operation.directory, operation.mounts.front().expected, "tmpfs", operation.source, propagation);
+            requireReadOnly(operation.directory, operation.mounts.front().expected, "tmpfs", operation.source, true, propagation);
             auto root = openAbsolute(operation.directory, O_RDONLY|O_DIRECTORY);
             auto remainingBytes = request.maxSnapshotBytes;
             requireSameSnapshot(pinnedAttributes, readTree(root.get(), ControlledPathKind::Directory, remainingBytes).attributes);
             for (std::size_t i = 0; i < request.paths.size(); ++i) {
                 const auto& p = request.paths[i];
-                requireReadOnly(p.path, operation.mounts[i+1].expected, "tmpfs", operation.source, propagation);
+                requireReadOnly(p.path, operation.mounts[i+1].expected, "tmpfs", operation.source,
+                                !p.pamModuleMappings, propagation);
                 auto fd = openAbsolute(p.path, O_RDONLY); verifyTree(fd.get(), p, request.maxSnapshotBytes);
                 requireWritableDenied(p.path, p.kind, operation.mounts[i+1].expected);
             }
@@ -430,6 +467,10 @@ void detail::validatePublicationEnvironment(const ActivationRequest& request, st
         requireSafePublicationParent(p.path, false, ActivationStatus::UnsupportedConfiguration, propagation);
         if (p.path == workspace || below(p.path, workspace) || below(workspace, p.path))
             throw Failure(ActivationStatus::UnsupportedConfiguration, "controlled path overlaps workspace");
+        if (p.pamModuleMappings) {
+            auto source = openAbsolute(p.path, O_RDONLY | O_DIRECTORY);
+            requireExecutableSourceMount(identity(source.get()).mount, mounts);
+        }
         for (const auto& m : mounts) if (m.target == p.path || (p.kind == ControlledPathKind::Directory && below(m.target, p.path)))
             throw Failure(ActivationStatus::UnsupportedConfiguration, "controlled target has an existing/nested mount");
     }

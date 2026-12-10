@@ -1,0 +1,2 @@
+PASS fresh SSH and sudo, exact PAM/NSS/SSH and package inventory, dpkg audit, no temporary mounts, accounts or override, GDM active
+PASS private harness, DEBs, temporary fixture data and recovery backup removed

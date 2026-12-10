@@ -207,6 +207,32 @@ notify-семантике службы, а также полнота request о�
 кода. Новые свойства будущих systemd требуют отдельного анализа; проверка известных
 полей не является обещанием покрыть любой будущий способ запуска.
 
+## Атрибуты публикации PAM-модулей
+
+Единый tmpfs snapshot остаётся read-only на уровне superblock, с
+`nosuid,nodev,noexec` на рабочем mount активатора. Обычная публикация
+конфигурации наследует эти флаги. При проверке активатор сверяет
+`ro,nosuid,nodev` для каждого mount, `ro` для superblock и ожидаемое
+наличие или отсутствие `noexec` вместе с mount identity.
+
+Для канонических каталогов PAM-модулей доверенный Debian 13 SSH MFA
+adapter запрашивает executable mappings. Активатор создаёт detached
+bind с `open_tree(OPEN_TREE_CLONE)`, задаёт атрибуты через
+`mount_setattr()` и публикует его через `move_mount()`. Изменение
+перечня per-mount flags происходит до публикации по рабочему пути.
+Для этой ветки требуется поддержка этих системных вызовов. Ошибка
+публикации проходит через штатный cleanup. Исходный mount с `noexec`
+отклоняется в preflight и проверяется повторно перед публикацией.
+Generic activation запрещает запрос executable mappings.
+
+Один snapshot сохраняет существующие общий бюджет, проверку manifest
+и metadata, identity, observer, порядок cleanup и propagation policy.
+Отдельный executable tmpfs также позволил бы публиковать готовые mounts,
+но потребовал бы учёта двух superblocks и отдельной ветки очистки.
+Предыдущая публикация PAM-каталога с `noexec` блокировала mmap
+исполняемого сегмента при `dlopen()`. Debian PAM мог затем сообщить об
+отсутствии модуля во fallback-каталоге.
+
 ## Propagation: строгий default и доверенный SSH path
 
 Компонент не создаёт постоянные private mount-границы и не меняет propagation

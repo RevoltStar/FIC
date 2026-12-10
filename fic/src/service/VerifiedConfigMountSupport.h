@@ -79,6 +79,6 @@ public:
     bool changed(int timeoutMs = 0);
 };
 void requireReadOnly(const std::string& path, const Identity& expected,
-                     const std::string& type, const std::string& source,
+                     const std::string& type, const std::string& source, bool expectNoexec,
                      PublicationPropagationPolicy = PublicationPropagationPolicy::RequireNonShared);
 } // namespace fic::service::detail

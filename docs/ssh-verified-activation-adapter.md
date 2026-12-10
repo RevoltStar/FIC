@@ -781,3 +781,15 @@ release plan. During package removal, ordinary SSH transactions derive their
 post-MFA reference only after confirming the UNINSTALLING generation,
 terminal or absent ownership and physical absence. Startup and periodic
 apply continue to require proven MFA for a saved ENABLE.
+
+
+### Атрибуты снимков PAM-модулей
+
+Debian 13 SSH MFA помечает для executable mappings только канонические
+каталоги из платформенного списка PAM module roots. Это назначение входит
+в проверку поколения SSH inputs и применяется в activation и snapshot
+validation. Отдельные mounts этих каталогов публикуются с `ro,nosuid,nodev`,
+а PAM configuration, TOTP, NSS, SSSD и SSH configuration сохраняют также
+`noexec`. Источник с административным `noexec` отклоняется. Содержимое,
+metadata и identity каталогов PAM-модулей проверяются в том же снимке.
+[Контракт активатора](verified-config-service-activator.md#атрибуты-публикации-pam-модулей).
