@@ -1,20 +1,14 @@
 # Debian 13 Google TOTP topology and StructuralEffective proof
 
-> **Status (2026-12-04)**: the authoritative PAM-core status, transaction,
-> compensation, rollback, faillock proof and native Debian 13 results are in
-> [`system-mfa-d13.md`](system-mfa-d13.md). `IDENTITY_ACCESS/PAM/mfa_required`
-> is **not registered** in the production policy registry yet. SSH integration
-> is implemented internally. Privileged unlock implementation and current native
-> evidence are in the [unlock report](native-mfa-d13/privileged-unlock/README.md);
-> Grace B and remaining readiness gates still block user-facing activation.
+The internal production System MFA contract is documented in
+[system-mfa-d13.md](system-mfa-d13.md). Staged SSH uses the dedicated SSH
+renderer in `PamMfaTopology`. Public policy registration for
+`IDENTITY_ACCESS/PAM/mfa_required` remains closed.
+[Current local-only acceptance](native-mfa-d13/local-only/README.md).
 
-> **Production system-wide MFA (`mfa_required`)**: the current implemented
-> contract, its verified PAM topology, publication unit, SSSD derivative and
-> explicit remaining gaps are described in
-> [system-mfa-d13.md](system-mfa-d13.md). This document keeps the staged
-> SSH / dedicated-service contracts that the system policy reuses.
+## Legacy D13-2 standalone research renderer
 
-D13-2 supplies the production C++ renderer and verifier in `PamMfaTopology`.
+D13-2 supplies the legacy C++ renderer and verifier in `PamMfaTopology`.
 The renderer returns a disabled-by-default `pam-auth-update` Additional
 profile with `auth substack fic-mfa`, a neutral slot, and a mandatory slot.
 The mandatory slot uses `pam_succeed_if` to reject a slash in `PAM_USER`
@@ -96,7 +90,7 @@ does not attest enrollment for any user. [Debian Google Authenticator manpage](h
 ## PROVEN_NATIVE
 
 The [container gate](../tests/integration/pam-mfa-d13/README.md) calls
-the production verifier and Debian Linux-PAM with the `login` service.
+the legacy verifier and Debian Linux-PAM with the `login` service.
 It exercises real `pam_unix`, LDAP-backed `pam_sss`, and
 `pam_google_authenticator`. Deterministic test PAM statuses supplement
 the real provider cases. The tested FIC-owned faillock hooks count a
@@ -115,22 +109,25 @@ conversation error is a separate case.
 
 ## D13-3A topology and SSH evidence
 
-| Form | Auth attachment | Successful path |
+| Implementation | Local-only | Attachment and successful path |
 |---|---|---|
-| `InteractiveTwoPrompt` | Existing D13-2 `fic-mfa` hook | Strict UNIX then Google TOTP for Local, or verified LDAP/SSSD primary for Domain |
-| `SingleInputForwardPass` | Exact dedicated `xrdp-sesman` auth substack `fic-mfa-forward` | Google TOTP via `forward_pass` then strict UNIX for Local, or full password token passed to verified LDAP/SSSD for Domain |
-| `SshStagedAuthentication` | Exact dedicated `fic-sshd-mfa` auth substack `fic-mfa-ssh-auth` | Strict password at the initial stage; continuation after a verified password/key requires Google TOTP for Local |
+| Production System MFA interactive | Yes | Shared before/guard/after profiles. Local uses Unix and TOTP. Domain uses verified SSSD password authentication |
+| Production System MFA single-input | Yes | Shared profiles select the single-input route. Local uses Google `forward_pass` and Unix. Domain passes the complete password token to verified SSSD |
+| Production `SshStagedAuthentication` | Yes | Dedicated `fic-sshd-mfa` auth substack. Local continuation requires TOTP. Domain continuation requires a verified preceding OpenSSH method and the NonLocal subject gate |
+| Legacy standalone `InteractiveTwoPrompt` | No | D13-2 `fic-mfa` research hook. The factor follows a successful Unix or supported SSSD primary |
+| Legacy dedicated `SingleInputForwardPass` | No | Historical `xrdp-sesman` renderer for the `fic-mfa-forward` substack. Google `forward_pass` obtains the token for the Unix or SSSD primary |
 
-The original renderer API and the D13-2 Candidate and Installed proof
-remain available. The same credential store, module trust checks and
-Debian 13 NSS/SSSD restrictions apply to all forms. A dedicated body is
-admitted byte-for-byte and bound to its actual expanded substack. Its
-neutral candidate is replaced only in memory. The forward-pass proof
-counts Primary success only with a token from a previous successful
-Google `forward_pass`; the canonical rule uses neither
-`try_first_pass` nor `use_first_pass` for Google. Extra auth rules
-outside the dedicated substack are rejected. Scratch/HOTP credential
-formats remain excluded.
+The legacy forms and their Candidate/Installed verification APIs are retained
+for the native research probe. Production System MFA uses
+[`PamSystemMfaTopology` and its shared profiles](system-mfa-d13.md).
+Production staged SSH uses the separate dedicated renderer in
+`PamMfaTopology`. The legacy `xrdp-sesman` renderer does not establish a
+production XRDP authentication route.
+
+The dedicated verifier binds a canonical body byte-for-byte to the expanded
+substack and projects a neutral candidate in memory. In the legacy
+single-input proof, the primary consumes the token from successful Google
+`forward_pass`. Scratch and HOTP credential formats remain excluded.
 
 `pam_fic_ssh_stage.so` is compiled as a Debian 13 PAM module, with
 only `pam_sm_authenticate` and `pam_sm_setcred` exported. It takes no
@@ -142,9 +139,9 @@ two allowed SSH chains, including the signature when required.
 
 | `SSH_AUTH_INFO_0` at auth | Result | Meaning |
 |---|---|---|
-| Present, empty | `PAM_SUCCESS` | First password stage; jump over the two OTP rules |
-| Exactly `password\n` | `PAM_AUTH_ERR` | Prior password; deliberate OTP routing result |
-| Exactly `publickey ssh-ed25519 <blob>\n` with canonical 68-character base64 and the Ed25519 wire header and length | `PAM_AUTH_ERR` | Prior verified Ed25519; same OTP branch |
+| Present, empty | `PAM_SUCCESS` | First password stage; skip the continuation rules |
+| Exactly `password\n` | `PAM_AUTH_ERR` | Prior password; enter the continuation branch |
+| Exactly `publickey ssh-ed25519 <blob>\n` with canonical 68-character base64 and the Ed25519 wire header and length | `PAM_AUTH_ERR` | Prior verified Ed25519; enter the continuation branch |
 | Missing, invalid, unknown identity, or PAM API failure | `PAM_SERVICE_ERR` | Abort |
 
 The selector computes the result before deleting `SSH_AUTH_INFO_0`
@@ -158,11 +155,13 @@ neither credentials nor key blobs. `pam_sm_setcred` validates the
 service and argument contract and returns `PAM_IGNORE` without reading
 or consuming evidence.
 
-The stage control is
-`[success=2 auth_err=ignore ignore=ignore default=die]`. The
-OTP branch stays in the same substack and terminates it on success
-with `[success=done default=die]`. Password success jumps to the
-explicit permit barrier; missing Primary reaches requisite deny.
+The stage control uses
+`[success=N auth_err=ignore ignore=ignore default=die]`. The renderer
+sets `N` to skip the entire continuation, including the optional
+faillock and mixed identity rules. Local continuation terminates the
+substack when TOTP succeeds. The mixed Domain branch completes after
+the canonical NonLocal gate. Password success jumps to the explicit
+permit barrier; missing Primary reaches requisite deny.
 The shared name guard has `[success=ignore ignore=ignore default=die]`.
 Linux-PAM can use the current result in setcred when there is no
 cached auth chain. The mapping handles `pam_succeed_if` returning
@@ -171,7 +170,7 @@ Google `PAM_IGNORE` still fails. The conditional graph proof checks
 first password, prior successful method, and invalid stages. It
 does not authenticate an SSH key or verify the server process.
 
-### Validation and limits
+### Historical D13-3A validation and limits
 
 - **PROVEN_UNIT / PROVEN_STATIC** — the built module's PAM ABI and
   evidence grammar, consumption, return codes, and failure on removal
@@ -191,6 +190,9 @@ does not authenticate an SSH key or verify the server process.
 - **UNSUPPORTED** — bare SSH methods, other SSH evidence formats,
   other distributions, mixed NSS routes rejected in D13-2, alternative
   providers and HOTP/scratch paths.
+
+The current production SSH and package lifecycle evidence is indexed in the
+[local-only acceptance matrix](native-mfa-d13/local-only/README.md).
 
 ### Debian 13 verified SSH backend
 

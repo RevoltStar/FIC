@@ -1,0 +1,6 @@
+PASS clean graphical login uid=1001 seat=seat0 Type=x11 session=8
+PASS clean wrong password stayed locked
+PASS clean stock password unlock 1/3
+PASS clean stock password unlock 2/3
+PASS clean stock password unlock 3/3
+active

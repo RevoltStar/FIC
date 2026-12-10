@@ -1,0 +1,26 @@
+dbus-user-session	1.16.2-2
+gdm3	48.0-2
+gnome-session-xsession	48.0-1+deb13u1
+gnome-shell	48.7-0+deb13u2
+libpam-gnome-keyring:amd64	48.0-1
+libpam-systemd:amd64	257.13-1~deb13u1
+libpam0g:amd64	1.7.0-5
+xserver-xorg-core	2:21.1.16-1.3+deb13u4
+Debian 13.8
+6.12.118+deb13-amd64
+kvm
+openssh-server	1:10.0p1-7+deb13u4
+python3-pil:amd64	11.1.0-5+deb13u4
+systemd	257.13-1~deb13u1
+tesseract-ocr	5.5.0-1+b1
+xdotool	1:3.20160805.1-5.1
+xserver-xorg	1:7.7+24+deb13u1
+passwd:         files
+group:          files
+shadow:         files
+
+FIC production files at fb21bc64ba755d472b16bf3b2d8e4a50c8ecda3c; installed DEB SHA-256
+3f7bcde14e8df2250de8ecd7e8e5d26b1f2d59723d19782d6a0fd2d9d2886544  fic_0.0.0~localmfaf14_debian13_amd64.deb
+5a61a204cdffb491934f85c4c88bd6ca627a0e7cc3c985742282559a67a0e4bd  fic-cli_0.0.0~localmfaf14_debian13_amd64.deb
+f1084a01a3184fc1f7ba2c30d22fc39df42fa25e71cdd2f6bce77d7e21719684  fic-dick_0.0.0~localmfaf14_debian13_amd64.deb
+449f8a84eccb021a2b0d42930dbecac91d6a6aff5679ec1d5d3de01418bb52b9  fic-session-agent_0.0.0~localmfaf14_debian13_amd64.deb

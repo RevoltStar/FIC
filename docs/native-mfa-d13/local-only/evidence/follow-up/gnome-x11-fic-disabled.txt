@@ -1,0 +1,10 @@
+PASS installed-disabled graphical login uid=1001 seat=seat0 Type=x11 session=11
+PASS installed-disabled wrong password stayed locked
+PASS installed-disabled stock password unlock 1/3
+PASS installed-disabled stock password unlock 2/3
+PASS installed-disabled stock password unlock 3/3
+fic	0.0.0~localmfaf14
+fic-cli	0.0.0~localmfaf14
+fic-dick	0.0.0~localmfaf14
+fic-session-agent	0.0.0~localmfaf14
+PASS installed-running native password unlock with installed daemon active

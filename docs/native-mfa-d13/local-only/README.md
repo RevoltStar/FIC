@@ -91,7 +91,7 @@ Production snapshot `cbb4e86102d921aa91e67d5d545ea27d9195e7b5`.
 | `sudo` и `su` | Native clients PASS с OTP | Native clients PASS без OTP |
 | Реальные KDE X11, XFCE X11 и GNOME Wayland | PASS для FULL, ошибки OTP, повторной блокировки и одного пароля после DISABLE | PASS для правильного и неверного пароля, отказа при остановленном LDAP и входа после восстановления. GNOME Wayland прошёл восстановление при новом вводе после возврата к свежей PAM conversation |
 | Реальный KDE Wayland | PASS для FULL, ошибки OTP, повторной блокировки и одного пароля после DISABLE | PASS для правильного и неверного пароля, отказа при остановленном LDAP и входа после восстановления |
-| Реальный GNOME X11 | BLOCKED. Locker теряет D-Bus соединение | BLOCKED. Соединение теряется при вызове Lock до ввода пароля |
+| Реальный GNOME X11 | PASS на чистой Debian 13.8 VM в follow-up F3 | PASS на чистой Debian 13.8 VM в follow-up F3 |
 | GUI Grace | KDE X11/Wayland, XFCE X11 и GNOME Wayland PASS для FULL, PASSWORD в окне и FULL после истечения | PASS, доменный unlock без записи trust для доменного UID |
 | polkit | Native pkexec PASS. Верный TOTP принят, неверный отклонён | Native pkexec PASS с одним паролем |
 
@@ -150,3 +150,83 @@ System fixture пропущено из-за отсутствия выбранн�
 пять отказов fixture, включая небезопасные режимы временных
 файлов и невозможность создать D-Bus socket.
 [Целевой CTest](evidence/targeted-ctest.txt).
+
+## Follow-up F1–F4
+
+База `fb21bc64ba755d472b16bf3b2d8e4a50c8ecda3c`.
+
+Тест аргументов unlock bridge теперь выводит `argc` из фактического
+массива и проверяет все четыре допустимые формы. Root cause ASan
+находилась в fixture: один элемент передавался с `argc=2`.
+Production contract `validOptions()` сохранился.
+
+Production System MFA interactive и single-input используют общие
+before/guard/after профили. Legacy renderer APIs для D13-2 standalone
+и dedicated `fic-mfa-forward` остаются исследовательскими и не
+реализуют local-only. Staged SSH использует свой production renderer.
+[Сопоставление реализаций](../../pam-mfa-d13.md#d13-3a-topology-and-ssh-evidence).
+
+На чистой Debian 13 VM установлен штатный GNOME X11. До установки FIC
+тестовый пользователь вошёл в реальный X11-сеанс на `seat0`, неверный
+пароль отклонён, три последовательные разблокировки прошли. Тот же
+сценарий прошёл после установки production DEB с MFA в состоянии DISABLE.
+Это отдельный стенд от VM предыдущего этапа, где штатный locker терял
+D-Bus соединение.
+[Чистая система](evidence/follow-up/gnome-x11-clean-baseline.txt),
+[FIC установлен, MFA OFF](evidence/follow-up/gnome-x11-fic-disabled.txt),
+[версии пакетов](evidence/follow-up/environment.txt).
+
+После установки GNOME effective NSS на этой VM сохранила
+`passwd: files` и `shadow: files`.
+[Матрица NSS и отличие standalone SSH](../../system-mfa-d13.md#nss-prerequisites-для-system-mfa).
+
+Local GNOME X11 прошёл первоначальный вход с паролем и TOTP, FULL,
+отказы при неверном пароле, неверном TOTP и отсутствии регистрации,
+повторный ввод, активный preauth-required lockout, повторную блокировку
+и идемпотентный reapply. Grace B прошёл реальное истечение минуты.
+Неверный пароль внутри окна отклонён. Успешный PASSWORD сохранил
+trust побайтно. Последующий FULL опубликовал свежий timestamp.
+[Local](evidence/follow-up/gnome-x11-local.txt),
+[Grace B](evidence/follow-up/gnome-x11-grace.txt).
+
+В files-only fixture добавление `systemd` в каждую базу по отдельности
+вернуло `ok=false` и `applied=false`. Unified coordinator указал базу
+и сохранившееся SSH ownership. `common-auth`, `common-account`,
+выбранные PAM profiles, System activation state и System MFA ownership
+проверены на отсутствие изменений. После отдельной установки
+`libnss-sss` штатно появилось `shadow: files sss`. Этот путь также
+отклонён с диагностикой `unsupported NSS shadow route for MFA`.
+Для mixed acceptance `shadow: files` восстановлен вручную на стенде.
+[Диагностика NSS](evidence/follow-up/nss-compatibility.txt).
+
+Mixed GNOME X11 подтвердил обычный доменный baseline, вход и unlock
+без FIC enrollment, отказ при неверном пароле и остановленном LDAP,
+затем unlock после восстановления LDAP. Доменный tally сохранился,
+запись trust доменного UID отсутствовала. После DISABLE stock SSSD
+profile восстановлен, System activation неактивна, все MFA records
+получили статус `rolled_back`. У доменного и локального пользователей
+штатная разблокировка одним паролем прошла.
+[Domain](evidence/follow-up/gnome-x11-domain.txt),
+[DISABLE](evidence/follow-up/gnome-x11-release.txt).
+
+Во время mixed apply один параллельный мониторинговый `sudo -n` вернул
+`PAM account management error: Module is unknown`. Journal зафиксировал
+ошибки загрузки нескольких штатных PAM modules. Причина этого
+кратковременного отказа не установлена. После штатного DISABLE
+`sudo -n` снова работал. После очистки отдельно проверены новое SSH
+соединение, sudo, пустой `dpkg --audit` и активный штатный GDM.
+[Очистка VM](evidence/follow-up/cleanup.txt).
+
+Повторы GUI fixture потребовались для распознавания поля TOTP,
+завершения PAM conversation при PreauthRequired и ожидания
+предыдущего Grace deadline после изменения companion value.
+Все итоговые проверки использовали реальное истечение времени
+и штатные PAM и locker маршруты.
+
+Целевой ASan/UBSan и обычный Debian 13 CTest прошли (1/1 и 14/14).
+Полный sanitizer CTest с отбором из CI дал 97 PASS, 6 FAIL и 2 SKIP.
+Пять SSSD evidence checks не нашли `git` в контейнере.
+`pam_dependency_contract_tests` завершился с `fixture write failed`.
+Причина этого отказа не установлена. Отчётов ASan/UBSan в журнале нет.
+[Sanitizer CTest](evidence/follow-up/sanitizers.txt),
+[Целевой Debian 13 CTest](evidence/follow-up/debian13-targeted-ctest.txt).

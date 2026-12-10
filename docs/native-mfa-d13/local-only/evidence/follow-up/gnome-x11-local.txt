@@ -1,0 +1,14 @@
+PASS local-on graphical login uid=1001 seat=seat0 Type=x11 session=14 factor=password+TOTP
+PASS local-on FULL
+PASS local-on wrong password
+PASS local-on wrong TOTP
+PASS local-on missing enrollment
+PASS local-on correct retry
+PASS local-on repeated FULL
+PASS local-on wrong primary increments tally
+PASS local-on wrong primary increments tally
+PASS local-on wrong primary increments tally
+PASS local-on active lockout rejects correct password
+PASS local-on active lockout rejects correct credentials
+PASS lockout-proof FULL after fixture tally reset
+PASS local-reapply FULL after idempotent reapply

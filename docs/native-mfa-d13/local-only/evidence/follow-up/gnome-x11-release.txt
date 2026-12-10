@@ -1,0 +1,8 @@
+PASS final DISABLE journal: all MFA records released, System inactive
+PASS domain-released native password unlock after DISABLE and stock SSSD restore
+PASS local-released graphical login uid=1001 seat=seat0 Type=x11 session=25 factor=password
+PASS local-released wrong password stayed locked
+PASS local-released stock password unlock 1/3
+PASS local-released stock password unlock 2/3
+PASS local-released stock password unlock 3/3
+Module: sss

@@ -1,0 +1,11 @@
+NSS admitted fixture paths passwd: files, shadow: files
+NSS negative: passwd: files systemd {'applied': False, 'desired': {'enabled': True, 'grace': 0}, 'detail': 'System PAM MFA; SSH ownership retained: preflight: unsupported NSS passwd route for MFA', 'ok': False, 'saved': False}
+PASS NSS rejected passwd without System topology or activation publication
+NSS negative: shadow: files systemd {'applied': False, 'desired': {'enabled': True, 'grace': 0}, 'detail': 'System PAM MFA; SSH ownership retained: preflight: unsupported NSS shadow route for MFA', 'ok': False, 'saved': False}
+PASS NSS rejected shadow without System topology or activation publication
+NSS negative: installed libnss-sss default shadow: files sss {'activation': {'generation': 1330913787933, 'grace': 1, 'revision': 1}, 'applied': False, 'desired': {'enabled': True, 'grace': 1}, 'detail': 'SSH MFA: unsupported NSS shadow route for MFA', 'ok': False, 'saved': False}
+NSS admitted fixture paths passwd: files sss, shadow: files
+NSS negative: passwd: files sss systemd {'activation': {'generation': 1330913787933, 'grace': 1, 'revision': 1}, 'applied': False, 'desired': {'enabled': True, 'grace': 1}, 'detail': 'SSH MFA: unsupported NSS passwd route for MFA: systemd can overlap the SSSD namespace', 'ok': False, 'saved': False}
+PASS NSS rejected passwd without System topology or activation publication
+NSS negative: shadow: files systemd {'activation': {'generation': 1330913787933, 'grace': 1, 'revision': 1}, 'applied': False, 'desired': {'enabled': True, 'grace': 1}, 'detail': 'SSH MFA: unsupported NSS shadow route for MFA', 'ok': False, 'saved': False}
+PASS NSS rejected shadow without System topology or activation publication

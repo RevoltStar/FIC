@@ -1,0 +1,37 @@
+Test project /home/admsys/FIC_GIT/FIC/build-check
+      Start 145: pam_unlock_envelope_renderer_tests
+ 1/14 Test #145: pam_unlock_envelope_renderer_tests .......   Passed    1.72 sec
+      Start 147: pam_control_flow_analyzer_tests
+ 2/14 Test #147: pam_control_flow_analyzer_tests ..........   Passed    1.58 sec
+      Start 148: pam_system_mfa_topology_tests
+ 3/14 Test #148: pam_system_mfa_topology_tests ............   Passed    0.13 sec
+      Start 162: pam_capability_activation_policy_tests
+ 4/14 Test #162: pam_capability_activation_policy_tests ...   Passed    1.67 sec
+      Start 163: pam_unlock_grace_state_tests
+ 5/14 Test #163: pam_unlock_grace_state_tests .............   Passed    0.12 sec
+      Start 164: unlock_bridge_process_tests
+ 6/14 Test #164: unlock_bridge_process_tests ..............   Passed    1.43 sec
+      Start 166: unlock_bridge_tests
+ 7/14 Test #166: unlock_bridge_tests ......................   Passed    0.59 sec
+      Start 167: unlock_bridge_completion_process_tests
+ 8/14 Test #167: unlock_bridge_completion_process_tests ...   Passed    0.87 sec
+      Start 168: pam_unlock_session_binding_tests
+ 9/14 Test #168: pam_unlock_session_binding_tests .........   Passed    0.01 sec
+      Start 169: pam_unlock_session_incarnation_tests
+10/14 Test #169: pam_unlock_session_incarnation_tests .....   Passed    0.04 sec
+      Start 170: pam_mfa_activation_state_tests
+11/14 Test #170: pam_mfa_activation_state_tests ...........   Passed    0.08 sec
+      Start 171: pam_unlock_grace_decision_tests
+12/14 Test #171: pam_unlock_grace_decision_tests ..........   Passed    0.01 sec
+      Start 256: d13_mfa_topology_tests
+13/14 Test #256: d13_mfa_topology_tests ...................   Passed    0.10 sec
+      Start 260: pam_mfa_coordinator_tests
+14/14 Test #260: pam_mfa_coordinator_tests ................   Passed    0.01 sec
+
+100% tests passed, 0 tests failed out of 14
+
+Label Time Summary:
+integration    =   2.30 sec*proc (2 tests)
+unit           =   4.39 sec*proc (10 tests)
+
+Total Test time (real) =   8.50 sec

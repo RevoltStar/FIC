@@ -435,3 +435,25 @@ Unix primary получает через `try_first_pass`. Дополнител�
 источники в passwd/shadow System scope исключены. Обе до/после ветви,
 empty-password guard и account proof сохраняют прежнее назначение.
 [Local-only контракт и evidence](native-mfa-d13/local-only/README.md).
+
+### NSS prerequisites для System MFA
+
+| Effective NSS credential paths | System MFA |
+|---|---|
+| `passwd: files`, `shadow: files` | Поддерживаются без SSSD |
+| `systemd` в любом из этих путей без SSSD | Отклоняется |
+| `passwd: files sss`, `shadow: files` | Поддерживаются при выполнении остальных LDAP/SSSD prerequisites |
+| `systemd` в `passwd` или `shadow` смешанной конфигурации | Отклоняется |
+
+`pam_localuser.so` классифицирует субъект по локальному passwd. Если
+`pam_unix` получит credentials из дополнительного NSS-источника, совпадение
+источника с локальной классификацией перестаёт быть доказанным. Поэтому
+System MFA проверяет оба пути. Путь `group` не входит в эту проверку.
+Диагностика указывает отклонённую базу `passwd` или `shadow`.
+
+Standalone staged SSH без SSSD сохраняет собственный допуск
+`files systemd` для `passwd` или `shadow`. Для mixed standalone SSH
+действует тот же строгий порядок `passwd: files sss`, `shadow: files`.
+FIC читает `/etc/nsswitch.conf` для admission и сохраняет файл администратора.
+При unified reconcile отказ System MFA из-за NSS обрабатывается существующим
+partial failure contract.

@@ -1,0 +1,4 @@
+PASS VM original PAM, NSS, sshd_config and GDM bytes; GNOME retained; temporary accounts, LDAP and FIC packages cleaned
+active
+PASS fresh password SSH, sudo, dpkg --audit, GDM active
+PASS confirmed fresh SSH, sudo, VM cleanup, no LDAP listener or test accounts; GNOME retained

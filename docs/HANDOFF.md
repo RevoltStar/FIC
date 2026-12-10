@@ -1,26 +1,26 @@
 # HANDOFF
 
-## Debian 13 MFA local-only
+## Debian 13 MFA local-only, follow-up F1–F4
 
-* Base `711cacd8ae8dace2478c11a1b21da5ffa780e4fe`, production
-  snapshot `cbb4e86102d921aa91e67d5d545ea27d9195e7b5`.
-* Local поддерживает прежний TOTP и Grace. Domain использует проверенный
-  парольный SSSD или уже подтверждённый SSH key, сохраняя проверку
-  account/session. Domain unlock completion не создаёт OTP receipt и trust.
-* System без SSSD требует files-only для passwd/shadow. Mixed route
-  использует существующие SSSD LDAP/StartTLS prerequisites. Release
-  допускает отсутствие невостребованного stock SSSD профиля.
-* Native System и реальный staged SSH пройдены. KDE/XFCE SUID helper
-  проверен с vendor PAM profiles. Debian 13 DEB lifecycle, sudo и su
-  прошли. Полный CTest с повторами 259 PASS, 1 systemd SKIP.
-* Local FULL и DISABLE проверены на KDE X11/Wayland, XFCE X11 и GNOME Wayland.
-  KDE X11/Wayland, XFCE X11 и GNOME Wayland прошли PASSWORD в окне Grace и FULL после истечения.
-  Реальный pkexec прошёл Local с TOTP и Domain без TOTP.
-  Domain KDE X11/Wayland, XFCE X11 и GNOME Wayland прошли отказ при неверном
-  пароле и недоступном LDAP, затем разблокировку после возвращения LDAP.
-  GNOME X11 acceptance заблокирована: штатный locker теряет D-Bus
-  соединение на этой VM и при отсутствующей System MFA. PAM/NSS
-  восстановлены побайтно, тестовые LDAP/SSSD и pkexec удалены.
+* Base `fb21bc64ba755d472b16bf3b2d8e4a50c8ecda3c`, production
+  snapshot `cbb4e86102d921aa91e67d5d545ea27d9195e7b5` сохраняется.
+* F1. `testUnlockBridge()` выводит argc из массива и покрывает четыре
+  поддерживаемые формы. Целевой ASan/UBSan и 14 обычных CTest прошли.
+  Полный sanitizer CTest: 97 PASS, 6 FAIL, 2 SKIP. Пять SSSD evidence
+  checks не нашли `git`; `pam_dependency_contract_tests` завершился
+  с `fixture write failed`. Полный sanitizer gate остаётся открытым.
+* F2. Production System MFA и staged SSH разграничены с двумя прежними
+  исследовательскими renderer APIs. Legacy API сохранены.
+* F3. Чистая Debian 13.8 VM `192.168.1.134` прошла GNOME X11 baseline,
+  повтор с установленным FIC при MFA OFF, Local MFA, Grace B, Domain
+  LDAP/SSSD и штатный DISABLE. После release stock SSSD и обычная
+  разблокировка Local/Domain подтверждены. Тестовые ресурсы удалены,
+  GDM и GNOME оставлены на VM, новое SSH/sudo и dpkg audit прошли.
+  Ошибка D-Bus на предыдущей VM `192.168.1.195` на новой не наблюдалась.
+* F4. Для System MFA без SSSD нужны `passwd: files`, `shadow: files`.
+  Для mixed route нужны `passwd: files sss`, `shadow: files` и прежние
+  prerequisites. Native диагностика называет отклонённую базу; unified
+  coordinator возвращает ошибку, сохраняя разрешённое SSH ownership.
 * [Контракт, матрица и evidence](native-mfa-d13/local-only/README.md).
 
 ## Production Authentication Lockout local-only

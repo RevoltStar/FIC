@@ -1,0 +1,44 @@
+Source base fb21bc64ba755d472b16bf3b2d8e4a50c8ecda3c
+Ubuntu 24.04.5 userspace, ubuntu-24.04 profile, Debug
+CXX -fsanitize=address,undefined -fno-omit-frame-pointer
+EXE/SHARED linker -fsanitize=address,undefined
+ASAN_OPTIONS=detect_leaks=1:halt_on_error=1
+UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1
+Test project /build
+    Start 148: pam_system_mfa_topology_tests
+1/1 Test #148: pam_system_mfa_topology_tests ....   Passed    0.53 sec
+
+100% tests passed, 0 tests failed out of 1
+
+Label Time Summary:
+unit    =   0.53 sec*proc (1 test)
+
+Total Test time (real) =   0.53 sec
+
+Full CI selection: ctest --test-dir /build -L '^unit$' -LE '^root$' --output-on-failure
+Result: 97 PASS, 6 FAIL, 2 SKIP; CTest exit 8.
+pam_system_mfa_topology_tests passed in the full run (0.45 sec).
+Five SSSD evidence checks: FileNotFoundError for git.
+pam_dependency_contract_tests: fixture write failed.
+No ASan or UBSan reports in this run.
+
+94% tests passed, 6 tests failed out of 105
+
+Label Time Summary:
+integration    =  11.33 sec*proc (8 tests)
+unit           = 102.67 sec*proc (105 tests)
+
+Total Test time (real) = 103.16 sec
+
+The following tests did not run:
+	169 - pam_unlock_session_incarnation_tests (Skipped)
+	245 - sssd_proven_removal_tests (Skipped)
+
+The following tests FAILED:
+	238 - sssd_i1_evidence_checks (Failed)
+	240 - sssd_i2_evidence_checks (Failed)
+	242 - sssd_i3_evidence_checks (Failed)
+	244 - sssd_i4_evidence_checks (Failed)
+	246 - sssd_i5_evidence_checks (Failed)
+	252 - pam_dependency_contract_tests (Failed)
+Errors while running CTest
