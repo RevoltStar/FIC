@@ -70,7 +70,8 @@ void MainWindow::addModules()
             }
             QWidget* page = factory.create(module, policies, ui->tab_modules);
             if (page == nullptr) {
-                QMessageBox::warning(this, "FIC daemon", "Unsupported module view");
+                QMessageBox::warning(this, QLocalizationManager::getLang("[gui:ui][daemon_title]"),
+                                 QLocalizationManager::getLang("[gui:ui][unsupported_module_view]"));
                 return;
             }
             page->setObjectName(QString::fromStdString(module.name));

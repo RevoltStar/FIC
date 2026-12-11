@@ -108,19 +108,19 @@ std::string normalizeUsbTypeKey(const std::string& type)
 std::string usbFunctionLabel(const std::string& function)
 {
     if (function == "printer") {
-        return "Принтер";
+        return QLocalizationManager::getLang("[devices:ui][usb_function_printer]").toStdString();
     }
     if (function == "scanner") {
-        return "Сканер";
+        return QLocalizationManager::getLang("[devices:ui][usb_function_scanner]").toStdString();
     }
     if (function == "storage") {
-        return "Накопитель";
+        return QLocalizationManager::getLang("[devices:ui][usb_function_storage]").toStdString();
     }
     if (function == "hid") {
         return "HID";
     }
     if (function == "vendor-specific") {
-        return "Функция производителя";
+        return QLocalizationManager::getLang("[devices:ui][usb_function_vendor]").toStdString();
     }
     return "";
 }
@@ -260,15 +260,16 @@ void DeviceTree::setupUI()
 
     QHBoxLayout *filterLayout = new QHBoxLayout();
     searchEdit = new QLineEdit(this);
-    searchEdit->setPlaceholderText("Поиск: имя, путь, subsystem");
+    searchEdit->setPlaceholderText(
+        QLocalizationManager::getLang("[devices:ui][tree_search_placeholder]"));
     quickFilterCombo = new QComboBox(this);
-    quickFilterCombo->addItem("Все устройства", "all");
-    quickFilterCombo->addItem("Заблокированные", "blocked");
-    quickFilterCombo->addItem("Постоянные", "permanent");
+    quickFilterCombo->addItem(QLocalizationManager::getLang("[devices:ui][tree_filter_all]"), "all");
+    quickFilterCombo->addItem(QLocalizationManager::getLang("[devices:ui][tree_filter_blocked]"), "blocked");
+    quickFilterCombo->addItem(QLocalizationManager::getLang("[devices:ui][tree_filter_permanent]"), "permanent");
     quickFilterCombo->addItem("USB", "usb");
-    quickFilterCombo->addItem("Диски", "block");
-    quickFilterCombo->addItem("История", "history");
-    btnClearFilter = new QPushButton("Сбросить", this);
+    quickFilterCombo->addItem(QLocalizationManager::getLang("[devices:ui][tree_filter_disks]"), "block");
+    quickFilterCombo->addItem(QLocalizationManager::getLang("[devices:ui][tree_filter_history]"), "history");
+    btnClearFilter = new QPushButton(QLocalizationManager::getLang("[devices:ui][reset]"), this);
     filterStatsLabel = new QLabel(this);
     filterStatsLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     filterStatsLabel->setMinimumWidth(
@@ -280,13 +281,11 @@ void DeviceTree::setupUI()
     filterLayout->addWidget(filterStatsLabel);
 
     QHBoxLayout *buttonLayout = new QHBoxLayout();
-    btnExpandAll = new QPushButton("Развернуть все", this);
-    btnCollapseAll = new QPushButton("Свернуть все", this);
-    chkShowHistory = new QCheckBox("История", this);
+    btnExpandAll = new QPushButton(QLocalizationManager::getLang("[devices:ui][tree_expand_all]"), this);
+    btnCollapseAll = new QPushButton(QLocalizationManager::getLang("[devices:ui][tree_collapse_all]"), this);
+    chkShowHistory = new QCheckBox(QLocalizationManager::getLang("[devices:ui][tree_filter_history]"), this);
     chkShowHistory->setToolTip(
-        "Показать отключенные устройства и прошлые экземпляры. "
-        "По умолчанию дерево показывает только текущую загрузку."
-    );
+        QLocalizationManager::getLang("[devices:ui][tree_show_history_tooltip]"));
 
     buttonLayout->addWidget(btnExpandAll);
     buttonLayout->addWidget(btnCollapseAll);
@@ -296,7 +295,8 @@ void DeviceTree::setupUI()
     // Дерево устройств
     treeWidget = new QTreeWidget(this);
     treeWidget->setColumnCount(2);
-    treeWidget->setHeaderLabels({"Устройство", "Статус"});
+    treeWidget->setHeaderLabels({QLocalizationManager::getLang("[devices:ui][tree_col_device]"),
+                                  QLocalizationManager::getLang("[devices:ui][tree_col_status]")});
     treeWidget->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
     treeWidget->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
     treeWidget->setTextElideMode(Qt::ElideNone);
@@ -588,8 +588,8 @@ QString ruleChangeRejectionMessage(const nlohmann::json& response,
     if (response.contains("blocking_connected_devices") &&
         response["blocking_connected_devices"].is_array() &&
         !response["blocking_connected_devices"].empty()) {
-        message += "\n\nПодключённые устройства стали бы запрещёнными. "
-                   "Правило не сохранено — предварительно извлеките эти устройства:" +
+        message += "\n\n" +
+                   QLocalizationManager::getLang("[devices:ui][rule_blocking_devices]") +
                    connectedDevicesSummary(response["blocking_connected_devices"]);
     }
     return message;
@@ -606,18 +606,14 @@ QString ruleChangeNotice(const nlohmann::json& response,
         response["static_device_incident"].is_object()) {
         const auto& incident = response["static_device_incident"];
         if (!incident.value("reported", true)) {
-            notice += "Правило применено. Присутствующее статическое "
-                      "оборудование (процессор, материнская плата или ОЗУ) "
-                      "стало запрещённым, но инвентаризация этого оборудования "
-                      "недостоверна, поэтому событие нарушения не сформировано.";
+            notice += QLocalizationManager::getLang(
+                "[devices:ui][notice_static_unverified]");
         } else {
-            notice += "Правило применено. Присутствующее статическое "
-                      "оборудование (процессор, материнская плата или ОЗУ) "
-                      "стало запрещённым: система может немедленно "
-                      "инициировать обработку инцидента.";
+            notice += QLocalizationManager::getLang(
+                "[devices:ui][notice_static_incident]");
             if (!incident.value("ok", true)) {
-                notice += "\nДоставка события инцидента основному демону не "
-                          "подтверждена; она будет повторена автоматически.";
+                notice += "\n" + QLocalizationManager::getLang(
+                    "[devices:ui][notice_incident_delivery_unconfirmed]");
             }
         }
     }
@@ -625,9 +621,7 @@ QString ruleChangeNotice(const nlohmann::json& response,
         if (!notice.isEmpty()) {
             notice += "\n\n";
         }
-        notice += "Устройство было деактивировано политикой. Для восстановления "
-                  "работы устройства может потребоваться переподключение или "
-                  "перезагрузка.";
+        notice += QLocalizationManager::getLang("[devices:ui][notice_reactivated]");
     }
     return notice;
 }
@@ -647,7 +641,7 @@ bool DeviceTree::updateDeviceControlLevelRemote(int deviceId, const std::string&
     });
     if (!response.value("ok", false)) {
         const QString message = ruleChangeRejectionMessage(
-            response, "Не удалось обновить уровень контроля.");
+            response, QLocalizationManager::getLang("[devices:ui][error_update_control_level]"));
         if (errorMessage != nullptr) {
             *errorMessage = message;
         }
@@ -669,7 +663,7 @@ bool DeviceTree::updateDeviceIgnoreHierarchyRemote(int deviceId, bool ignoreHier
     });
     if (!response.value("ok", false)) {
         const QString message = ruleChangeRejectionMessage(
-            response, "Не удалось обновить область действия правила.");
+            response, QLocalizationManager::getLang("[devices:ui][error_update_rule_scope]"));
         if (errorMessage != nullptr) {
             *errorMessage = message;
         }
@@ -694,7 +688,7 @@ bool DeviceTree::updateDeviceChildrenControlRemote(int deviceId,
     });
     if (!response.value("ok", false)) {
         const QString message = ruleChangeRejectionMessage(
-            response, "Не удалось обновить политику потомков.");
+            response, QLocalizationManager::getLang("[devices:ui][error_update_children_policy]"));
         if (errorMessage != nullptr) {
             *errorMessage = message;
         }
@@ -714,7 +708,7 @@ bool DeviceTree::resetDeviceControlRemote(int deviceId, QString *errorMessage, Q
     });
     if (!response.value("ok", false)) {
         const QString message = ruleChangeRejectionMessage(
-            response, "Не удалось сбросить правило до наследования.");
+            response, QLocalizationManager::getLang("[devices:ui][error_reset_rule]"));
         if (errorMessage != nullptr) {
             *errorMessage = message;
         }
@@ -826,7 +820,7 @@ void DeviceTree::showControlLevelContextMenu(const QPoint &position)
     }
 
     QMenu menu(this);
-    QMenu *controlMenu = menu.addMenu("Уровень контроля");
+    QMenu *controlMenu = menu.addMenu(QLocalizationManager::getLang("[devices:ui][menu_control_level]"));
 
     auto addControlAction = [&](const QString &title, const std::string &controlLevel)
     {
@@ -838,20 +832,20 @@ void DeviceTree::showControlLevelContextMenu(const QPoint &position)
         });
     };
 
-    addControlAction("Запрещено", "blocked");
-    addControlAction("Разрешено", "allowed");
-    addControlAction("Постоянно", "permanent");
-    addControlAction("Не контролируется", "ignored");
+    addControlAction(QLocalizationManager::getLang("[devices:ui][blocked]"), "blocked");
+    addControlAction(QLocalizationManager::getLang("[devices:ui][allowed]"), "allowed");
+    addControlAction(QLocalizationManager::getLang("[devices:ui][permanent]"), "permanent");
+    addControlAction(QLocalizationManager::getLang("[devices:ui][ignored]"), "ignored");
 
     menu.addSeparator();
-    QAction *ignoreHierarchyAction = menu.addAction("Действует во всей системе");
+    QAction *ignoreHierarchyAction = menu.addAction(QLocalizationManager::getLang("[devices:ui][menu_system_wide]"));
     ignoreHierarchyAction->setCheckable(true);
     ignoreHierarchyAction->setChecked(device.ignore_hierarchy);
     connect(ignoreHierarchyAction, &QAction::triggered, this, [this, deviceId](bool checked) {
         setDeviceIgnoreHierarchy(deviceId, checked);
     });
 
-    QMenu *childrenMenu = menu.addMenu("Политика потомков");
+    QMenu *childrenMenu = menu.addMenu(QLocalizationManager::getLang("[devices:ui][menu_children_policy]"));
     auto addChildrenAction = [&](const QString& title, const std::string& level) {
         QAction *action = childrenMenu->addAction(title);
         action->setCheckable(true);
@@ -860,25 +854,25 @@ void DeviceTree::showControlLevelContextMenu(const QPoint &position)
             setDeviceChildrenControl(deviceId, level);
         });
     };
-    addChildrenAction("Разрешать", "allow");
-    addChildrenAction("Запрещать", "deny");
-    addChildrenAction("Наследовать", "inherit");
+    addChildrenAction(QLocalizationManager::getLang("[devices:ui][allow]"), "allow");
+    addChildrenAction(QLocalizationManager::getLang("[devices:ui][deny]"), "deny");
+    addChildrenAction(QLocalizationManager::getLang("[devices:ui][inherit]"), "inherit");
 
-    QAction *resetControlAction = menu.addAction("Сбросить до наследования");
+    QAction *resetControlAction = menu.addAction(QLocalizationManager::getLang("[devices:ui][menu_reset_to_inherit]"));
     resetControlAction->setEnabled(device.control_explicit);
     connect(resetControlAction, &QAction::triggered, this, [this, deviceId]() {
         resetDeviceControl(deviceId);
     });
 
     menu.addSeparator();
-    QAction *copyDevpathAction = menu.addAction("Копировать devpath");
+    QAction *copyDevpathAction = menu.addAction(QLocalizationManager::getLang("[devices:ui][menu_copy_devpath]"));
     copyDevpathAction->setEnabled(!device.devpath.empty());
     connect(copyDevpathAction, &QAction::triggered, this, [device]() {
         QApplication::clipboard()->setText(QString::fromStdString(device.devpath));
     });
 
     menu.addSeparator();
-    QAction *deleteAction = menu.addAction("Удалить");
+    QAction *deleteAction = menu.addAction(QLocalizationManager::getLang("[devices:ui][menu_delete]"));
     deleteAction->setEnabled(canDelete);
     const QString deviceName = item->text(0);
     connect(deleteAction, &QAction::triggered, this, [this, deviceId, deviceName]() {
@@ -915,8 +909,8 @@ void DeviceTree::setDeviceControlLevel(int deviceId, const std::string &controlL
     if (!updated)
     {
         QMessageBox::warning(this,
-                             "Контроль устройств",
-                             errorMessage.isEmpty() ? "Не удалось обновить уровень контроля." : errorMessage);
+                             QLocalizationManager::getLang("[devices:ui][dialog_device_control_title]"),
+                             errorMessage.isEmpty() ? QLocalizationManager::getLang("[devices:ui][error_update_control_level]") : errorMessage);
         qDebug() << "Failed to update control_level for device" << deviceId;
         return;
     }
@@ -924,7 +918,7 @@ void DeviceTree::setDeviceControlLevel(int deviceId, const std::string &controlL
     refreshPreservingState();
     if (!warningMessage.isEmpty())
     {
-        QMessageBox::information(this, "Контроль устройств", warningMessage);
+        QMessageBox::information(this, QLocalizationManager::getLang("[devices:ui][dialog_device_control_title]"), warningMessage);
     }
     emit deviceClicked(fetchDeviceById(deviceId));
 }
@@ -941,15 +935,15 @@ void DeviceTree::setDeviceIgnoreHierarchy(int deviceId, bool ignoreHierarchy)
     if (!updateDeviceIgnoreHierarchyRemote(deviceId, ignoreHierarchy, &errorMessage, &warningMessage))
     {
         QMessageBox::warning(this,
-                             "Контроль устройств",
-                             errorMessage.isEmpty() ? "Не удалось обновить область действия правила." : errorMessage);
+                             QLocalizationManager::getLang("[devices:ui][dialog_device_control_title]"),
+                             errorMessage.isEmpty() ? QLocalizationManager::getLang("[devices:ui][error_update_rule_scope]") : errorMessage);
         return;
     }
 
     refreshPreservingState();
     if (!warningMessage.isEmpty())
     {
-        QMessageBox::information(this, "Контроль устройств", warningMessage);
+        QMessageBox::information(this, QLocalizationManager::getLang("[devices:ui][dialog_device_control_title]"), warningMessage);
     }
     emit deviceClicked(fetchDeviceById(deviceId));
 }
@@ -965,15 +959,15 @@ void DeviceTree::setDeviceChildrenControl(int deviceId, const std::string &child
             deviceId, childrenControl, &errorMessage, &warningMessage)) {
         QMessageBox::warning(
             this,
-            "Контроль устройств",
+            QLocalizationManager::getLang("[devices:ui][dialog_device_control_title]"),
             errorMessage.isEmpty()
-                ? "Не удалось обновить политику потомков."
+                ? QLocalizationManager::getLang("[devices:ui][error_update_children_policy]")
                 : errorMessage);
         return;
     }
     refreshPreservingState();
     if (!warningMessage.isEmpty()) {
-        QMessageBox::information(this, "Контроль устройств", warningMessage);
+        QMessageBox::information(this, QLocalizationManager::getLang("[devices:ui][dialog_device_control_title]"), warningMessage);
     }
     emit deviceClicked(fetchDeviceById(deviceId));
 }
@@ -992,15 +986,15 @@ void DeviceTree::resetDeviceControl(int deviceId)
     if (!resetDeviceControlRemote(deviceId, &errorMessage, &warningMessage, reactivated))
     {
         QMessageBox::warning(this,
-                             "Контроль устройств",
-                             errorMessage.isEmpty() ? "Не удалось сбросить правило до наследования." : errorMessage);
+                             QLocalizationManager::getLang("[devices:ui][dialog_device_control_title]"),
+                             errorMessage.isEmpty() ? QLocalizationManager::getLang("[devices:ui][error_reset_rule]") : errorMessage);
         return;
     }
 
     refreshPreservingState();
     if (!warningMessage.isEmpty())
     {
-        QMessageBox::information(this, "Контроль устройств", warningMessage);
+        QMessageBox::information(this, QLocalizationManager::getLang("[devices:ui][dialog_device_control_title]"), warningMessage);
     }
     emit deviceClicked(fetchDeviceById(deviceId));
 }
@@ -1065,15 +1059,15 @@ void DeviceTree::deleteDeviceFromDatabase(int deviceId, const QString &deviceNam
     if (!canDeleteDevice(device))
     {
         QMessageBox::warning(this,
-                             "Удаление устройства",
-                             "Это устройство нельзя удалить: оно является корневым или относится к текущей загрузке.");
+                             QLocalizationManager::getLang("[devices:ui][dialog_delete_device_title]"),
+                             QLocalizationManager::getLang("[devices:ui][delete_forbidden]"));
         return;
     }
 
     const QMessageBox::StandardButton answer =
         QMessageBox::question(this,
-                              "Удаление устройства",
-                              "Удалить устройство \"" + deviceName + "\" и всех его потомков из БД?",
+                              QLocalizationManager::getLang("[devices:ui][dialog_delete_device_title]"),
+                              QLocalizationManager::getLang("[devices:ui][delete_confirm]").arg(deviceName),
                               QMessageBox::Yes | QMessageBox::No,
                               QMessageBox::No);
 
@@ -1094,9 +1088,9 @@ void DeviceTree::deleteDeviceFromDatabase(int deviceId, const QString &deviceNam
     if (!deleted)
     {
         QMessageBox::warning(this,
-                             "Удаление устройства",
+                             QLocalizationManager::getLang("[devices:ui][dialog_delete_device_title]"),
                              errorMessage.isEmpty()
-                                 ? "Не удалось удалить устройство. Возможно, оно уже изменилось или снова относится к текущей загрузке."
+                                 ? QLocalizationManager::getLang("[devices:ui][delete_failed]")
                                  : errorMessage);
         refreshPreservingState();
         return;
@@ -1261,8 +1255,8 @@ void DeviceTree::applyDeviceFilter()
     {
         filterStatsLabel->setText(QString("%1/%2").arg(visibleCount).arg(totalCount));
         filterStatsLabel->setToolTip(active
-            ? "Показано устройств после фильтрации"
-            : "Загружено устройств в дереве");
+            ? QLocalizationManager::getLang("[devices:ui][filter_stats_filtered]")
+            : QLocalizationManager::getLang("[devices:ui][filter_stats_total]"));
     }
 }
 
@@ -1989,64 +1983,64 @@ std::string DeviceTree::generateNodeName(const DeviceInfo &device,
         char hostname[256];
         if (gethostname(hostname, sizeof(hostname)) == 0)
         {
-            device_name = "Компьютер [" + std::string(hostname) + "]";
+            device_name = QLocalizationManager::getLang("[devices:ui][node_computer_hostname]").arg(QString::fromStdString(hostname)).toStdString();
         }
         else
         {
-            device_name = "Компьютер";
+            device_name = QLocalizationManager::getLang("[devices:ui][node_computer]").toStdString();
         }
         return device_name;
     }
     if (device.subsystem == "__cpu__")
     {
-        device_name = "Процессоры";
+        device_name = QLocalizationManager::getLang("[devices:ui][node_processors]").toStdString();
         return device_name;
     }
     if (device.subsystem == "__board__")
     {
-        device_name = "Материнские платы";
+        device_name = QLocalizationManager::getLang("[devices:ui][node_boards]").toStdString();
         return device_name;
     }
     if (device.subsystem == "__memory__")
     {
-        device_name = "Оперативная память";
+        device_name = QLocalizationManager::getLang("[devices:ui][node_memory]").toStdString();
         return device_name;
     }
     if (device.subsystem == "__virtual__")
     {
-        device_name = "[Виртуальное устройство] [" + compactDevpathLabel(device.devpath) + "]";
+        device_name = QLocalizationManager::getLang("[devices:ui][node_virtual]").arg(QString::fromStdString(compactDevpathLabel(device.devpath))).toStdString();
         return device_name;
     }
     if (device.subsystem == "cpu")
     {
-        std::string model_name = deviceAttribute(attributes, "Model name", "Unknown Model");
-        device_name = "Процессор [" + model_name + "]";
+        std::string model_name = deviceAttribute(attributes, "Model name", QLocalizationManager::getLang("[devices:ui][device_unknown_model]").toStdString());
+        device_name = QLocalizationManager::getLang("[devices:ui][node_processor]").arg(QString::fromStdString(model_name)).toStdString();
         return device_name;
     }
     if (device.subsystem == "board")
     {
-        std::string manufacturer = deviceAttribute(attributes, "Manufacturer", "Unknown Manufacturer");
-        std::string product_name = deviceAttribute(attributes, "Product Name", "Unknown Product Name");
-        device_name = "Материнская плата [" + manufacturer + "]" + " [" + product_name + "]";
+        std::string manufacturer = deviceAttribute(attributes, "Manufacturer", QLocalizationManager::getLang("[devices:ui][device_unknown_manufacturer]").toStdString());
+        std::string product_name = deviceAttribute(attributes, "Product Name", QLocalizationManager::getLang("[devices:ui][device_unknown_product]").toStdString());
+        device_name = QLocalizationManager::getLang("[devices:ui][node_board]").arg(QString::fromStdString(manufacturer), QString::fromStdString(product_name)).toStdString();
         return device_name;
     }
     if (device.subsystem == "memory")
     {
-        std::string manufacturer = deviceAttribute(attributes, "Manufacturer", "Unknown Manufacturer");
-        std::string size = deviceAttribute(attributes, "Size", "Unknown Size");
-        std::string locator = deviceAttribute(attributes, "Locator", "Unknown Locator");
-        std::string serial_number = deviceAttribute(attributes, "Serial Number", "Unknown Serial");
-        device_name = "ОЗУ [" + manufacturer + "] " + "[" + serial_number + "]" + " [" + size + "] " + "[" + locator + "]";
+        std::string manufacturer = deviceAttribute(attributes, "Manufacturer", QLocalizationManager::getLang("[devices:ui][device_unknown_manufacturer]").toStdString());
+        std::string size = deviceAttribute(attributes, "Size", QLocalizationManager::getLang("[devices:ui][device_unknown_size]").toStdString());
+        std::string locator = deviceAttribute(attributes, "Locator", QLocalizationManager::getLang("[devices:ui][device_unknown_locator]").toStdString());
+        std::string serial_number = deviceAttribute(attributes, "Serial Number", QLocalizationManager::getLang("[devices:ui][device_unknown_serial]").toStdString());
+        device_name = QLocalizationManager::getLang("[devices:ui][node_memory_module]").arg(QString::fromStdString(manufacturer), QString::fromStdString(serial_number), QString::fromStdString(size), QString::fromStdString(locator)).toStdString();
         return device_name;
     }
     if (device.subsystem == "__udev__")
     {
-        device_name = "Устройства ядра";
+        device_name = QLocalizationManager::getLang("[devices:ui][node_kernel_devices]").toStdString();
         return device_name;
     }
     if (device.subsystem == "__pci__")
     {
-        device_name = "PCI-мост";
+        device_name = QLocalizationManager::getLang("[devices:ui][node_pci_bridge]").toStdString();
         return device_name;
     }
     /*pci*/
@@ -2095,7 +2089,7 @@ std::string DeviceTree::generateNodeName(const DeviceInfo &device,
         std::string usb_class_info = localizeDeviceClass("usb", usb_class_prepared);
 
         if (devtype == "usb_device") {
-            std::string name = "USB устройство";
+            std::string name = QLocalizationManager::getLang("[devices:ui][node_usb_device]").toStdString();
             name += joinBracketParts({firstNonEmpty({vendor + (vendor.empty() || model.empty() ? "" : " ") + model,
                                                      vendor,
                                                      model,
@@ -2106,7 +2100,7 @@ std::string DeviceTree::generateNodeName(const DeviceInfo &device,
         }
 
         if (devtype == "usb_interface") {
-            std::string name = "USB интерфейс";
+            std::string name = QLocalizationManager::getLang("[devices:ui][node_usb_interface]").toStdString();
             name += joinBracketParts({firstNonEmpty({function, usb_class_info}),
                                       firstNonEmpty({model, vendor}),
                                       interface,
@@ -2123,9 +2117,9 @@ std::string DeviceTree::generateNodeName(const DeviceInfo &device,
     if (device.subsystem == "usbmisc")
     {
         const std::string devname = deviceAttribute(attributes, "DEVNAME", "");
-        std::string name = "USB устройство";
+        std::string name = QLocalizationManager::getLang("[devices:ui][node_usb_device]").toStdString();
         if (devname.rfind("/dev/usb/lp", 0) == 0) {
-            name = "USB печать";
+            name = QLocalizationManager::getLang("[devices:ui][node_usb_printer]").toStdString();
         }
         name += joinBracketParts({firstNonEmpty({devname, compactDevpathLabel(device.devpath)})});
         return name;
@@ -2137,7 +2131,7 @@ std::string DeviceTree::generateNodeName(const DeviceInfo &device,
 
         if (major_digit.empty() || minor_digit.empty())
         {
-            device_name = "[block] [MAJOR/MINOR отсутствуют]";
+            device_name = QLocalizationManager::getLang("[devices:ui][node_block_missing_ids]").toStdString();
             return device_name;
         }
 
@@ -2151,7 +2145,7 @@ std::string DeviceTree::generateNodeName(const DeviceInfo &device,
         }
         catch (const std::exception &)
         {
-            device_name = "[block] [Некорректные MAJOR/MINOR: " + major_digit + ":" + minor_digit + "]";
+            device_name = QLocalizationManager::getLang("[devices:ui][node_block_invalid_ids]").arg(QString::fromStdString(major_digit), QString::fromStdString(minor_digit)).toStdString();
             return device_name;
         }
 
@@ -2185,10 +2179,10 @@ std::string DeviceTree::generateNodeName(const DeviceInfo &device,
 
             if (partition_num == 0)
             {
-                return std::string("Диск /dev/") + name;
+                return QLocalizationManager::getLang("[devices:ui][node_disk]").arg(QString::fromStdString(name)).toStdString();
             }
 
-            return std::string("Раздел /dev/") + name + std::to_string(partition_num);
+            return QLocalizationManager::getLang("[devices:ui][node_partition]").arg(QString::fromStdString(name), QString::number(partition_num)).toStdString();
         };
 
         auto makeHdName = [&](int disk_index, int partition_num)
@@ -2197,10 +2191,10 @@ std::string DeviceTree::generateNodeName(const DeviceInfo &device,
 
             if (partition_num == 0)
             {
-                return std::string("Диск /dev/") + name;
+                return QLocalizationManager::getLang("[devices:ui][node_disk]").arg(QString::fromStdString(name)).toStdString();
             }
 
-            return std::string("Раздел /dev/") + name + std::to_string(partition_num);
+            return QLocalizationManager::getLang("[devices:ui][node_partition]").arg(QString::fromStdString(name), QString::number(partition_num)).toStdString();
         };
 
         auto makeMmcName = [&](int minor_num)
@@ -2217,10 +2211,10 @@ std::string DeviceTree::generateNodeName(const DeviceInfo &device,
 
             if (partition_num == 0)
             {
-                return std::string("Диск /dev/") + name;
+                return QLocalizationManager::getLang("[devices:ui][node_disk]").arg(QString::fromStdString(name)).toStdString();
             }
 
-            return std::string("Раздел /dev/") + name + "p" + std::to_string(partition_num);
+            return QLocalizationManager::getLang("[devices:ui][node_partition]").arg(QString::fromStdString(name), "p" + QString::number(partition_num)).toStdString();
         };
 
         auto makeIdeName = [&](int first_disk_index)
@@ -2371,11 +2365,11 @@ std::string DeviceTree::generateNodeName(const DeviceInfo &device,
         else if (major_num == 259)
         {
             major = "Extended block device";
-            minor = "Невозможно надежно определить имя только по MAJOR/MINOR: " + major_digit + ":" + minor_digit;
+            minor = QLocalizationManager::getLang("[devices:ui][node_block_unknown_name]").arg(QString::fromStdString(major_digit), QString::fromStdString(minor_digit)).toStdString();
         }
         else
         {
-            major = "Неизвестный block major (" + major_digit + ")";
+            major = QLocalizationManager::getLang("[devices:ui][node_block_unknown_major]").arg(QString::fromStdString(major_digit)).toStdString();
             minor = "minor " + minor_digit;
         }
 
@@ -2406,54 +2400,54 @@ void DeviceTree::setupControlLevelColumn(QTreeWidgetItem *item, const DeviceInfo
 
     if (effectiveLevel == "blocked")
     {
-        text = "Блок";
-        tooltip = "Устройство запрещено политикой";
+        text = QLocalizationManager::getLang("[devices:ui][status_blocked]");
+        tooltip = QLocalizationManager::getLang("[devices:ui][tooltip_blocked]");
         color = QColor(180, 44, 44);
         icon = QStyle::SP_DialogCancelButton;
         emphasize = true;
     }
     else if (effectiveLevel == "allowed")
     {
-        text = "Разреш.";
-        tooltip = "Устройство разрешено политикой";
+        text = QLocalizationManager::getLang("[devices:ui][status_allowed]");
+        tooltip = QLocalizationManager::getLang("[devices:ui][tooltip_allowed]");
         color = QColor(38, 128, 72);
         icon = QStyle::SP_DialogApplyButton;
     }
     else if (effectiveLevel == "permanent")
     {
-        text = "Пост.";
-        tooltip = "Устройство разрешено и должно быть подключено постоянно";
+        text = QLocalizationManager::getLang("[devices:ui][status_permanent]");
+        tooltip = QLocalizationManager::getLang("[devices:ui][tooltip_permanent]");
         color = QColor(36, 94, 166);
         icon = QStyle::SP_DialogSaveButton;
         emphasize = true;
     }
     else if (effectiveLevel == "ignored")
     {
-        text = "Игнор";
-        tooltip = "Устройство не контролируется";
+        text = QLocalizationManager::getLang("[devices:ui][status_ignored]");
+        tooltip = QLocalizationManager::getLang("[devices:ui][ignored]");
         color = QColor(120, 120, 120);
         icon = QStyle::SP_DialogDiscardButton;
     }
     else
     {
         text = QString::fromStdString(effectiveLevel.empty() ? "unknown" : effectiveLevel);
-        tooltip = "Неизвестный уровень контроля";
+        tooltip = QLocalizationManager::getLang("[devices:ui][status_unknown]");
         color = QColor(120, 120, 120);
     }
 
     if (!device.control_explicit)
     {
         text += " ↴";
-        tooltip += "\nПравило унаследовано";
+        tooltip += "\n" + QLocalizationManager::getLang("[devices:ui][rule_inherited]");
     }
     else
     {
-        tooltip += "\nПравило задано явно";
+        tooltip += "\n" + QLocalizationManager::getLang("[devices:ui][rule_explicit]");
     }
 
     if (device.ignore_hierarchy)
     {
-        tooltip += "\nДействует для этой идентичности во всей системе";
+        tooltip += "\n" + QLocalizationManager::getLang("[devices:ui][rule_system_wide_identity]");
     }
 
     item->setText(1, text);
@@ -2463,9 +2457,12 @@ void DeviceTree::setupControlLevelColumn(QTreeWidgetItem *item, const DeviceInfo
     item->setTextAlignment(1, Qt::AlignCenter);
     item->setToolTip(1,
                      tooltip +
-                     "\nassigned control_level: " + QString::fromStdString(device.control_level) +
-                     "\neffective control_level: " + QString::fromStdString(effectiveLevel) +
-                     "\neffective source: " + QString::fromStdString(device.effective_source));
+                     "\n" + QLocalizationManager::getLang("[devices:ui][tooltip_assigned_level]")
+                         .arg(QString::fromStdString(device.control_level)) +
+                     "\n" + QLocalizationManager::getLang("[devices:ui][tooltip_effective_level]")
+                         .arg(QString::fromStdString(effectiveLevel)) +
+                     "\n" + QLocalizationManager::getLang("[devices:ui][tooltip_effective_source]")
+                         .arg(QString::fromStdString(device.effective_source)));
 
     QFont font = item->font(1);
     font.setBold(emphasize);
@@ -2497,10 +2494,9 @@ void DeviceTree::setupTreeItemStyle(QTreeWidgetItem *item,
         {
             tooltip += "\n" + QString::fromStdString(device.devpath);
         }
-        tooltip += "\n\nУстройство зарегистрировано при предыдущем запуске ОС\n";
-        tooltip += "boot_id устройства: " + QString::fromStdString(device.boot_id) + "\n";
-        tooltip += "Текущий boot_id ОС: " + QString::fromStdString(
-            currentBootId.empty() ? getSystemBootId() : currentBootId);
+        tooltip += "\n\n" + QLocalizationManager::getLang("[devices:ui][tooltip_previous_boot]")
+            .arg(QString::fromStdString(device.boot_id),
+                 QString::fromStdString(currentBootId.empty() ? getSystemBootId() : currentBootId));
         item->setToolTip(0, tooltip);
     }
     else
@@ -2767,7 +2763,7 @@ void DeviceTree::loadDeviceTree()
 
     // Добавляем пустой дочерний элемент для отображения "+"
     QTreeWidgetItem *dummyItem = new QTreeWidgetItem(rootItem);
-    dummyItem->setText(0, "Загрузка...");
+    dummyItem->setText(0, QLocalizationManager::getLang("[devices:ui][loading]"));
     treeWidget->addTopLevelItem(rootItem);
     treeWidget->resizeColumnToContents(0);
     if (treeWidget->columnWidth(0) < 520)
@@ -2785,7 +2781,7 @@ void DeviceTree::loadDeviceTree()
 void DeviceTree::onItemExpanded(QTreeWidgetItem *item)
 {
     // Удаляем заглушку "Загрузка..." если она есть
-    if (item->childCount() == 1 && item->child(0)->text(0) == "Загрузка...")
+    if (item->childCount() == 1 && item->child(0)->text(0) == QLocalizationManager::getLang("[devices:ui][loading]"))
     {
         delete item->child(0);
 
@@ -2812,7 +2808,7 @@ void DeviceTree::loadChildDevices(QTreeWidgetItem *parentItem, int parentId)
 
         // Добавляем заглушку для ленивой загрузки
         QTreeWidgetItem *dummy = new QTreeWidgetItem(childItem);
-        dummy->setText(0, "Загрузка...");
+        dummy->setText(0, QLocalizationManager::getLang("[devices:ui][loading]"));
     }
 
     treeWidget->resizeColumnToContents(0);

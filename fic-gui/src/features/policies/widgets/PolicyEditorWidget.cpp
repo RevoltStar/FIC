@@ -92,7 +92,7 @@ QString applySummary(const nlohmann::json& response)
         return {};
     }
     const auto& summary = response["summary"];
-    return QString("Total: %1, applied: %2, failed: %3, disabled: %4, not found: %5")
+    return QLocalizationManager::getLang("[module:all][ui:apply_summary]")
         .arg(summary.value("total", 0))
         .arg(summary.value("applied", 0))
         .arg(summary.value("failed", 0))
@@ -125,11 +125,11 @@ QString applyDetails(const nlohmann::json& response)
             }
         }
         if (item.value("diagnostics_truncated", false)) {
-            lines << "  ... diagnostics truncated";
+            lines << "  " + QLocalizationManager::getLang("[module:all][ui:diagnostics_truncated]");
         }
     }
     if (response.value("diagnostics_truncated", false)) {
-        lines << "... response diagnostics truncated";
+        lines << QLocalizationManager::getLang("[module:all][ui:response_diagnostics_truncated]");
     }
     return lines.join("\n");
 }
@@ -290,8 +290,8 @@ PolicyEditorWidget::PolicyEditorWidget(
                 QString::fromStdString(policy.restriction);
             if (!policy.valueValid) {
                 description += policy.hasDefault
-                    ? "\n--------------------------------\nCurrent config value is invalid; default value is shown."
-                    : "\n--------------------------------\nNo valid value configured; an explicit integer is required before enabling.";
+                    ? "\n--------------------------------\n" + QLocalizationManager::getLang("[module:all][ui:invalid_config_value]")
+                    : "\n--------------------------------\n" + QLocalizationManager::getLang("[module:all][ui:no_valid_value]");
             }
             auto* descriptionWidget = new QTextEdit;
             descriptionWidget->setPlainText(description);
@@ -450,7 +450,7 @@ PolicyEditorWidget::PolicyEditorWidget(
         QStringList validationErrors;
         collectChanges(changes, validationErrors);
         if (!validationErrors.isEmpty()) {
-            QMessageBox::warning(this, "Validation errors", validationErrors.join("\n"));
+            QMessageBox::warning(this, QLocalizationManager::getLang("[module:all][ui:validation_errors]"), validationErrors.join("\n"));
             return false;
         }
         return true;
@@ -465,7 +465,7 @@ PolicyEditorWidget::PolicyEditorWidget(
 
         QString error;
         if (!PolicyService().saveChanges(moduleName, changes, error)) {
-            QMessageBox::warning(this, "Save errors", error);
+            QMessageBox::warning(this, QLocalizationManager::getLang("[module:all][ui:save_errors]"), error);
             return;
         }
         acceptCurrentState();
@@ -485,11 +485,11 @@ PolicyEditorWidget::PolicyEditorWidget(
         const PolicyService::ApplyResult result =
             PolicyService().saveAndApplyChanges(moduleName, changes);
         if (result.status == PolicyService::ApplyStatus::SaveFailed) {
-            QMessageBox::warning(this, "Save errors", result.error);
+            QMessageBox::warning(this, QLocalizationManager::getLang("[module:all][ui:save_errors]"), result.error);
             return;
         }
         if (result.status == PolicyService::ApplyStatus::ApplyFailed) {
-            QMessageBox::warning(this, "Apply errors", result.error);
+            QMessageBox::warning(this, QLocalizationManager::getLang("[module:all][ui:apply_errors]"), result.error);
             return;
         }
         acceptCurrentState();
@@ -497,8 +497,11 @@ PolicyEditorWidget::PolicyEditorWidget(
         QMessageBox box(this);
         const bool ok = response.value("ok", false);
         box.setIcon(ok ? QMessageBox::Information : QMessageBox::Warning);
-        box.setWindowTitle(ok ? "Policies applied" : "Policy apply failed");
-        box.setText(QString::fromStdString(response.value("message", ok ? "OK" : "ERROR")));
+        box.setWindowTitle(ok ? QLocalizationManager::getLang("[module:all][ui:applied_title]") : QLocalizationManager::getLang("[module:all][ui:apply_failed_title]"));
+        QString boxText = QString::fromStdString(response.value("message", ""));
+        if (boxText.isEmpty())
+            boxText = ok ? QLocalizationManager::getLang("[module:all][ui:ok]") : QLocalizationManager::getLang("[module:all][ui:error]");
+        box.setText(boxText);
         box.setInformativeText(applySummary(response));
         const QString details = applyDetails(response);
         if (!details.isEmpty()) box.setDetailedText(details);

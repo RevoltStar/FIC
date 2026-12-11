@@ -5,6 +5,7 @@
 #include <QLabel>
 #include <QVBoxLayout>
 #include <fic/ipc/FicIpcClient.h>
+#include "shared/i18n/QLocalizationManager.h"
 
 DeviceAttributeList::DeviceAttributeList(QWidget *parent)
     : QWidget(parent)
@@ -24,7 +25,8 @@ void DeviceAttributeList::setupUI()
 
     QHBoxLayout *filterLayout = new QHBoxLayout();
     filterEdit = new QLineEdit(this);
-    filterEdit->setPlaceholderText("Поиск в параметрах");
+    filterEdit->setPlaceholderText(
+        QLocalizationManager::getLang("[devices:ui][attributes_search_placeholder]"));
     countLabel = new QLabel(this);
     countLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     filterLayout->addWidget(filterEdit, 1);
@@ -32,7 +34,8 @@ void DeviceAttributeList::setupUI()
 
     // Дерево атрибутов
     treeWidget = new QTreeWidget(this);
-    treeWidget->setHeaderLabels({"Параметр", "Значение"});
+    treeWidget->setHeaderLabels({QLocalizationManager::getLang("[devices:ui][attributes_col_name]"),
+                                  QLocalizationManager::getLang("[devices:ui][attributes_col_value]")});
     treeWidget->setColumnCount(2);
     treeWidget->setAlternatingRowColors(true);
     treeWidget->setRootIsDecorated(false);
@@ -106,7 +109,7 @@ void DeviceAttributeList::populateTree(const std::map<std::string, std::string>&
     currentAttributes = attributes;
     if (attributes.empty()) {
         QTreeWidgetItem *emptyItem = new QTreeWidgetItem(treeWidget);
-        emptyItem->setText(0, "Атрибуты отсутствуют");
+        emptyItem->setText(0, QLocalizationManager::getLang("[devices:ui][attributes_empty]"));
         emptyItem->setText(1, "");
         emptyItem->setFlags(emptyItem->flags() & ~Qt::ItemIsSelectable);
         countLabel->setText("0");

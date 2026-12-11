@@ -5,6 +5,7 @@
 #include <QTreeWidgetItem>
 #include <QVBoxLayout>
 #include <fic/ipc/FicIpcClient.h>
+#include "shared/i18n/QLocalizationManager.h"
 
 DeviceEventList::DeviceEventList(QWidget *parent)
     : QWidget(parent)
@@ -19,7 +20,8 @@ void DeviceEventList::setupUI()
 
     treeWidget = new QTreeWidget(this);
     treeWidget->setColumnCount(4);
-    treeWidget->setHeaderLabels({"Время", "Событие", "Результат", "Описание"});
+    treeWidget->setHeaderLabels({QLocalizationManager::getLang("[devices:ui][events_col_time]"), QLocalizationManager::getLang("[devices:ui][events_col_type]"),
+                                  QLocalizationManager::getLang("[devices:ui][events_col_result]"), QLocalizationManager::getLang("[devices:ui][events_col_details]")});
     treeWidget->setAlternatingRowColors(true);
     treeWidget->setRootIsDecorated(false);
     treeWidget->setSortingEnabled(true);
@@ -52,7 +54,7 @@ void DeviceEventList::showDeviceEvents(int deviceId)
     if (deviceId <= 0)
     {
         QTreeWidgetItem *emptyItem = new QTreeWidgetItem(treeWidget);
-        emptyItem->setText(0, "Устройство не выбрано");
+        emptyItem->setText(0, QLocalizationManager::getLang("[devices:ui][events_no_device]"));
         emptyItem->setFlags(emptyItem->flags() & ~Qt::ItemIsSelectable);
         return;
     }
@@ -68,8 +70,11 @@ void DeviceEventList::showDeviceEvents(int deviceId)
         qDebug() << "Failed to load device events:"
                  << QString::fromStdString(response.value("message", "unknown daemon error"));
         QTreeWidgetItem *errorItem = new QTreeWidgetItem(treeWidget);
-        errorItem->setText(0, "Не удалось загрузить события");
-        errorItem->setText(3, QString::fromStdString(response.value("message", "unknown daemon error")));
+        errorItem->setText(0, QLocalizationManager::getLang("[devices:ui][events_load_failed]"));
+        QString eventDetails = QString::fromStdString(response.value("message", ""));
+        if (eventDetails.isEmpty())
+            eventDetails = QLocalizationManager::getLang("[devices:ui][unknown_daemon_error]");
+        errorItem->setText(3, eventDetails);
         errorItem->setFlags(errorItem->flags() & ~Qt::ItemIsSelectable);
         return;
     }
@@ -99,7 +104,7 @@ void DeviceEventList::showDeviceEvents(int deviceId)
     if (treeWidget->topLevelItemCount() == 0)
     {
         QTreeWidgetItem *emptyItem = new QTreeWidgetItem(treeWidget);
-        emptyItem->setText(0, "Событий нет");
+        emptyItem->setText(0, QLocalizationManager::getLang("[devices:ui][events_empty]"));
         emptyItem->setFlags(emptyItem->flags() & ~Qt::ItemIsSelectable);
         return;
     }
