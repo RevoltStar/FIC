@@ -438,7 +438,9 @@ Where possible, a lock against modification is applied
 [devices:ui][rule_inherited]=Rule is inherited
 [devices:ui][rule_explicit]=Rule is set explicitly
 [devices:ui][rule_system_wide_identity]=Applies system-wide to this identity
-[devices:ui][tooltip_previous_boot]=The device was registered during a previous OS boot\nDevice boot_id: %1\nCurrent OS boot_id: %2
+[devices:ui][tooltip_previous_boot]=The device was registered during a previous OS boot
+Device boot_id: %1
+Current OS boot_id: %2
 [devices:ui][tooltip_assigned_level]=Assigned control_level: %1
 [devices:ui][tooltip_effective_level]=Effective control_level: %1
 [devices:ui][tooltip_effective_source]=Effective rule source: %1
@@ -478,6 +480,19 @@ Where possible, a lock against modification is applied
 [devices:ui][node_partition]=Partition /dev/%1%2
 [devices:ui][node_block_unknown_name]=Cannot reliably determine the name from MAJOR/MINOR alone: %1:%2
 [devices:ui][node_block_unknown_major]=Unknown block major (%1)
+[devices:ui][node_major_scsi]=SCSI/SATA/SAS/USB disk
+[devices:ui][node_major_ram]=RAM disk
+[devices:ui][node_major_floppy]=Floppy disk
+[devices:ui][node_major_ide]=IDE disk
+[devices:ui][node_major_loop]=Loop device
+[devices:ui][node_major_md]=MD RAID device
+[devices:ui][node_major_cdrom]=SCSI CD/DVD-ROM
+[devices:ui][node_major_nbd]=Network block device
+[devices:ui][node_major_mmc]=MMC/SD card
+[devices:ui][node_major_xen]=Xen virtual block device
+[devices:ui][node_major_dm]=Device Mapper
+[devices:ui][node_major_extended]=Extended block device
+[devices:ui][node_minor_xen]=Xen block minor %1
 [devices:ui][device_unknown_model]=Unknown model
 [devices:ui][device_unknown_manufacturer]=Unknown manufacturer
 [devices:ui][device_unknown_product]=Unknown product name

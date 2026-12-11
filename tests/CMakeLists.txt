@@ -3984,6 +3984,22 @@ target_include_directories(policy_editor_severity_tests PRIVATE ${CMAKE_SOURCE_D
 target_link_libraries(policy_editor_severity_tests PRIVATE Qt${QT_VERSION_MAJOR}::Widgets fic-ipc fic-core)
 add_test(NAME policy_editor_severity_tests COMMAND policy_editor_severity_tests)
 set_tests_properties(policy_editor_severity_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;FIC_SOCKET_PATH=/tmp/fic-i6-no-daemon.sock" LABELS unit)
+
+add_executable(device_tree_lazy_load_tests fic-gui/devices/DeviceTreeLazyLoadTests.cpp
+    ${CMAKE_SOURCE_DIR}/fic-gui/src/features/devices/widgets/DeviceTree.cpp
+    ${CMAKE_SOURCE_DIR}/fic-gui/src/shared/i18n/QLocalizationManager.cpp)
+set_target_properties(device_tree_lazy_load_tests PROPERTIES AUTOMOC ON)
+target_include_directories(device_tree_lazy_load_tests PRIVATE ${CMAKE_SOURCE_DIR}/fic-gui/src)
+target_link_libraries(device_tree_lazy_load_tests PRIVATE Qt${QT_VERSION_MAJOR}::Widgets fic-ipc fic-core)
+add_test(NAME device_tree_lazy_load_tests COMMAND device_tree_lazy_load_tests)
+set_tests_properties(device_tree_lazy_load_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;FIC_SOCKET_PATH=/tmp/fic-device-tree-tests-no-daemon.sock" TIMEOUT 30 LABELS unit)
+
+add_executable(localization_multiline_tests fic-gui/i18n/LocalizationMultilineTests.cpp)
+target_link_libraries(localization_multiline_tests PRIVATE fic-core)
+target_compile_definitions(localization_multiline_tests PRIVATE FIC_LANG_DIR="${CMAKE_SOURCE_DIR}/fic/src/resources/lang")
+add_test(NAME localization_multiline_tests COMMAND localization_multiline_tests)
+set_tests_properties(localization_multiline_tests PROPERTIES LABELS unit)
+
 if(Python3_Interpreter_FOUND)
     add_test(NAME sssd_i6_evidence_checks COMMAND ${Python3_EXECUTABLE}
         ${CMAKE_SOURCE_DIR}/tests/integration/sssd-i6/check-evidence.py)

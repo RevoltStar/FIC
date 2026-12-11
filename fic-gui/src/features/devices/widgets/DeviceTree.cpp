@@ -2258,7 +2258,7 @@ std::string DeviceTree::generateNodeName(const DeviceInfo &device,
 
         if (isScsiDiskMajor(major_num))
         {
-            major = "SCSI/SATA/SAS/USB disk";
+            major = QLocalizationManager::getLang("[devices:ui][node_major_scsi]").toStdString();
 
             // Для sd-дисков:
             // minor = disk * 16 + partition
@@ -2269,102 +2269,102 @@ std::string DeviceTree::generateNodeName(const DeviceInfo &device,
         }
         else if (major_num == 1)
         {
-            major = "RAM disk";
+            major = QLocalizationManager::getLang("[devices:ui][node_major_ram]").toStdString();
             minor = "/dev/ram" + std::to_string(minor_num);
         }
         else if (major_num == 2)
         {
-            major = "Floppy disk";
+            major = QLocalizationManager::getLang("[devices:ui][node_major_floppy]").toStdString();
             minor = "/dev/fd" + std::to_string(minor_num);
         }
         else if (major_num == 3)
         {
-            major = "IDE disk";
+            major = QLocalizationManager::getLang("[devices:ui][node_major_ide]").toStdString();
             minor = makeIdeName(0); // hda, hdb
         }
         else if (major_num == 7)
         {
-            major = "Loop device";
+            major = QLocalizationManager::getLang("[devices:ui][node_major_loop]").toStdString();
             minor = "/dev/loop" + std::to_string(minor_num);
         }
         else if (major_num == 9)
         {
-            major = "MD RAID device";
+            major = QLocalizationManager::getLang("[devices:ui][node_major_md]").toStdString();
             minor = "/dev/md" + std::to_string(minor_num);
         }
         else if (major_num == 11)
         {
-            major = "SCSI CD/DVD-ROM";
+            major = QLocalizationManager::getLang("[devices:ui][node_major_cdrom]").toStdString();
             minor = "/dev/sr" + std::to_string(minor_num);
         }
         else if (major_num == 22)
         {
-            major = "IDE disk";
+            major = QLocalizationManager::getLang("[devices:ui][node_major_ide]").toStdString();
             minor = makeIdeName(2); // hdc, hdd
         }
         else if (major_num == 33)
         {
-            major = "IDE disk";
+            major = QLocalizationManager::getLang("[devices:ui][node_major_ide]").toStdString();
             minor = makeIdeName(4); // hde, hdf
         }
         else if (major_num == 34)
         {
-            major = "IDE disk";
+            major = QLocalizationManager::getLang("[devices:ui][node_major_ide]").toStdString();
             minor = makeIdeName(6); // hdg, hdh
         }
         else if (major_num == 43)
         {
-            major = "Network block device";
+            major = QLocalizationManager::getLang("[devices:ui][node_major_nbd]").toStdString();
             minor = "/dev/nbd" + std::to_string(minor_num);
         }
         else if (major_num == 56)
         {
-            major = "IDE disk";
+            major = QLocalizationManager::getLang("[devices:ui][node_major_ide]").toStdString();
             minor = makeIdeName(8); // hdi, hdj
         }
         else if (major_num == 57)
         {
-            major = "IDE disk";
+            major = QLocalizationManager::getLang("[devices:ui][node_major_ide]").toStdString();
             minor = makeIdeName(10); // hdk, hdl
         }
         else if (major_num == 88)
         {
-            major = "IDE disk";
+            major = QLocalizationManager::getLang("[devices:ui][node_major_ide]").toStdString();
             minor = makeIdeName(12); // hdm, hdn
         }
         else if (major_num == 89)
         {
-            major = "IDE disk";
+            major = QLocalizationManager::getLang("[devices:ui][node_major_ide]").toStdString();
             minor = makeIdeName(14); // hdo, hdp
         }
         else if (major_num == 90)
         {
-            major = "IDE disk";
+            major = QLocalizationManager::getLang("[devices:ui][node_major_ide]").toStdString();
             minor = makeIdeName(16); // hdq, hdr
         }
         else if (major_num == 91)
         {
-            major = "IDE disk";
+            major = QLocalizationManager::getLang("[devices:ui][node_major_ide]").toStdString();
             minor = makeIdeName(18); // hds, hdt
         }
         else if (major_num == 179)
         {
-            major = "MMC/SD card";
+            major = QLocalizationManager::getLang("[devices:ui][node_major_mmc]").toStdString();
             minor = makeMmcName(minor_num);
         }
         else if (major_num == 202)
         {
-            major = "Xen virtual block device";
-            minor = "Xen block minor " + std::to_string(minor_num);
+            major = QLocalizationManager::getLang("[devices:ui][node_major_xen]").toStdString();
+            minor = QLocalizationManager::getLang("[devices:ui][node_minor_xen]").arg(minor_num).toStdString();
         }
         else if (major_num == 253)
         {
-            major = "Device Mapper";
+            major = QLocalizationManager::getLang("[devices:ui][node_major_dm]").toStdString();
             minor = "/dev/dm-" + std::to_string(minor_num);
         }
         else if (major_num == 259)
         {
-            major = "Extended block device";
+            major = QLocalizationManager::getLang("[devices:ui][node_major_extended]").toStdString();
             minor = QLocalizationManager::getLang("[devices:ui][node_block_unknown_name]").arg(QString::fromStdString(major_digit), QString::fromStdString(minor_digit)).toStdString();
         }
         else
@@ -2780,14 +2780,9 @@ void DeviceTree::loadDeviceTree()
 
 void DeviceTree::onItemExpanded(QTreeWidgetItem *item)
 {
-    // Удаляем заглушку "Загрузка..." если она есть
-    if (item->childCount() == 1 && item->child(0)->text(0) == QLocalizationManager::getLang("[devices:ui][loading]"))
-    {
-        delete item->child(0);
-
-        int deviceId = item->data(0, Qt::UserRole).toInt();
-        loadChildDevices(item, deviceId);
-    }
+    // The lazy-load placeholder is identified by the item role, never by the
+    // displayed (localized) text. Reuse the single existing implementation.
+    ensureChildrenLoaded(item);
 }
 
 void DeviceTree::loadChildDevices(QTreeWidgetItem *parentItem, int parentId)

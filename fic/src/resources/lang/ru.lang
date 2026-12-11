@@ -438,7 +438,9 @@
 [devices:ui][rule_inherited]=Правило унаследовано
 [devices:ui][rule_explicit]=Правило задано явно
 [devices:ui][rule_system_wide_identity]=Действует для этой идентичности во всей системе
-[devices:ui][tooltip_previous_boot]=Устройство зарегистрировано при предыдущем запуске ОС\nboot_id устройства: %1\nТекущий boot_id ОС: %2
+[devices:ui][tooltip_previous_boot]=Устройство зарегистрировано при предыдущем запуске ОС
+boot_id устройства: %1
+Текущий boot_id ОС: %2
 [devices:ui][tooltip_assigned_level]=Заданный control_level: %1
 [devices:ui][tooltip_effective_level]=Эффективный control_level: %1
 [devices:ui][tooltip_effective_source]=Источник эффективного правила: %1
@@ -478,6 +480,19 @@
 [devices:ui][node_partition]=Раздел /dev/%1%2
 [devices:ui][node_block_unknown_name]=Невозможно надежно определить имя только по MAJOR/MINOR: %1:%2
 [devices:ui][node_block_unknown_major]=Неизвестный block major (%1)
+[devices:ui][node_major_scsi]=Диск SCSI/SATA/SAS/USB
+[devices:ui][node_major_ram]=Диск в оперативной памяти
+[devices:ui][node_major_floppy]=Дисковод гибких дисков
+[devices:ui][node_major_ide]=IDE-диск
+[devices:ui][node_major_loop]=Loop-устройство
+[devices:ui][node_major_md]=Устройство MD RAID
+[devices:ui][node_major_cdrom]=SCSI CD/DVD-ROM
+[devices:ui][node_major_nbd]=Сетевое блочное устройство
+[devices:ui][node_major_mmc]=Карта MMC/SD
+[devices:ui][node_major_xen]=Виртуальное блочное устройство Xen
+[devices:ui][node_major_dm]=Device Mapper
+[devices:ui][node_major_extended]=Расширенное блочное устройство
+[devices:ui][node_minor_xen]=Xen block minor %1
 [devices:ui][device_unknown_model]=Неизвестная модель
 [devices:ui][device_unknown_manufacturer]=Неизвестный производитель
 [devices:ui][device_unknown_product]=Неизвестный продукт
