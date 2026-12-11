@@ -2,41 +2,36 @@
 
 ## PCI/USB class catalogs consolidated
 
-* Base `daec5852cd9b5b3269c8685a94ed13334fed5e48`.
-* Human-readable PCI/USB class descriptions now live only in
+* Base `800750e3867f16b3aa02e4509112d665c0eb02b5`; previous consolidation
+  commit `daec5852`.
+* Human-readable PCI/USB class descriptions live only in
   `fic/src/resources/lang/{ru,en}.lang`. Legacy `PCI_CLASS_ru.txt` and
-  `USB_CLASS_ru.txt` were removed together with their CMake install rule;
-  `/opt/fic/db` remains runtime-only and is still created by the DEB/RPM
-  postinst. Historical build logs and evidence manifests under `docs/` and
-  `tests/integration/*/evidence/` still mention the old filenames and are
-  intentionally not rewritten.
-* `[devices:class]` now has 398 PCI and 72 USB keys in both languages
-  (1032 keys total, sets equal). USB was reduced from 125 triples: 82
-  non-existent/undefined triples removed, 29 defined triples added, 39
-  corrected. HID usage tables had been mixed with class/subclass/protocol
-  codes; mass storage, CDC, hub, video, wireless, miscellaneous and
-  application-specific mappings were corrected. PCI: 9 descriptions fixed
-  (I2O, 802.11a/b, ATA ADMA, semi-transparent bridge, vendor-specific
-  interface, unassigned class).
-* Sources: USB-IF Defined Class Codes (2023-09-22), `usb.ids` 2026-12-11,
-  PCI Local Bus Specification 2.2 Appendix D, `pci.ids` 2026-12-11 and Linux
-  USB class/hub definitions. PCI Code and ID Assignment Specification was not
-  retrievable (PCI-SIG access restriction).
-* Validation: ubuntu-24.04 configure/build of fic, fic-gui, PAM and package
-  helper with 0 warnings; CTest `localization_multiline_tests`,
-  `device_tree_lazy_load_tests`, `device_control_static_checks`,
-  `hardware_inventory_packaging_checks`, `pam_packaging_static_checks` and
-  `packaging_build_resource_tests` PASS; `DESTDIR` install staging contains
-  both lang files and no `*_CLASS_ru.txt`; native Ubuntu 26.04 DEB builds of
-  `fic`, `fic-dick`, `fic-cli` and `fic-session-agent` contain no legacy
-  files. `fic-gui` package build stopped only because `xvfb-run` is absent;
-  the staged binary passes `--version` and `--gui-smoke-test` with
-  `QT_QPA_PLATFORM=offscreen`. RPM/ALT packaging was not run (no `rpmbuild`
-  or Docker).
-* Remaining: PCI `00|FF|00`, `0B|03|00` and `0B|80|00` are retained but not
-  confirmed by PCI 2.2/`pci.ids`; verify against the PCI Code and ID
-  Assignment Specification. Native daemon/`fic-dick` inventory on an isolated
-  host was not exercised (host policy/udev safety), and full CTest was not run.
+  `USB_CLASS_ru.txt` and their CMake install rule were removed. `/opt/fic/db`
+  remains runtime-only and is created by the DEB/RPM postinst. Historical
+  evidence under `docs/` and `tests/integration/*/evidence/` is not rewritten.
+* Current class keys: 398 PCI + 78 USB = 476 per language (1038 keys total,
+  ru/en sets equal). Follow-up restored USB `0B|00|01`, `0B|00|02` (USB-ICC
+  ICCD Rev 1.0 §4.3 Table 4.3-1), `0A|00|01` (CDC NCM 1.1 §5.3 Table 5-3,
+  NTB), `0A|00|02` (MBIM NTB, Linux `USB_CDC_MBIM_PROTO_NTB`), `0E|00|00`
+  (`usb.ids` Video subclass 00 Undefined) and generic vendor-specific
+  `FF|00|01..03`; `0B|00|00` now reads Bulk transfers. Invalid HID
+  `03|00|01`/`03|00|02` were removed (HID 1.11 §4.3: protocol has meaning
+  only for the boot subclass). PCI: `00|FF|00` marked reserved and
+  `0C|03|80` described as no specific programming interface (PCI 2.2
+  Appendix D).
+* Sources: USB-IF ICCD Rev 1.0 §4.3 Table 4.3-1; HID 1.11 §4.3; CDC NCM 1.1
+  §5.3/§6.3; Linux `include/uapi/linux/usb/cdc.h`; USB-IF Defined Class Codes
+  (2023-09-22); `usb.ids` 2026-11-25; `pci.ids` 2026-12-11; PCI Local Bus
+  Specification 2.2 Appendix D. PCI Code and ID Assignment rev 1.12 was not
+  retrievable (live URL 404, archive snapshot HTTP 429).
+* Validation: `MultilineConfigFileHandler` loads both files (1038 entries) and
+  returns the restored values; `localization_multiline_tests` PASS;
+  `git diff --check` clean. Production code and packaging were not changed.
+* Remaining: PCI `0B|03|00` (Pentium Pro), `0B|80|00` (Other) and `01|07|01`
+  (Serial storage bus) are retained; rev 1.12 could not be retrieved, so their
+  revision status is unconfirmed (PCI 2.2 and `pci.ids` do not list 03/80).
+  `05|01|00`/`05|02|00` and the other removed USB triples have no class-spec
+  evidence of validity and remain removed.
 
 ## Verified Config Service Activator: публикация PAM-модулей
 
