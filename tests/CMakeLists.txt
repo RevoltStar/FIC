@@ -3992,7 +3992,7 @@ set_target_properties(device_tree_lazy_load_tests PROPERTIES AUTOMOC ON)
 target_include_directories(device_tree_lazy_load_tests PRIVATE ${CMAKE_SOURCE_DIR}/fic-gui/src)
 target_link_libraries(device_tree_lazy_load_tests PRIVATE Qt${QT_VERSION_MAJOR}::Widgets fic-ipc fic-core)
 add_test(NAME device_tree_lazy_load_tests COMMAND device_tree_lazy_load_tests)
-set_tests_properties(device_tree_lazy_load_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;FIC_SOCKET_PATH=/tmp/fic-device-tree-tests-no-daemon.sock" TIMEOUT 30 LABELS unit)
+set_tests_properties(device_tree_lazy_load_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;FIC_SOCKET_PATH=/tmp/fic-device-tree-tests-no-daemon.sock;FIC_DEVICE_SOCKET_PATH=/tmp/fic-device-tree-tests-no-device-daemon.sock" TIMEOUT 30 LABELS unit)
 
 add_executable(localization_multiline_tests fic-gui/i18n/LocalizationMultilineTests.cpp)
 target_link_libraries(localization_multiline_tests PRIVATE fic-core)
