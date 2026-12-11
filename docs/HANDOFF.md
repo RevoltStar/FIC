@@ -1,5 +1,43 @@
 # HANDOFF
 
+## PCI/USB class catalogs consolidated
+
+* Base `daec5852cd9b5b3269c8685a94ed13334fed5e48`.
+* Human-readable PCI/USB class descriptions now live only in
+  `fic/src/resources/lang/{ru,en}.lang`. Legacy `PCI_CLASS_ru.txt` and
+  `USB_CLASS_ru.txt` were removed together with their CMake install rule;
+  `/opt/fic/db` remains runtime-only and is still created by the DEB/RPM
+  postinst. Historical build logs and evidence manifests under `docs/` and
+  `tests/integration/*/evidence/` still mention the old filenames and are
+  intentionally not rewritten.
+* `[devices:class]` now has 398 PCI and 72 USB keys in both languages
+  (1032 keys total, sets equal). USB was reduced from 125 triples: 82
+  non-existent/undefined triples removed, 29 defined triples added, 39
+  corrected. HID usage tables had been mixed with class/subclass/protocol
+  codes; mass storage, CDC, hub, video, wireless, miscellaneous and
+  application-specific mappings were corrected. PCI: 9 descriptions fixed
+  (I2O, 802.11a/b, ATA ADMA, semi-transparent bridge, vendor-specific
+  interface, unassigned class).
+* Sources: USB-IF Defined Class Codes (2023-09-22), `usb.ids` 2026-12-11,
+  PCI Local Bus Specification 2.2 Appendix D, `pci.ids` 2026-12-11 and Linux
+  USB class/hub definitions. PCI Code and ID Assignment Specification was not
+  retrievable (PCI-SIG access restriction).
+* Validation: ubuntu-24.04 configure/build of fic, fic-gui, PAM and package
+  helper with 0 warnings; CTest `localization_multiline_tests`,
+  `device_tree_lazy_load_tests`, `device_control_static_checks`,
+  `hardware_inventory_packaging_checks`, `pam_packaging_static_checks` and
+  `packaging_build_resource_tests` PASS; `DESTDIR` install staging contains
+  both lang files and no `*_CLASS_ru.txt`; native Ubuntu 26.04 DEB builds of
+  `fic`, `fic-dick`, `fic-cli` and `fic-session-agent` contain no legacy
+  files. `fic-gui` package build stopped only because `xvfb-run` is absent;
+  the staged binary passes `--version` and `--gui-smoke-test` with
+  `QT_QPA_PLATFORM=offscreen`. RPM/ALT packaging was not run (no `rpmbuild`
+  or Docker).
+* Remaining: PCI `00|FF|00`, `0B|03|00` and `0B|80|00` are retained but not
+  confirmed by PCI 2.2/`pci.ids`; verify against the PCI Code and ID
+  Assignment Specification. Native daemon/`fic-dick` inventory on an isolated
+  host was not exercised (host policy/udev safety), and full CTest was not run.
+
 ## Verified Config Service Activator: публикация PAM-модулей
 
 * Base `6827505b025861d116bc2084abf2fca6fcb371e4`. Debian 13 SSH MFA

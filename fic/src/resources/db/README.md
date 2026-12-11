@@ -1,6 +1,9 @@
 # Device database resources
 
-`PCI_CLASS_ru.txt` and `USB_CLASS_ru.txt` are immutable runtime lookup data.
+This directory contains no shipped lookup tables. Human-readable PCI/USB class
+descriptions are maintained in `src/resources/lang/ru.lang` and
+`src/resources/lang/en.lang`.
+
 The runtime `/opt/fic/db/devices.db` is not shipped as a seed file.
 
 On a fresh installation, `fic-dick --maintenance initialize-db` creates the

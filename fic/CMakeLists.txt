@@ -302,8 +302,6 @@ install(FILES
 install(FILES "${FIC_GENERATED_SCRIPTS_DIR}/tmpfiles/fic.conf"
         "${FIC_GENERATED_SCRIPTS_DIR}/tmpfiles/fic-mfa-grace.conf"
         DESTINATION "${FIC_TMPFILES_DIR}" COMPONENT fic)
-install(FILES src/resources/db/PCI_CLASS_ru.txt src/resources/db/USB_CLASS_ru.txt
-        DESTINATION "${FIC_DATA_DIR}" COMPONENT fic)
 install(DIRECTORY src/resources/image/ DESTINATION "${FIC_IMAGE_DIR}" COMPONENT fic)
 
 # Infrastructure-only package helper. It deliberately has no policy/rollback
