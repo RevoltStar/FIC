@@ -32,7 +32,7 @@ if(NOT fic_defaults_source MATCHES "mfa_unlock_grace_period.value=0")
     message(FATAL_ERROR "missing conservative internal Grace default")
 endif()
 file(READ "${FIC_SOURCE_DIR}/fic/src/daemon/main_function.cpp" catalog_source)
-if(catalog_source MATCHES "make_unique<[^>]*PamMfaRequiredPolicy" OR
-   catalog_source MATCHES "cafArr.push_back[^\n]*mfa_unlock_grace_period")
-    message(FATAL_ERROR "unfinished MFA unexpectedly registered in production catalog")
+if(NOT catalog_source MATCHES "make_unique<[^>]*PamMfaRequiredPolicy" OR
+   NOT catalog_source MATCHES "make_unique<[^>]*PamMfaGracePolicy")
+    message(FATAL_ERROR "missing unified MFA or companion")
 endif()

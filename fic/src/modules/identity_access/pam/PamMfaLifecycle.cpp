@@ -44,9 +44,12 @@ Result runMfaEnable(const MfaLifecycleOperations& operations) {
         result.detail = std::string(name) + ": " + error;
         return false;
     };
-    if (!run("SSH MFA", operations.ensureSsh)) return result;
-    if (!run("System PAM MFA; SSH ownership retained", operations.ensurePam)) return result;
-    if (!run("final PAM proof", operations.verifyPam)) return result;
+    if (!run(operations.existingSystemOwner && operations.sshPresent
+                 ? "Partial application: SSH MFA failed, System ownership retained, runtime not confirmed"
+                 : "SSH MFA", operations.ensureSsh)) return result;
+    if (!run(operations.sshPresent ? "Partial application: System PAM MFA; SSH ownership retained"
+                                   : "System PAM MFA (SSH absent)", operations.ensurePam)) return result;
+    if (!run("Not confirmed: final PAM proof", operations.verifyPam)) return result;
     // PAM publication invalidates the first SSH closure. This callback captures
     // a NEW closure and verifies the real runtime; never reuse an old receipt.
     if (!run("final SSH proof; MFA is partially applied", operations.verifySsh)) return result;
@@ -71,7 +74,7 @@ Result runMfaDisable(const MfaLifecycleOperations& operations) {
             std::make_pair("System PAM release", &operations.releasePam)}) {
         if (!step(operations.checkAuthority, error) || !step(*operation.second, error) ||
             !step(operations.checkAuthority, error)) {
-            result.detail = std::string("DISABLE saved; ") + operation.first + ": " + error;
+            result.detail = std::string("RecoveryRequired: DISABLE saved; ") + operation.first + ": " + error;
             return result;
         }
     }

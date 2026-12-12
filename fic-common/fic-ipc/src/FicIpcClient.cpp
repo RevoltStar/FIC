@@ -227,6 +227,8 @@ Client::RequestResult Client::requestWithStatus(const json& payload) const {
     try {
         requestText = versionedPayload.dump();
     } catch (const std::exception& exception) {
+        if (payload.contains("command") && payload["command"]=="mfa_registration")
+            return failure("invalid MFA registration request");
         return failure("could not serialize IPC request: " +
                        std::string(exception.what()));
     }
@@ -290,6 +292,10 @@ Client::RequestResult Client::requestWithStatus(const json& payload) const {
         }
         return {true, std::move(response), {}, peerPid};
     } catch (const std::exception& exception) {
+        // A setup reply can contain a one-time manual key. Neither a parser
+        // exception nor a raw payload fragment is safe for client diagnostics.
+        if (payload.contains("command") && payload["command"]=="mfa_registration")
+            return failure("invalid MFA registration response");
         const std::string raw = responseText.substr(0, 512);
         return failure("invalid daemon response: " +
                        std::string(exception.what()) + "; raw=" + raw);

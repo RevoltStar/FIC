@@ -77,12 +77,12 @@ nlohmann::json rollbackAllForUninstall(PolicyRegistry& registry,const DaemonInst
     if(registry.policyRefs().empty()){auto result=failure("PolicyRegistry unavailable; no rollback attempted");result["error_code"]="ROLLBACK_STATE_UNPROVEN";return result;}
     std::map<std::string,Node> nodes;
     for(const auto& ref:registry.policyRefs())nodes[group(ref)].policies.push_back(ref);
-    // Fixed internal backend owners: absence of a public descriptor must never
-    // erase their release path. They are NOT registered user policies.
+    // Keep internal release roots even with a restricted registry. The public
+    // System owner must be scheduled exactly once.
     if(platform.id=="debian-13") for(const auto& ref: {
         PolicyRef{"NET","SshEdit",sshMfaPolicy},
         PolicyRef{"IDENTITY_ACCESS","PAM","mfa_required"}})
-        nodes[group(ref)].policies.push_back(ref);
+        if (!registry.findPolicy(ref)) nodes[group(ref)].policies.push_back(ref);
     for(const auto& ref:registry.policyRefs()) {
         for(const auto& dependency:registry.findPolicy(ref)->dependencies()) {
             // Conservative for every configured/disabled owner: recorded

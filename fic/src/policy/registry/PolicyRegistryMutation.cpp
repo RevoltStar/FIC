@@ -108,6 +108,10 @@ bool setPolicyViolationSeverity(PolicyRegistry& registry,
 //Включить политику
 bool enable(PolicyRegistry& policyRegistry, std::string module, std::string policy, std::string* error){
     Policy* concretePolicy = findPolicy(policyRegistry, module, policy);
+    if (policy=="mfa_unlock_grace_period") {
+        if (error) *error="Grace is a value-only MFA parameter";
+        return false;
+    }
     if(concretePolicy!=nullptr){
         std::cout << "Производим включение политики: '" + policy + "' в модуле '" + module + "'"<<std::endl;
         ModuleConfigFileHandler mcfh = ModuleConfigFileHandler(module);

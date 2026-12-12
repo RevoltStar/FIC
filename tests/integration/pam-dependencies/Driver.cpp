@@ -106,6 +106,16 @@ int main(int argc,char** argv){
    for(const auto& candidate:profiles) {
     PlatformExecutableResolver resolver(candidate.executables);PolicyRegistry registry;
     need(initPolicyRegistry(candidate,resolver,registry,error),candidate.id+": "+error);
+    auto* mfa=registry.findPolicy({"IDENTITY_ACCESS","PAM","mfa_required"});
+    auto* grace=registry.findPolicy({"IDENTITY_ACCESS","PAM","mfa_unlock_grace_period"});
+    need((mfa!=nullptr)==(candidate.id=="debian-13") && (grace!=nullptr)==(mfa!=nullptr),
+         candidate.id+": invalid MFA visibility");
+    need(!registry.findPolicy({"NET","SshEdit","ssh_mfa_required"}),"private MFA owner exposed");
+    if (mfa) {
+        need(!mfa->isEnabled() && grace->getDefaultValue()=="0","MFA defaults");
+        for (auto v:{"-1","0","1","60"}) need(grace->validate(v),"valid Grace rejected");
+        for (auto v:{"-2","61","+1","01",""}) need(!grace->validate(v),"invalid Grace accepted");
+    }
     const bool registered=registry.findPolicy({"IDENTITY_ACCESS","PAM","disable_root_sddm_login"})!=nullptr;
     need(registered==(candidate.id!="alt-p11"),candidate.id+": incorrect SDDM policy registration");
     if(registered)need(!registry.findPolicy({"IDENTITY_ACCESS","PAM","disable_root_sddm_login"})->isEnabled(),

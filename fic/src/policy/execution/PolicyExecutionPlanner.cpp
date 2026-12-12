@@ -113,6 +113,10 @@ PolicyApplySummary PolicyExecutionPlanner::execute(
 
     std::set<PolicyRef> roots(
         request.requestedRoots.begin(), request.requestedRoots.end());
+    // Full MFA apply already publishes Grace. A direct parameter apply
+    // must not invoke the SSH backend or depend on a companion status.
+    if (roots.count({"IDENTITY_ACCESS","PAM","mfa_required"}))
+        roots.erase({"IDENTITY_ACCESS","PAM","mfa_unlock_grace_period"});
     for (const PolicyRef& root : roots) {
         summary.markRequestedRoot(root);
     }
@@ -151,7 +155,7 @@ const PolicyApplyResult& PolicyExecutionPlanner::executePolicy(
         return inserted.first->second;
     }
 
-    if (!policy->isEnabled()) {
+    if (!policy->isEnabled() && ref != PolicyRef{"IDENTITY_ACCESS","PAM","mfa_unlock_grace_period"}) {
         PolicyApplyResult result{
             ref.moduleName,
             ref.submoduleName,

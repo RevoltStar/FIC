@@ -79,6 +79,23 @@ int main() { try {
         require(!f.sshOwner&&!f.pamOwner&&!f.awaiting,"completed disable retained owners");
         require(runMfaDisable(f.operations).ok,"repeated DISABLE does not prove absence");
     }
+    Fixture addedSsh;
+    addedSsh.operations.existingSystemOwner=true;
+    addedSsh.pam=addedSsh.pamOwner=true;
+    addedSsh.fail="ssh";
+    const auto partial=runMfaEnable(addedSsh.operations);
+    require(!partial.ok && !partial.applied && addedSsh.pamOwner &&
+            partial.detail.find("Partial application")!=std::string::npos,"SSH installation masked partial apply");
+    addedSsh.fail.clear();
+    require(runMfaEnable(addedSsh.operations).ok && addedSsh.pamPublications==0,"SSH retry republished System");
+    Fixture absent;
+    absent.operations.sshPresent=false;
+    absent.operations.ensureSsh=absent.operations.verifySsh=[](auto&){return true;};
+    absent.fail="pam";
+    auto failed=runMfaEnable(absent.operations);
+    require(!failed.ok && failed.detail.find("retained")==std::string::npos,"absent SSH was claimed");
+    absent.fail.clear();
+    require(runMfaEnable(absent.operations).ok && absent.pam && !absent.ssh,"system-only enable failed");
     Fixture drift;unsigned checks=0;
     drift.operations.checkAuthority=[&](auto& e){if(++checks==5){e="common-auth/config generation changed";return false;}return true;};
     require(!runMfaEnable(drift.operations).ok,"authority/input drift accepted");

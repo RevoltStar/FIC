@@ -41,6 +41,17 @@ bool OSS_controlled_display_managers::reconcile(Policy& autologin,std::string& e
             if(autologin.getValue()!=std::optional<std::string>("ENABLE")){e="disable_autologin value must be ENABLE";return false;}
             for(const auto& dm:target){auto found=snapshot.managers.find(dm);if(found==snapshot.managers.end()){e="missing typed DM inventory entry";return false;}if(found->second.installed){if(!found->second.configurationSupported){e="controlled DM has unsupported executable/configuration override: "+dm;return false;}enforce.insert(dm);}}
         }
+        if (!journal->activeRecords({"IDENTITY_ACCESS","PAM","mfa_required"}).empty() ||
+            !journal->activeRecords({"NET","SshEdit","ssh_mfa_required"}).empty()) {
+            for (const auto& record:journal->records()) {
+                if (!record.isActive() || record.undo.backend!=fic::rollback::MutationBackend::DisplayManager) continue;
+                const auto* payload=std::get_if<fic::rollback::UndoRemoveDisplayManagerBlock>(&record.undo.payload);
+                if (!payload || !enforce.count(payload->manager)) {
+                    e="Release MFA before reducing autologin suppression scope";
+                    return false;
+                }
+            }
+        }
         for(const auto* dm:{"SDDM","GDM","LIGHTDM"})if(!backend_->preflight(dm,enforce.count(dm),*journal,e))return false;
         return true;
     };

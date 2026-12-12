@@ -91,7 +91,7 @@ def exercise_unified(run, user, password, otp, wrong_otp, authenticate):
         run(cli, 'policy', 'apply', 'IDENTITY_ACCESS', name)
     # The hidden policy must not become reachable through the product CLI.
     run(cli, 'policy', 'enable', 'NET', 'ssh_mfa_required', expected=False)
-    run(cli, 'policy', 'enable', 'IDENTITY_ACCESS', 'mfa_required', expected=False)
+    run(cli, 'policy', 'value', 'IDENTITY_ACCESS', 'mfa_unlock_grace_period')
     assert 'ssh_mfa_required.status' not in Path('/opt/fic/config/NET.conf').read_text()
     domain = '@' in user
     password_prompts = ['password'] if domain else ['password', 'otp']

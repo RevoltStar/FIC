@@ -18,4 +18,11 @@ private:
     const fic::platform::PlatformExecutableResolver& executables_;
 };
 
+class PamMfaGracePolicy final : public IdentityAccessPolicy {
+public:
+    explicit PamMfaGracePolicy(fic::platform::PlatformProfile platform);
+    bool apply() override;
+private:
+    fic::platform::PlatformProfile platform_;
+};
 #endif // FIC_PAM_MFA_REQUIRED_POLICY_H

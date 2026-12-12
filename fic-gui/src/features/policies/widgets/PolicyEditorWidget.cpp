@@ -1,4 +1,7 @@
 #include <QIntValidator>
+#include <QInputDialog>
+#include <QDialogButtonBox>
+#include <algorithm>
 #include "features/policies/widgets/PolicyEditorWidget.h"
 
 #include <map>
@@ -28,6 +31,71 @@
 #include "shared/i18n/QLocalizationManager.h"
 
 namespace {
+QString mfaText(const QString& name) {
+    return QLocalizationManager::getLang("[module:IDENTITY_ACCESS][mfa:"+name+"]");
+}
+
+void manageTotp(QWidget* parent) {
+    using json=nlohmann::json;
+    fic::ipc::Client client;
+    const auto call=[&](json request) {
+        request["command"]="mfa_registration";
+        auto response=client.request(request);
+        if (!response.value("ok",false))
+            QMessageBox::warning(parent,"TOTP",QString::fromStdString(response.value("message","IPC error")));
+        return response;
+    };
+    auto list=call({{"operation","list"}});
+    if (!list.value("ok",false)) return;
+    QDialog dialog(parent);
+    dialog.setWindowTitle(mfaText("manage"));
+    auto* layout=new QVBoxLayout(&dialog);
+    auto* users=new QComboBox;
+    for (const auto& row:list.at("users")) {
+        const auto status=QString::fromStdString(row.at("status").get<std::string>());
+        const auto name=QString::fromStdString(row.at("user").get<std::string>());
+        users->addItem(name+" — "+mfaText(status)+(row.value("local",false)?"":" ("+mfaText("orphan")+")"));
+    }
+    layout->addWidget(users);
+    auto* enroll=new QPushButton;
+    auto* remove=new QPushButton(mfaText("remove"));
+    layout->addWidget(enroll);
+    layout->addWidget(remove);
+    auto* close=new QDialogButtonBox(QDialogButtonBox::Close);
+    layout->addWidget(close);
+    QObject::connect(close,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
+    const auto select=[&](int i) {
+        if(i<0) { enroll->setEnabled(false); remove->setEnabled(false); return; }
+        const auto& row=list.at("users").at(i);
+        const bool present=row.at("status")!="absent";
+        enroll->setText(mfaText(present?"replace":"create"));
+        enroll->setEnabled(row.value("local",false));
+        remove->setEnabled(present);
+    };
+    QObject::connect(users,qOverload<int>(&QComboBox::currentIndexChanged),&dialog,select);
+    select(users->currentIndex());
+    QObject::connect(remove,&QPushButton::clicked,&dialog,[&] {
+        const auto& row=list.at("users").at(users->currentIndex());
+        if (QMessageBox::question(&dialog,"TOTP",mfaText("confirm_remove")+" "+users->currentText()+"?")!=QMessageBox::Yes) return;
+        if (call({{"operation","remove"},{"user",row.at("user")}}).value("ok",false)) dialog.accept();
+    });
+    QObject::connect(enroll,&QPushButton::clicked,&dialog,[&] {
+        const auto& row=list.at("users").at(users->currentIndex());
+        const auto& user=row.at("user");
+        auto setup=call({{"operation",row.at("status")=="absent"?"create":"replace"},{"user",user}});
+        if (!setup.value("ok",false)) return;
+        bool accepted=false;
+        auto code=QInputDialog::getText(&dialog,"TOTP",mfaText("manual")+"\n"+
+            QString::fromStdString(setup.at("manual_key").get<std::string>())+"\n"+mfaText("code"),
+            QLineEdit::Password,{},&accepted);
+        if (!accepted) { call({{"operation","cancel"}}); return; }
+        if (call({{"operation","confirm"},{"ticket",setup.at("ticket")},{"user",user},
+                  {"code",code.toStdString()}}).value("ok",false)) dialog.accept();
+    });
+    if (dialog.exec()==QDialog::Accepted)
+        QMessageBox::information(parent,"TOTP",mfaText("updated"));
+}
+
 class NoWheelSpinBox final : public QSpinBox
 {
 public:
@@ -145,6 +213,32 @@ PolicyEditorWidget::PolicyEditorWidget(
     mainLayout->setContentsMargins(0, 0, 0, 0);
     mainLayout->setSpacing(0);
 
+    if (moduleName=="IDENTITY_ACCESS" && std::any_of(policies.begin(),policies.end(),
+            [](const auto& policy){return policy.policyName=="mfa_required";})) {
+        auto* warning=new QLabel(mfaText("warning"),this);
+        warning->setWordWrap(true);
+        mainLayout->addWidget(warning);
+        auto* manage=new QPushButton(mfaText("manage"),this);
+        mainLayout->addWidget(manage);
+        connect(manage,&QPushButton::clicked,this,[this]{ manageTotp(this); });
+        auto* status=new QPushButton(mfaText("status"),this);
+        mainLayout->addWidget(status);
+        connect(status,&QPushButton::clicked,this,[this] {
+            auto result=fic::ipc::Client{}.request({{"command","mfa_status"}});
+            QMessageBox::information(this,"MFA",QString::fromStdString(result.value("message","IPC error")));
+        });
+        auto* retry=new QPushButton(mfaText("retry"),this);
+        mainLayout->addWidget(retry);
+        connect(retry,&QPushButton::clicked,this,[this] {
+            const auto state=fic::ipc::Client{}.request({{"command","mfa_status"}});
+            if (!state.value("ok",false) || state.value("enabled",true)) {
+                QMessageBox::information(this,"MFA",QString::fromStdString(state.value("message","IPC error")));
+                return;
+            }
+            auto result=fic::ipc::Client{}.request({{"command","disable_policy"},{"module","IDENTITY_ACCESS"},{"policy","mfa_required"}});
+            QMessageBox::information(this,"MFA",QString::fromStdString(result.value("message","IPC error")));
+        });
+    }
     auto* scrollArea = new QScrollArea(this);
     scrollArea->setWidgetResizable(true);
     scrollArea->setFrameShape(QFrame::NoFrame);
@@ -197,6 +291,7 @@ PolicyEditorWidget::PolicyEditorWidget(
         for (const PolicyDescriptor& policy : submodulePolicies) {
             auto* enabled = new QCheckBox;
             enabled->setChecked(policy.enabled && policy.valueValid);
+            if (policy.policyName=="mfa_unlock_grace_period") enabled->hide();
 
             const std::string key = "[module:" + moduleName + "][policy:" + policy.policyName + "]";
             auto* name = new QLabel(

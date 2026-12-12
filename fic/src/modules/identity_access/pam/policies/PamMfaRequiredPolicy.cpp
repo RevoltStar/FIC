@@ -5,6 +5,7 @@
 #include "rollback/DaemonMutationJournal.h"
 
 #include <fic/policy/PolicyTypeValue.h>
+#include "modules/identity_access/pam/PamUnlockGraceDecision.h"
 #include "modules/identity_access/pam/MfaEnrollment.h"
 #include "modules/identity_access/pam/PamSystemMfaTransaction.h"
 #include "modules/oss/display_manager/DisplayManagerConfigTransaction.h"
@@ -57,5 +58,28 @@ bool PamMfaRequiredPolicy::apply() {
     };
     const auto result = fic::identity::pam::applyMfa(platform_, executables_, *journal, admission);
     if (!result.ok) log(result.detail, logLevel::ERROR);
+    return result.ok;
+}
+
+namespace {
+struct GraceMinutes final : IntPolicyTypeValue {
+    GraceMinutes() : IntPolicyTypeValue(-1,60,0) {}
+    bool validate(const std::string& value) override {
+        return fic::identity::pam::parseUnlockGracePeriod(value).has_value();
+    }
+};
+}
+PamMfaGracePolicy::PamMfaGracePolicy(fic::platform::PlatformProfile platform)
+    : IdentityAccessPolicy("PAM"), platform_(std::move(platform)) {
+    policyName="mfa_unlock_grace_period";
+    policyTypeValue=std::make_unique<GraceMinutes>();
+}
+
+bool PamMfaGracePolicy::apply() {
+    std::string detail;
+    auto* journal=fic::rollback::DaemonMutationJournal::instance().tryGet(detail);
+    if (!journal) { log(detail,logLevel::ERROR); return false; }
+    const auto result=fic::identity::pam::applyMfaUnlockGracePeriod(platform_,*journal);
+    if (!result.ok) log(result.detail,logLevel::ERROR);
     return result.ok;
 }

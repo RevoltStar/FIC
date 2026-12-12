@@ -271,6 +271,8 @@ fic::daemon::PolicyMutationResult disable (PolicyRegistry& policyRegistry,
                 return fic::daemon::PolicyMutationResult::failure(
                     "Complete MFA DISABLE before releasing login restrictions. " + detail);
         }
+        if (policy=="mfa_unlock_grace_period")
+            return fic::daemon::PolicyMutationResult::failure("Grace is a value-only MFA parameter");
         std::string resourceHint;
         if (const Sysctl* sysctlPolicy = dynamic_cast<const Sysctl*>(concretePolicy)) {
             resourceHint = sysctlPolicy->managedResource();
@@ -489,10 +491,10 @@ bool initPolicyRegistry(
     if (!platform.pam.emptyPasswordAuthSelection.empty()) {
         cafArr.push_back(std::make_unique<PamDenyEmptyPasswordLoginPolicy>(platform.pam));
     }
-    // Debian 13 mandatory system-wide MFA is NOT user-activatable yet: the
-    // remaining production components (SSH integration, privileged unlock
-    // bridge, grace window, alternative-route control) are not implemented.
-    // The internal PAM core stays available to native/transaction drivers.
+    if (platform.id=="debian-13" && platform.ssh.sshMfaRequiredSupported) {
+        cafArr.push_back(std::make_unique<PamMfaRequiredPolicy>(platform, executables));
+        cafArr.push_back(std::make_unique<PamMfaGracePolicy>(platform));
+    }
     if (!platform.pam.passwordlessLoginTargets.empty()) {
         cafArr.push_back(std::make_unique<PamDisableNopasswdloginPolicy>(
             platform.pam));
@@ -654,7 +656,7 @@ bool initPolicyRegistry(
     cafArr.push_back(std::make_unique<OSS_fstab_opt_profile>());
 
     //Сетевые настройки
-    // MFA has no public policy registration until the remaining readiness gates.
+    // SSH MFA remains private to the unified IDENTITY_ACCESS owner.
     cafArr.push_back(std::make_unique<NET_ssh_port>(
         platform.ssh, executables));
     cafArr.push_back(std::make_unique<NET_ssh_max_auth_tries>(

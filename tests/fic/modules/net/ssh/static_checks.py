@@ -39,8 +39,8 @@ def main():
     config = parse_properties(root / "fic/src/resources/config/NET.conf")
     require("std::make_unique<fic::ssh::SshMfaPolicy>" not in registry,
             "legacy SSH MFA must not be a registered user policy")
-    require("std::make_unique<PamMfaRequiredPolicy>" not in registry,
-            "unified MFA must remain unregistered until readiness gates")
+    require("std::make_unique<PamMfaRequiredPolicy>" in registry,
+            "unified MFA registration missing")
     require("ssh_mfa_required.status" not in config,
             "legacy SSH MFA desired state must not be shipped")
     require(

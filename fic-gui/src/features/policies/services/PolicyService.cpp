@@ -316,8 +316,11 @@ PolicyService::ApplyResult PolicyService::saveAndApplyChanges(
         result.status = ApplyStatus::SaveFailed;
         return result;
     }
-    const RequestResult requestResult = request(
-        {{"command", "apply_module"}, {"module", module}});
+    const bool graceOnly = module=="IDENTITY_ACCESS" && changes.size()==1 &&
+        changes.front().policyName=="mfa_unlock_grace_period";
+    const RequestResult requestResult = request(graceOnly
+        ? nlohmann::json{{"command","apply_policy"},{"module",module},{"policy",changes.front().policyName}}
+        : nlohmann::json{{"command","apply_module"},{"module",module}});
     if (!requireApplyResponse(requestResult, result.response, result.error)) {
         result.response = nlohmann::json();
         result.status = ApplyStatus::ApplyFailed;

@@ -107,6 +107,8 @@ Result applyMfa(const fic::platform::PlatformProfile& platform,
         operations.checkAuthority = [&](auto& detail) { return fic::ssh::mfaConfigurationMatches(configuration, detail); };
         if (admission && !admission(error)) throw std::runtime_error(error);
         const bool ssh = needsSsh(platform, journal);
+        operations.sshPresent = ssh;
+        operations.existingSystemOwner = !journal.activeRecords(pamOwner).empty();
         operations.ensureSsh = [&](auto& detail) {
             return !ssh || fic::ssh::applySshMfa(journal, configuration, detail);
         };

@@ -17,13 +17,15 @@ struct MfaLifecycleResult {
 struct MfaLifecycleOperations {
     using Step = std::function<bool(std::string&)>;
     Step checkAuthority, ensureSsh, ensurePam, verifySsh, verifyPam;
+    bool sshPresent = true;
+    bool existingSystemOwner = false;
     Step prepareRelease, saveDisable, releaseSsh, acknowledgeSsh, releasePam;
 };
 MfaLifecycleResult runMfaEnable(const MfaLifecycleOperations&);
 MfaLifecycleResult runMfaDisable(const MfaLifecycleOperations&);
 
 // Production entrypoints take identity -> SSH -> PAM provider lock, holding all
-// three until final proof. No public registration, new command or third journal.
+// three until final proof. Both public policies share the existing backend owners.
 MfaLifecycleResult applyMfa(
     const fic::platform::PlatformProfile&, const fic::platform::PlatformExecutableResolver&,
     fic::rollback::MutationJournal&, MfaLifecycleOperations::Step admission = {});

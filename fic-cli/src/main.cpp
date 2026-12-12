@@ -1,4 +1,8 @@
 #include <cstdint>
+#include <cstdio>
+#include <termios.h>
+#include <unistd.h>
+#include <memory>
 #include <iostream>
 #include <sstream>
 #include <string>
@@ -25,6 +29,9 @@ std::string arg(int argc, char* argv[], int index) {
 void print_help() {
     std::cout << "FREE INTEGRITY CONTROL CLI\n"
               << "Commands:\n"
+              << "  mfa status | mfa list | mfa create|replace|remove <local-user>\n"
+              << "  Enrollment needs a private terminal. TOTP: SHA1, six digits, 30 seconds.\n"
+              << "  Enroll administrators before MFA. Enrollment grants no privileges. Unregistered local accounts lose access.\n"
               << "  prepare-uninstall\n"
               << "  policy rollback all\n"
               << "  --version\n"
@@ -408,6 +415,51 @@ int main(int argc, char* argv[]) {
     if (command == "help") {
         print_help();
         return 0;
+    }
+
+    if (command == "mfa") {
+        const auto operation=arg(argc,argv,2);
+        if (operation=="status" && argc==3)
+            return print_response(client.request({{"command","mfa_status"}}));
+        if (operation=="list" && argc==3) {
+            auto result=client.request({{"command","mfa_registration"},{"operation","list"}});
+            if (!result.value("ok",false)) return print_response(result);
+            for (const auto& row:result.at("users"))
+                std::cout<<row.at("user").get<std::string>()<<'\t'
+                         <<(row.value("local",false)?"local":"orphan")<<'\t'
+                         <<row.at("status").get<std::string>()<<'\n';
+            return 0;
+        }
+        if (argc!=4 || (operation!="create" && operation!="replace" && operation!="remove")) {
+            print_help(); return 2;
+        }
+        json request={{"command","mfa_registration"},{"operation",operation},{"user",argv[3]}};
+        if (operation=="remove") return print_response(client.request(request));
+        const auto closeTty=[](FILE* file) { fclose(file); };
+        std::unique_ptr<FILE,decltype(closeTty)> tty(fopen("/dev/tty","r+e"),closeTty);
+        termios original{};
+        if (!tty || tcgetattr(fileno(tty.get()),&original)) {
+            std::cerr<<"Enrollment requires a private terminal\n"; return 1;
+        }
+        auto setup=client.request(request);
+        if (!setup.value("ok",false)) return print_response(setup);
+        auto hidden=original;
+        hidden.c_lflag&=~ECHO;
+        char input[16]{};
+        if (tcsetattr(fileno(tty.get()),TCSAFLUSH,&hidden)==0) {
+            fprintf(tty.get(),"TOTP SHA1 / 6 digits / 30s\nManual key: %s\nCode (empty cancels): ",
+                    setup.at("manual_key").get_ref<const std::string&>().c_str());
+            fflush(tty.get());
+            if (!fgets(input,sizeof(input),tty.get())) input[0]=0;
+            tcsetattr(fileno(tty.get()),TCSAFLUSH,&original);
+            fputc('\n',tty.get());
+        }
+        std::string code(input);
+        if (!code.empty() && code.back()=='\n') code.pop_back();
+        request["operation"]=code.empty()?"cancel":"confirm";
+        request["ticket"]=setup.at("ticket");
+        request["code"]=code;
+        return print_response(client.request(request));
     }
 
     if (command == "prepare-uninstall" && argc == 2) {

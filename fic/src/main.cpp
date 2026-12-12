@@ -923,6 +923,32 @@ json handle_request(json request,
     };
 
     try {
+        if (command == "mfa_status") {
+            const auto* policyMfa=policyRegistry.findPolicy({"IDENTITY_ACCESS","PAM","mfa_required"});
+            if (!policyMfa || !policyRegistry.operational())
+                return fic::ipc::make_error_response("MFA unavailable");
+            std::string detail;
+            auto* journal=fic::rollback::DaemonMutationJournal::instance().tryGet(detail);
+            if (!journal || !journal->usable()) return fic::ipc::make_error_response("RecoveryRequired: journal unavailable");
+            const auto system=journal->activeRecords({"IDENTITY_ACCESS","PAM","mfa_required"});
+            const auto ssh=journal->activeRecords({"NET","SshEdit","ssh_mfa_required"});
+            const bool enabled=policyMfa->isEnabled();
+            const auto pending=[](const auto& records) {
+                for (const auto& r:records) {
+                    if (r.status!=fic::rollback::MutationStatus::Applied || !r.error.empty()) return true;
+                    auto* owner=std::get_if<fic::rollback::UndoReleaseSshMfa>(&r.undo.payload);
+                    if (owner && owner->phase!=fic::rollback::SshMfaPhase::Applied) return true;
+                }
+                return false;
+            };
+            const bool recovery=pending(system) || pending(ssh) || (!enabled && (!system.empty() || !ssh.empty()));
+            // Ownership is durable. A successful runtime proof is scoped to one apply only.
+            std::string state=recovery ? "RecoveryRequired" :
+                enabled && system.empty() && !ssh.empty() ? "Partial application" : "Not confirmed";
+            return json{{"ok",true},{"enabled",enabled},{"state",state},
+                {"message",std::string("Desired ")+(enabled?"ENABLE":"DISABLE")+" / "+state+
+                    " / System owners="+std::to_string(system.size())+" SSH owners="+std::to_string(ssh.size())}};
+        }
         if (command == "mfa_registration") {
             if (!peer.available || platform.id!="debian-13" || !policyRegistry.operational())
                 return fic::ipc::make_error_response("MFA administration unavailable");
@@ -1072,6 +1098,9 @@ json handle_request(json request,
                     return failure.value();
                 }
             }
+            if (ok && policy=="mfa_required")
+                return json{{"ok",true},{"saved",true},{"applied",false},
+                    {"message","Desired ENABLE saved. Not confirmed. Apply MFA separately. Unregistered local accounts cannot authenticate. Enroll administrators first. Enrollment grants no privileges."}};
             return ok ? fic::ipc::make_ok_response("policy enabled")
                       : fic::ipc::make_error_response(validationError.empty() ? "failed to enable policy" : validationError);
         }
@@ -1119,7 +1148,7 @@ json handle_request(json request,
             }
             return fic::daemon::policyMutationResponse(
                 mutation,
-                "policy disabled"+(mutation.detail.empty()?std::string():": "+mutation.detail),
+                std::string(policy=="mfa_required"?"Desired DISABLE saved. Released":"policy disabled")+(mutation.detail.empty()?std::string():": "+mutation.detail),
                 "failed to disable " + policy);
         }
         if (command == "reload_config") {
@@ -1437,6 +1466,7 @@ bool validate_policy_request_schema(const json& request, std::string& error) {
     }
 
     const std::string command = request.at("command").get<std::string>();
+    if (command == "mfa_status") return fic::ipc::request_has_only_fields(request,{"command"},error);
     if (command == "mfa_registration") {
         for (auto field:{"operation","user","ticket","code"})
             if (request.contains(field) && !request[field].is_string()) {
