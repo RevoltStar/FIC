@@ -1,32 +1,19 @@
 # HANDOFF
 
-## Debian 13 MFA — публичная матрица E1–E12 пройдена
+## Debian 13 MFA — F1–F4
 
-* main, база `de723e07`, production snapshot `07bcea5c99a7521667fde6349198446515c8420f`.
-  [Матрица и ограничения](native-mfa-d13/public-readiness/README.md) и
-  [инструкция администратора](mfa-administration.md).
-* Публичны IDENTITY_ACCESS/PAM/mfa_required и mfa_unlock_grace_period.
-  Grace — числовой параметр. Управление TOTP в daemon, CLI и GUI.
-  Два владельца журнала, SSH пропускается только при доказанном отсутствии.
-  ENABLE хранит намерение. Статус не выводит Applied из наличия владельца.
-* Сборка профиля Debian 13 и DEB прошла. CTest 249 PASS, 14 SKIP, 1 FAIL.
-  Отдельно с root прошли отказавший тест DM и 13 пропущенных. Native
-  Activator не прошёл проверку vendor fixture в rootless Podman.
-  На четырёх других профилях 12/12 целевых проверок прошли.
-  ASan/UBSan Ubuntu 24.04 — 107 PASS, 1 SKIP. Пропущенный тест прошёл
-  отдельно под теми же санитайзерами с root в контейнере.
-* На Debian 13 без SSH проверены CLI, GUI в Xvfb, PAM authenticate,
-  restart, DISABLE, remove/purge. На ВМ с GDM и SSH прошли E3, E5–E7,
-  mixed LDAP/SSSD, GNOME Wayland FULL → PASSWORD → FULL через минуту,
-  замена TOTP внутри окна и пакетное удаление. ВМ восстановлена, 82/82
-  исходных файла совпали, новый SSH/sudo прошёл.
-* На debian13m1 пакетный daemon подключил OpenSSH после System-only.
-  Реальный вход с TOTP прошёл. В отдельной тестовой сборке через существующие
-  hooks проверены Partial application и успешный reapply, затем отказ
-  release-pam после сохранения DISABLE. После перезапуска пакетный daemon
-  показал RecoveryRequired и завершил release по повторному DISABLE.
-  ВМ восстановлена, снимок удалён. При проверках release используйте
-  независимую консоль, поскольку активные SSH-сессии могут помешать preflight.
+* main, база `3630fe0f`. В `c35f1d14` учтены обычные оставшиеся файлы
+  в состоянии config-files после remove OpenSSH. В `a454e31d` общий
+  аудит различает действия TOTP и проверенную цель, включая отмену.
+* [Проверки E1–E12 и F1–F4](native-mfa-d13/public-readiness/README.md),
+  [инструкция администратора](mfa-administration.md). На Debian 13.8
+  пройдены F1–F4, включая прямой IPC, LDAP-цель, GUI → su, SDDM и отказ
+  System после успешного SSH. При release используйте независимую консоль.
+  ВМ восстановлена, SSH/sudo и контрольные суммы проверены, снимок удалён.
+* CTest Debian 13 дал 249 PASS, 14 SKIP, 1 FAIL (DM transaction прошёл
+  отдельно с root, как и enrollment). ASan/UBSan 7/7 и два с root.
+  Остальные профили по 6/6. CI базы не зелёный, ALT p11 сообщил
+  step panel clipped в несвязанном prelogin_qt_view_tests.
 
 ## PolicyRegistry — назначение и UNINSTALLING
 
