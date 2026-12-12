@@ -7,6 +7,7 @@
 #include <fstream>
 #include <algorithm>
 #include <filesystem>
+#include <optional>
 
 class ModuleConfigFileHandler : public ConfigFileHandler {
 public:
@@ -16,6 +17,11 @@ public:
                             const std::string& module);
     ModuleConfigFileHandler(const std::filesystem::path& configDirectory,
                             const std::string& module,FileHandlerOptions options);
+
+    bool loadConfig() override;
+    // Bound to this handler, even if a policy later replaces its handler.
+    // Subsequent loads cannot retroactively prove the initial read.
+    bool initialLoadSucceeded() const { return initialLoad_.value_or(false); }
 
     bool hasPolicyStatus(const std::string& policy) const;
     bool hasConfiguredValue(const std::string& policy) const;
@@ -50,6 +56,7 @@ public:
     bool saveConfig();
 
 private:
+    std::optional<bool> initialLoad_;
     static constexpr const char* ENABLED_STATUS = "ENABLE";
     static constexpr const char* DISABLED_STATUS = "DISABLE";
 

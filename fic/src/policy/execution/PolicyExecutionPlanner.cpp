@@ -117,6 +117,13 @@ PolicyApplySummary PolicyExecutionPlanner::execute(
         summary.markRequestedRoot(root);
     }
     for (const PolicyRef& root : roots) {
+        if (!registry_.operational()) {
+            PolicyApplyResult result{root.moduleName, root.submoduleName, root.policyName,
+                PolicyApplyStatus::Failed, "policy apply forbidden during uninstall"};
+            result.failureOrigin = PolicyFailureOrigin::ExecutionInfrastructureFailure;
+            summary.add(result);
+            continue;
+        }
         executePolicy(root, summary);
     }
     return summary;

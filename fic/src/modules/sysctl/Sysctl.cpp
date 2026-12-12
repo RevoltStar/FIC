@@ -12,9 +12,7 @@
 
 Sysctl::Sysctl()
     :Policy(){
-    this->moduleName = "SYSCTL";
-    this->moduleConf = std::make_unique<ModuleConfigFileHandler>(this->moduleName);
-    this->moduleConf->loadConfig();
+    initializeModuleConfiguration("SYSCTL");
 }
 
 void Sysctl::setPlatformConfig(fic::platform::SysctlPlatformConfig platformConfig) {

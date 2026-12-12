@@ -4,8 +4,6 @@
 DAC::DAC()
     :Policy()
 {
-    this->moduleName = "DAC";
-    this->moduleConf = std::make_unique<ModuleConfigFileHandler>(this->moduleName);
-    this->moduleConf->loadConfig();
+    initializeModuleConfiguration("DAC");
 
 }

@@ -7,6 +7,32 @@ using ::fic::core::violationSeverityToken;
 
 #include <nlohmann/json.hpp>
 
+bool validateRestrictedPolicyRead(const PolicyRegistry& registry,
+                                  const std::string& module,
+                                  const std::string& policy,
+                                  std::string& error)
+{
+    if (registry.empty()) {
+        error = "policy metadata unavailable";
+        return false;
+    }
+    for (const auto& ref : registry.policyRefs()) {
+        if (module != "all" && ref.moduleName != module) continue;
+        if (!policy.empty() && ref.policyName != policy) continue;
+        const auto* item = registry.findPolicy(ref);
+        if (!item->initialConfigurationLoaded(error)) return false;
+        // A live daemon may still hold values from before prepare_uninstall.
+        AtomicTargetState state;
+        std::string path;
+        if (!item->captureConfigurationVersion(path, state, error)) {
+            error = "cannot verify current configuration for " + ref.moduleName +
+                "/" + ref.policyName + " (" + path + "): " + error;
+            return false;
+        }
+    }
+    return true;
+}
+
 nlohmann::json moduleDescriptorsJson(const PolicyRegistry& registry)
 {
     nlohmann::json modules = nlohmann::json::array();

@@ -4,13 +4,11 @@
 
 DC::DC(const std::string& policy)
     :Policy() {
-    this->moduleName = "DC";
+    initializeModuleConfiguration("DC");
     this->submoduleName = "DeviceControl";
     this->policyName = policy;
     this->policyTypeValue = std::make_unique<PossibleListPolicyTypeValue>(
         std::vector<std::string>{"all", "new"});
-    this->moduleConf = std::make_unique<ModuleConfigFileHandler>(this->moduleName);
-    this->moduleConf->loadConfig();
 }
 
 

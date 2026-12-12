@@ -745,7 +745,7 @@ def main():
         identity_root / "composite/CompositePolicy.h"
     ).read_text(encoding="utf-8")
     require(
-        'moduleName = "IDENTITY_ACCESS"' in identity_base,
+        'initializeModuleConfiguration("IDENTITY_ACCESS")' in identity_base,
         "identity policy base does not own the IDENTITY_ACCESS module",
     )
     require(

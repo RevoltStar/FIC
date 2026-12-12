@@ -256,6 +256,49 @@ int main()
     assert(Logger::log("suppressed by NoLog", logLevel::FATAL, "daemon"));
     assert(noLogCapture.finish().records.empty());
 
+    // A live transition keeps metadata, but the cached FATAL value is stale.
+    registry.restrictToUninstall();
+    assert(!registry.operational() && auditPolicy->ownerRegistry() == &registry);
+    assert(!validateRestrictedPolicyRead(registry, "AUDIT", "log_level", error));
+    assert(error.find("cannot verify current configuration") != std::string::npos);
+    assert(!validateRestrictedPolicyRead(registry, "all", "", error));
+    assert(validateRestrictedPolicyRead(registry, "GLOBAL", "lang", error));
+
+    const auto policies = [] {
+        PolicyList items;
+        items.push_back(std::make_unique<AUDIT_log_level>());
+        items.push_back(std::make_unique<GLOBAL_lang>());
+        return items;
+    };
+    PolicyRegistry restart(PolicyRegistryPurpose::UninstallRollback);
+    const auto auditPath = root / "config/AUDIT.conf";
+    fs::remove(auditPath);
+    assert(rebuildPolicyRegistry(policies, restart, error));
+    assert(moduleDescriptorsJson(restart) == descriptors && restart.policyRefs().size() == 2);
+    assert(!restart.operational());
+    assert(!validateRestrictedPolicyRead(restart, "AUDIT", "", error));
+    assert(error.find("cannot load module configuration") != std::string::npos);
+    assert(validateRestrictedPolicyRead(restart, "GLOBAL", "", error));
+    fs::create_directory(auditPath);
+    assert(rebuildPolicyRegistry(policies, restart, error));
+    assert(!validateRestrictedPolicyRead(restart, "AUDIT", "log_level", error));
+    fs::remove(auditPath);
+    std::ofstream(auditPath).close();
+    // An empty but readable file cannot retroactively validate a failed read.
+    assert(!validateRestrictedPolicyRead(restart, "all", "", error));
+    assert(rebuildPolicyRegistry(policies, restart, error));
+    assert(validateRestrictedPolicyRead(restart, "all", "", error));
+    PolicyRegistry restricted(std::move(restart));
+    PolicyRegistry destination;
+    destination.swap(restricted);
+    assert(!destination.operational() && restricted.operational());
+    restart = std::move(destination);
+    PolicyList invalid;
+    invalid.push_back(std::make_unique<DependencyPolicy>("broken", PolicyRef{"AUDIT", "test", "absent"}));
+    assert(!buildPolicyRegistry(std::move(invalid), restart, error));
+    assert(error.find("references unknown dependency") != std::string::npos);
+    assert(!restart.operational() && restart.policyRefs().size() == 2);
+
     fs::remove_all(root);
     return 0;
 }

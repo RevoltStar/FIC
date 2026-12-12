@@ -1498,6 +1498,18 @@ int main() {
 
     try {
         testRequiredDependencies(root);
+        {
+            writeModuleConfig(root, "AUDIT", {{"enabled", true}});
+            PolicyBehavior behavior;
+            std::vector<std::string> order;
+            PolicyList policies;
+            policies.push_back(std::make_unique<TestPolicy>(ref("enabled"), behavior, order));
+            auto registry = buildRegistry(std::move(policies));
+            registry.restrictToUninstall();
+            const auto summary = PolicyExecutionPlanner(registry).execute({{ref("enabled")}, {}});
+            require(summary.hasFailures() && !result(summary, ref("enabled")).ownApplyAttempted &&
+                    behavior.calls == 0, "restricted registry executed policy");
+        }
         testGraphicalSubmoduleApply(root);
         testRecommendedDependencies(root);
         testConditionalDependencies(root);

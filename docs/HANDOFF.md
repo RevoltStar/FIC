@@ -1,5 +1,21 @@
 # HANDOFF
 
+## PolicyRegistry — назначение и UNINSTALLING
+
+* База main `a0410c05115bd142e388b7efd78a9fb1694f28dd`. До изменений
+  production-фабрика Debian 13 без AUDIT.conf принимала 121 политику,
+  log_level переходил из ENABLE в DISABLE.
+* Все девять модулей загружаются через Policy. Первый результат хранится
+  у конкретного ModuleConfigFileHandler. Назначение сохраняется при rebuild.
+  При prepare-uninstall реестр ограничивается до остановки writers.
+  Для выдачи значений дополнительно проверяется актуальность файла.
+* Собраны fic и целевые тесты. module_registry, policy_execution_planner,
+  uninstall_release_order прошли. uninstall_lifecycle пропущен без root,
+  прошёл в Podman Debian 13. Там же три запуска fic в UNINSTALLING
+  (штатный AUDIT.conf, отсутствие, каталог) подтвердили ограничение IPC,
+  отказ выдавать устаревшие значения и запрет apply_all. Без проверки
+  удаления пакета. Строгий допуск Operational следует отдельным коммитом.
+
 ## FileHandler — ошибки чтения
 
 * База `main`, `f8269d7f2544f773ef9a8f053d663db78a8fa646`.

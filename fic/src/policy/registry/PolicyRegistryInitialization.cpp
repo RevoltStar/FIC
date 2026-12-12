@@ -10,7 +10,7 @@ bool buildPolicyRegistry(
 {
     try {
         error.clear();
-        PolicyRegistry candidate;
+        PolicyRegistry candidate(registry.purpose());
         struct ModuleRegistration {
             const char* name;
             ModuleView view;

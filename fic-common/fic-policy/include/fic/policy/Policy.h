@@ -26,6 +26,7 @@ enum class PolicyCapability {
 class Policy
 {
 protected:
+    void initializeModuleConfiguration(const std::string& module);
     //Конфигурационный файл с настройками модуля
     std::unique_ptr<ModuleConfigFileHandler> moduleConf;
 
@@ -47,6 +48,7 @@ protected:
         const PolicyRef& policy,
         const PolicyDependencyCondition& condition);
 public:
+    bool initialConfigurationLoaded(std::string& error) const;
     const PolicyRegistry* ownerRegistry() const { return registry_; }
 
     // Prove that cached policy intent still comes from the current config.

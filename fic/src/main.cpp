@@ -581,6 +581,7 @@ bool run_daemon_apply_all_pass(
     bool* registryReloadFailed = nullptr,
     const fic::daemon::DeviceStartupReadiness* startupDevice = nullptr
 ) {
+    if (!policyRegistry.operational()) return false;
     fic::incident::DaemonReadiness::ScopedApplying applying(daemonReadiness());
     if (registryReloadFailed != nullptr) {
         *registryReloadFailed = false;
@@ -1489,6 +1490,8 @@ std::string handle_client_packet(
     if (requestValidated) {
         const auto command = request.at("command").get<std::string>();
         const auto lifecycle = fic::core::readPackageState();
+        if (lifecycle.state == fic::core::PackageState::Uninstalling)
+            policyRegistry.restrictToUninstall();
         const auto finish = [&](json reply) {
             audit_ipc_request(peer, request, reply);
             reply["api_version"] = fic::ipc::API_VERSION;
@@ -1511,8 +1514,13 @@ std::string handle_client_packet(
                                           paths.lockDebugLogFile.string(),false);
             if (!trustBarrier.tryAcquire())
                 return finish(fic::ipc::make_error_response("trust-sync is busy; retry prepare-uninstall"));
-            if (!fic::daemon::UninstallLifecycle().prepare(daemonInstance,error))
+            if (!fic::daemon::UninstallLifecycle().prepare(daemonInstance,error)) {
+                // Publication can precede a failure to confirm durability.
+                if (fic::core::readPackageState().state == fic::core::PackageState::Uninstalling)
+                    policyRegistry.restrictToUninstall();
                 return finish(fic::ipc::make_error_response(error));
+            }
+            policyRegistry.restrictToUninstall();
             if (!fic::daemon::PackageWritersQuiescence(executables).stopAuxiliaryWriters(
                     std::chrono::steady_clock::now()+std::chrono::seconds(30),error))
                 return finish(fic::ipc::make_error_response("UNINSTALLING saved; auxiliary writer drain failed: "+error));
@@ -1525,7 +1533,7 @@ std::string handle_client_packet(
                 return finish(fic::ipc::make_error_response("rollback all requires root"));
             return finish(fic::daemon::rollbackAllForUninstall(policyRegistry,daemonInstance,platform,executables));
         }
-        if (lifecycle.state != fic::core::PackageState::Installed) {
+        if (!policyRegistry.operational() || lifecycle.state != fic::core::PackageState::Installed) {
             if (!fic::daemon::UninstallLifecycle::allowedRequest(command)) {
                 const bool uninstalling=lifecycle.state==fic::core::PackageState::Uninstalling;
                 const std::string message=uninstalling
@@ -1535,6 +1543,15 @@ std::string handle_client_packet(
                 auto reply=fic::ipc::make_error_response(message);
                 reply["error_code"]=uninstalling?"UNINSTALL_IN_PROGRESS":"PACKAGE_STATE_UNPROVEN";
                 return finish(std::move(reply));
+            }
+            if (command == "module_list" && policyRegistry.empty())
+                return finish(fic::ipc::make_error_response("policy metadata unavailable"));
+            if (command == "policy_list" || command == "policy_is_enabled" ||
+                command == "policy_is_disabled" || command == "policy_value") {
+                const auto module = canonical_module_name(policyRegistry, request.value("module", ""));
+                const auto policy = command == "policy_list" ? "" : request.value("policy", "");
+                if (!validateRestrictedPolicyRead(policyRegistry, module, policy, error))
+                    return finish(fic::ipc::make_error_response(error));
             }
             // Read-only requests bypass incident preflight/post-reconciliation.
             // rollback_all gets its dedicated root-only handler separately.
@@ -2421,7 +2438,9 @@ int main(int argc, char* argv[]) {
     }
 
     (void)::sd_notify(0, "STATUS=Initializing policy registry");
-    PolicyRegistry policyRegistry;
+    PolicyRegistry policyRegistry(uninstallMode
+        ? PolicyRegistryPurpose::UninstallRollback
+        : PolicyRegistryPurpose::Operational);
     auto gnomeSystemBackend =
         std::make_shared<GnomeSystemBackend>(executables);
     auto flySystemBackend = std::make_shared<FlySystemBackend>();
@@ -2568,7 +2587,8 @@ int main(int argc, char* argv[]) {
                 uid, sessionId, session, error);
         },
         [&](const ClassifiedGraphicalSession& session) {
-            if (fic::core::readPackageState().state != fic::core::PackageState::Installed) return;
+            if (!policyRegistry.operational() ||
+                fic::core::readPackageState().state != fic::core::PackageState::Installed) return;
             reconcile_session_ready(
                 policyRegistry, desktopGlobalConfig, runtimeInventory, session);
         });
@@ -2622,7 +2642,8 @@ int main(int argc, char* argv[]) {
         sessionEvents.processOne();
 
         auto now = std::chrono::steady_clock::now();
-        const bool mayMutate = fic::core::readPackageState().state == fic::core::PackageState::Installed;
+        const bool mayMutate = policyRegistry.operational() &&
+            fic::core::readPackageState().state == fic::core::PackageState::Installed;
         if (mayMutate && periodicSchedule.due(now)) {
             bool mayApply = true;
             const auto periodicMode =

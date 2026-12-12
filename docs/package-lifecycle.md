@@ -19,6 +19,20 @@ broken policy configuration: no startup apply, incident containment/reconcile,
 periodic apply or session reconciliation. Read-only IPC does not enter the
 ordinary incident preflight/post-reconciliation path.
 
+The daemon builds the same production policy set and validates the same
+metadata and dependency graph for both registry purposes. In UNINSTALLING
+the UninstallRollback registry retains owners even if their configuration
+could not be read. A running daemon restricts its Operational registry at
+publication of UNINSTALLING, before writer drain, without reloading policies.
+Rebuilds preserve that restriction. Ordinary policy execution is forbidden.
+
+Module descriptors need only validated metadata. Restricted policy lists,
+status and value queries require a successful initial read for each selected
+policy and proof that its cached entries still match the current file.
+Failure rejects the entire request with `ok=false`. This check grants no
+rollback authority. Journal, ownership, dependency, CAS and physical release
+proofs still apply, including each backend's own configuration requirements.
+
 `fic-cli prepare-uninstall` requires a root IPC peer. Requests are executed
 synchronously by the daemon event loop. Before reporting success it acquires
 the existing command-hash mutation lock, publishes UNINSTALLING durably, stops

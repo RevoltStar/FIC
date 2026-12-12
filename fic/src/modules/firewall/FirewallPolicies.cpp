@@ -86,11 +86,9 @@ FirewallPolicy::FirewallPolicy(
     std::string policy,
     const fic::platform::PlatformExecutableResolver& executables)
     : executables_(executables) {
-    this->moduleName = "FIREWALL";
+    initializeModuleConfiguration("FIREWALL");
     this->submoduleName = "HostFiltering";
     this->policyName = std::move(policy);
-    this->moduleConf = std::make_unique<ModuleConfigFileHandler>(this->moduleName);
-    this->moduleConf->loadConfig();
 }
 
 bool FirewallPolicy::applyRules(const std::vector<FirewallRule>& rules) {

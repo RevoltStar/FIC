@@ -9,6 +9,20 @@ Policy::~Policy(){
 
 }
 
+void Policy::initializeModuleConfiguration(const std::string& module) {
+    moduleName = module;
+    moduleConf = std::make_unique<ModuleConfigFileHandler>(module);
+    // The handler records the outcome. Admission depends on registry purpose.
+    moduleConf->loadConfig();
+}
+
+bool Policy::initialConfigurationLoaded(std::string& error) const {
+    if (moduleConf && moduleConf->initialLoadSucceeded()) return true;
+    error = "cannot load module configuration: module=" + moduleName +
+        " policy=" + policyName + " path=" + (moduleConf ? moduleConf->path() : "<missing>");
+    return false;
+}
+
 void Policy::addRequiredDependency(const PolicyRef& policy) {
     addRequiredDependency(policy, {});
 }

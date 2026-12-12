@@ -3,9 +3,7 @@
 Audit::Audit()
     : Policy()
 {
-    this->moduleName = "AUDIT";
-    this->moduleConf = std::make_unique<ModuleConfigFileHandler>(this->moduleName);
-    this->moduleConf->loadConfig();
+    initializeModuleConfiguration("AUDIT");
 }
 
 bool Audit::apply()

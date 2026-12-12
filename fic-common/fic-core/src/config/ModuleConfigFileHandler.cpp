@@ -15,6 +15,12 @@ ModuleConfigFileHandler::ModuleConfigFileHandler(const std::filesystem::path& co
     const std::string& module,FileHandlerOptions options)
     : ConfigFileHandler((configDirectory/(module+".conf")).string(),"=",std::move(options)) {}
 
+bool ModuleConfigFileHandler::loadConfig() {
+    const bool loaded = ConfigFileHandler::loadConfig();
+    if (!initialLoad_.has_value()) initialLoad_ = loaded;
+    return loaded;
+}
+
 std::string ModuleConfigFileHandler::statusKey(const std::string& policy) {
     return policy + ".status";
 }

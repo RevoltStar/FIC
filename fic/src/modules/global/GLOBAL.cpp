@@ -3,9 +3,7 @@
 Global::Global()
     :Policy()
 {
-    this->moduleName = "GLOBAL";
-    this->moduleConf = std::make_unique<ModuleConfigFileHandler>(this->moduleName);
-    this->moduleConf->loadConfig();
+    initializeModuleConfiguration("GLOBAL");
 }
 
 bool Global::apply (){

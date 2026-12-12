@@ -38,6 +38,8 @@ struct PolicyModule {
     SubmoduleMap submodules;
 };
 
+enum class PolicyRegistryPurpose { Operational, UninstallRollback };
+
 class PolicyRegistry {
 public:
     using ModuleMap = std::map<std::string, PolicyModule>;
@@ -45,6 +47,10 @@ public:
     using const_iterator = ModuleMap::const_iterator;
 
     PolicyRegistry() = default;
+    explicit PolicyRegistry(PolicyRegistryPurpose purpose) : purpose_(purpose) {}
+    PolicyRegistryPurpose purpose() const { return purpose_; }
+    bool operational() const { return purpose_ == PolicyRegistryPurpose::Operational; }
+    void restrictToUninstall() { purpose_ = PolicyRegistryPurpose::UninstallRollback; }
     PolicyRegistry(const PolicyRegistry&) = delete;
     PolicyRegistry& operator=(const PolicyRegistry&) = delete;
     PolicyRegistry(PolicyRegistry&& other) noexcept { swap(other); }
@@ -178,6 +184,7 @@ public:
     PolicyModule& at(const std::string& name) { return modules_.at(name); }
     const PolicyModule& at(const std::string& name) const { return modules_.at(name); }
     void swap(PolicyRegistry& other) noexcept {
+        std::swap(purpose_, other.purpose_);
         modules_.swap(other.modules_);
         capabilityPolicies_.swap(other.capabilityPolicies_);
         rebindOwners();other.rebindOwners();
@@ -191,6 +198,7 @@ private:
         for(auto& [name,module]:modules_)for(auto& [submodule,policies]:module.submodules)
             for(auto& [id,policy]:policies)if(policy)policy->registry_=this;
     }
+    PolicyRegistryPurpose purpose_ = PolicyRegistryPurpose::Operational;
     ModuleMap modules_;
     std::map<PolicyCapability, std::vector<Policy*>> capabilityPolicies_;
     inline static const std::vector<Policy*> emptyCapabilityPolicies_{};

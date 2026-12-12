@@ -5,6 +5,11 @@
 
 #include "policy/registry/PolicyRegistry.h"
 
+// An empty policy selects the whole module for policy_list.
+bool validateRestrictedPolicyRead(const PolicyRegistry& registry,
+                                  const std::string& module,
+                                  const std::string& policy,
+                                  std::string& error);
 nlohmann::json moduleDescriptorsJson(const PolicyRegistry& registry);
 nlohmann::json policyToJson(const std::string& module,
                             const std::string& submodule,
