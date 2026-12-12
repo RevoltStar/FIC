@@ -1,4 +1,5 @@
 #pragma once
+#include "PreLoginTexts.h"
 #include "PreLoginController.h"
 #include <sys/types.h>
 #include <optional>
@@ -12,10 +13,10 @@ public:
     ~FrontendProcess();
     FrontendProcess(const FrontendProcess&) = delete;
     FrontendProcess& operator=(const FrontendProcess&) = delete;
-    bool start(std::string& error);
+    bool start(std::string& error, const PreLoginTexts& texts);
     bool running();
     bool ready() const { return ready_; }
-    void render(const PreLoginController& controller);
+    void render(const PreLoginController& controller, const PreLoginTexts& texts);
     std::optional<Action> action();
     bool cleanup(std::string& error) override;
 private:

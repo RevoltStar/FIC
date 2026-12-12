@@ -1,3 +1,4 @@
+#include <fic/core/config/MultilineConfigFileHandler.h>
 #include "FrontendProcess.h"
 #include <chrono>
 #include <sys/socket.h>
@@ -21,7 +22,7 @@ int main(){
   int channel[2];require(socketpair(AF_UNIX,SOCK_SEQPACKET|SOCK_CLOEXEC,0,channel)==0,"render socketpair");
   FrontendProcess graphics(-1,channel[0]);
   PreLoginController controller(provider,graphics,power,"11111111-1111-4111-8111-111111111111");
-  controller.poll();graphics.render(controller);
+  controller.poll();graphics.render(controller, PreLoginTexts());
   char packet[8192];const auto bytes=recv(channel[1],packet,sizeof(packet),MSG_DONTWAIT);
   require(bytes>0,"missing broker display packet");
   const auto status=nlohmann::json::parse(packet,packet+bytes);
@@ -29,13 +30,51 @@ int main(){
       status.at("detail").get<std::string>().find("property=MainPID code=-110")!=std::string::npos&&
       status.at("startup").get<std::string>().find("не подтверждён")!=std::string::npos,
       "broker lost diagnostic or asserted startup result");
-  provider.failed=true;controller.poll();graphics.render(controller);
+  provider.failed=true;controller.poll();graphics.render(controller, PreLoginTexts());
   const auto failedBytes=recv(channel[1],packet,sizeof(packet),MSG_DONTWAIT);
   require(failedBytes>0,"missing service failure packet");
   const auto failed=nlohmann::json::parse(packet,packet+failedBytes);
   require(failed.at("state")=="DAEMON_SERVICE_FAILED"&&
       failed.at("startup").get<std::string>().find("не подтверждён")!=std::string::npos,
       "broker lost service failure or asserted apply failure");
+  close(channel[1]);
+ }
+
+ {
+  MultilineConfigFileHandler file(std::string(FIC_LANG_DIR)+"/en.lang","=");
+  require(file.loadConfig(),"English production catalog");
+  const PreLoginTexts texts(file.entries());
+  struct Provider final:StatusProvider { Observation value; Observation read() override {return value;} } provider;
+  struct Power final:PowerController {bool execute(Action,std::string&) override {return false;}} power;
+  int channel[2];
+  require(socketpair(AF_UNIX,SOCK_SEQPACKET|SOCK_CLOEXEC,0,channel)==0,"English render socketpair");
+  FrontendProcess graphics(-1,channel[0]);
+  const std::string boot="11111111-1111-4111-8111-111111111111";
+  PreLoginController controller(provider,graphics,power,boot);
+  const auto display=[&]{
+   controller.poll();
+   graphics.render(controller,texts);
+   char packet[8192];
+   const auto bytes=recv(channel[1],packet,sizeof(packet),MSG_DONTWAIT);
+   require(bytes>0,"missing English packet");
+   return nlohmann::json::parse(packet,packet+bytes);
+  };
+  const auto missing=display();
+  require(missing.size()==5 && missing.at("state")=="DAEMON_UNAVAILABLE" &&
+          missing.at("startup")=="Initial policy application result unconfirmed","English without daemon");
+  auto& s=provider.value.verified.emplace();
+  s.bootId=boot;
+  s.daemonPid=getpid();
+  s.started=true;
+  const auto applying=display();
+  require(applying.at("mode")=="ACTIVE (unconfirmed)" && applying.at("severity")=="ISOLATE (unconfirmed)" &&
+          applying.at("startup")=="Initial policy application: in progress","English unproven status");
+  s.completed=true;
+  require(display().at("startup")=="Initial policy application: failed","English failure");
+  s.applyOk=s.lifecycleCompleted=true;
+  s.access={"READY","ACTIVE","UNLOCKED",true,true,"PROVEN",true};
+  require(display().at("startup")=="Initial policy application: successful\nContinuing to the system DM in 5 s…",
+          "English countdown packet");
   close(channel[1]);
  }
 

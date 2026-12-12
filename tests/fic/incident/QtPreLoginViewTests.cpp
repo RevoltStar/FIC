@@ -1,3 +1,5 @@
+#include "PreLoginStepsWidget.h"
+#include <fic/core/config/MultilineConfigFileHandler.h>
 #include "QtPreLoginView.h"
 #include "AnimatedButton.h"
 #include <QApplication>
@@ -10,6 +12,8 @@
 #include <QPaintEvent>
 #include <QLayout>
 #include <QRegion>
+#include <QScrollArea>
+#include <QScrollBar>
 #include <stdexcept>
 #include <filesystem>
 #include <iostream>
@@ -27,12 +31,19 @@ public:
 };
 int main(int argc,char** argv){
  QApplication app(argc,argv);
+ for (const bool english : {false,true}) {
+ const std::string lang = english ? "en" : "ru";
+ MultilineConfigFileHandler file(std::string(FIC_LANG_DIR)+"/"+lang+".lang","=");
+ require(file.loadConfig(),"production catalog missing");
+ const PreLoginTexts broker(file.entries());
+ const auto env = broker.frontendEnvironment();
+ const auto texts = PreLoginTexts::fromEnvironment(env.c_str()+env.find('=')+1);
  // Каталог для визуальных снимков реальных виджетов (проверка дизайна).
  const char* shotsDir=::getenv("FIC_PRELOGIN_SHOTS");
  const auto shot=[&](QWidget& widget,const QString& name){
    if(!shotsDir) return;
-   const auto path=std::filesystem::path(shotsDir)/(name.toStdString()+".png");
-   widget.grab().save(QString::fromStdString(path.string()));
+   const auto path=std::filesystem::path(shotsDir)/(lang+"_"+name.toStdString()+".png");
+   require(widget.grab().save(QString::fromStdString(path.string())),"screenshot write failed");
  };
  // Геометрия виджета в координатах QtPreLoginView: button->geometry()
  // задана в координатах родителя, поэтому используется mapTo.
@@ -66,19 +77,50 @@ int main(int argc,char** argv){
    "DAEMON_UNAVAILABLE",{4,0,0},1,"daemon_unavailable"},{
    "HANDOFF",{2,2,1},0,"handoff"},{
    "POWER_ACTION",{0,0,0},3,"power_action"}};
- for(const auto& expected:stepMatrix){
-  int actions=0;QtPreLoginView view([&](char action){require(action=='H',"wrong handoff action");++actions;});
-  auto status=nlohmann::json{{"state",expected.state},{"detail","<img src='file:///etc/shadow'>"},{"mode","ACTIVE"},{"severity","ISOLATE"},{"startup","startup diagnostics"}};
-  require(view.display(status),"valid status rejected");
+ {
+  QtPreLoginView view(texts, [](char){});
   view.resize(800,600);view.show();app.processEvents();
+  shot(view,"first_frame");
+  require(view.findChild<QLabel*>("title")->text()==(english?"Initializing the security system":"Инициализация системы безопасности"),"first title");
+  require(view.findChild<QLabel*>("state")->text()==(english?"Waiting for the FIC daemon":"Ожидание демона FIC"),"first state");
+  require(view.findChild<QPushButton*>("handoff")->text()==(english?"Continue to the system DM":"Перейти к системному DM"),"first action");
+  auto* steps=view.findChild<PreLoginStepsWidget*>();
+  int i=0;
+  for(const std::string step:{"daemon","policies","handoff"}){
+   const auto prefix="[prelogin:step]["+step;
+   require(steps->stepTitle(i)==QString::fromStdString(file.getValue(prefix+"_title]")) &&
+           steps->activeCaption(i)==QString::fromStdString(file.getValue(prefix+"_description]")),"step translations");
+   ++i;
+  }
+ }
+ for(const auto& expected:stepMatrix){
+  int actions=0;QtPreLoginView view(texts, [&](char action){require(action=='H',"wrong handoff action");++actions;});
+  auto status=nlohmann::json{{"state",expected.state},{"detail","<img src='file:///etc/shadow'>"},{"mode","ACTIVE"},{"severity","ISOLATE"},{"startup",broker.get("[prelogin:status][unknown]")}};
+  if(std::string(expected.state)=="STARTUP_APPLYING") status["startup"]=broker.get("[prelogin:status][applying]");
+  if(std::string(expected.state)=="STARTUP_FAILED") status["startup"]=broker.get("[prelogin:status][failure]");
+  if(std::string(expected.state)=="STARTUP_SUCCEEDED")
+   status["startup"]=broker.get("[prelogin:status][success]")+"\n"+broker.format("[prelogin:status][countdown]","5");
+  require(view.display(status),"valid status rejected");
+  require(view.findChild<QLabel*>("state")->text()==QString::fromStdString(broker.state(expected.state)),"translated state");
+  view.resize(800,600);view.show();app.processEvents();
+  auto* steps=view.findChild<PreLoginStepsWidget*>();
+  require(view.size()==QSize(800,600),(std::string(expected.state)+" exceeds 800x600: "+std::to_string(view.height())).c_str());
+  require(steps->height()>=steps->minimumSizeHint().height(),"step panel clipped");
+  if(std::string(expected.state)=="STARTUP_SUCCEEDED"){
+   auto* viewport=view.findChild<QScrollArea*>()->viewport();
+   bool visible=false;
+   for(auto* label:viewport->findChildren<QLabel*>())
+    if(label->text().contains("5 ")) visible=mappedRect(view,viewport).contains(mappedRect(view,label));
+   require(visible,"countdown clipped");
+  }
   for(int i=0;i<3;++i) require(view.stepState(i)==expected.steps[i],(std::string("wrong step state for ")+expected.state+" step "+std::to_string(i)).c_str());
   const bool bannerVisible=view.warningBannerVisible();
   if(expected.banner==0) require(!bannerVisible,"unexpected banner shown");
   else require(bannerVisible,"required banner missing");
   if(expected.banner==1) require(view.warningBannerText().contains(
-      std::string(expected.state)=="DAEMON_UNAVAILABLE"?"не подтверждена":"не подтверждено"),"warning must deny proven protection");
+      english?"unconfirmed":std::string(expected.state)=="DAEMON_UNAVAILABLE"?"не подтверждена":"не подтверждено"),"warning must deny proven protection");
   if(std::string(expected.state)=="DAEMON_UNAVAILABLE"){
-    require(view.warningBannerText().contains("текущее состояние"),"unavailability must explain missing current observation");
+    require(view.warningBannerText().contains(english?"current FIC daemon status":"текущее состояние"),"unavailability must explain missing current observation");
     require(view.findChild<QLabel*>("banner")->styleSheet().contains("#fff4dd"),"unavailability uses red failure banner");
   }
   if(expected.banner==2) require(view.findChild<QLabel*>("banner")->styleSheet().contains("#fdecec"),"missing red error banner");
@@ -88,6 +130,15 @@ int main(int argc,char** argv){
   shot(view,expected.shot);
   status["detail"]=std::string(4096,'x');require(view.display(status),"bounded long diagnostic rejected");
   app.processEvents();
+  if(std::string(expected.state)=="DAEMON_UNAVAILABLE") {
+   auto* scroll=view.findChild<QScrollArea*>();
+   scroll->ensureWidgetVisible(view.findChild<QLabel*>("detail"));
+   app.processEvents();
+   require(scroll->horizontalScrollBar()->maximum()>0 ||
+           view.findChild<QLabel*>("detail")->height()>scroll->viewport()->height(),
+           "unbroken diagnostic truncated");
+   shot(view,"long_diagnostic");
+  }
   auto* button=view.findChild<QPushButton*>("handoff");
   auto* card=view.findChild<QWidget*>("card");
   const QRect handoffRect=mappedRect(view,button);
@@ -101,7 +152,7 @@ int main(int argc,char** argv){
  }
  // One widget must recover through a transient observation outage without restart.
  {
-  QtPreLoginView view([](char){});
+  QtPreLoginView view(texts, [](char){});
   for(const auto& expected:std::vector<std::pair<std::string,std::pair<int,int>>>{
       {"STARTUP_APPLYING",{2,1}},{"DAEMON_UNAVAILABLE",{4,0}},
       {"STARTUP_APPLYING",{2,1}},{"STARTUP_SUCCEEDED",{2,2}},
@@ -118,7 +169,7 @@ int main(int argc,char** argv){
  }
  // POWER_ACTION не должен помечать этапы выполненными (без ложного успеха).
  {
-  QtPreLoginView view([](char){});
+  QtPreLoginView view(texts, [](char){});
   auto status=nlohmann::json{{"state","DAEMON_DEGRADED"},{"detail","d"},{"mode","ACTIVE"},{"severity","HARD"},{"startup","s"}};
   require(view.display(status),"degraded status rejected");
   // Ни один шаг не помечен зелёным (Done=2): защита не подтверждена.
@@ -129,8 +180,8 @@ int main(int argc,char** argv){
  // перекрытий. Панель: близка к ~82% ширины на эталоне, не растягивается на
  // весь экран.
  for(const QSize resolution:{QSize(800,600),QSize(1024,768),QSize(1280,720),QSize(1536,1024),QSize(1920,1080)}){
-  QtPreLoginView view([](char){});
-  auto status=nlohmann::json{{"state","STARTUP_APPLYING"},{"detail","startup diagnostics"},{"mode","ACTIVE"},{"severity","ISOLATE"},{"startup","applying"}};
+  QtPreLoginView view(texts, [](char){});
+  auto status=nlohmann::json{{"state","STARTUP_APPLYING"},{"detail","startup diagnostics"},{"mode","ACTIVE"},{"severity","ISOLATE"},{"startup",broker.get("[prelogin:status][applying]")}};
   require(view.display(status),"resolution status rejected");
   view.resize(resolution);view.show();app.processEvents();
   auto* card=view.findChild<QWidget*>("card");
@@ -161,7 +212,7 @@ int main(int argc,char** argv){
  // The card moves inside a stationary parent. Its shadow extends beyond both
  // card rectangles, so both outer margins must enter the parent's dirty region.
  {
-  QtPreLoginView view([](char){});
+  QtPreLoginView view(texts, [](char){});
   view.resize(1536,1024);view.show();app.processEvents();
   auto* card=view.findChild<QWidget*>("card");
   require(card,"shadow regression card missing");
@@ -189,7 +240,7 @@ int main(int argc,char** argv){
  // тёмный пиксель зоны иконки значительно светлее, чем во включённой
  // (серый текст disabled), тёмная иконка не сохраняется.
  {
-  QtPreLoginView view([](char){});
+  QtPreLoginView view(texts, [](char){});
   view.resize(1024,768);view.show();app.processEvents();
   auto* handoff=view.findChild<AnimatedButton*>("handoff");
   const auto darkest=[](const QPixmap& pixmap){
@@ -210,7 +261,7 @@ int main(int argc,char** argv){
  for(const char action:{'R','P'}){
   for(const QSize resolution:{QSize(800,600),QSize(1024,768),QSize(1280,720),QSize(1536,1024),QSize(1920,1080)}){
    std::vector<char> actions;
-   QtPreLoginView view([&](char sent){actions.push_back(sent);});
+   QtPreLoginView view(texts, [&](char sent){actions.push_back(sent);});
    view.resize(resolution);view.show();app.processEvents();
    const auto activeOverlay=[&view]() -> QWidget* {
     for(auto* widget:view.findChildren<QWidget*>("powerConfirmation"))
@@ -228,9 +279,15 @@ int main(int argc,char** argv){
    auto* title=overlay->findChild<QLabel*>("confirmationTitle");
    auto* description=overlay->findChild<QLabel*>("confirmationDescription");
    require(card&&cancel&&accept&&title&&description,"confirmation contents missing");
+   if(english){
+    require(title->text()==(action=='R'?"Restart computer":"Shut down computer"),"English confirmation title");
+    require(description->text().contains(action=='R'?"restart":"shut down"),"English confirmation question");
+    require(cancel->text()=="Cancel"&&accept->text()==(action=='R'?"Restart":"Shut down"),"English confirmation buttons");
+   } else {
    require(title->text()==(action=='R'?QStringLiteral("Перезагрузка компьютера"):QStringLiteral("Выключение компьютера")),"wrong confirmation title");
    require(description->text().contains(action=='R'?QStringLiteral("перезагрузить"):QStringLiteral("выключить")),"wrong confirmation text");
    require(cancel->text()==QStringLiteral("Отмена")&&accept->text()==(action=='R'?QStringLiteral("Перезагрузить"):QStringLiteral("Выключить")),"wrong confirmation buttons");
+   }
    require(cancel->hasFocus(),"cancel lacks initial focus");
    require(!handoff->isEnabled()&&!trigger->isEnabled(),"base actions enabled under confirmation");
    require(view.rect().contains(mappedRect(view,card)),"confirmation outside view");
@@ -284,7 +341,7 @@ int main(int argc,char** argv){
  // A held Return must not become a new handoff when its first press cancels.
  for(const char action:{'R','P'}){
   std::vector<char> actions;
-  QtPreLoginView view([&](char sent){actions.push_back(sent);});
+  QtPreLoginView view(texts, [&](char sent){actions.push_back(sent);});
   view.resize(800,600);view.show();app.processEvents();
   view.findChild<QPushButton*>(action=='R'?"reboot":"poweroff")->click();
   QPointer<QWidget> overlay=view.findChild<QWidget*>("powerConfirmation");
@@ -328,7 +385,7 @@ int main(int argc,char** argv){
   require(actions.front()=='H',"fresh Return sent the wrong action");
  }
  {
-  QtPreLoginView view([](char){throw std::runtime_error("action on frontend close");});
+  QtPreLoginView view(texts, [](char){throw std::runtime_error("action on frontend close");});
   view.resize(800,600);view.show();app.processEvents();
   view.findChild<QPushButton*>("poweroff")->click();
   require(view.findChild<QWidget*>("powerConfirmation")->isVisible(),"close fixture confirmation missing");
@@ -337,7 +394,7 @@ int main(int argc,char** argv){
  }
 // --- Новые проверки анимации наведения ---
     {
-        QtPreLoginView view([](char) {});
+        QtPreLoginView view(texts, [](char) {});
         view.show();
         app.processEvents();
 
@@ -380,7 +437,7 @@ int main(int argc,char** argv){
 
         handoff->setEnabled(true);
         int actions = 0;
-        QtPreLoginView view2([&](char action) { require(action == 'H', "wrong action"); ++actions; });
+        QtPreLoginView view2(texts, [&](char action) { require(action == 'H', "wrong action"); ++actions; });
         view2.show();
         app.processEvents();
         auto* h2 = view2.findChild<AnimatedButton*>("handoff");
@@ -399,5 +456,6 @@ int main(int argc,char** argv){
         // но фокус-политика должна допускать фокус (визуальный индикатор в paintEvent).
         require(h2->focusPolicy() != Qt::NoFocus, "button cannot receive focus");
     }
+ }
  std::cout<<"Qt states/manual/idempotence/plain text/power confirmation/hover animation PASS\n";
 }

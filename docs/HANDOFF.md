@@ -1,5 +1,22 @@
 # HANDOFF
 
+## Локализация fic-prelogin
+
+* База `main`, `1b26f8d04f85d3ab2948263fc5a4866da0667d40`.
+  В `ru.lang` и `en.lang` добавлено по 45 ключей (1083 с прежними).
+* Broker однократно загружает `GLOBAL.lang` через `LocalizationManager`.
+  Консоль и Qt получают тексты из одного снимка с русским резервом.
+  В `envp` передаются только 33 строки окна до первого кадра.
+  [Контракт](../fic-prelogin/README.md#язык-интерфейса).
+* Профиль Debian 13, сборки с графикой и без неё прошли. Целевые CTest
+  `prelogin_*` и `localization_multiline_tests` прошли 6/6, два теста
+  Unix-сокетов запускались вне песочницы. При GRAPHICS=OFF отдельно прошёл
+  `prelogin_texts_tests`. Проверены ELF, CMake staging и паритет словарей.
+  40 offscreen-снимков ru/en в `/tmp/fic-pre-shots`. Проверена геометрия
+  от 800×600 до 1920×1080.
+* Нет подходящей disposable VM. Реальные EGLFS/KMS, VT, handoff и установка
+  пакетов для этой правки не проверены. Контроллер и systemd unit не менялись.
+
 ## PCI/USB class catalogs consolidated
 
 * Base `800750e3867f16b3aa02e4509112d665c0eb02b5`; previous consolidation
@@ -9,7 +26,7 @@
   `USB_CLASS_ru.txt` and their CMake install rule were removed. `/opt/fic/db`
   remains runtime-only and is created by the DEB/RPM postinst. Historical
   evidence under `docs/` and `tests/integration/*/evidence/` is not rewritten.
-* Current class keys: 398 PCI + 78 USB = 476 per language (1038 keys total,
+* Current class keys: 398 PCI + 78 USB = 476 per language (1038 keys before prelogin localization,
   ru/en sets equal). Follow-up restored USB `0B|00|01`, `0B|00|02` (USB-ICC
   ICCD Rev 1.0 §4.3 Table 4.3-1), `0A|00|01` (CDC NCM 1.1 §5.3 Table 5-3,
   NTB), `0A|00|02` (MBIM NTB, Linux `USB_CDC_MBIM_PROTO_NTB`), `0E|00|00`

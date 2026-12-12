@@ -1,3 +1,4 @@
+#include "PreLoginPresentation.h"
 #include "PreLoginController.h"
 #include "PreLoginObservationLog.h"
 #include "PreLoginStatusProvider.h"
@@ -48,16 +49,9 @@ public:
       } catch (...) { std::string ignored; cleanup(ignored); throw; }
     }
     ~ConsoleLifecycle() { std::string error; cleanup(error); }
-    void render(const PreLoginController& controller) {
-        std::string text = std::string("FIC SECURITY — ") + uiStateToken(controller.state()) + "\n";
+    void render(const PreLoginController& controller, const PreLoginTexts& texts) {
+        const auto text = consoleText(controller, texts);
         const auto& observation = controller.observation();
-        if (observation.verified) {
-            const auto& s = *observation.verified;
-            text += s.access.state + " / " + s.access.mode + " / " + s.access.severity + "\n" + s.diagnostic;
-        } else text += observation.systemd.text + "\n" + observation.error;
-        if (const auto seconds = controller.countdownSeconds())
-            text += "\nПереход к системному DE через " + std::to_string(*seconds) + " секунд...";
-        text += "\nПерейти к системному DM: Enter или handoff\nПерезагрузить: reboot; выключить: poweroff\n";
         if (text != last_) {
             last_ = text;
             // The console write result is deliberately unused: the TTY is the
@@ -120,6 +114,7 @@ int main(int argc, char** argv) {
     ::signal(SIGTERM, stop); ::signal(SIGINT, stop);
     try {
         ConsoleLifecycle console;
+        const auto texts = loadPreLoginTexts();
 #ifdef FIC_PRELOGIN_GRAPHICS
         FrontendProcess graphics;
         bool graphical = argc == 1;
@@ -139,7 +134,7 @@ int main(int argc, char** argv) {
             FrontendProcess& graphics_; ConsoleLifecycle& console_; bool& graphical_;
         } gui(graphics, console, graphical);
         std::string graphicsError;
-        if (graphical && !graphics.start(graphicsError)) {
+        if (graphical && !graphics.start(graphicsError, texts)) {
             std::cerr << graphicsError << "; using interactive console fallback\n";
             graphical = false;
         }
@@ -171,12 +166,12 @@ int main(int argc, char** argv) {
             if (controller.finished()) break;
 #ifdef FIC_PRELOGIN_GRAPHICS
             if (graphical) {
-                graphics.render(controller);
+                graphics.render(controller, texts);
                 ::poll(nullptr, 0, 100);
                 continue;
             }
 #endif
-            console.render(controller);
+            console.render(controller, texts);
             pollfd descriptor{STDIN_FILENO, POLLIN, 0};
             if (::poll(&descriptor, 1, 1000) > 0 && (descriptor.revents & POLLIN)) {
                 char ch;

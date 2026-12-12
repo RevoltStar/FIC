@@ -19,7 +19,7 @@
 namespace fic::prelogin {
 FrontendProcess::FrontendProcess(pid_t child,int channel):child_(child),channel_(channel) {}
 FrontendProcess::~FrontendProcess(){forceReap(); if(channel_>=0)::close(channel_);}
-bool FrontendProcess::start(std::string& error) {
+bool FrontendProcess::start(std::string& error, const PreLoginTexts& texts) {
     if(child_>0 || channel_>=0 || ::geteuid()!=0) {error="invalid graphics broker state";return false;}
     const auto* account=::getpwnam("fic-prelogin");
     if(!account || account->pw_uid==0 || account->pw_gid==0 || std::string(account->pw_dir)!="/nonexistent" ||
@@ -59,6 +59,7 @@ bool FrontendProcess::start(std::string& error) {
         error="untrusted graphics executable";
         return false;
     }
+    auto translations = texts.frontendEnvironment();
     int sockets[2];
     if(::socketpair(AF_UNIX,SOCK_SEQPACKET|SOCK_CLOEXEC|SOCK_NONBLOCK,0,sockets)!=0) {
         ::close(executable);error="cannot create private graphics channel";return false;
@@ -78,7 +79,7 @@ bool FrontendProcess::start(std::string& error) {
         if(::setgroups(groups.size(),groups.data())!=0 || ::setgid(gid)!=0 || ::setuid(uid)!=0 ||
             ::prctl(PR_SET_NO_NEW_PRIVS,1,0,0,0)!=0 || ::prctl(PR_SET_PDEATHSIG,SIGKILL)!=0 || ::getppid()!=parent ||
             ::chdir("/")!=0) _exit(126);
-        char name[]="fic-prelogin-frontend";char* arguments[]={name,nullptr};char* environment[]={nullptr};
+        char name[]="fic-prelogin-frontend";char* arguments[]={name,nullptr};char* environment[]={translations.data(),nullptr};
         ::fexecve(image,arguments,environment);_exit(127);
     }
     ::close(executable);::close(sockets[1]);
@@ -108,17 +109,25 @@ std::optional<Action> FrontendProcess::action() {
     }
     protocolFailed_=true;return {};
 }
-void FrontendProcess::render(const PreLoginController& controller) {
+void FrontendProcess::render(const PreLoginController& controller, const PreLoginTexts& texts) {
     const auto& o=controller.observation();
-    std::string detail=o.error,mode="не подтверждён",severity="не подтверждена",startup="Результат первого применения не подтверждён";
-    if(o.verified) {
-        const auto& s=*o.verified;mode=s.access.mode+(s.access.modeProven?"":" (не подтверждён)");
-        severity=s.access.severity+(s.access.stateProven?"":" (не подтверждена)");detail=s.diagnostic;
-        startup=s.completed?(s.applyOk?"Первое применение: успешно":"Первое применение: ошибка"):
-            s.started?"Первое применение: выполняется":"Первое применение: ещё не началось";
-    } else if(!o.systemd.text.empty()) detail=o.systemd.text+"\n"+detail;
+    std::string detail = o.error;
+    auto mode = texts.get("[prelogin:status][unknown_mode]");
+    auto severity = texts.get("[prelogin:status][unknown_severity]");
+    auto startup = texts.get("[prelogin:status][unknown]");
+    if (o.verified) {
+        const auto& s = *o.verified;
+        mode = s.access.modeProven ? s.access.mode :
+            texts.format("[prelogin:status][mode_unconfirmed]", s.access.mode);
+        severity = s.access.stateProven ? s.access.severity :
+            texts.format("[prelogin:status][severity_unconfirmed]", s.access.severity);
+        detail = s.diagnostic;
+        startup = texts.get(s.completed
+            ? (s.applyOk ? "[prelogin:status][success]" : "[prelogin:status][failure]")
+            : (s.started ? "[prelogin:status][applying]" : "[prelogin:status][pending]"));
+    } else if (!o.systemd.text.empty()) detail = o.systemd.text + "\n" + detail;
     if (const auto seconds = controller.countdownSeconds())
-        startup += "\nПереход к системному DE через " + std::to_string(*seconds) + " секунд...";
+        startup += "\n" + texts.format("[prelogin:status][countdown]", std::to_string(*seconds));
     const auto data=ipc::json{{"state",uiStateToken(controller.state())},{"detail",detail},{"mode",mode},{"severity",severity},{"startup",startup}}.dump();
     if(channel_>=0 && ::send(channel_,data.data(),data.size(),MSG_DONTWAIT|MSG_NOSIGNAL)<0 && errno!=EAGAIN && errno!=EINTR)
         protocolFailed_=true;

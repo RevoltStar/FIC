@@ -1,4 +1,5 @@
 #include "PreLoginStepsWidget.h"
+#include "PreLoginTexts.h"
 
 #include <QPainter>
 #include <QPainterPath>
@@ -22,18 +23,19 @@ const QColor kWaitingGray("#b8c4d0");
 const QColor kTitleInk("#22384c");
 const QColor kCaptionInk("#8296ab");
 
-QString activeCaption(int index) {
+} // namespace
+
+QString PreLoginStepsWidget::activeCaption(int index) const {
     switch (index) {
-        case 0: return QStringLiteral("Установка связи с демоном FIC…");
-        case 1: return QStringLiteral("Проверка и применение настроек безопасности…");
-        case 2: return QStringLiteral("Передача управления системному DM…");
+        case 0: return QString::fromStdString(texts_.get("[prelogin:step][daemon_description]"));
+        case 1: return QString::fromStdString(texts_.get("[prelogin:step][policies_description]"));
+        case 2: return QString::fromStdString(texts_.get("[prelogin:step][handoff_description]"));
     }
     return {};
 }
 
-} // namespace
-
-PreLoginStepsWidget::PreLoginStepsWidget(QWidget* parent) : QWidget(parent) {
+PreLoginStepsWidget::PreLoginStepsWidget(const PreLoginTexts& texts, QWidget* parent)
+    : QWidget(parent), texts_(texts) {
     animationTimer_.setInterval(70);
     connect(&animationTimer_, &QTimer::timeout, this, [this] {
         ++spinnerPhase_;
@@ -42,11 +44,11 @@ PreLoginStepsWidget::PreLoginStepsWidget(QWidget* parent) : QWidget(parent) {
     });
 }
 
-QString PreLoginStepsWidget::stepTitle(int index) {
+QString PreLoginStepsWidget::stepTitle(int index) const {
     switch (index) {
-        case 0: return QStringLiteral("Запуск демона FIC");
-        case 1: return QStringLiteral("Первичное применение политик");
-        case 2: return QStringLiteral("Передача управления системному DM");
+        case 0: return QString::fromStdString(texts_.get("[prelogin:step][daemon_title]"));
+        case 1: return QString::fromStdString(texts_.get("[prelogin:step][policies_title]"));
+        case 2: return QString::fromStdString(texts_.get("[prelogin:step][handoff_title]"));
     }
     return {};
 }

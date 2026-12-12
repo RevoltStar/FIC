@@ -12,7 +12,7 @@
 #include <QResizeEvent>
 #include <QMoveEvent>
 #include <QKeyEvent>
-#include <map>
+
 #include <iostream>
 #include <cstdlib>
 #include <string>
@@ -147,7 +147,7 @@ protected:
 
 class PowerConfirmationOverlay final : public QWidget {
 public:
-    explicit PowerConfirmationOverlay(char action, QWidget* parent) : QWidget(parent) {
+    explicit PowerConfirmationOverlay(char action, const PreLoginTexts& texts_, QWidget* parent) : QWidget(parent) {
         setObjectName(QStringLiteral("powerConfirmation"));
         const bool reboot = action == 'R';
         auto* root = new QVBoxLayout(this);
@@ -164,16 +164,18 @@ public:
             reboot ? AnimatedButton::Symbol::Restart : AnimatedButton::Symbol::Power,
             QColor(reboot ? "#2468b3" : "#be4147"),
             QColor(reboot ? "#e8f2fd" : "#fdecec"), card), 0, Qt::AlignHCenter);
-        auto* title = new QLabel(reboot ? QStringLiteral("Перезагрузка компьютера")
-                                        : QStringLiteral("Выключение компьютера"), card);
+        auto* title = new QLabel(reboot ? QString::fromStdString(texts_.get("[prelogin:confirmation][reboot_title]"))
+                                        : QString::fromStdString(texts_.get("[prelogin:confirmation][poweroff_title]")), card);
+        title->setTextFormat(Qt::PlainText);
         title->setObjectName(QStringLiteral("confirmationTitle"));
         title->setAlignment(Qt::AlignHCenter);
         title->setWordWrap(true);
         title->setStyleSheet(QStringLiteral("color:#16324f;font-size:24px;font-weight:bold;"));
         content->addWidget(title);
         auto* description = new QLabel(reboot
-            ? QStringLiteral("Вы действительно хотите перезагрузить компьютер?")
-            : QStringLiteral("Вы действительно хотите выключить компьютер?"), card);
+            ? QString::fromStdString(texts_.get("[prelogin:confirmation][reboot_question]"))
+            : QString::fromStdString(texts_.get("[prelogin:confirmation][poweroff_question]")), card);
+        description->setTextFormat(Qt::PlainText);
         description->setObjectName(QStringLiteral("confirmationDescription"));
         description->setAlignment(Qt::AlignHCenter);
         description->setWordWrap(true);
@@ -185,10 +187,10 @@ public:
         content->addWidget(divider);
         auto* actions = new QHBoxLayout;
         actions->setSpacing(12);
-        cancel = new AnimatedButton(QStringLiteral("Отмена"), card);
+        cancel = new AnimatedButton(QString::fromStdString(texts_.get("[prelogin:confirmation][cancel]")), card);
         cancel->setObjectName(QStringLiteral("confirmationCancel"));
-        confirm = new AnimatedButton(reboot ? QStringLiteral("Перезагрузить")
-                                           : QStringLiteral("Выключить"), card);
+        confirm = new AnimatedButton(reboot ? QString::fromStdString(texts_.get("[prelogin:ui][reboot]"))
+                                           : QString::fromStdString(texts_.get("[prelogin:ui][poweroff]")), card);
         confirm->setObjectName(QStringLiteral("confirmationAccept"));
         confirm->setAccentColor(QColor(reboot ? "#2468b3" : "#be4147"));
         for (auto* button : {cancel, confirm}) {
@@ -241,7 +243,8 @@ protected:
 } // namespace
 // ============================== Основной вид ================================
 
-QtPreLoginView::QtPreLoginView(std::function<void(char)> action) : action_(std::move(action)) {
+QtPreLoginView::QtPreLoginView(const PreLoginTexts& texts, std::function<void(char)> action)
+    : texts_(texts), action_(std::move(action)) {
     setWindowTitle(QStringLiteral("FIC SECURITY"));
     // Общие правила: сама вьюха рисует фон в paintEvent (кэшированный),
     // диагностические подписи оформлены статическим styleSheet.
@@ -260,20 +263,21 @@ QtPreLoginView::QtPreLoginView(std::function<void(char)> action) : action_(std::
     card->setMaximumWidth(1260);
     card->setMaximumHeight(720);
     auto* cardLayout = new QVBoxLayout(card);
-    cardLayout->setContentsMargins(34, 24, 34, 20);
-    cardLayout->setSpacing(8);
+    cardLayout->setContentsMargins(34, 12, 34, 10);
+    cardLayout->setSpacing(4);
 
     // Шапка: щит, заголовок, подзаголовок.
     auto* shield = new ShieldWidget;
     cardLayout->addWidget(shield, 0, Qt::AlignHCenter);
 
-    title_ = new QLabel(QStringLiteral("Инициализация системы безопасности"));
+    title_ = new QLabel(QString::fromStdString(texts_.get("[prelogin:ui][title]")));
+    title_->setTextFormat(Qt::PlainText);
     title_->setObjectName(QStringLiteral("title"));
     title_->setWordWrap(true);
     title_->setAlignment(Qt::AlignHCenter);
     cardLayout->addWidget(title_);
-    auto* subtitle = new QLabel(QStringLiteral(
-        "Пожалуйста, подождите. Выполняется запуск и применение политик FIC."));
+    auto* subtitle = new QLabel(QString::fromStdString(texts_.get("[prelogin:ui][subtitle]")));
+    subtitle->setTextFormat(Qt::PlainText);
     subtitle->setObjectName(QStringLiteral("subtitle"));
     subtitle->setWordWrap(true);
     subtitle->setAlignment(Qt::AlignHCenter);
@@ -286,7 +290,7 @@ QtPreLoginView::QtPreLoginView(std::function<void(char)> action) : action_(std::
 
     // Три этапа инициализации (существующие состояния контроллера).
     // Блок этапов прижат к левому краю контента, как на макете.
-    steps_ = new PreLoginStepsWidget;
+    steps_ = new PreLoginStepsWidget(texts_);
     steps_->setContentsMargins(56, 4, 0, 4);
     cardLayout->addWidget(steps_, 0, Qt::AlignLeft);
 
@@ -307,7 +311,7 @@ QtPreLoginView::QtPreLoginView(std::function<void(char)> action) : action_(std::
     diagnosticsLayout->setSpacing(3);
     // Текущее состояние контроллера — первая строка диагностики (крупный
     // заголовок панели остаётся постоянным, как на макете).
-    state_ = new QLabel(QStringLiteral("Ожидание демона FIC"));
+    state_ = new QLabel(QString::fromStdString(texts_.get("[prelogin:state][WAITING_FOR_DAEMON]")));
     state_->setObjectName(QStringLiteral("state"));
     state_->setStyleSheet(QStringLiteral("font-weight:bold;color:#2c4258;"));
     startup_ = new QLabel;
@@ -323,7 +327,7 @@ QtPreLoginView::QtPreLoginView(std::function<void(char)> action) : action_(std::
     diagnostics_ = new QScrollArea;
     diagnostics_->setWidgetResizable(true);
     diagnostics_->setFrameShape(QFrame::NoFrame);
-    diagnostics_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    diagnostics_->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
     diagnostics_->setStyleSheet(QStringLiteral(
         "QScrollArea{background:transparent;}"
         "QScrollArea>QWidget>QWidget{background:transparent;}"
@@ -344,7 +348,7 @@ QtPreLoginView::QtPreLoginView(std::function<void(char)> action) : action_(std::
     // Кнопки: handoff слева, reboot/poweroff справа (существующие действия).
     auto* buttons = new QHBoxLayout;
     buttons->setSpacing(12);
-    handoff_ = new AnimatedButton(QStringLiteral("Перейти к системному DM"));
+    handoff_ = new AnimatedButton(QString::fromStdString(texts_.get("[prelogin:ui][handoff]")));
     handoff_->setObjectName(QStringLiteral("handoff"));
     handoff_->setSymbol(AnimatedButton::Symbol::Monitor);
     handoff_->setFixedHeight(56);
@@ -352,11 +356,11 @@ QtPreLoginView::QtPreLoginView(std::function<void(char)> action) : action_(std::
     connect(handoff_, &AnimatedButton::clicked, this, [this]{request('H');});
     buttons->addWidget(handoff_);
     buttons->addStretch();
-    reboot_ = new AnimatedButton(QStringLiteral("Перезагрузить"));
+    reboot_ = new AnimatedButton(QString::fromStdString(texts_.get("[prelogin:ui][reboot]")));
     reboot_->setObjectName(QStringLiteral("reboot"));
     reboot_->setSymbol(AnimatedButton::Symbol::Restart);
     reboot_->setFixedHeight(56);
-    poweroff_ = new AnimatedButton(QStringLiteral("Выключить"));
+    poweroff_ = new AnimatedButton(QString::fromStdString(texts_.get("[prelogin:ui][poweroff]")));
     poweroff_->setObjectName(QStringLiteral("poweroff"));
     poweroff_->setSymbol(AnimatedButton::Symbol::Power);
     poweroff_->setFixedHeight(56);
@@ -366,8 +370,8 @@ QtPreLoginView::QtPreLoginView(std::function<void(char)> action) : action_(std::
     connect(reboot_, &AnimatedButton::clicked, this, [this]{request('R');});
     connect(poweroff_, &AnimatedButton::clicked, this, [this]{request('P');});
 
-    auto* note = new QLabel(QStringLiteral(
-        "Переход не разрешает вход: доступ независимо проверяет PAM. Recovery: Ctrl+Alt+F1."));
+    auto* note = new QLabel(QString::fromStdString(texts_.get("[prelogin:ui][note]")));
+    note->setTextFormat(Qt::PlainText);
     note->setObjectName(QStringLiteral("diag"));
     note->setWordWrap(true);
     note->setAlignment(Qt::AlignHCenter);
@@ -397,21 +401,11 @@ bool QtPreLoginView::display(const nlohmann::json& value) {
         for (const auto key : {"state","detail","mode","severity","startup"})
             if (!value.at(key).is_string() || value.at(key).get_ref<const std::string&>().size()>4096) return false;
         const auto state=value.at("state").get<std::string>();
-        const std::map<std::string,QString> titles={
-            {"WAITING_FOR_DAEMON",QStringLiteral("Ожидание демона FIC")},
-            {"DAEMON_STARTING",QStringLiteral("Демон FIC запускается")},
-            {"STARTUP_APPLYING",QStringLiteral("Первичное применение политик")},
-            {"STARTUP_SUCCEEDED",QStringLiteral("Первичное применение завершено успешно")},
-            {"DAEMON_SERVICE_FAILED",QStringLiteral("Отказ службы fic.service подтверждён systemd")},
-            {"STARTUP_FAILED",QStringLiteral("Ошибка первичного применения политик")},
-            {"DAEMON_DEGRADED",QStringLiteral("Защита не подтверждена (DEGRADED)")},
-            {"DAEMON_UNAVAILABLE",QStringLiteral("Не удалось получить состояние демона FIC")},
-            {"HANDOFF",QStringLiteral("Передача управления системному DM")},
-            {"POWER_ACTION",QStringLiteral("Завершение работы")}};
-        const auto title=titles.find(state); if(title==titles.end()) return false;
+        const auto& title = texts_.state(state);
+        if (title.empty()) return false;
         // Крупный заголовок панели остаётся постоянным; текущее состояние
         // контроллера показывается первой строкой диагностической секции.
-        state_->setText(title->second);
+        state_->setText(QString::fromStdString(title));
 
         // Визуальная последовательность трёх этапов по существующим
         // состояниям контроллера. Индикатор отражает доставленные факты и
@@ -435,29 +429,22 @@ bool QtPreLoginView::display(const nlohmann::json& value) {
             // Третий этап ожидает передачи управления системному DM.
         } else if (state == "DAEMON_SERVICE_FAILED") {
             steps[0] = S::Failed;
-            bannerText = QStringLiteral(
-                "systemd подтвердил отказ fic.service. Результат первичного применения политик "
-                "не подтверждён. Recovery: Ctrl+Alt+F1.");
+            bannerText = QString::fromStdString(texts_.get("[prelogin:banner][service_failed]"));
             bannerKind = Banner::Error;
         } else if (state == "STARTUP_FAILED") {
             steps[0] = S::Done;
             steps[1] = S::Failed;
-            bannerText = QStringLiteral(
-                "Обнаружена ошибка первичного применения политик. Подробности — в диагностике ниже.");
+            bannerText = QString::fromStdString(texts_.get("[prelogin:banner][startup_failed]"));
             bannerKind = Banner::Error;
         } else if (state == "DAEMON_DEGRADED") {
             // Состояние защиты не подтверждено: недостоверные зелёные
             // галочки не показываются.
             steps[1] = S::Warning;
-            bannerText = QStringLiteral(
-                "Состояние защиты не подтверждено. Рекомендуется проверить состояние системы (Recovery: Ctrl+Alt+F1).");
+            bannerText = QString::fromStdString(texts_.get("[prelogin:banner][degraded]"));
             bannerKind = Banner::Warning;
         } else if (state == "DAEMON_UNAVAILABLE") {
             steps[0] = S::Warning;
-            bannerText = QStringLiteral(
-                "Не удалось получить текущее состояние демона FIC. "
-                "Успешность запуска и применения политик не подтверждена. "
-                "Recovery: Ctrl+Alt+F1.");
+            bannerText = QString::fromStdString(texts_.get("[prelogin:banner][unavailable]"));
             bannerKind = Banner::Warning;
         } else if (state == "HANDOFF") {
             steps[0] = S::Done;
@@ -468,7 +455,7 @@ bool QtPreLoginView::display(const nlohmann::json& value) {
         } else if (state == "POWER_ACTION") {
             // Завершение работы не выдаётся за успешную инициализацию:
             // этапы не помечаются выполненными.
-            bannerText = QStringLiteral("Выполняется завершение работы…");
+            bannerText = QString::fromStdString(texts_.get("[prelogin:banner][power]"));
             bannerKind = Banner::Info;
         }
         steps_->setStates(steps);
@@ -498,7 +485,10 @@ bool QtPreLoginView::display(const nlohmann::json& value) {
         auto string=[&](const char* key){return QString::fromStdString(value.at(key).get<std::string>());};
         detail_->setText(string("detail"));
         startup_->setText(string("startup"));
-        mode_->setText(QStringLiteral("Режим: %1    Incident severity: %2").arg(string("mode"),string("severity")));
+        // Keep the mode and the optional countdown above the scroll boundary.
+        diagnostics_->setMinimumHeight(bannerKind != Banner::None ? 56 :
+                                       (startup_->text().contains('\n') ? 100 : 76));
+        mode_->setText(QString::fromStdString(texts_.get("[prelogin:ui][mode]")).arg(string("mode"),string("severity")));
         return true;
     } catch(const nlohmann::json::exception&) {return false;}
 }
@@ -575,6 +565,10 @@ void QtPreLoginView::resizeEvent(QResizeEvent* event) {
         // не выходит за видимую область.
         const int width = event->size().width();
         const int height = event->size().height();
+        // Preserve room for all three steps and the countdown at 800x600.
+        const bool compact = height < 680;
+        card_->layout()->setSpacing(compact ? 4 : 8);
+        card_->layout()->setContentsMargins(34, compact ? 12 : 24, 34, compact ? 10 : 20);
         int desiredWidth = qMax(qRound(width * 0.82), 744);
         desiredWidth = qMin(desiredWidth, width - 40);
         desiredWidth = qMin(desiredWidth, 1400);
@@ -599,7 +593,7 @@ QString QtPreLoginView::warningBannerText() const {
 void QtPreLoginView::request(char action) {
     if (pending_ || confirmation_) return;
     if (action == 'R' || action == 'P') {
-        auto* overlay = new PowerConfirmationOverlay(action, this);
+        auto* overlay = new PowerConfirmationOverlay(action, texts_, this);
         confirmation_ = overlay;
         overlay->setGeometry(rect());
         for (auto* button : {handoff_, reboot_, poweroff_}) button->setEnabled(false);

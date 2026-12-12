@@ -1,4 +1,5 @@
 #pragma once
+#include "PreLoginTexts.h"
 #include <QWidget>
 #include <QPixmap>
 #include <functional>
@@ -12,7 +13,7 @@ namespace fic::prelogin {
 // Local broker-to-view rendering data. No policy or authentication authority.
 class QtPreLoginView final : public QWidget {
 public:
-    explicit QtPreLoginView(std::function<void(char)> action);
+    explicit QtPreLoginView(const PreLoginTexts& texts, std::function<void(char)> action);
     bool display(const nlohmann::json& value);
 
     // Доступ к этапам для тестов (без экспорта внутренних виджетов).
@@ -29,6 +30,7 @@ private:
     void request(char action);
     void rebuildBackground();
 
+    const PreLoginTexts texts_;
     std::function<void(char)> action_;
     QLabel *title_, *state_, *detail_, *mode_, *startup_, *banner_;
     QScrollArea* diagnostics_;

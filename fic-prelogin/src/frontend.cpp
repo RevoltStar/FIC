@@ -71,6 +71,7 @@ int main(int argc,char** argv) {
     if(::getsockopt(3,SOL_SOCKET,SO_TYPE,&type,&length)!=0 || type!=SOCK_SEQPACKET ||
         ::getsockopt(3,SOL_SOCKET,SO_PEERCRED,&peer,&size)!=0 || size!=sizeof(peer) ||
         peer.uid!=0 || peer.pid!=::getppid()) return 2;
+    const auto texts = PreLoginTexts::fromEnvironment(::getenv(PreLoginTexts::environmentName));
     // No caller-selected QPA, plugins, dynamic loader, Mesa or input settings.
     ::clearenv(); ::setenv("LANG","C.UTF-8",1); ::setenv("HOME","/nonexistent",1);
     ::setenv("QT_QPA_PLATFORM","eglfs",1); ::setenv("QT_QPA_EGLFS_INTEGRATION","eglfs_kms",1);
@@ -90,7 +91,7 @@ int main(int argc,char** argv) {
         QApplication app(argc,argv);
         QCoreApplication::setLibraryPaths({QString::fromUtf8(graphicsPaths::PLUGINS)});
         if(QApplication::platformName()!=QStringLiteral("eglfs")) return 1;
-        QtPreLoginView view([&](char action){
+        QtPreLoginView view(texts, [&](char action){
             if(::send(3,&action,1,MSG_NOSIGNAL)!=1) app.exit(1);
         });
         QSocketNotifier channel(3,QSocketNotifier::Read);

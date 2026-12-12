@@ -5,6 +5,7 @@
 #include <vector>
 
 namespace fic::prelogin {
+class PreLoginTexts;
 
 // Состояние одного этапа инициализации. Отображает ФАКТЫ, доставленные
 // существующим контроллером; не создаёт новых подтверждений безопасности.
@@ -24,7 +25,7 @@ class PreLoginStepsWidget final : public QWidget {
     Q_OBJECT
 public:
     static constexpr int kStepCount = 3;
-    explicit PreLoginStepsWidget(QWidget* parent = nullptr);
+    explicit PreLoginStepsWidget(const PreLoginTexts& texts, QWidget* parent = nullptr);
 
     void setStates(const StepState (&states)[kStepCount]);
     StepState state(int index) const { return states_.at(static_cast<std::size_t>(index)); }
@@ -32,7 +33,8 @@ public:
 
     // Подписи этапов. Индексы фиксированы: 0 — демон, 1 — политики,
     // 2 — передача DM.
-    static QString stepTitle(int index);
+    QString stepTitle(int index) const;
+    QString activeCaption(int index) const;
 
     QSize minimumSizeHint() const override;
     QSize sizeHint() const override;
@@ -41,6 +43,7 @@ protected:
     void paintEvent(QPaintEvent* event) override;
 
 private:
+    const PreLoginTexts& texts_;
     void updateAnimation();
     void drawIndicator(QPainter& painter, const QRectF& area,
                        StepState state) const;
