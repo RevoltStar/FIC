@@ -26,7 +26,7 @@ MfaLifecycleResult runMfaDisable(const MfaLifecycleOperations&);
 // three until final proof. No public registration, new command or third journal.
 MfaLifecycleResult applyMfa(
     const fic::platform::PlatformProfile&, const fic::platform::PlatformExecutableResolver&,
-    fic::rollback::MutationJournal&);
+    fic::rollback::MutationJournal&, MfaLifecycleOperations::Step admission = {});
 // Internal companion-value apply. Success describes the Grace value only;
 // it does not assert a new SSH runtime receipt or perform full MFA reconcile.
 MfaLifecycleResult applyMfaUnlockGracePeriod(

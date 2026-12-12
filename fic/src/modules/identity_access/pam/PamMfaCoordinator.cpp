@@ -94,7 +94,8 @@ Result failure(const std::exception& exception) {
 }
 
 Result applyMfa(const fic::platform::PlatformProfile& platform,
-                const fic::platform::PlatformExecutableResolver& executables, MutationJournal& journal) {
+                const fic::platform::PlatformExecutableResolver& executables, MutationJournal& journal,
+                MfaLifecycleOperations::Step admission) {
     try {
         if (platform.id != "debian-13") throw std::runtime_error("MFA coordinator is Debian 13 only");
         std::string error; Locks locks(error);
@@ -104,6 +105,7 @@ Result applyMfa(const fic::platform::PlatformProfile& platform,
         if (!configuration.enabled) throw std::runtime_error("MFA requires authoritative ENABLE");
         MfaLifecycleOperations operations;
         operations.checkAuthority = [&](auto& detail) { return fic::ssh::mfaConfigurationMatches(configuration, detail); };
+        if (admission && !admission(error)) throw std::runtime_error(error);
         const bool ssh = needsSsh(platform, journal);
         operations.ensureSsh = [&](auto& detail) {
             return !ssh || fic::ssh::applySshMfa(journal, configuration, detail);

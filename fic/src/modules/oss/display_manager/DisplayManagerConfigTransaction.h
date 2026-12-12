@@ -13,6 +13,7 @@ public:
     DisplayManagerConfigTransaction(Run, fic::platform::DisplayManagerPlatformConfig, std::string lockPath);
     bool preflight(const std::string& manager, bool enforce, fic::rollback::MutationJournal&, std::string& error) const;
     bool reconcile(const std::string& manager, bool enforce, fic::rollback::MutationJournal&, std::string& error) const;
+    bool verifyAutologinDisabled(const std::string&, fic::rollback::MutationJournal&, std::string&) const;
     bool verifyApplied(const std::string&, fic::rollback::MutationJournal&, std::string& error) const;
     bool verifyReleased(const std::string&, fic::rollback::MutationJournal&, std::string& error) const;
     bool releaseAll(fic::rollback::MutationJournal&, std::string& error, bool preview = false) const;

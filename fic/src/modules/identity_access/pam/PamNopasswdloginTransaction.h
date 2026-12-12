@@ -22,6 +22,7 @@ class PamNopasswdloginTransaction {
 public:
     PamNopasswdloginTransaction(PamNopasswdloginOptions options,
                                fic::rollback::MutationJournal& journal);
+    bool verifyDisabled(std::string& error) const;
     bool apply(std::string& error);
     bool release(const fic::rollback::MutationRecord& record, std::string& error);
 

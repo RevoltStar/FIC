@@ -224,6 +224,18 @@ bool PamNopasswdloginTransaction::release(const MutationRecord& record, std::str
     return releaseOne(options_, journal_, *found, error);
 }
 
+bool PamNopasswdloginTransaction::verifyDisabled(std::string& error) const {
+    for (const auto& service : options_.services) {
+        PamConfiguration configuration(options_.platform);
+        if (!configuration.serviceExists(service)) continue;
+        if (hasBypass(configuration, service, error, pathFor(options_, service))) {
+            error = service + ": apply disable_nopasswdlogin before MFA. " + error;
+            return false;
+        }
+    }
+    return true;
+}
+
 bool PamNopasswdloginTransaction::apply(std::string& error) {
     const std::lock_guard<std::mutex> lock(transactionMutex);
     if (!journal_.usable() || options_.platform.configDirectories.empty()) {

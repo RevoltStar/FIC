@@ -401,6 +401,25 @@ bool DisplayManagerConfigTransaction::reconcile(const std::string& manager,bool 
     Plan p;if(!plan(manager,enforce,journal,p,error))return false;
     return runPlan(p,journal,error);
 }
+bool DisplayManagerConfigTransaction::verifyAutologinDisabled(
+    const std::string& manager, MutationJournal& journal, std::string& error) const {
+    ExclusivePidLock lock(lockPath_,"",false);
+    if (!lock.tryAcquire()) { error="DM config lock unavailable"; return false; }
+    Plan p;
+    if (!plan(manager,true,journal,p,error)) return false;
+    if (p.record && (p.record->status!=MutationStatus::Applied ||
+                     p.main.state.content.find(block(*p.record))==std::string::npos)) {
+        error="DM suppression ownership unproven";
+        return false;
+    }
+    // Prove the current inputs, never the projected suppression candidate.
+    std::string effective;
+    if (manager=="SDDM")
+        for (const auto& file:p.inputs) effective+=file.state.content+"\n";
+    effective+=p.main.state.content;
+    return verify(p,effective,true,error,true) && proof(p.main,error) && proveInputs(p,error);
+}
+
 bool DisplayManagerConfigTransaction::verifyApplied(const std::string& manager,MutationJournal& journal,std::string& error) const {
     ExclusivePidLock lock(lockPath_,"",false);if(!lock.tryAcquire()){error="DM config lock unavailable";return false;}
     Plan p;if(!plan(manager,true,journal,p,error))return false;

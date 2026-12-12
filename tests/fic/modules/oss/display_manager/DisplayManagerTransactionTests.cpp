@@ -59,7 +59,10 @@ void filesystemLifecycle(){
     put(f.config.sddmConfigPath,sddm);put(f.config.gdmConfigCandidates[0],gdm);
     put(f.config.lightDmConfigDirectories[0]/"10-autologin.conf","[Seat:seat0]\nautologin-user=admin\nautologin-guest=true\nautologin-session=xfce\n");
     for(const auto* dm:{"SDDM","GDM","LIGHTDM"})require(f.backend->preflight(dm,true,f.journal,error),error);
+    require(!f.backend->verifyAutologinDisabled("SDDM",f.journal,error),"accepted active autologin");
+    error.clear();
     for(const auto* dm:{"SDDM","GDM","LIGHTDM"})require(f.backend->reconcile(dm,true,f.journal,error),error);
+    require(f.backend->verifyAutologinDisabled("SDDM",f.journal,error),error);
     require(get(f.config.sddmConfigPath).find(sddm)==0,"SDDM administrator bytes changed");
     require(get(f.config.sddmConfigPath).find("Session=plasma")!=std::string::npos,"SDDM Session lost");
     require(get(f.config.gdmConfigCandidates[0]).find(gdm)==0,"GDM user names changed");

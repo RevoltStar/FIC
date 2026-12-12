@@ -2,6 +2,7 @@
 #include "modules/identity_access/alt_groups/AltGroupPolicies.h"
 #include "modules/identity_access/pam/policies/PamDenyEmptyPasswordLoginPolicy.h"
 #include "modules/identity_access/pam/policies/PamMfaRequiredPolicy.h"
+#include "rollback/DaemonMutationJournal.h"
 
 #include "daemon/PolicyDisableFlow.h"
 #include "policy/execution/PolicyDependencyGraph.h"
@@ -260,6 +261,16 @@ fic::daemon::PolicyMutationResult disable (PolicyRegistry& policyRegistry,
         const PolicyRef policyRef{
             concretePolicy->moduleName, concretePolicy->submoduleName,
             concretePolicy->policyName};
+        if (platform.id=="debian-13" &&
+            (policy=="disable_autologin" || policy=="disable_nopasswdlogin")) {
+            std::string detail;
+            auto* journal = fic::rollback::DaemonMutationJournal::instance().tryGet(detail);
+            if (!journal || !journal->usable() ||
+                !journal->activeRecords({"IDENTITY_ACCESS","PAM","mfa_required"}).empty() ||
+                !journal->activeRecords({"NET","SshEdit","ssh_mfa_required"}).empty())
+                return fic::daemon::PolicyMutationResult::failure(
+                    "Complete MFA DISABLE before releasing login restrictions. " + detail);
+        }
         std::string resourceHint;
         if (const Sysctl* sysctlPolicy = dynamic_cast<const Sysctl*>(concretePolicy)) {
             resourceHint = sysctlPolicy->managedResource();

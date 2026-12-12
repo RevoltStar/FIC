@@ -5,6 +5,8 @@
 #include "rollback/DaemonMutationJournal.h"
 
 #include <fic/policy/PolicyTypeValue.h>
+#include "modules/oss/display_manager/DisplayManagerConfigTransaction.h"
+#include "modules/identity_access/pam/PamNopasswdloginPackageProof.h"
 
 PamMfaRequiredPolicy::PamMfaRequiredPolicy(
     fic::platform::PlatformProfile platform,
@@ -25,7 +27,26 @@ bool PamMfaRequiredPolicy::apply() {
     }
     auto* journal = fic::rollback::DaemonMutationJournal::instance().tryGet(error);
     if (!journal) { log(error, logLevel::ERROR); return false; }
-    const auto result = fic::identity::pam::applyMfa(platform_, executables_, *journal);
+    const auto admission = [&](std::string& detail) {
+        using namespace fic::identity::pam;
+        DisplayManagerSnapshot snapshot;
+        SystemDisplayManagerInventory inventory(executables_, platform_.displayManager);
+        if (!inventory.inspect(snapshot,detail) || !snapshot.complete) {
+            detail = "MFA display manager inventory unproven: " + detail + snapshot.diagnostic;
+            return false;
+        }
+        DisplayManagerConfigTransaction dm(executables_, platform_.displayManager);
+        for (const auto& [name,state] : snapshot.managers) {
+            if (!(state.installed || state.selected || state.running)) continue;
+            if (!state.configurationSupported || !dm.verifyAutologinDisabled(name,*journal,detail)) {
+                detail = name + ": apply disable_autologin before MFA. " + detail;
+                return false;
+            }
+        }
+        PamNopasswdloginTransaction pam(productionNopasswdloginOptions(platform_.pam), *journal);
+        return pam.verifyDisabled(detail);
+    };
+    const auto result = fic::identity::pam::applyMfa(platform_, executables_, *journal, admission);
     if (!result.ok) log(result.detail, logLevel::ERROR);
     return result.ok;
 }
