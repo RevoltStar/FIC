@@ -1,6 +1,33 @@
 #include "modules/identity_access/pam/PamMfaCoordinator.h"
 
+#include <sstream>
+#include <stdexcept>
 namespace fic::identity::pam {
+bool sshRequired(const std::string& inventory, bool artifacts, bool owner) {
+    std::istringstream input(inventory);
+    std::string row;
+    bool installed = false, base = false;
+    while (std::getline(input, row)) {
+        const auto sep = row.find('\t');
+        if (sep == std::string::npos || !sep || sep+1 == row.size())
+            throw std::runtime_error("SSH package inventory malformed");
+        auto name = row.substr(0, sep);
+        name = name.substr(0, name.find(':'));
+        const auto status = row.substr(sep+1);
+        if (name == "dpkg" && status == "installed") base = true;
+        if (name != "openssh-server") continue;
+        if (status == "installed") installed = true;
+        else if (status != "not-installed" && status != "config-files")
+            throw std::runtime_error("SSH package transition is incomplete");
+    }
+    if (!base || inventory.back() != '\n')
+        throw std::runtime_error("SSH package inventory incomplete");
+    if (!installed && owner)
+        throw std::runtime_error("RecoveryRequired: restore SSH before releasing its existing ownership");
+    if (!installed && artifacts)
+        throw std::runtime_error("SSH absence unproven: residual server or MFA resources");
+    return installed;
+}
 namespace {
 using Result = MfaLifecycleResult;
 bool step(const MfaLifecycleOperations::Step& callback, std::string& error) {

@@ -9,6 +9,7 @@ namespace fic::identity::pam {
 
 // Narrow orchestration seams. Production callbacks invoke the existing backends;
 // topology and ownership proofs never have a second implementation in this layer.
+bool sshRequired(const std::string& inventory, bool artifacts, bool owner);
 struct MfaLifecycleResult {
     bool ok = false, saved = false, applied = false;
     std::string detail;

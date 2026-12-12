@@ -31,6 +31,17 @@ struct Fixture {
 };
 }
 int main() { try {
+    const std::string base = "dpkg\tinstalled\n";
+    require(!sshRequired(base, false, false), "clean system without sshd");
+    require(sshRequired(base+"openssh-server\tinstalled\n", false, false), "installed but broken SSH must be checked");
+    for (int i=0; i<5; ++i) {
+        bool rejected = false;
+        try {
+            sshRequired(i==0 ? "" : i==1 ? base+"openssh-server\tunpacked\n" :
+                        i==2 ? base+"invalid" : base, i==3, i==4);
+        } catch (const std::runtime_error&) { rejected=true; }
+        require(rejected,"unproven SSH absence accepted");
+    }
     {
         std::string error; PamProviderManagedLock::Handle outer, nested;
         require(PamProviderManagedLock::acquire(outer,error),"outer PAM lock");
