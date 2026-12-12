@@ -31,6 +31,33 @@ case "$1" in
         [ "$(cat "$proof")" = REMOVED ] || {
         echo 'FIC purge refused: successful previous removal is unproven' >&2; exit 1;
     }
+    # Enrollment receipts bind the writer's inode and exact content. Never
+    # infer ownership from a name, format or membership in the directory.
+    receipts=/etc/security/fic-mfa-confirmed
+    store=/etc/security/fic-mfa
+    if [ -e "$receipts" ] || [ -L "$receipts" ]; then
+        for directory in /etc /etc/security "$receipts" "$store"; do
+            trusted_directory "$directory" || exit 1
+        done
+        [ "$(stat -c %a "$receipts")" = 700 ] && [ "$(stat -c %a "$store")" = 700 ] || exit 1
+        for receipt in "$receipts"/totp-*; do
+            [ -f "$receipt" ] && [ ! -L "$receipt" ] || continue
+            [ "$(stat -c '%u:%a:%h' "$receipt")" = '0:600:1' ] || continue
+            file=$store/$(basename "$receipt")
+            if [ -f "$file" ] && [ ! -L "$file" ] &&
+               [ "$(stat -c '%u:%a:%h' "$file")" = '0:600:1' ]; then
+                id=$(stat -c '%d:%i' "$file")
+                hash=$(sha256sum < "$file")
+                if grep -Fqx "$id:${hash%% *}" "$receipt"; then
+                    [ "$(stat -c '%d:%i' "$file")" = "$id" ] || exit 1
+                    rm -- "$file"
+                    sync -f "$store"
+                fi
+            fi
+            rm -- "$receipt"
+        done
+        sync -f "$receipts"
+    fi
     # Keep the small restrictive REMOVED marker. Ordinary startup must never
     # treat absent config/journal as a completed installation. Trusted fresh
     # install may replace this marker only after its own proofs.

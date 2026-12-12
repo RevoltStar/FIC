@@ -41,6 +41,7 @@ struct PamSystemMfaTransactionOptions {
     // Validated desired value captured by the unified configuration authority.
     // This does not enable MFA; only a verified System apply publishes it.
     std::int64_t unlockGraceMinutes = 0;
+    bool preflightOnly = false;
 };
 
 // Both profiles are enabled (and disabled) by ONE pam-auth-update invocation,

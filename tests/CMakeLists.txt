@@ -4236,3 +4236,10 @@ foreach(consumer IN LISTS unlock_publication_consumers)
     endif()
 
 endforeach()
+
+add_executable(mfa_enrollment_tests fic/modules/identity_access/pam/MfaEnrollmentTests.cpp
+    ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/MfaEnrollment.cpp)
+target_include_directories(mfa_enrollment_tests PRIVATE ${CMAKE_SOURCE_DIR}/fic/src)
+target_link_libraries(mfa_enrollment_tests PRIVATE fic-core OpenSSL::Crypto)
+add_test(NAME mfa_enrollment_tests COMMAND mfa_enrollment_tests)
+set_tests_properties(mfa_enrollment_tests PROPERTIES LABELS "unit")

@@ -545,6 +545,7 @@ bool applySystemMfa(const fic::platform::PlatformProfile& platform,
         if (records.empty())
             return fail(error, "journal: system MFA is active without provenance");
         if (!recordMatchesDomain(records.front(), inspection.sssdDerivative, error)) return false;
+        if (options.preflightOnly) return true;
         if (!confirmPreparedOrApply(records.front(), journal, error))
             return fail(error, "journal: " + error);
         if (options.publishUnlockTransactions) {
@@ -576,6 +577,7 @@ bool applySystemMfa(const fic::platform::PlatformProfile& platform,
     Snapshot snapshot;
     if (!captureSnapshot(options, snapshot, error)) return fail(error, "preflight: " + error);
 
+    if (options.preflightOnly) return true;
     MutationRecord prepared;
     prepared.policy = policy;
     prepared.resource = resource;

@@ -53,6 +53,10 @@
 #include "modules/net/ssh/SshRollback.h"
 #include "modules/net/ssh/SshMfaPolicy.h"
 #include "modules/identity_access/pam/PamMfaCoordinator.h"
+#include "modules/identity_access/pam/MfaEnrollment.h"
+#include "modules/identity_access/pam/PamProviderManagedLock.h"
+#include "modules/identity_access/IdentityAccessPolicy.h"
+#include "modules/net/ssh/SshResourceLock.h"
 #include "daemon/PackageWritersQuiescence.h"
 #include <fic/core/process/ExclusivePidLock.h>
 #include "daemon/MaintenanceAdmission.h"
@@ -919,6 +923,21 @@ json handle_request(json request,
     };
 
     try {
+        if (command == "mfa_registration") {
+            if (!peer.available || platform.id!="debian-13" || !policyRegistry.operational())
+                return fic::ipc::make_error_response("MFA administration unavailable");
+            std::unique_lock identity(IdentityAccessPolicy::configurationMutex());
+            std::unique_lock ssh(sshResourceMutex());
+            fic::identity::pam::PamProviderManagedLock::Handle pam;
+            std::string detail;
+            if (!fic::identity::pam::PamProviderManagedLock::acquire(pam,detail))
+                return fic::ipc::make_error_response("MFA provider busy");
+            auto* journal=fic::rollback::DaemonMutationJournal::instance().tryGet(detail);
+            const bool active=!journal || !journal->usable() ||
+                !journal->activeRecords({"IDENTITY_ACCESS","PAM","mfa_required"}).empty() ||
+                !journal->activeRecords({"NET","SshEdit","ssh_mfa_required"}).empty();
+            return fic::identity::pam::MfaEnrollment{}.request(request,peer.uid,active);
+        }
         if (command == "status") {
             return json{
                 {"ok", true},
@@ -1418,6 +1437,15 @@ bool validate_policy_request_schema(const json& request, std::string& error) {
     }
 
     const std::string command = request.at("command").get<std::string>();
+    if (command == "mfa_registration") {
+        for (auto field:{"operation","user","ticket","code"})
+            if (request.contains(field) && !request[field].is_string()) {
+                error="Invalid TOTP request field";
+                return false;
+            }
+        return fic::ipc::request_has_only_fields(request,
+            {"command","operation","user","ticket","code"}, error);
+    }
     if (command == "prepare_uninstall" || command == "rollback_all" ||
         command == "shutdown" || command == "reload_config" ||
         command == "apply_all" || command == "incident_status" ||
