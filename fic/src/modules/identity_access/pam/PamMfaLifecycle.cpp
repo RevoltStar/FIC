@@ -3,10 +3,10 @@
 #include <sstream>
 #include <stdexcept>
 namespace fic::identity::pam {
-bool sshRequired(const std::string& inventory, bool artifacts, bool owner) {
+bool sshRequired(const std::string& inventory, bool artifacts, bool owner, bool configuration) {
     std::istringstream input(inventory);
     std::string row;
-    bool installed = false, base = false;
+    bool installed = false, base = false, removed = false;
     while (std::getline(input, row)) {
         const auto sep = row.find('\t');
         if (sep == std::string::npos || !sep || sep+1 == row.size())
@@ -17,14 +17,15 @@ bool sshRequired(const std::string& inventory, bool artifacts, bool owner) {
         if (name == "dpkg" && status == "installed") base = true;
         if (name != "openssh-server") continue;
         if (status == "installed") installed = true;
-        else if (status != "not-installed" && status != "config-files")
+        else if (status == "config-files") removed = true;
+        else if (status != "not-installed")
             throw std::runtime_error("SSH package transition is incomplete");
     }
     if (!base || inventory.back() != '\n')
         throw std::runtime_error("SSH package inventory incomplete");
     if (!installed && owner)
         throw std::runtime_error("RecoveryRequired: restore SSH before releasing its existing ownership");
-    if (!installed && artifacts)
+    if (!installed && (artifacts || (configuration && !removed)))
         throw std::runtime_error("SSH absence unproven: residual server or MFA resources");
     return installed;
 }

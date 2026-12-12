@@ -34,6 +34,15 @@ int main() { try {
     const std::string base = "dpkg\tinstalled\n";
     require(!sshRequired(base, false, false), "clean system without sshd");
     require(sshRequired(base+"openssh-server\tinstalled\n", false, false), "installed but broken SSH must be checked");
+    const auto removed = base + "openssh-server\tconfig-files\n";
+    require(!sshRequired(removed, false, false, true), "regular remove must allow retained configuration");
+    require(sshRequired(base+"openssh-server\tinstalled\n",false,false,true),"stopped server skipped");
+    for (int i=0; i<3; ++i) {
+        bool refused=false;
+        try { sshRequired(i ? removed : base, i==1, i==2, true); }
+        catch (const std::runtime_error&) { refused=true; }
+        require(refused,"configuration without provenance or active ownership accepted");
+    }
     for (int i=0; i<5; ++i) {
         bool rejected = false;
         try {
