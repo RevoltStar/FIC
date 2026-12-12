@@ -39,6 +39,13 @@ json admin_audit_request_fields(const json& request) {
         return fields;
     }
 
+    if (admin_audit_command(request) == "mfa_registration") {
+        for (const char* op : {"list", "create", "replace", "confirm", "cancel", "remove"}) {
+            if (request.contains("operation") && request.at("operation") == op)
+                return json{{"operation", op}};
+        }
+        return json{{"operation", "invalid"}};
+    }
     for (const char* field : {"module", "policy", "control_level"}) {
         if (request.contains(field) && request[field].is_string()) {
             fields[field] = request[field].get<std::string>();
@@ -52,14 +59,33 @@ json admin_audit_request_fields(const json& request) {
     return fields;
 }
 
+namespace {
+json auditFields(const json& request, const json& response) {
+    auto fields = admin_audit_request_fields(request);
+    if (admin_audit_command(request) == "mfa_registration" &&
+        response.contains("_audit_target") && response.at("_audit_target").is_string())
+        fields["user"] = response.at("_audit_target");
+    return fields;
+}
+
+std::string diagnostic(const json& request, const json& response) {
+    if (admin_audit_command(request) != "mfa_registration") return response_message(response);
+    if (!response_ok(response)) return "TOTP operation failed";
+    const auto op = admin_audit_request_fields(request).at("operation");
+    if (op == "create" || op == "replace") return "TOTP enrollment pending";
+    if (op == "confirm") return "TOTP registration confirmed";
+    return "TOTP operation completed";
+}
+}
+
 json make_admin_ipc_audit_event(
     const fic::core::security_audit::PeerCredentials& peer,
     const json& request,
     const json& response) {
     return fic::core::security_audit::makeIpcEvent(
         "fic", peer, admin_audit_command(request),
-        admin_audit_request_fields(request), response_ok(response),
-        response_message(response));
+        auditFields(request, response), response_ok(response),
+        diagnostic(request, response));
 }
 
 json make_admin_ipc_audit_event(
@@ -69,8 +95,8 @@ json make_admin_ipc_audit_event(
     const std::string& timestamp) {
     return fic::core::security_audit::makeIpcEvent(
         "fic", peer, admin_audit_command(request),
-        admin_audit_request_fields(request), response_ok(response),
-        response_message(response), timestamp);
+        auditFields(request, response), response_ok(response),
+        diagnostic(request, response), timestamp);
 }
 
 

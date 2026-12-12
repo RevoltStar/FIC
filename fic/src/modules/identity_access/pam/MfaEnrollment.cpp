@@ -151,7 +151,8 @@ bool MfaEnrollment::ready(std::string& error) const {
     } catch(...) { error="MFA requires confirmed local TOTP enrollment and a trusted store; check registrations"; return false; }
 }
 
-json MfaEnrollment::request(const json& req,uid_t uid,bool active) const {
+json MfaEnrollment::request(const json& req,uid_t uid,bool active, std::string* verifiedTarget) const {
+    if (verifiedTarget) verifiedTarget->clear();
     // Serialized by the identity -> SSH -> PAM locks. No persistent pending secrets.
     static std::map<uid_t,Pending> pending;
     const auto ok=[](const char* message) { return json{{"ok",true},{"message",message}}; };
@@ -160,7 +161,11 @@ json MfaEnrollment::request(const json& req,uid_t uid,bool active) const {
         const auto user=req.value("user","");
         for(auto it=pending.begin();it!=pending.end();)
             if(it->second.expires<=Clock::now()) it=pending.erase(it); else ++it;
-        if(op=="cancel") { pending.erase(uid); return ok("Enrollment cancelled"); }
+        if(op=="cancel") {
+            if (verifiedTarget && pending.count(uid)) *verifiedTarget=pending.at(uid).user;
+            pending.erase(uid);
+            return ok("Enrollment cancelled");
+        }
         auto inv=inventory(store,receipts,passwd,true);
         if(op=="list") {
             auto result=ok("TOTP registrations");
@@ -171,6 +176,8 @@ json MfaEnrollment::request(const json& req,uid_t uid,bool active) const {
             return result;
         }
         check(validName(user) && inv.names.count(user),"Unknown local account");
+        if (verifiedTarget && (inv.locals.count(user) || inv.confirmed.count(user)))
+            *verifiedTarget=user;
         auto leaf="totp-"+user;
         auto file=store/leaf, receipt=receipts/leaf;
         auto r=load(file,receipt);

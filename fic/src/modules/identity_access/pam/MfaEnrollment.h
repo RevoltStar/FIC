@@ -10,6 +10,7 @@ struct MfaEnrollment {
     std::filesystem::path receipts="/etc/security/fic-mfa-confirmed";
     std::filesystem::path passwd="/etc/passwd";
     bool ready(std::string&) const;
-    nlohmann::json request(const nlohmann::json&, uid_t, bool active) const;
+    nlohmann::json request(const nlohmann::json&, uid_t, bool active,
+                           std::string* verifiedTarget = nullptr) const;
 };
 }

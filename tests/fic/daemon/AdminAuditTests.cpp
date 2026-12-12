@@ -36,6 +36,26 @@ int main() {
     peer.gid = 1002;
     peer.pid = 1003;
 
+    for (const char* op : {"list","create","replace","confirm","cancel","remove","SECRET"}) {
+        const json input={{"command","mfa_registration"},{"operation",op},{"user","SECRET"},
+                          {"module","SECRET"},{"code","SECRET"},{"_audit_target","SECRET"}};
+        for (bool ok : {false,true}) {
+            json reply={{"ok",ok},{"message","SECRET"},{"ticket","SECRET"},{"manual_key","SECRET"}};
+            auto record=make_admin_ipc_audit_event(peer,input,reply);
+            assert(record.dump().find("SECRET")==std::string::npos);
+            assert(!record["request"].contains("user"));
+            assert(record["request"]["operation"]==(std::string(op)=="SECRET"?"invalid":op));
+            if (std::string(op)=="list" || std::string(op)=="SECRET") continue;
+            reply["_audit_target"]="alice";
+            record=make_admin_ipc_audit_event(peer,input,reply);
+            assert(record["request"]["user"]=="alice");
+            assert(record.dump().find("SECRET")==std::string::npos);
+            if (!ok) assert(record.dump().find("failed")!=std::string::npos);
+            else if (std::string(op)=="create" || std::string(op)=="replace")
+                assert(record.dump().find("pending")!=std::string::npos);
+        }
+    }
+
     const json event = make_admin_ipc_audit_event(
         peer, request, response, "2026-09-08T00:00:00Z");
     const std::filesystem::path path = std::filesystem::temp_directory_path() /

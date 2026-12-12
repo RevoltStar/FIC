@@ -962,7 +962,10 @@ json handle_request(json request,
             const bool active=!journal || !journal->usable() ||
                 !journal->activeRecords({"IDENTITY_ACCESS","PAM","mfa_required"}).empty() ||
                 !journal->activeRecords({"NET","SshEdit","ssh_mfa_required"}).empty();
-            return fic::identity::pam::MfaEnrollment{}.request(request,peer.uid,active);
+            std::string target;
+            auto reply=fic::identity::pam::MfaEnrollment{}.request(request,peer.uid,active,&target);
+            if (!target.empty()) reply["_audit_target"]=target;
+            return reply;
         }
         if (command == "status") {
             return json{
@@ -1750,6 +1753,7 @@ std::string handle_client_packet(
     if (should_audit_ipc_request(request, requestValidated)) {
         audit_ipc_request(peer, request, response);
     }
+    response.erase("_audit_target");
     response["api_version"] = fic::ipc::API_VERSION;
     return response.dump();
 }
