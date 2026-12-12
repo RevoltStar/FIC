@@ -312,3 +312,15 @@ persistent/infrastructure validation failed. Broken persistent state is fatal.
 
 Historical research documents are marked superseded. They are not an additional
 production lifecycle or evidence that the current native matrix passed.
+
+## Локальные регистрации TOTP на Debian 13
+
+DISABLE и remove сохраняют записи в `/etc/security/fic-mfa` и свидетельства
+в `/etc/security/fic-mfa-confirmed`. При подтверждении кода daemon перед
+публикацией записи сохраняет идентификатор устройства, inode и SHA-256
+подготовленного файла. До замены допустимо свидетельство прежней версии.
+Каталоги принадлежат root (0700), файлы создаются root (0600).
+Purge проверяет соответствие свидетельству. Совпадения имени или синтаксиса
+недостаточно. Чужие и подменённые записи не подлежат автоматическому удалению.
+Удаление учётной записи ОС не отзывает TOTP. До повторного использования
+имени выполните [явный отзыв](mfa-administration.md).

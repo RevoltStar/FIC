@@ -1,5 +1,26 @@
 # HANDOFF
 
+## Debian 13 MFA — регистрация открыта, приёмка не завершена
+
+* main, база `de723e07`, production snapshot `07bcea5c99a7521667fde6349198446515c8420f`.
+  [Матрица и ограничения](native-mfa-d13/public-readiness/README.md) и
+  [инструкция администратора](mfa-administration.md).
+* Публичны IDENTITY_ACCESS/PAM/mfa_required и mfa_unlock_grace_period.
+  Grace — числовой параметр. Управление TOTP в daemon, CLI и GUI.
+  Два владельца журнала, SSH пропускается только при доказанном отсутствии.
+  ENABLE хранит намерение. Статус не выводит Applied из наличия владельца.
+* Сборка профиля Debian 13 и DEB прошла. CTest 249 PASS, 14 SKIP, 1 FAIL.
+  Отдельно с root прошли отказавший тест DM и 13 пропущенных. Native
+  Activator не прошёл проверку vendor fixture в rootless Podman.
+  На четырёх других профилях 12/12 целевых проверок прошли.
+  ASan/UBSan Ubuntu 24.04 — 107 PASS, 1 SKIP. Пропущенный тест прошёл
+  отдельно под теми же санитайзерами с root в контейнере.
+* На Debian 13 без SSH проверены CLI, GUI в Xvfb, PAM authenticate,
+  restart, DISABLE, remove/purge. Контейнеры удалены. На основную ВМ DEB
+  не переданы. Открыты SSH и его последующая установка, настоящий DM,
+  mixed SSSD, Grace на DE, ошибки и повторные операции E8/E9.
+  Предыдущие G3 и local-only не доказывают готовность этой сборки.
+
 ## PolicyRegistry — назначение и UNINSTALLING
 
 * База main `a0410c05115bd142e388b7efd78a9fb1694f28dd`. До изменений
@@ -143,7 +164,7 @@
   поддерживаемые формы. Целевой ASan/UBSan и 14 обычных CTest прошли.
   Полный sanitizer CTest: 97 PASS, 6 FAIL, 2 SKIP. Пять SSSD evidence
   checks не нашли `git`; `pam_dependency_contract_tests` завершился
-  с `fixture write failed`. Полный sanitizer gate остаётся открытым.
+  с `fixture write failed`. Этот результат относится к прежнему snapshot.
 * F2. Production System MFA и staged SSH разграничены с двумя прежними
   исследовательскими renderer APIs. Legacy API сохранены.
 * F3. Чистая Debian 13.8 VM `192.168.1.134` прошла GNOME X11 baseline,
@@ -235,7 +256,7 @@
 ## Предыдущая приёмка Grace B
 
 * main. G3-A/B/C и дополнительные F1–F5 Grace B на Debian 13 завершены.
-  Production snapshot `c8ba197274a0c3fe56abc0bae840f922d491fa9c` неизменен.
+  Для G3 проверялся snapshot `c8ba197274a0c3fe56abc0bae840f922d491fa9c`.
   Локальные G3 commits содержат тестовую обвязку, evidence и документацию.
 
 ## Accepted architecture / invariants
@@ -243,7 +264,7 @@
 * Grace trust привязан к UID/SID/incarnation/boot/generation. PASSWORD
   сохраняет timestamp. Revision проверяется на completion.
 * GDM использует DirectOnly. KDE/XFCE допускают ограниченный existing-session
-  fallback. Публичная регистрация скрыта.
+  fallback. Публичная регистрация открыта в текущем snapshot.
 * Invalid desired Grace запрещает full/companion MFA apply, тогда как
   release и ordinary SSH сохраняют независимые ownership, phase и drain proof.
 

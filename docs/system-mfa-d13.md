@@ -1,33 +1,24 @@
 # Debian 13 system-wide MFA — PAM core
 
-> Статус: **внутренний PAM core завершён и проверен на native Debian 13**.
-> Пользовательская политика `IDENTITY_ACCESS/PAM/mfa_required` **временно не
-> зарегистрирована** в production registry: G2-E завершён, полная G3 native
-> acceptance и контроль альтернативных маршрутов остаются отдельными этапами. Privileged unlock gate для
-> штатных password routes Debian 13 проверен; см. отчёт ниже.
-> Активировать незавершённую MFA через штатный пользовательский интерфейс
-> нельзя.
-
-## Пользовательские политики
-
-`mfa_required` и `mfa_unlock_grace_period` в этом этапе **не являются
-доступными пользовательскими политиками**:
-
-* `mfa_required` не регистрируется в `PolicyRegistry` (см.
-  `fic/src/daemon/main_function.cpp`);
-* `mfa_unlock_grace_period` (Grace B) не зарегистрирован: G1 принят; privileged unlock
-  G2-B/G2-C использует одну полную PAM transaction, G2-D — штатный root DM handle; текущие acceptance и
-  ограничения см. [`mfa-unlock-grace.md`](mfa-unlock-grace.md);
-* внутренние компоненты (`PamSystemMfaTopology`, `PamSystemMfaTransaction`,
-  backend) компилируются; `PamMfaCoordinator` объединяет их с SSH backend для внутренних/native вызовов.
-
-Внутренний PAM core и пакетные профили — готовы. Пользовательская
-общесистемная MFA — нет.
+На Debian 13 зарегистрированы `IDENTITY_ACCESS/PAM/mfa_required` и
+`mfa_unlock_grace_period`. См. [инструкцию](mfa-administration.md) и
+[границы фактической приёмки](native-mfa-d13/public-readiness/README.md).
 
 ## Единое внутреннее управление
 
-Пользовательский owner — только `IDENTITY_ACCESS/PAM/mfa_required`, пока без
-production регистрации. `PamMfaCoordinator` последовательно управляет двумя
+Единственный пользовательский переключатель — `mfa_required`. До первой
+активации требуется подтверждённая регистрация локального пользователя.
+Перед применением проверяются инвентаризация DM, фактическое подавление
+автоматического и беспарольного входа и предварительный план PAM.
+Проверка не требует наличия DM. Для изменения области управления с освобождением
+защиты сначала завершите отключение MFA.
+
+При доказанном отсутствии SSH-сервера по данным dpkg, файловым признакам и
+отсутствию SSH ownership применяется только System PAM. Неопределённость
+прерывает apply. Установка сервера требует повторного применения.
+При наличии SSH действует следующий порядок.
+
+`PamMfaCoordinator` последовательно управляет двумя
 существующими backend: SSH MFA и `PamSystemMfaTransaction`. SSH backend больше
 не читает desired state из NET.conf; ordinary SSH values по-прежнему читаются
 оттуда. Оба поколения конфигурации проверяются на границах операции.
@@ -192,8 +183,7 @@ Drift (изменённый profile, SSSD derivative, selection, TOTP metadata) 
 
 ## Rollback
 
-`mfa_required` входит в `isSupportedPamPolicy()` (rollback enrollment), но
-политика не зарегистрирована в production registry. `releaseSystemMfa()`
+`mfa_required` входит в `isSupportedPamPolicy()` (rollback enrollment). `releaseSystemMfa()`
 использует **journal activation domain**, а не динамически найденную
 конфигурацию.
 
@@ -348,13 +338,9 @@ bash tests/integration/pam-mfa-d13/run-system-mfa-native.sh
 
 Не реализовано и не заявляется:
 
-* Grace B как пользовательская функция: готов только внутренний фундамент G1
-  ([`mfa-unlock-grace.md`](mfa-unlock-grace.md)), интеграция в PAM/helper и
-  публикация generation — нет;
 * произвольные unlock routes за пределами доказанного password contract;
 * миграция старых установок (намеренно не поддерживается);
 * новые адаптеры RDP/VNC/других DM и полный контроль альтернативных маршрутов;
-* GUI/CLI editors и пользовательская активация политики;
 * реальные RDP/VNC GUI сессии; LDAP/SSSD native evidence описан в
   [compatibility follow-up](native-mfa-d13/compatibility-followup/README.md);
 * перенос на другие дистрибутивы.
@@ -422,7 +408,7 @@ System ownership и неизменный approved graph, затем исполь
 он сохраняет generation, PAM topology, SSH PID и last-full timestamp, меняя только
 applied revision при новом value. Полный reconcile сохраняет свой SSH restart
 contract; value-only apply не заявляет новый SSH runtime proof.
-Выключенная MFA не включается companion value. Public discovery остаётся скрытым.
+Выключенная MFA не включается companion value.
 Authoritative контракт desired/applied и ошибок:
 [mfa-unlock-grace.md](mfa-unlock-grace.md#внутренний-configurationapply-путь-g2-e3).
 

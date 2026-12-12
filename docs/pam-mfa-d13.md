@@ -2,8 +2,8 @@
 
 The internal production System MFA contract is documented in
 [system-mfa-d13.md](system-mfa-d13.md). Staged SSH uses the dedicated SSH
-renderer in `PamMfaTopology`. Public policy registration for
-`IDENTITY_ACCESS/PAM/mfa_required` remains closed.
+renderer in `PamMfaTopology`. The Debian 13 registry exposes
+`IDENTITY_ACCESS/PAM/mfa_required` and its [Grace parameter](mfa-administration.md).
 [Current local-only acceptance](native-mfa-d13/local-only/README.md).
 
 ## Legacy D13-2 standalone research renderer
@@ -257,9 +257,9 @@ source of the inherited account, password and session routes.
 ### Unified internal MFA lifecycle
 
 The sole desired-state authority is `IDENTITY_ACCESS/PAM/mfa_required` in the
-trusted `IDENTITY_ACCESS.conf`. Privileged password unlock is verified; it
-remains **unregistered** until Grace B and remaining alternative-route gates
-are complete. There is no separate
+trusted `IDENTITY_ACCESS.conf`. Only proven server absence (package inventory, no
+server artifacts and no SSH owner) permits System-only operation. A stopped
+server is still installed. Installing SSH requires a new apply. There is no separate
 user SSH MFA policy, NET status, migration or dual-read. `NET.conf` remains the
 source of ordinary SSH settings. The historical SSH journal owner identity is
 retained only as an internal backend identity.
@@ -294,7 +294,7 @@ calls retain the same domain; an in-process recursive guard also excludes other
 threads. Both authoritative config generations are pinned until final proof.
 
 Package uninstall is separate from administrative DISABLE: fixed internal SSH
-and system MFA release nodes exist even without public policy registrations.
+and system MFA release nodes are independent of public policy status.
 SSH detaches before system MFA, ordinary SSH owners and its PAM/SSSD inputs;
 system MFA releases before shared providers. Port remains last among ordinary
 SSH owners. UNINSTALLING, writer and physical-absence fences remain required;

@@ -338,3 +338,9 @@ validation запросы, лишь называющиеся incident_status, о
 `incident_raise`/`incident_clear`, включая отказы, другие административные
 изменения и структурные события IncidentController сохраняют обязательный
 security audit, независимо от обычного `AUDIT/log_level`, в том числе NoLog.
+
+## MFA на Debian 13
+
+Откройте IDENTITY_ACCESS → PAM и «Регистрации TOTP». Кнопка «Состояние MFA»
+показывает желаемое состояние и записи владения. Для Grace задайте число минут.
+Перед включением подготовьте администраторов. См. [инструкцию](../docs/mfa-administration.md).

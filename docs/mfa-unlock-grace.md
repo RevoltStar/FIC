@@ -4,7 +4,7 @@
 > одна полная privileged PAM transaction, service-specific checks, approved
 > closure и ownership publication. Текущие результаты и ограничения:
 > [stabilization evidence](native-mfa-d13/grace-stabilization/audit.md).
-> Публичные `mfa_required` и `mfa_unlock_grace_period` остаются скрытыми.
+> Обе политики зарегистрированы на Debian 13. См. [инструкцию](mfa-administration.md).
 > G2-D добавляет initial-login seed и GDM reauthentication через штатные root workers.
 > Его отдельные acceptance и ограничения: [G2-D evidence](native-mfa-d13/grace-g2d/audit.md).
 > G2-E завершает package ownership и configuration/apply: [итог](native-mfa-d13/grace-g2e/audit.md).
@@ -466,10 +466,8 @@ mode selection и completion. Mismatch запрещает неподтвержд
 Native результаты относятся к явно перечисленным сборкам, PAM и DE в
 [stabilization evidence](native-mfa-d13/grace-stabilization/audit.md).
 Они не означают завершения всего G2/G3. Initial login и GDM reauthentication
-добавлены отдельным G2-D этапом ниже; публичная регистрация политик и оставшиеся
-release gates требуют следующих этапов. На том этапе native driver задавал applied Grace через внутренний store API.
-G2-E ниже заменяет это ограничение production configuration/apply wiring;
-публичная регистрация остаётся скрытой.
+добавлены отдельным G2-D этапом ниже. Тогда native driver задавал applied Grace
+через внутренний store API. С G2-E используется штатный configuration/apply.
 
 ## Root DM lifecycle (G2-D, Debian 13)
 
@@ -527,8 +525,7 @@ sufficient/done/reset paths отвергаются; stock common-session priming
 только вокруг его deny. Approved closure включает root services, session dependencies,
 installed module и worker metadata. Это package/root trust boundary, не binary attestation.
 
-Публичные MFA/Grace policies по-прежнему скрыты; G2-E/G3, альтернативные routes,
-другой GNOME protocol и suspend/resume этим этапом не объявлены готовыми.
+G2-D отдельно не подтверждает другой GNOME protocol и suspend/resume.
 
 ## Package и System ownership (G2-E.2)
 
@@ -551,9 +548,8 @@ Read-only inventory и ограничения supported new-to-new upgrade оп�
 `mfa_unlock_grace_period.value=0`. Отсутствие value означает `0`. Единственный
 feature enable gate — `mfa_required.status`; отдельного Grace mode нет. Значение
 читается независимо от companion `.status` (generic ModuleConfigFileHandler при
-сохранении может добавить DISABLE). Публичные registration/descriptors/GUI/CLI
-не открыты; новый permanent file, schema migration или пользовательский command
-не вводятся. Общий config schema version не меняется.
+сохранении может добавить DISABLE). GUI и CLI изменяют значение через обычный policy API.
+Прямое применение параметра не запускает повторную SSH activation. Общий config schema version не меняется.
 
 `captureMfaConfiguration()` сначала доказывает существующую root:fic authority и
 сохраняет CAS snapshot обоих module files, затем читает value существующим
