@@ -1,5 +1,6 @@
 #include "PreLoginPresentation.h"
 #include <fic/core/runtime/FicRuntimePaths.h>
+#include <fic/core/i18n/LocalizationManager.h>
 #include <filesystem>
 #include <fstream>
 #include <stdexcept>
@@ -41,6 +42,10 @@ int main() {
     const auto russian = language("ENABLE","en");
     require(russian.get(key)==ru && russian.frontendEnvironment().find("never_forward")==std::string::npos,
             "missing English or leaked non-allowlisted text");
+    fs::create_directory(paths.languageDir/"en.lang");
+    require(language("ENABLE","en").get(key)==ru && LocalizationManager::getCurrentLanguage()=="ru",
+            "English read error must select the Russian catalog");
+    fs::remove(paths.languageDir/"en.lang");
     fs::copy_file(fs::path(FIC_LANG_DIR)/"en.lang", paths.languageDir/"en.lang");
     const auto english = language("ENABLE","en");
     require(english.get(key)=="Continue to the system DM", "enabled English");

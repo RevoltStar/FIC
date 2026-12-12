@@ -1,4 +1,7 @@
 #include <fic/core/config/ConfigFileHandler.h>
+#include <fic/core/config/MultilineConfigFileHandler.h>
+#include <fic/core/config/SectionConfigFileHandler.h>
+#include <fic/core/config/SingleLineFileHandler.h>
 #include <fic/core/fs/AtomicFileWriter.h>
 
 #include <filesystem>
@@ -70,6 +73,43 @@ FileHandlerOptions enforcingOptions(mode_t mode) {
     options.writeOptions.fileOwner = ::geteuid();
     options.writeOptions.fileGroup = ::getegid();
     return options;
+}
+
+void testReadFailurePreservesPreviousLoad() {
+    TempTree tree;
+    const auto path = tree.root / "settings.conf";
+    const std::string content = "[section]\nkey=old";
+    writeFile(path, content);
+    ConfigFileHandler config(path.string());
+    MultilineConfigFileHandler multiline(path.string(), "=");
+    SectionConfigFileHandler sections(path.string());
+    SingleLineFileHandler single(path.string());
+    FileHandler* handlers[] = {&config, &multiline, &sections, &single};
+    for (auto* handler : handlers) {
+        require(handler->loadConfig(), "last line without newline must load");
+        require(handler->pendingContent() == content + "\n", "lost final line");
+    }
+
+    // Linux permits opening a directory for reading, but read fails with EISDIR.
+    std::filesystem::remove(path);
+    std::filesystem::create_directory(path);
+    std::ifstream directory(path);
+    require(directory.is_open(), "fixture must fail on read, not open");
+    for (auto* handler : handlers) {
+        require(!handler->loadConfig(), "read error reported as successful load");
+        require(handler->pendingContent() == content + "\n", "read error replaced original lines");
+    }
+    require(config.getValue("key") == "old" && multiline.getValue("key") == "old" &&
+            sections.getValue("section", "key") == "old" && single.getValue() == "[section]",
+            "failed reload invalidated parsed values");
+
+    std::filesystem::remove(path);
+    writeFile(path, "");
+    require(config.loadConfig() && config.entries().empty() && config.pendingContent().empty(),
+            "empty file must replace the previous configuration");
+    writeFile(path, "key=new\n");
+    require(config.loadConfig() && config.getValue("key") == "new" &&
+            config.pendingContent() == "key=new\n", "retry after read error failed");
 }
 
 void testMissingFileIsNotCreatedByDefault() {
@@ -374,6 +414,7 @@ void testAtomicExpectedTargetIdentity() {
 
 int main() {
     try {
+        testReadFailurePreservesPreviousLoad();
         testMissingFileIsNotCreatedByDefault();
         testExplicitCreationAndMetadataEnforcement();
         testExistingMetadataCanBePreserved();

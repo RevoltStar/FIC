@@ -83,15 +83,18 @@ bool FileHandler::loadFile(){
         std::cerr << "Error: Could not open file: " << filepath_ << std::endl;
         return false;
     }
-    // Очищаем вектор перед загрузкой
-    original_lines_.clear();
-    //Строка в файле
+    // Keep the previous lines consistent with the parsed configuration on failure.
+    std::vector<std::string> lines;
     std::string line;
     while (std::getline(file, line)) {
-        // Сохраняем исходную строку с комментариями
-        original_lines_.push_back(line);
+        lines.push_back(line);
     }
-    file.close();
+    // A final getline at normal EOF also sets failbit.
+    if (file.bad() || !file.eof()) {
+        std::cerr << "Error: Could not read file: " << filepath_ << std::endl;
+        return false;
+    }
+    original_lines_ = std::move(lines);
     return true;
 }
 
