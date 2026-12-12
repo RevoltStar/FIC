@@ -52,7 +52,7 @@ public:
         const std::string& name,
         const PolicyRef& dependency)
     {
-        moduleName = "AUDIT";
+        initializeModuleConfiguration("AUDIT");
         submoduleName = "dependency_test";
         policyName = name;
         addRequiredDependency(dependency);
@@ -256,6 +256,43 @@ int main()
     assert(Logger::log("suppressed by NoLog", logLevel::FATAL, "daemon"));
     assert(noLogCapture.finish().records.empty());
 
+    // Check admission per instance, even when another instance of the same
+    // module succeeded and the file is readable again before registration.
+    const auto auditPath = root / "config/AUDIT.conf";
+    const auto globalPath = root / "config/GLOBAL.conf";
+    PolicyRegistry operational;
+    PolicyList partial;
+    partial.push_back(std::make_unique<DependencyPolicy>("dependent",
+        PolicyRef{"AUDIT", "logging", "log_level"}));
+    fs::remove(auditPath);
+    partial.push_back(std::make_unique<AUDIT_log_level>());
+    std::ofstream(auditPath).close();
+    assert(!buildPolicyRegistry(std::move(partial), operational, error));
+    assert(operational.empty() && operational.operational());
+    assert(error.find("module=AUDIT") != std::string::npos);
+    assert(error.find("policy=log_level") != std::string::npos);
+    assert(error.find(auditPath.string()) != std::string::npos);
+
+    const auto rebuild = [&] {
+        PolicyList items;
+        items.push_back(std::make_unique<AUDIT_log_level>());
+        items.push_back(std::make_unique<GLOBAL_lang>());
+        return buildPolicyRegistry(std::move(items), operational, error);
+    };
+    assert(rebuild()); // Successfully read an empty file.
+    const PolicyRef lang{"GLOBAL", "system_settings", "lang"};
+    const auto* previous = operational.findPolicy(lang);
+    assert(previous && previous->isEnabled());
+    fs::remove(globalPath);
+    assert(!rebuild() && operational.findPolicy(lang) == previous);
+    fs::create_directory(globalPath);
+    assert(!rebuild() && operational.findPolicy(lang) == previous);
+    assert(previous->ownerRegistry() == &operational && previous->isEnabled());
+    fs::remove(globalPath);
+    std::ofstream(globalPath) << "_schema_version=1\nlang.status=DISABLE\n";
+    assert(rebuild() && !operational.findPolicy(lang)->isEnabled());
+    std::ofstream(globalPath) << "_schema_version=1\nlang.status=ENABLE\nlang.value=ru\n";
+
     // A live transition keeps metadata, but the cached FATAL value is stale.
     registry.restrictToUninstall();
     assert(!registry.operational() && auditPolicy->ownerRegistry() == &registry);
@@ -271,7 +308,6 @@ int main()
         return items;
     };
     PolicyRegistry restart(PolicyRegistryPurpose::UninstallRollback);
-    const auto auditPath = root / "config/AUDIT.conf";
     fs::remove(auditPath);
     assert(rebuildPolicyRegistry(policies, restart, error));
     assert(moduleDescriptorsJson(restart) == descriptors && restart.policyRefs().size() == 2);

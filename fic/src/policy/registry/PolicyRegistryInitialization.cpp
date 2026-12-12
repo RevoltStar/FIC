@@ -43,6 +43,12 @@ bool buildPolicyRegistry(
                 return false;
             }
         }
+        if (candidate.operational()) {
+            for (const auto& ref : candidate.policyRefs()) {
+                if (!candidate.findPolicy(ref)->initialConfigurationLoaded(error))
+                    return false;
+            }
+        }
         if (!validatePolicyDependencyGraph(candidate, error)) {
             return false;
         }

@@ -20,9 +20,14 @@ periodic apply or session reconciliation. Read-only IPC does not enter the
 ordinary incident preflight/post-reconciliation path.
 
 The daemon builds the same production policy set and validates the same
-metadata and dependency graph for both registry purposes. In UNINSTALLING
-the UninstallRollback registry retains owners even if their configuration
-could not be read. A running daemon restricts its Operational registry at
+metadata and dependency graph for both registry purposes. Operational
+admission requires every policy instance to have successfully loaded its
+module file before graph validation and publication. A failed initial build
+prevents ordinary startup. A failed rebuild retains the previous registry
+and stops dependent apply and reconciliation for that operation.
+
+In UNINSTALLING the UninstallRollback registry retains owners even if their
+configuration could not be read. A running daemon restricts its Operational registry at
 publication of UNINSTALLING, before writer drain, without reloading policies.
 Rebuilds preserve that restriction. Ordinary policy execution is forbidden.
 

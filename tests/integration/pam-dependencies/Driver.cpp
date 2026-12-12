@@ -46,6 +46,34 @@ const char* topology(PamTopologyStrategyKind s){switch(s){case PamTopologyStrate
 #include "../../fic/platform/SddmTestProfiles.h"
 #include "AltControlI5.h"
 #include "FunctionalI6.h"
+
+// Exercise the daemon factory with the same staged module files as the
+// dependency checks. No independent inventory of production policies.
+static void checkRegistryAdmission(const PlatformProfile& profile,
+                                   const PlatformExecutableResolver& resolver,
+                                   const fs::path& directory) {
+    std::string error;
+    PolicyRegistry working;
+    need(initPolicyRegistry(profile, resolver, working, error), error);
+    const auto owners = working.policyRefs();
+    for (const auto& [module, metadata] : working) {
+        if (metadata.submodules.empty()) continue;
+        const auto path = directory / (module + ".conf");
+        const auto held = directory / (module + ".held");
+        fs::rename(path, held);
+        need(!initPolicyRegistry(profile, resolver, working, error) &&
+             error.find(path.string()) != std::string::npos && working.policyRefs() == owners,
+             "failed operational admission did not preserve owners: " + module);
+        PolicyRegistry restricted(PolicyRegistryPurpose::UninstallRollback);
+        need(initPolicyRegistry(profile, resolver, restricted, error), error);
+        need(!restricted.operational() && restricted.policyRefs() == owners &&
+             !validateRestrictedPolicyRead(restricted, module, "", error),
+             "invalid restricted admission: " + module);
+        fs::rename(held, path);
+    }
+    need(initPolicyRegistry(profile, resolver, working, error), error);
+}
+
 int main(int argc,char** argv){
  const bool i6=argc==3 && std::string(argv[1])=="--functional-i6";
  fs::path root=i6?fs::path("/var/tmp/fic-pam-i6-state"):
@@ -71,6 +99,7 @@ int main(int argc,char** argv){
    need(fs::exists("/.dockerenv") && geteuid()==0,"I6 requires disposable root container");
    result["functional"]=functionalI6(profile,executables);
   } else if(std::string(argv[1])=="--test") {
+   checkRegistryAdmission(profile, executables, paths.configDir);
    auto profiles=sddmTestProfiles();profiles.push_back(makeAltP11SddmTestProfile());
    result["sddm_registration"]=json::array();
    result["nopasswdlogin_registration"]=json::array();

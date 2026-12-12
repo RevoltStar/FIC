@@ -1647,14 +1647,14 @@ std::string handle_client_packet(
                 }));
                 NotifyUser::notify_user("fic-incident", diagnostic,
                                         notifyLevel::ERROR);
-                response = fic::ipc::make_error_response(
-                    response.value("message", std::string("registry reload failed")) +
-                    "; " + diagnostic);
+                response["ok"] = false;
+                response["message"] = response.value("message", std::string("registry reload failed")) +
+                    "; " + diagnostic;
             } else if (registryRebuildFailedThisRequest()) {
                 daemonReadiness().set(fic::incident::DaemonReadinessState::Degraded);
-                response = fic::ipc::make_error_response(
-                    response.value("message", std::string("registry reload failed")) +
-                    "; containment reconciliation skipped after failed registry rebuild");
+                response["ok"] = false;
+                response["message"] = response.value("message", std::string("registry reload failed")) +
+                    "; containment reconciliation skipped after failed registry rebuild";
             } else {
                 const auto readiness = recomputeAccessReadiness(
                     policyRegistry, platform, executables, recoverySaved);
