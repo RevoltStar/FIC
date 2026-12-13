@@ -5,6 +5,12 @@
 #include "modules/identity_access/IdentityAccessPolicy.h"
 #include "modules/identity_access/pam/PamPlatformComposition.h"
 
+#include "modules/identity_access/pam/PamSddmRootInspection.h"
+#include "modules/identity_access/pam/PamConfiguration.h"
+#include <fic/core/fs/SecureStateFile.h>
+#include <algorithm>
+#include <sys/stat.h>
+#include <unistd.h>
 #include <set>
 
 namespace fic::rollback {
@@ -136,6 +142,61 @@ bool resolve(const PamRollbackOptions& options, const std::string& name,
         options.platform, kind, capability, services, error);
 }
 
+// SDDM apply has no durable undo record. Only prove that release is unnecessary.
+PamRollbackResult inspectSddmRootDisable(const fic::platform::PamPlatformConfig& platform) {
+    using namespace fic::identity::pam;
+    PamRollbackResult report;
+    const auto* contract = sddm::rootSddmContract(platform, report.message);
+    if (!contract) return report;
+    const auto& path = *contract->source;
+    struct stat parent {};
+    if (!path.is_absolute() || path.lexically_normal() != path || path.filename() != "sddm" ||
+        path.native().find('\0') != std::string::npos ||
+        ::lstat(path.parent_path().c_str(), &parent) != 0 || !S_ISDIR(parent.st_mode) ||
+        (parent.st_mode & 0022)) {
+        report.message = "Cannot prove trusted SDDM PAM directory";
+        return report;
+    }
+    fic::core::SecureStateFileExpectation expected;
+    expected.parentOwner = expected.owner = ::geteuid();
+    expected.exactParentMode = parent.st_mode & 07777;
+    expected.forbiddenMode = S_IWGRP | S_IWOTH;
+    expected.requireSingleLink = true;
+    const auto file = fic::core::readSecureFileBounded(path, expected, 1024 * 1024);
+    if (file.status == fic::core::SecureStateReadStatus::Unprovable) {
+        report.message = file.detail;
+        return report;
+    }
+    if (file.status == fic::core::SecureStateReadStatus::Proven) {
+        std::vector<PamRule> rules;
+        if (file.content.find('\0') != std::string::npos)
+            return {PamRollbackState::Failed, "SDDM PAM service file contains a NUL byte"};
+        if (!PamConfiguration::parseRulesContent(path, file.content, rules, report.message)) {
+            report.message = "Invalid SDDM PAM service file: " + report.message;
+            return report;
+        }
+        const auto inspection = sddm::inspectContent(file.content, *contract, report.message);
+        if (inspection.state == sddm::RuleState::Conflict) return report;
+        if (inspection.state == sddm::RuleState::Compliant) {
+            report.state = PamRollbackState::Conflict;
+            report.message = "SDDM root exclusion is enforced but ownership is unproven";
+            return report;
+        }
+        // Extended controls, optional module prefixes and continuations must
+        // not hide a second exclusion from the physical-line editor.
+        for (const auto& rule : rules) {
+            if (rule.group == PamManagementGroup::Auth &&
+                std::filesystem::path(rule.module).filename() == contract->module &&
+                std::find(rule.arguments.begin(), rule.arguments.end(), "root") != rule.arguments.end() &&
+                (inspection.state != sddm::RuleState::Upgradeable ||
+                 rule.line != inspection.ruleIndex + 1 || rule.endLine != rule.line)) {
+                report.message = "Unclassified SDDM root exclusion";
+                return report;
+            }
+        }
+    }
+    return {PamRollbackState::AlreadyReleased, "No enforced SDDM root exclusion to release"};
+}
 } // namespace
 
 PamRollbackResult undoPamCapability(
@@ -336,6 +397,8 @@ PamRollbackResult undoPamCapability(
 
 PamRollbackResult inspectUnrecordedPamCapability(
     const PamRollbackOptions& options, const std::string& policyName) {
+    if (policyName == "disable_root_sddm_login")
+        return inspectSddmRootDisable(options.platform);
     if (policyName == fic::identity::pam::systemMfaPolicy) {
         if (!options.systemMfaPresent)
             return {PamRollbackState::Failed, "system MFA inspection hook unavailable"};

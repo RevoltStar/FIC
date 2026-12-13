@@ -1060,6 +1060,98 @@ void testPasswordAgingOperationalNotEnrolledLifecycle() {
             "unknown future PASSWORD_AGING policy must refuse disable");
 }
 
+void testSddmRootDisable() {
+    namespace fs = std::filesystem;
+    TempJournal fixture;
+    const auto journal = fixture.tree.root / "journal.json";
+    JournalOverride guard(journal);
+    std::string error;
+    auto* store = DaemonMutationJournal::instance().tryGet(error);
+    require(store && store->usable() && store->records().empty(), "empty journal required: " + error);
+    const auto dir = fixture.tree.root / "pam.d";
+    const auto target = dir / "sddm";
+    const auto other = dir / "gdm-password";
+    const auto config = fic::core::FicRuntimePaths::get().configDir / "IDENTITY_ACCESS.conf";
+    const PolicyRef policy{"IDENTITY_ACCESS", "PAM", "disable_root_sddm_login"};
+    const std::string enabled = "_schema_version=1\ndisable_root_sddm_login.status=ENABLE\n"
+                                "disable_root_sddm_login.value=ENABLE\n";
+    RollbackExecutorDeps deps;
+    deps.pamPlatform.trustedAuthenticationExclusions = {
+        {"sddm", "pam_succeed_if.so",
+         fic::platform::PamTrustedAuthenticationExclusionReason::ExplicitSubjectExclusion,
+         "root", "required", {"user", "!=", "root", "quiet_success"},
+         target, "common-auth", "requisite"}};
+    require(effectiveRollbackEnrollment(policy, deps) == RollbackEnrollment::Unsupported,
+            "SDDM must not claim automatic rollback");
+    writeFile(other, "unchanged\n");
+    fs::permissions(dir, fs::perms::owner_all);
+    const auto check = [&](bool allowed, const std::string& label) {
+        writeFile(config, enabled);
+        const auto result = fic::daemon::disablePolicyAfterLookup(policy, "", deps);
+        require(result.ok == allowed, label + ": unexpected disable result " + result.detail);
+        const auto saved = readFile(config);
+        if (allowed) {
+            require(saved.find("disable_root_sddm_login.status=DISABLE") != std::string::npos &&
+                    saved.find("disable_root_sddm_login.value=ENABLE") != std::string::npos,
+                    label + ": incorrect saved state");
+        } else {
+            require(saved == enabled, label + ": changed config on refusal");
+        }
+        require(readFile(other) == "unchanged\n" && store->records().empty(),
+                label + ": unrelated PAM or journal mutation");
+    };
+    deps.pamPlatform.trustedAuthenticationExclusions.front().source = dir / "missing" / "sddm";
+    check(false, "absent parent");
+    deps.pamPlatform.trustedAuthenticationExclusions.front().source = target;
+    require(rollbackPolicyBeforeDisable(policy, "", deps).status == RollbackStatus::NothingToDo,
+            "missing SDDM service must require no rollback");
+    check(true, "absent");
+    require(!fs::exists(fs::symlink_status(target)), "disable created SDDM");
+    const std::string include = "@include common-auth\n";
+    const std::string native = "auth required pam_succeed_if.so user != root quiet_success\n";
+    const std::string enforced = "auth requisite pam_succeed_if.so user != root quiet_success\n";
+    for (const auto& content : {include, native + include, enforced + include,
+                                native + native + include, include + native, include + include,
+                                "auth optional pam_succeed_if.so user != root quiet_success\n" + include,
+                                "-auth requisite pam_succeed_if.so user != root quiet_success\n" + include,
+                                "auth [success=ok default=bad] pam_succeed_if.so user != root\n" + include,
+                                "invalid\n" + include, native, include + '\0'}) {
+        writeFile(target, content);
+        fs::permissions(target, fs::perms::owner_read | fs::perms::owner_write);
+        check(content == include || content == native + include, content);
+        require(readFile(target) == content, "disable modified SDDM");
+    }
+    fs::remove(target);
+    fs::create_symlink("missing", target);
+    check(false, "dangling symlink");
+    require(fs::is_symlink(target), "removed symlink");
+    fs::remove(target);
+    fs::create_directory(target);
+    check(false, "directory");
+    fs::remove(target);
+    writeFile(target, include);
+    fs::permissions(target, fs::perms::owner_read | fs::perms::owner_write);
+    fs::create_hard_link(target, dir / "alias");
+    check(false, "hard link");
+    fs::remove(dir / "alias");
+    fs::permissions(target, fs::perms::others_write, fs::perm_options::add);
+    check(false, "writable");
+    if (::geteuid() != 0) {
+        fs::permissions(target, fs::perms::none);
+        check(false, "unreadable");
+        fs::permissions(target, fs::perms::owner_all);
+    }
+    require(readFile(target) == include, "changed untrusted target");
+    fs::remove(target);
+    fs::permissions(dir, fs::perms::others_write, fs::perm_options::add);
+    check(false, "untrusted parent");
+    fs::permissions(dir, fs::perms::owner_all);
+    const PolicyRef future{"IDENTITY_ACCESS", "PAM", "future_pam_policy"};
+    require(effectiveRollbackEnrollment(future, deps) == RollbackEnrollment::Unsupported &&
+            !fic::daemon::disablePolicyAfterLookup(future, "", deps).ok,
+            "unknown PAM policy allowed");
+}
+
 void testModeAndOwnerProductionDisableFlowIsReleaseOnly() {
     TempJournal journal;
     const std::filesystem::path journalPath=journal.tree.root/"journal.json";
@@ -3449,6 +3541,7 @@ int main(int argc, char** argv) {
         {"not enrolled policy keeps legacy disable", testNotEnrolledPolicyKeepsLegacyDisable},
         {"operational password aging policies are not enrolled",
          testPasswordAgingOperationalNotEnrolledLifecycle},
+        {"SDDM root disable", testSddmRootDisable},
         {"mode-and-owner production disable is release-only",
          testModeAndOwnerProductionDisableFlowIsReleaseOnly},
         {"authentication production disable and requested-state guard", testAuthenticationProductionDisable},

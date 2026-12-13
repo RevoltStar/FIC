@@ -115,6 +115,9 @@ void runTests() {
     Tree tree;
     initializeRuntime(tree.root);
 
+    PamDisableRootSddmLoginPolicy absent(tree.platform);
+    require(!absent.apply() && !fs::exists(tree.sddm), "missing SDDM service accepted or created");
+
     for (auto profile : sddmTestProfiles()) {
         require(profile.pam.trustedAuthenticationExclusions.size()==1, profile.id+": policy unavailable");
         profile.pam.trustedAuthenticationExclusions.front().source=tree.sddm;

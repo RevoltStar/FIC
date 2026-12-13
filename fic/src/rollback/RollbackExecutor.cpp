@@ -1316,7 +1316,8 @@ RollbackReport rollbackPolicyBeforeDisable(
     const bool guardedFaillock = policy == PolicyRef{"IDENTITY_ACCESS","PAM","enable_authentication_lockout"} &&
         static_cast<bool>(deps.releaseFaillockMfaGuard);
     std::unique_lock<std::mutex> identityLock(IdentityAccessPolicy::configurationMutex(),std::defer_lock);
-    if (guardedFaillock) identityLock.lock();
+    const bool sddmRoot = policy == PolicyRef{"IDENTITY_ACCESS", "PAM", "disable_root_sddm_login"};
+    if (guardedFaillock || sddmRoot) identityLock.lock();
     std::unique_lock<std::mutex> sshLock(sshResourceMutex(), std::defer_lock);
     const bool sshResource = policy.moduleName == "NET" && policy.submoduleName == "SshEdit";
     if (sshResource || guardedFaillock) sshLock.lock();
@@ -1336,7 +1337,7 @@ RollbackReport rollbackPolicyBeforeDisable(
         report.message = "Policy не участвует в системе rollback";
         return report;
     }
-    if (enrollment == RollbackEnrollment::Unsupported) {
+    if (enrollment == RollbackEnrollment::Unsupported && !sddmRoot) {
         RollbackReport report;
         report.status = RollbackStatus::Unsupported;
         report.message = "RollbackUnsupported: automatic rollback is not "
@@ -1355,6 +1356,16 @@ RollbackReport rollbackPolicyBeforeDisable(
             ? "Mutation journal недоступен"
             : journalError;
         return report;
+    }
+
+    if (sddmRoot) {
+        if (!journal->usable() || !journal->activeRecords(policy).empty()) {
+            RollbackReport report;
+            report.status = RollbackStatus::Conflict;
+            report.message = "Cannot prove absence of SDDM root exclusion ownership";
+            return report;
+        }
+        return checkUnrecordedOwnership(policy, resourceHint, deps, journal);
     }
 
     if (policy == PolicyRef{"NET", "SshEdit", sshMfaPolicy}) {
