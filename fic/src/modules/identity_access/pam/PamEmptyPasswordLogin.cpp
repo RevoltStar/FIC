@@ -4,6 +4,7 @@
 #include "modules/identity_access/pam/PamControlFlowAnalyzer.h"
 #include "modules/identity_access/pam/PamProviderManagedLock.h"
 #include "modules/identity_access/pam/PamMfaTopology.h"
+#include "modules/identity_access/pam/PamSystemMfaTopology.h"
 #include "rollback/MutationJournal.h"
 
 #include <fic/core/fs/RootControlledDirectory.h>
@@ -27,7 +28,7 @@ const PolicyRef policy{"IDENTITY_ACCESS", "PAM", emptyPasswordPolicy};
 const std::string resource = std::string("capability/") + emptyPasswordPolicy;
 
 std::string active(MutationId id) {
-    return "# FIC empty-password slot v1 mutation=" + std::to_string(id) +
+    return emptyPasswordActivePrefix + std::to_string(id) +
            "\n" + rules;
 }
 
@@ -276,14 +277,41 @@ bool proveGraph(const fic::platform::PamPlatformConfig& platform,
     }
     safe = true;
     unsigned commonWinbindRules = 0;
+    bool systemMfa = false;
+    const auto primarySource = slot.path.parent_path() / "common-auth";
     for (const auto& service : services) {
         PamEffectiveStack stack;
         unsigned primaries = 0;
         unsigned hooks = 0;
         unsigned winbindRules = 0;
         bool serviceSafe = false;
-        if (!configuration.buildEffectiveStack(service, PamManagementGroup::Auth, stack, error) ||
-            !stageCandidate(stack.entries, slot, candidate, primaries, hooks, winbindRules, error)) return false;
+        if (systemMfa && !projectVerifiedUnlockService(platform, configuration, service, error))
+            return false;
+        if (!configuration.buildEffectiveStack(service, PamManagementGroup::Auth, stack, error))
+            return false;
+        if (service == "common-auth") {
+            systemMfa = std::any_of(stack.entries.begin(), stack.entries.end(), [](const auto& entry) {
+                const auto module = std::filesystem::path(entry.rule.module).filename();
+                return module == "pam_fic_unlock_totp.so" || module == "pam_google_authenticator.so";
+            });
+            if (systemMfa &&
+                (!proveModule(platform, "pam_fic_unlock_totp.so", error) ||
+                 !proveModule(platform, "pam_google_authenticator.so", error))) return false;
+        }
+        PamEffectiveStack actual;
+        if (systemMfa) {
+            if (simulate) actual = stack;
+            if (!projectWithoutSystemMfa(stack, platform, primarySource, error)) return false;
+        }
+        if (!stageCandidate(stack.entries, slot, candidate, primaries, hooks, winbindRules, error))
+            return false;
+        if (systemMfa && simulate) {
+            // Validate the combined candidate as well as independent enforcement.
+            for (auto& entry : actual.entries)
+                if (entry.isSubstack() && entry.rule.includeTarget == emptyPasswordSlot)
+                    entry.substack = candidate;
+            if (!projectWithoutSystemMfa(actual, platform, primarySource, error)) return false;
+        }
         if (service == "common-auth") commonWinbindRules = winbindRules;
         if (winbindRules != commonWinbindRules)
             return fail(error, "winbind is outside its proven common-auth route");

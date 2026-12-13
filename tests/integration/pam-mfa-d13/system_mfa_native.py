@@ -491,9 +491,108 @@ def finalize(scenario):
     return 1 if failures else 0
 
 
+def run_empty_password_compatibility(secret):
+    configure_users(secret)
+    configure_nss()
+    configure_faillock()
+    install("preauth_required")
+    # The single-field route delivers the valid OTP before the Unix guard.
+    # SDDM's real envelope is separately exercised by apply/reapply/release.
+    single_input_service = "xrdp-sesman"
+    Path(f"/etc/pam.d/{single_input_service}").write_text(
+        "@include common-auth\n@include common-account\n@include common-session\n")
+    common = Path("/etc/pam.d/common-auth")
+    slot = Path("/etc/pam.d/fic-empty-password")
+    neutral = slot.read_bytes()
+    baseline = common.read_bytes()
+    selection = Path("/var/lib/pam/auth").read_bytes()
+    outer = Path("/etc/pam.d/sddm").read_bytes()
+
+    def step(command, expected=None):
+        code, output = driver(command)
+        if code != 0 or (expected and expected not in output):
+            raise RuntimeError(f"{command} failed; see sanitized output")
+        check(command, True)
+
+    def total_records():
+        _, output = driver("journal-empty")
+        return int(re.search(r"\btotal=(\d+)", output).group(1))
+
+    def verify_single_input(password):
+        return pam_auth(single_input_service, EMPTY_USER, password + totp(secret), "-")
+
+    for order in ("standalone first", "MFA first", "standalone release first"):
+        log(f"Compatibility order: {order}")
+        run(["chpasswd"], f"{EMPTY_USER}:{PASSWORD}\n", check=True)
+        if order == "standalone first":
+            step("apply-empty")
+            check("standalone slot active", slot.read_bytes() != neutral)
+            check("nonempty password with standalone policy", pam_auth("login", USER, PASSWORD, "-")[0] == 0)
+            run(["passwd", "-d", EMPTY_USER], check=True)
+            check("standalone policy denies empty password",
+                  pam_auth("login", EMPTY_USER, "", "-")[0] > 0)
+            run(["chpasswd"], f"{EMPTY_USER}:{PASSWORD}\n", check=True)
+            faillock_reset(EMPTY_USER)
+        step("apply-unlock", "apply=1")
+        check("SDDM service envelope is installed",
+              b"pam_fic_mfa_session.so role=begin" in Path("/etc/pam.d/sddm").read_bytes())
+        if order == "MFA first":
+            check("valid password and TOTP with MFA alone",
+                  verify_single_input(PASSWORD)[0] == 0)
+            run(["passwd", "-d", EMPTY_USER], check=True)
+            code, output = verify_single_input("")
+            check("MFA alone denies empty password with a correct TOTP",
+                  code > 0 and "password_prompts=1" in output)
+            run(["chpasswd"], f"{EMPTY_USER}:{PASSWORD}\n", check=True)
+            faillock_reset(EMPTY_USER)
+        count = total_records()
+        step("apply-empty")
+        check("standalone guard has independent ownership", slot.read_bytes() != neutral)
+        check("standalone adds at most one journal record",
+              total_records() == count + (order != "standalone first"))
+        count = total_records()
+        step("apply-empty")
+        check("standalone changes preserve Grace proof", "apply=1" in driver("revise-unlock-grace", "1")[1])
+        step("apply-unlock", "apply=1")
+        check("reapply does not accumulate journal records", total_records() == count)
+
+        check("valid password and TOTP with both policies",
+              verify_single_input(PASSWORD)[0] == 0)
+        run(["passwd", "-d", EMPTY_USER], check=True)
+        code, output = verify_single_input("")
+        check("empty password denied with a correct TOTP",
+              code > 0 and "password_prompts=1" in output)
+        if order == "standalone release first":
+            step("release-empty")
+            code, output = verify_single_input("")
+            check("MFA still denies empty password with a correct TOTP",
+                  code > 0 and "password_prompts=1" in output)
+            check("standalone release preserves Grace proof", "apply=1" in driver("revise-unlock-grace", "1")[1])
+            step("release-unlock", "release=1")
+        else:
+            step("release-unlock", "release=1")
+            check("standalone still denies empty password after MFA release",
+                  pam_auth("login", EMPTY_USER, "", "-")[0] > 0)
+            step("release-empty")
+
+        check("no active owners after both releases",
+              journal_records() == 0 and "records=0" in driver("journal-empty")[1])
+        check("neutral slot and original PAM configuration restored",
+              slot.read_bytes() == neutral and common.read_bytes() == baseline and
+              Path("/etc/pam.d/sddm").read_bytes() == outer and
+              Path("/var/lib/pam/auth").read_bytes() == selection)
+        faillock_reset(EMPTY_USER)
+        check("stock nullok route allows the empty fixture password after both releases",
+              pam_auth("login", EMPTY_USER, "", "-")[0] == 0)
+    Path(f"/etc/pam.d/{single_input_service}").unlink()
+
+
 def main():
     EVIDENCE.mkdir(parents=True, exist_ok=True)
     secret = os.environ["FIC_MFA_SECRET"]
+    if os.environ.get("FIC_MFA_SCENARIO") == "empty-password":
+        run_empty_password_compatibility(secret)
+        return finalize("empty-password")
     if os.environ.get("FIC_MFA_SCENARIO") == "sssd":
         run_sssd(secret)
         return finalize("sssd")

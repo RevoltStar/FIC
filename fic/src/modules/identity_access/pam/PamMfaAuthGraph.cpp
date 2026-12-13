@@ -5,12 +5,15 @@
 #include "modules/identity_access/pam/PamUnlockEnvelopes.h"
 #include "modules/identity_access/pam/PamRootDmCatalog.h"
 #include "modules/identity_access/pam/PamConfiguration.h"
+#include "modules/identity_access/pam/PamEmptyPasswordLogin.h"
 #include "pam-modules/UnlockTotp.h"
 
 #include <fic/core/fs/SecureStateFile.h>
 #include <fic/core/integrity/ContentDigest.h>
 #include <fic/core/runtime/FicPathDefaults.h>
 
+#include <charconv>
+#include <string_view>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -48,17 +51,36 @@ namespace {
                                               mfaAuthGraphFileMaxBytes);
 }
 
+// The System MFA verifier admits both slot bodies. Its inline guard already
+// enforces the same restriction on all applicable routes.
+bool isCanonicalActiveEmptyPasswordSlot(std::string_view content) {
+    constexpr std::string_view prefix = emptyPasswordActivePrefix;
+    const auto lineEnd = content.find('\n');
+    if (content.substr(0, prefix.size()) != prefix || lineEnd <= prefix.size() ||
+        lineEnd == std::string_view::npos ||
+        content.substr(lineEnd + 1) != emptyPasswordGuardRules)
+        return false;
+    const auto marker = content.substr(prefix.size(), lineEnd - prefix.size());
+    std::uint64_t id = 0;
+    const auto parsed = std::from_chars(marker.data(), marker.data() + marker.size(), id);
+    return id != 0 && marker.front() != '0' && parsed.ec == std::errc{} &&
+           parsed.ptr == marker.data() + marker.size();
+}
+
 bool append(const std::filesystem::path& directory, const char* name,
             std::string& output, std::string& error,
-            const MfaAuthGraphOptions& options) {
+            const MfaAuthGraphOptions& options, bool emptyPasswordDependency = false) {
     const auto read = readResource(directory / name, options, error);
     if (read.status != ::fic::core::SecureStateReadStatus::Proven) {
         if (error.empty()) error = std::string(name) + " cannot be proven";
         else error = directory.string() + "/" + name + ": " + error;
         return false;
     }
-    output += std::string(name) + ':' + std::to_string(read.content.size()) + '\n';
-    output += read.content;
+    const std::string_view content = emptyPasswordDependency &&
+            isCanonicalActiveEmptyPasswordSlot(read.content)
+        ? std::string_view(emptyPasswordNeutral) : std::string_view(read.content);
+    output += std::string(name) + ':' + std::to_string(content.size()) + '\n';
+    output += content;
     output += '\n';
     return true;
 }
@@ -200,7 +222,7 @@ bool readMfaAuthGraphSnapshot(const MfaAuthGraphPaths& paths,
         }
         snapshot.resources += "common-dependency:";
         if (!append(source.parent_path(), source.filename().c_str(), snapshot.resources, error,
-                    options))
+                    options, source == paths.pamServices / emptyPasswordSlot))
             return false;
     }
     for (const char* name : {unlockEnvelopeKde, unlockEnvelopeXfce, "sddm", "lightdm", "gdm-password"}) {
@@ -275,7 +297,7 @@ bool readMfaAuthGraphSnapshot(const MfaAuthGraphPaths& paths,
             }
             snapshot.resources += "route-dependency:" + source.parent_path().string() + ":";
             if (!append(source.parent_path(), source.filename().c_str(), snapshot.resources, error,
-                        options))
+                        options, source == paths.pamServices / emptyPasswordSlot))
                 return false;
         }
         if (!rootRoute && (!append(paths.unlockEnvelopes, name, snapshot.resources, error, options) ||

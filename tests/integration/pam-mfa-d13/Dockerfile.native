@@ -14,6 +14,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libpam0g-dev \
     libpam-modules \
     libpam-google-authenticator \
+    libpam-systemd \
+    sddm \
     libpam-sss \
     libnss-sss \
     sssd-common \

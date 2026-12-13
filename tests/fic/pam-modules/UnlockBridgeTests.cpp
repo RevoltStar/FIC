@@ -1,3 +1,4 @@
+#include "modules/identity_access/pam/PamEmptyPasswordLogin.h"
 // Privileged unlock bridge: strict duplex framing, mode selection before any
 // prompt, transaction context and trust completion.
 //
@@ -570,6 +571,20 @@ void testCompletionLease(const std::filesystem::path& base) {
         fixture.grace,fixture.pam,fixture.graph).consistent,"PASSWORD crossed busy publisher");
 }
 
+void testStandaloneEmptyPasswordGraphDigest(const std::filesystem::path& base) {
+    Fixture fixture(base, "standalone-empty-slot");
+    Fixture::write(fixture.pam.pamServices, "common-auth",
+                   "auth required pam_unix.so nullok\nauth substack fic-empty-password\n");
+    Fixture::write(fixture.pam.pamServices, "sddm", "@include common-auth\n");
+    Fixture::write(fixture.pam.pamServices, emptyPasswordSlot, emptyPasswordNeutral);
+    const auto neutral = fixture.digest();
+    const auto active = std::string(emptyPasswordActivePrefix) + "42\n" + emptyPasswordGuardRules;
+    Fixture::write(fixture.pam.pamServices, emptyPasswordSlot, active);
+    require(fixture.digest() == neutral, "standalone guard changed the effective MFA digest");
+    Fixture::write(fixture.pam.pamServices, emptyPasswordSlot, active + "# foreign\n");
+    require(fixture.digest() != neutral, "changed standalone slot escaped the MFA digest");
+}
+
 void testRootSessionClosure(const std::filesystem::path &base) {
   Fixture fixture(base, "root-session-closure");
   const auto absent = fixture.digest();
@@ -692,6 +707,7 @@ int main() {
         testModeSelection(base);
         testCompletionLease(base);
         testRootSessionClosure(base);
+        testStandaloneEmptyPasswordGraphDigest(base);
         testDirectOnlyRootMode(base);
         testContextRecheckAndTrust(base);
         testStageMarkerRequiresHelperProcess();

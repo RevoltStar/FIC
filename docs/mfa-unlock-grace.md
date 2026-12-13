@@ -427,6 +427,15 @@ Primary, empty-password/faillock semantics; FULL требует положите
 PASSWORD не получает OTP evidence. Runtime metadata модулей проверяется
 отдельно: configuration digest не является binary attestation.
 
+Digest включает самостоятельный `fic-empty-password` как зависимость
+common-auth и маршрутов диспетчеров входа. Для этого файла канонические
+neutral и active со штатным guard и корректным номером мутации имеют
+одинаковое представление. При действующей MFA этот guard дублирует inline
+проверку, поэтому его включение и освобождение сохраняют доказательство
+Grace. Проверки доверенности файла сохраняются. Любые другие байты меняют
+digest. Для доказательства, опубликованного старой версией с активным
+standalone slot, нужен штатный повторный apply MFA.
+
 Пакет устанавливает pristine private templates; System backend публикует
 service-specific bodies и outer projection через существующий
 `PamConfigFileTransaction` CAS. Witness привязан к **existing System mutation

@@ -99,6 +99,17 @@ bool proveSystemMfaAuthGraph(
     std::optional<fic::platform::PamFaillockStrategy> faillock = std::nullopt,
     bool unlockPasswordOnly = false);
 
+// Read-only model for proving that the standalone blank-password policy
+// remains sufficient after System MFA is released.
+bool projectWithoutSystemMfa(PamEffectiveStack& stack,
+                            const fic::platform::PamPlatformConfig& platform,
+                            const std::filesystem::path& primarySource,
+                            std::string& error);
+bool projectVerifiedUnlockService(
+    const fic::platform::PamPlatformConfig& platform, PamConfiguration& configuration,
+    const std::string& service, std::string& error,
+    std::optional<std::uint64_t> releasingUnlockOwner = std::nullopt);
+
 // Read-only proof of the package payload only (no selection state).
 bool verifySystemMfaPackageProfiles(const std::string& profileDirectory,
                                     std::string& error);

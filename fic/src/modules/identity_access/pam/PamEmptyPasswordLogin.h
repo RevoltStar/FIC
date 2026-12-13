@@ -20,6 +20,7 @@ inline constexpr char emptyPasswordGuardRules[] =
     "auth [success=ignore perm_denied=1 default=die] pam_localuser.so\n"
     "auth [success=ok default=die] pam_unix.so use_first_pass\n"
     "auth optional pam_deny.so\n";
+inline constexpr char emptyPasswordActivePrefix[] = "# FIC empty-password slot v1 mutation=";
 inline constexpr char emptyPasswordNeutral[] =
     "# FIC empty-password slot v1 neutral\n"
     "auth optional pam_deny.so\n";

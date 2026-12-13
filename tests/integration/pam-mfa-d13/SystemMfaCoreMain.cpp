@@ -1,3 +1,4 @@
+#include "modules/identity_access/pam/PamEmptyPasswordLogin.h"
 // Disposable Debian 13 native driver for the production system MFA PAM core.
 // Runs as root inside a throwaway container only. It calls the production
 // backend directly because the user-facing policy is intentionally not
@@ -67,6 +68,8 @@ std::string readFile(const fs::path& path) {
 fic::platform::PlatformProfile platformProfile() {
     fic::platform::PlatformProfile platform;
     platform.id = "debian-13";
+    platform.pam.emptyPasswordAuthSelection = "/var/lib/pam/auth";
+    platform.pam.scopes = fic::platform::makeBuildPlatformProfile().pam.scopes;
     platform.pam.configDirectories = {"/etc/pam.d", "/usr/lib/pam.d"};
     platform.pam.moduleDirectories = {"/usr/lib/x86_64-linux-gnu/security",
                                       "/lib/x86_64-linux-gnu/security", "/lib/security"};
@@ -362,13 +365,15 @@ void reset(bool unlockTransactions = false) {
     std::cout << "RESET\n";
 }
 
-void journalDump() {
-    const auto records = journal().activeRecords({"IDENTITY_ACCESS", "PAM", "mfa_required"});
+void journalDump(bool standalone) {
+    const PolicyRef policy{
+        "IDENTITY_ACCESS", "PAM", standalone ? pam::emptyPasswordPolicy : "mfa_required"};
+    const auto records = journal().activeRecords(policy);
     std::cout << "records=" << records.size();
     for (const auto& record : records)
         std::cout << " id=" << record.id << " status=" << static_cast<int>(record.status)
                   << " resource=" << record.resource;
-    std::cout << "\n";
+    std::cout << " total=" << journal().records().size() << "\n";
 }
 
 } // namespace
@@ -397,6 +402,20 @@ int main(int argc, char** argv) {
             require(static_cast<bool>(std::getline(std::cin, secret)), "enrollment input required");
             install(argv[2], argv[3], argv[4], secret);
             ::explicit_bzero(secret.data(), secret.size());
+        } else if (command == "apply-empty" || command == "release-empty") {
+            std::string error;
+            if (command == "apply-empty") {
+                const bool ok = pam::applyEmptyPasswordLogin(platformProfile().pam, journal(), error);
+                require(ok, error);
+            } else {
+                const auto records = journal().activeRecords({"IDENTITY_ACCESS", "PAM", pam::emptyPasswordPolicy});
+                require(records.size() == 1, "expected one standalone empty-password owner");
+                bool changed = false;
+                const auto id = records.front().id;
+                const bool ok = pam::releaseEmptyPasswordLogin(platformProfile().pam, id, changed, error);
+                require(ok, error);
+                require(journal().setStatus(id, fic::rollback::MutationStatus::RolledBack, error), error);
+            }
         } else if (command == "apply") {
             apply(false, false);
         } else if (command == "apply-unlock") {
@@ -456,8 +475,8 @@ int main(int argc, char** argv) {
             release(true);
         } else if (command == "reset-unlock") {
             reset(true);
-        } else if (command == "journal") {
-            journalDump();
+        } else if (command == "journal" || command == "journal-empty") {
+            journalDump(command == "journal-empty");
         } else if (command == "reset") {
             reset();
         } else {

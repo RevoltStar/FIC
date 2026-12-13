@@ -1780,6 +1780,7 @@ set_tests_properties(pam_system_mfa_topology_tests PROPERTIES LABELS "unit")
 # system MFA PAM core. It is a test fixture, never part of the product CLI.
 add_executable(fic_system_mfa_core_driver
     integration/pam-mfa-d13/SystemMfaCoreMain.cpp
+    ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PamEmptyPasswordLogin.cpp
     ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PamSystemMfaTransaction.cpp
     ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PamSystemMfaTopology.cpp
     ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PamMfaTopology.cpp
@@ -4220,7 +4221,8 @@ endforeach()
 get_property(mfa_option_consumers DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
 foreach(consumer IN LISTS mfa_option_consumers)
     get_target_property(option_sources ${consumer} SOURCES)
-    if("${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PamOptionPolicy.cpp" IN_LIST option_sources)
+    if("${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PamOptionPolicy.cpp" IN_LIST option_sources OR
+       "${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PamEmptyPasswordLogin.cpp" IN_LIST option_sources)
         foreach(source IN LISTS system_mfa_test_sources)
             if(source MATCHES "/fic/src/" AND NOT source IN_LIST option_sources)
                 target_sources(${consumer} PRIVATE ${source})

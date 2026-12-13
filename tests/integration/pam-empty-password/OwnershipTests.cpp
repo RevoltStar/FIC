@@ -1,5 +1,7 @@
 #include "modules/identity_access/pam/PamEmptyPasswordLogin.h"
 #include "rollback/MutationJournal.h"
+#include "modules/identity_access/pam/PamSystemMfaTopology.h"
+#include <sstream>
 
 #include <fic/core/fs/AtomicFileWriter.h>
 
@@ -39,7 +41,8 @@ void exercise(const fs::path& root) {
     platform.emptyPasswordAuthSelection = root / "auth";
     fs::create_directory(platform.configDirectories.front());
     fs::create_directory(platform.moduleDirectories.front());
-    for (const char* module : {"pam_deny.so", "pam_unix.so", "pam_localuser.so", "pam_sss.so"})
+    for (const char* module : {"pam_deny.so", "pam_unix.so", "pam_localuser.so", "pam_sss.so",
+                               "pam_fic_unlock_totp.so", "pam_google_authenticator.so"})
         write(platform.moduleDirectories.front() / module, "");
     write(platform.emptyPasswordAuthSelection, "Module: unix\nModule: sss\nModule: fic-empty-password-hook\n");
     const auto pam = platform.configDirectories.front();
@@ -81,6 +84,37 @@ void exercise(const fs::path& root) {
         require(journal.prepareMutation(record, id, error), error);
         return id;
     };
+
+    PamSystemMfaProfileContent profiles;
+    require(buildDebian13SystemMfaProfiles(profiles, error), error);
+    const auto authBody = [](const std::string& profile) {
+        std::istringstream input(profile.substr(profile.find("Auth:\n") + 6));
+        std::string line, body;
+        while (std::getline(input, line) && line.compare(0, 4, "    ") == 0)
+            body += "auth " + line.substr(4) + "\n";
+        return body;
+    };
+    const auto mfaGraph = authBody(profiles.before) +
+        "auth [success=1 default=ignore] pam_unix.so nullok try_first_pass\n"
+        "auth requisite pam_deny.so\nauth required pam_permit.so\n" +
+        authBody(profiles.guard) + authBody(profiles.after) + "auth substack fic-empty-password\n";
+    const auto factor = mfaGraph.find("pam_fic_unlock_totp.so forward_pass");
+    require(factor != std::string::npos, "current MFA fixture has no forward-pass bridge");
+    auto changedFactor = mfaGraph;
+    changedFactor.insert(factor + std::string("pam_fic_unlock_totp.so forward_pass").size(), " debug");
+    for (const auto& malformed : {mfaGraph + "auth optional pam_unknown.so\n", changedFactor}) {
+        write(common, malformed);
+        require(!apply() && active().empty() && read(slot) == emptyPasswordNeutral &&
+                    read(common) == malformed, "unsafe MFA stack was accepted or modified");
+    }
+    write(common, mfaGraph);
+    const bool appliedWithMfa = apply();
+    require(appliedWithMfa, "empty-password apply with System MFA: " + error);
+    require(active().size() == 1, "MFA must not substitute for independent ownership");
+    const auto mfaSlotId = active().front().id;
+    require(release(mfaSlotId) && journal.setStatus(mfaSlotId, MutationStatus::RolledBack, error), error);
+    require(read(common) == mfaGraph && read(slot) == emptyPasswordNeutral,
+            "standalone release modified System MFA");
 
     write(common, strictGraph);
     require(apply() && active().empty() && read(common) == strictGraph, "observation-only");
