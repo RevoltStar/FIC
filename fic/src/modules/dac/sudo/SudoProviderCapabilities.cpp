@@ -47,6 +47,42 @@ bool classifySudoProviderVersion(const std::string& output,
     return true;
 }
 
+ProcessOptions detail::sudoVersionOptions() {
+    ProcessOptions options;
+    options.clearEnvironment = true;
+    // Debian 13 sudo 1.9.16p2 can crash with an entirely empty environment.
+    options.environment.emplace_back("PATH", "/usr/bin");
+    return options;
+}
+
+std::string detail::sudoVersionFailure(const ProcessResult& result) {
+    std::string message = "Cannot inspect active sudo version: started=";
+    message += result.started ? "true" : "false";
+    if (result.started) message += ", exitCode=" + std::to_string(result.exitCode);
+    if (result.timedOut) message += ", timedOut=true";
+    if (result.outputLimitExceeded) message += ", outputLimitExceeded=true";
+
+    std::set<std::string> seen;
+    const auto append = [&](const char* label, const std::string& value) {
+        constexpr std::size_t limit = 512;
+        auto end = limit;
+        // Keep the diagnostic valid for UTF-8 consumers at the clipping boundary.
+        while (end && end < value.size() && (value[end] & 0xc0) == 0x80) --end;
+        auto text = value.substr(0, end);
+        for (char& ch : text)
+            if (static_cast<unsigned char>(ch) < 32 || ch == 127) ch = ' ';
+        text.erase(0, text.find_first_not_of(' '));
+        text.erase(text.find_last_not_of(' ') + 1);
+        if (text.empty()) return;
+        if (value.size() > limit) text += "...";
+        if (seen.insert(text).second) message += std::string(", ") + label + "=" + text;
+    };
+    append("error", result.error);
+    append("stderr", result.standardError);
+    append("stdout", result.standardOutput);
+    return message;
+}
+
 bool detectSudoProviderCapabilities(
     const fic::platform::SudoPlatformConfig& config,
     const fic::platform::PlatformExecutableResolver& executables,
@@ -63,13 +99,15 @@ bool detectSudoProviderCapabilities(
         error = "Active sudo executable is not trusted";
         return false;
     }
-    ProcessOptions options;
-    options.clearEnvironment = true;
+    const auto options = detail::sudoVersionOptions();
     const std::vector<std::string> arguments{"--version"};
     const auto version = verifyHash
         ? VerifiedProcessExecutor::execute(executable.string(), arguments, options)
         : ProcessExecutor::execute(executable.string(), arguments, options);
-    if (!version.success()) { error = "Cannot inspect active sudo version: " + version.error; return false; }
+    if (!version.success()) {
+        error = detail::sudoVersionFailure(version);
+        return false;
+    }
     SudoProviderCapabilities admitted;
     if (!classifySudoProviderVersion(version.standardOutput, admitted, error)) return false;
     const bool rustRoute = executable == "/usr/lib/cargo/bin/sudo" &&

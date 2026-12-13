@@ -6,7 +6,15 @@
 #include <filesystem>
 #include <string>
 
+struct ProcessOptions;
+struct ProcessResult;
+
 namespace fic::sudoers {
+namespace detail {
+ProcessOptions sudoVersionOptions();
+std::string sudoVersionFailure(const ProcessResult& result);
+}
+
 enum class SudoProvider { Unknown, Classic, Rust };
 enum class SudoCapabilityGuarantee { Unknown, Configurable, VerifiedByConstruction };
 
