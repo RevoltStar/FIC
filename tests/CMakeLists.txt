@@ -146,6 +146,14 @@ if(Python3_Interpreter_FOUND)
 endif()
 
 add_test(
+    NAME cli_bash_completion_tests
+    COMMAND bash
+            ${CMAKE_CURRENT_SOURCE_DIR}/fic-cli/completion_tests.sh
+            ${CMAKE_SOURCE_DIR}/fic/src/resources/completion/fic
+            ${CMAKE_SOURCE_DIR}/fic-cli/src/main.cpp
+)
+
+add_test(
     NAME fic_gui_license_info
     COMMAND bash
             ${CMAKE_CURRENT_SOURCE_DIR}/integration/packaging/fic-gui-license-info-test.sh

@@ -1,5 +1,19 @@
 # HANDOFF
 
+## CLI — Bash completion
+
+* База `fa1eda04`. Completion, справка и README сверены с обработчиками.
+  Подсказки MFA фильтруют вывод mfa list по операции и состоянию
+  регистрации. Completion запрашивает только module list, policy list
+  и mfa list. При ошибке IPC статические варианты доступны.
+* Регрессия cli_bash_completion_tests проверяет список команд по
+  верхнеуровневым ветвям main.cpp и использует заглушку для IPC.
+  CMake-установка компонента fic-cli в DESTDIR подтвердила путь
+  /usr/share/bash-completion/completions/fic-cli и совпадение файла.
+* Сборка fic-cli и 4/4 целевых тестов CLI прошли. Полный CTest дал
+  250 PASS, 14 SKIP, 1 FAIL. Тест display_manager_transaction_tests
+  прошёл отдельно с root в одноразовом контейнере.
+
 ## PAM — отключение disable_root_sddm_login
 
 * База `a68959d6`. Автоматического rollback нет. При исправном журнале

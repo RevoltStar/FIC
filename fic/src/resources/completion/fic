@@ -1,11 +1,11 @@
 _fic_completion()
 {
     local cur words cword
+    COMPREPLY=()
 
     if declare -F _init_completion >/dev/null 2>&1; then
         _init_completion || return
     else
-        COMPREPLY=()
         words=("${COMP_WORDS[@]}")
         cword=$COMP_CWORD
         cur="${COMP_WORDS[COMP_CWORD]}"
@@ -14,7 +14,7 @@ _fic_completion()
     _fic_get_modules()
     {
         local output
-        output=$(fic-cli module list 2>/dev/null) || return
+        output=$(fic-cli module list 2>/dev/null) || return 0
 
         # fic-cli module list:
         #   DAC standard
@@ -25,14 +25,6 @@ _fic_completion()
         printf '%s\n' "$output" | awk 'NF >= 2 { print $1 }'
     }
 
-    _fic_get_modules_with_all()
-    {
-        local modules
-        modules=$(_fic_get_modules)
-        printf '%s\n' "$modules"
-        printf '%s\n' "all"
-    }
-
     _fic_get_policies()
     {
         local module="$1"
@@ -40,7 +32,7 @@ _fic_completion()
 
         [[ -z "$module" || "$module" == "all" ]] && return
 
-        output=$(fic-cli policy list "$module" 2>/dev/null) || return
+        output=$(fic-cli policy list "$module" 2>/dev/null) || return 0
 
         # fic-cli policy list:
         #   MODULE:submodule:policy ENABLE
@@ -48,21 +40,38 @@ _fic_completion()
             awk -F '[: ]+' 'NF >= 3 { print $3 }'
     }
 
-    _fic_get_policies_with_all()
+    _fic_get_mfa_users()
     {
-        local module="$1"
-        local policies
+        local output
+        output=$(fic-cli mfa list 2>/dev/null) || return 0
+        printf '%s\n' "$output" | awk -F '\t' -v operation="$1" '
+            NF != 3 || $1 == "" { next }
+            $2 == "local" && $3 == "absent" && operation == "create" { print $1 }
+            $3 ~ /^(confirmed|unmanaged|invalid)$/ {
+                if (($2 == "local" && operation == "replace") ||
+                    (($2 == "local" || $2 == "orphan") && operation == "remove"))
+                    print $1
+            }
+        '
+    }
 
-        policies=$(_fic_get_policies "$module")
-        printf '%s\n' "$policies"
-        printf '%s\n' "all"
+    # Treat output from read-only commands as data, including literal '$'
+    # in account names and spaces in filenames.
+    _fic_reply_lines()
+    {
+        local candidate
+        while IFS= read -r candidate; do
+            if [[ -n "$candidate" && "$candidate" == "$cur"* ]]; then
+                COMPREPLY+=("$candidate")
+            fi
+        done
     }
 
     case $cword in
         1)
             COMPREPLY=(
                 $(compgen -W \
-                    "policy module device hash help status shutdown lock unlock lockstatus version build-info --version --build-info" \
+                    "policy module device hash mfa incident help status shutdown prepare-uninstall version build-info --version --build-info" \
                     -- "$cur")
             )
             ;;
@@ -72,7 +81,7 @@ _fic_completion()
                 policy)
                     COMPREPLY=(
                         $(compgen -W \
-                            "set enable disable isenable isdisable value severity apply list info" \
+                            "set enable disable isenable isdisable value severity apply list info rollback" \
                             -- "$cur")
                     )
                     ;;
@@ -89,6 +98,14 @@ _fic_completion()
                     )
                     ;;
 
+                mfa)
+                    COMPREPLY=( $(compgen -W "status list create replace remove" -- "$cur") )
+                    ;;
+
+                incident)
+                    COMPREPLY=( $(compgen -W "status raise clear" -- "$cur") )
+                    ;;
+
                 hash)
                     COMPREPLY=( $(compgen -W "calc" -- "$cur") )
                     ;;
@@ -103,22 +120,27 @@ _fic_completion()
                 policy-isenable|\
                 policy-isdisable|\
                 policy-value)
-                    COMPREPLY=(
-                        $(compgen -W "$(_fic_get_modules)" -- "$cur")
-                    )
+                    _fic_reply_lines < <(_fic_get_modules)
                     ;;
 
                 policy-severity)
-                    COMPREPLY=(
-                        $(compgen -W \
-                            "set $(_fic_get_modules)" -- "$cur")
-                    )
+                    _fic_reply_lines < <(printf '%s\n' set; _fic_get_modules)
                     ;;
 
                 policy-apply|policy-list)
-                    COMPREPLY=(
-                        $(compgen -W "$(_fic_get_modules_with_all)" -- "$cur")
-                    )
+                    _fic_reply_lines < <(_fic_get_modules; printf '%s\n' all)
+                    ;;
+
+                policy-rollback)
+                    COMPREPLY=( $(compgen -W "all" -- "$cur") )
+                    ;;
+
+                incident-raise)
+                    COMPREPLY=( $(compgen -W "soft standard hard isolate" -- "$cur") )
+                    ;;
+
+                mfa-create|mfa-replace|mfa-remove)
+                    _fic_reply_lines < <(_fic_get_mfa_users "${words[2]}")
                     ;;
 
                 policy-info)
@@ -128,8 +150,8 @@ _fic_completion()
                     ;;
 
                 hash-calc)
-                    compopt -o filenames 2>/dev/null
-                    COMPREPLY=( $(compgen -f -- "$cur") )
+                    compopt -o filenames 2>/dev/null || :
+                    _fic_reply_lines < <(compgen -f -- "$cur")
                     ;;
 
                 device-get|\
@@ -153,46 +175,26 @@ _fic_completion()
                 policy-isenable|\
                 policy-isdisable|\
                 policy-value)
-                    COMPREPLY=(
-                        $(compgen -W \
-                            "$(_fic_get_policies "${words[3]}")" \
-                            -- "$cur")
-                    )
+                    _fic_reply_lines < <(_fic_get_policies "${words[3]}")
                     ;;
 
                 policy-severity)
                     if [[ "${words[3]}" == "set" ]]; then
-                        COMPREPLY=(
-                            $(compgen -W "$(_fic_get_modules)" -- "$cur")
-                        )
+                        _fic_reply_lines < <(_fic_get_modules)
                     else
-                        COMPREPLY=(
-                            $(compgen -W \
-                                "$(_fic_get_policies "${words[3]}")" \
-                                -- "$cur")
-                        )
+                        _fic_reply_lines < <(_fic_get_policies "${words[3]}")
                     fi
                     ;;
 
                 policy-apply)
-                    if [[ "${words[3]}" == "all" ]]; then
-                        COMPREPLY=()
-                    else
-                        COMPREPLY=(
-                            $(compgen -W \
-                                "$(_fic_get_policies_with_all "${words[3]}")" \
-                                -- "$cur")
-                        )
+                    if [[ "${words[3]}" != "all" ]]; then
+                        _fic_reply_lines < <(_fic_get_policies "${words[3]}"; printf '%s\n' all)
                     fi
                     ;;
 
                 policy-info)
                     if [[ "${words[3]}" == "restriction" ]]; then
-                        COMPREPLY=(
-                            $(compgen -W \
-                                "$(_fic_get_modules)" \
-                                -- "$cur")
-                        )
+                        _fic_reply_lines < <(_fic_get_modules)
                     fi
                     ;;
 
@@ -215,7 +217,7 @@ _fic_completion()
                 device-ignore-hierarchy)
                     COMPREPLY=(
                         $(compgen -W \
-                            "true false" \
+                            "true false 1 0 yes no on off" \
                             -- "$cur")
                     )
                     ;;
@@ -228,29 +230,17 @@ _fic_completion()
                     )
                     ;;
 
-                hash-calc)
-                    compopt -o filenames 2>/dev/null
-                    COMPREPLY=( $(compgen -f -- "$cur") )
-                    ;;
             esac
             ;;
 
         5)
             case "${words[1]}-${words[2]}-${words[3]}" in
                 policy-info-restriction)
-                    COMPREPLY=(
-                        $(compgen -W \
-                            "$(_fic_get_policies "${words[4]}")" \
-                            -- "$cur")
-                    )
+                    _fic_reply_lines < <(_fic_get_policies "${words[4]}")
                     ;;
 
                 policy-severity-set)
-                    COMPREPLY=(
-                        $(compgen -W \
-                            "$(_fic_get_policies "${words[4]}")" \
-                            -- "$cur")
-                    )
+                    _fic_reply_lines < <(_fic_get_policies "${words[4]}")
                     ;;
             esac
             ;;
@@ -258,11 +248,11 @@ _fic_completion()
         6)
             case "${words[1]}-${words[2]}-${words[3]}" in
                 policy-severity-set)
-                    COMPREPLY=(
-                        $(compgen -W \
-                            "NONE SOFT STANDARD HARD ISOLATE" \
-                            -- "$cur")
-                    )
+                    local severity_values="NONE SOFT STANDARD HARD ISOLATE"
+                    if [[ "$cur" == [a-z]* ]]; then
+                        severity_values="none soft standard hard isolate"
+                    fi
+                    COMPREPLY=( $(compgen -W "$severity_values" -- "$cur") )
                     ;;
             esac
             ;;

@@ -22,7 +22,7 @@ CLI является тонким клиентом над daemon API. Это з�
 FIC_SOCKET_PATH=/tmp/fic.sock fic-cli status
 ```
 
-`FIC_SOCKET_PATH` относится только к API политик. Команды дерева устройств
+`FIC_SOCKET_PATH` задаёт сокет административного API. Команды дерева устройств
 используют отдельный endpoint `/run/fic/fic-device.sock`; для разработки он
 переопределяется через `FIC_DEVICE_SOCKET_PATH`.
 
@@ -56,8 +56,8 @@ CLI печатает поле `message` из ответа демона. Если
 с демоном:
 
 ```bash
-fic-cli --version
-fic-cli --build-info
+fic-cli --version     # алиас version
+fic-cli --build-info  # алиас build-info
 ```
 
 ### help
@@ -99,21 +99,28 @@ fic-cli shutdown
 fic-cli module list
 ```
 
-### device revision
+### device
 
-Показывает логическую ревизию данных дерева устройств:
-
-```bash
+```text
 fic-cli device revision
+fic-cli device policy-status
+fic-cli device root
+fic-cli device get <id>
+fic-cli device children <parent-id> [--all|--history|all|history]
+fic-cli device set <id> <blocked|allowed|permanent|ignored>
+fic-cli device ignore-hierarchy <id> <true|false|1|0|yes|no|on|off>
+fic-cli device children-control <id> <allow|deny|inherit>
+fic-cli device reset <id>
+fic-cli device check-permanent
 ```
 
-Команда обращается к отдельному device endpoint и отправляет
-`device_tree_revision`. Ревизия увеличивается при изменении устройств,
-атрибутов или событий и используется GUI для условного обновления дерева.
+Команда `revision` показывает логическую ревизию дерева устройств.
+Любой из указанных режимов `children` включает отключённые устройства.
+Все команды `device` используют отдельный сокет устройств.
 
 ### policy list
 
-Печатает список политик для модуля или всех модулей.
+Печатает список политик для модуля или всех модулей. Без аргумента показывает все модули.
 
 ```bash
 fic-cli policy list all
@@ -183,6 +190,15 @@ fic-cli policy disable DAC sudo_timeout
 
 Команда отправляет демону `disable_policy`.
 
+### Чтение состояния и ограничений политики
+
+```text
+fic-cli policy isenable <module> <policy>
+fic-cli policy isdisable <module> <policy>
+fic-cli policy value <module> <policy>
+fic-cli policy info restriction <module> <policy>
+```
+
 ### policy severity <module> <policy>
 
 Печатает критичность нарушения для политики.
@@ -203,7 +219,7 @@ fic-cli policy severity set DAC sudo_timeout HARD
 ```
 
 Команда отправляет демону `set_policy_violation_severity`. Допустимые
-значения: `NONE`, `SOFT`, `STANDARD`, `HARD`, `ISOLATE`. После
+значения: `NONE`, `SOFT`, `STANDARD`, `HARD`, `ISOLATE` или те же значения целиком в нижнем регистре. После
 успешного изменения демон перечитывает конфигурацию, но не запускает
 применение политик.
 
@@ -252,15 +268,24 @@ fic-cli hash calc /usr/bin/sudo
 
 Команда отправляет демону `calc_hash`.
 
-### lock, unlock, lockstatus
+### Инциденты
 
-Команды управления блокировкой.
-
-```bash
-fic-cli lock
-fic-cli unlock
-fic-cli lockstatus
+```text
+fic-cli incident status
+fic-cli incident raise <soft|standard|hard|isolate>
+fic-cli incident clear
 ```
+
+### Подготовка к удалению и откат
+
+```text
+fic-cli prepare-uninstall
+fic-cli policy rollback all
+```
+
+Первая команда переводит daemon в режим подготовки к удалению. Вторая
+освобождает ресурсы под управлением политик согласно журналу.
+Порядок действий описан в [документации жизненного цикла пакета](../docs/package-lifecycle.md).
 
 ## Bash completion
 
@@ -270,7 +295,9 @@ fic-cli lockstatus
 fic/src/resources/completion/fic
 ```
 
-В пакетах он устанавливается как completion для `fic-cli`.
+В пакетах он устанавливается в `/usr/share/bash-completion/completions/fic-cli`.
+Подсказки модулей, политик и пользователей MFA запрашиваются через команды
+чтения. При недоступном демоне остаются статические подсказки.
 
 ## Сборка
 
@@ -338,6 +365,17 @@ FIC_SOCKET_PATH=/tmp/fic.sock fic-cli policy apply DAC sudo_timeout
 
 ## MFA на Debian 13
 
-Используйте `fic-cli mfa list|status` и `fic-cli mfa create|replace|remove NAME`.
-Для создания и замены нужен приватный терминал.
+```text
+fic-cli mfa status
+fic-cli mfa list
+fic-cli mfa create <local-user>
+fic-cli mfa replace <local-user>
+fic-cli mfa remove <registered-user>
+```
+
+Для создания и замены нужен приватный терминал. `create` предназначен для
+локальной записи без регистрации. `replace` требует существующую регистрацию
+локальной записи. `remove` также принимает регистрации удалённых пользователей
+(`orphan`). Список `mfa list` выводит имя, `local` или `orphan` и состояние
+`absent`, `confirmed`, `unmanaged` или `invalid`. Поля разделены табуляцией.
 Перед включением подготовьте администраторов. См. [инструкцию](../docs/mfa-administration.md).
