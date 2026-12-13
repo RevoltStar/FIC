@@ -2,10 +2,18 @@
 
 #include <QPainter>
 #include <QPainterPath>
+#include <QFontMetricsF>
 #include <QEvent>
 #include <QEasingCurve>
 #include <QtMath>
 namespace {
+
+// Padding includes the painted border and its clearance.
+constexpr int horizontalPadding = 14;
+constexpr int verticalPadding = 6;
+constexpr int symbolSize = 20;
+constexpr int symbolGap = 8;
+constexpr int minimumButtonHeight = 50;
 
 QColor lerpColor(const QColor& a, const QColor& b, qreal t) {
     return QColor(
@@ -50,6 +58,7 @@ AnimatedButton::AnimatedButton(const QString& text, QWidget* parent)
 void AnimatedButton::setSymbol(Symbol symbol) {
     if (symbol_ == symbol) return;
     symbol_ = symbol;
+    updateGeometry();
     update();
 }
 
@@ -65,14 +74,18 @@ void AnimatedButton::setAccentColor(const QColor& color) {
 }
 
 QSize AnimatedButton::sizeHint() const {
-    QSize hint = QPushButton::sizeHint();
-    if (symbol_ != Symbol::None) {
-        // Иконка + зазор слева от текста.
-        hint.rwidth() += 20 + 8;
-    }
-    hint.rwidth() += 10;
-    hint.rheight() = qMax(hint.rheight(), 50);
-    return hint;
+    const QFontMetricsF metrics(font(), this);
+    const qreal advance = metrics.horizontalAdvance(text());
+    const QRectF ink = metrics.tightBoundingRect(text());
+    // AlignCenter centers the advance. Leave space on either side for
+    // glyphs whose ink extends beyond it.
+    const qreal halfWidth = qMax(advance / 2,
+                                qMax(advance / 2 - ink.left(), ink.right() - advance / 2));
+    const int iconWidth = symbol_ == Symbol::None ? 0 : symbolSize + symbolGap;
+    const int contentHeight = qMax(qCeil(metrics.height()), iconWidth ? symbolSize : 0);
+    const QSize paintedSize(qCeil(2 * halfWidth) + 2 * horizontalPadding + iconWidth,
+                            qMax(minimumButtonHeight, contentHeight + 2 * verticalPadding));
+    return QPushButton::sizeHint().expandedTo(paintedSize);
 }
 
 QSize AnimatedButton::minimumSizeHint() const {
@@ -150,6 +163,18 @@ void AnimatedButton::drawSymbol(QPainter& painter, const QRectF& area,
     painter.restore();
 }
 
+AnimatedButton::ContentRects AnimatedButton::contentRects() const {
+    const QRect r = rect();
+    ContentRects content{r.adjusted(horizontalPadding, verticalPadding,
+                                    -horizontalPadding, -verticalPadding), {}};
+    if (symbol_ != Symbol::None) {
+        content.symbol = QRect(content.text.left(), r.center().y() - symbolSize / 2,
+                               symbolSize, symbolSize);
+        content.text.setLeft(content.symbol.x() + symbolSize + symbolGap);
+    }
+    return content;
+}
+
 void AnimatedButton::paintEvent(QPaintEvent* /*event*/) {
     QPainter painter(this);
     painter.setRenderHint(QPainter::Antialiasing, true);
@@ -181,22 +206,13 @@ void AnimatedButton::paintEvent(QPaintEvent* /*event*/) {
     painter.setBrush(Qt::NoBrush);
     painter.drawRoundedRect(borderRect, radius, radius);
 
-    // Иконка слева от текста (только когда она задана). Цвет иконки
-    // согласован с состоянием кнопки через textColor (disabled — серый).
-    constexpr int symbolSize = 20;
-    constexpr int symbolGap = 8;
-    QRect textRect = r.adjusted(14, 6, -14, -6);
-    if (symbol_ != Symbol::None) {
-        const QRect symbolRect(r.left() + 14,
-                               r.center().y() - symbolSize / 2,
-                               symbolSize, symbolSize);
-        drawSymbol(painter, symbolRect, textColor, symbol_);
-        textRect.setLeft(symbolRect.right() + symbolGap);
-    }
+    const auto content = contentRects();
+    if (!content.symbol.isEmpty())
+        drawSymbol(painter, content.symbol, textColor, symbol_);
 
-    // Текст.
     painter.setPen(textColor);
-    painter.drawText(textRect, Qt::AlignCenter, text());
+    painter.setFont(font());
+    painter.drawText(content.text, Qt::AlignCenter, text());
 
     // Индикатор фокуса клавиатуры.
     if (hasFocus()) {

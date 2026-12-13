@@ -5,6 +5,9 @@
 #include <QApplication>
 #include <QPushButton>
 #include <QLabel>
+#include <QFontMetricsF>
+#include <QStyleFactory>
+#include <QStyle>
 #include <QTest>
 #include <QEnterEvent>
 #include <QKeyEvent>
@@ -31,6 +34,66 @@ public:
 };
 int main(int argc,char** argv){
  QApplication app(argc,argv);
+ const auto styles = QStyleFactory::keys();
+ const auto buttonStyles = qEnvironmentVariableIsSet("QT_STYLE_OVERRIDE")
+     ? QStringList{qEnvironmentVariable("QT_STYLE_OVERRIDE")} : styles;
+ // Check the button and dialog geometry under every available style. The
+ // broader animation and keyboard tests below retain the original style.
+ const QString originalStyle = app.style()->objectName();
+ for (const auto& style : buttonStyles) {
+  require(QApplication::setStyle(style), "Qt style not available");
+  for (const std::string lang : {"ru", "en"}) {
+   MultilineConfigFileHandler file(std::string(FIC_LANG_DIR) + "/" + lang + ".lang", "=");
+   require(file.loadConfig(), "production catalog missing");
+   const PreLoginTexts texts(file.entries());
+   const auto verifyLabel = [&](AnimatedButton* button, const char* textKey,
+                                bool hasSymbol, const QSize& resolution) {
+    require(button, "AnimatedButton missing");
+    require(button->text() == QString::fromStdString(file.getValue(textKey)),
+            "button does not use the production label");
+    const auto content = button->contentRects();
+    const QFontMetricsF metrics(button->font(), button);
+    const auto ink = metrics.tightBoundingRect(button->text());
+    const auto advance = metrics.horizontalAdvance(button->text());
+    const auto context = QString("%1 %2 %3x%4 %5: text rect %6 px, advance %7 px")
+        .arg(style, QString::fromStdString(lang)).arg(resolution.width()).arg(resolution.height())
+        .arg(button->objectName()).arg(content.text.width()).arg(advance).toStdString();
+    require(button->rect().contains(content.text), context.c_str());
+    require(content.text.width() >= advance && content.text.height() >= metrics.height(),
+            context.c_str());
+    const qreal left = content.text.x() + (content.text.width() - advance) / 2;
+    require(left + ink.left() >= content.text.left() &&
+                left + ink.right() <= content.text.x() + content.text.width(), context.c_str());
+    require(hasSymbol == !content.symbol.isEmpty(), context.c_str());
+    if (hasSymbol)
+     require(button->rect().contains(content.symbol) &&
+                 content.text.left() > content.symbol.right(), context.c_str());
+   };
+   for (const QSize resolution : {QSize(800,600), QSize(1024,768), QSize(1280,720),
+                                  QSize(1536,1024), QSize(1920,1080)}) {
+    QtPreLoginView view(texts, [](char){});
+    view.resize(resolution);view.show();app.processEvents();
+    require(view.size() == resolution, "button layout changed the requested resolution");
+    verifyLabel(view.findChild<AnimatedButton*>("handoff"), "[prelogin:ui][handoff]", true, resolution);
+    for (const char* powerAction : {"reboot", "poweroff"}) {
+     const auto actionKey = std::string("[prelogin:ui][") + powerAction + "]";
+     auto* button = view.findChild<AnimatedButton*>(powerAction);
+     verifyLabel(button, actionKey.c_str(), true, resolution);
+     button->click();app.processEvents();
+     QWidget* overlay = nullptr;
+     for (auto* candidate : view.findChildren<QWidget*>("powerConfirmation"))
+      if (candidate->isVisible()) overlay = candidate;
+     require(overlay, "confirmation overlay is hidden");
+     auto* cancel = overlay->findChild<AnimatedButton*>("confirmationCancel");
+     auto* accept = overlay->findChild<AnimatedButton*>("confirmationAccept");
+     verifyLabel(cancel, "[prelogin:confirmation][cancel]", false, resolution);
+     verifyLabel(accept, actionKey.c_str(), false, resolution);
+     cancel->click();app.processEvents();
+    }
+   }
+  }
+ }
+ QApplication::setStyle(originalStyle);
  for (const bool english : {false,true}) {
  const std::string lang = english ? "en" : "ru";
  MultilineConfigFileHandler file(std::string(FIC_LANG_DIR)+"/"+lang+".lang","=");

@@ -34,6 +34,12 @@ public:
     QColor currentBackgroundColor() const { return currentBackground_; }
     QColor currentBorderColor() const { return currentBorder_; }
 
+    struct ContentRects {
+        QRect text;
+        QRect symbol;
+    };
+    ContentRects contentRects() const;
+
     // Размер учитывает векторную иконку и не сжимается ниже читаемого
     // минимума: текст кнопки никогда не обрезается layout'ом.
     QSize sizeHint() const override;
