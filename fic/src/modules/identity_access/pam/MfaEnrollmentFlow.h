@@ -72,7 +72,7 @@ public:
                                          std::size_t device = 0);
     [[nodiscard]] EnrollmentResult administrative(Duration limit = Duration(300000),
                                                   std::size_t device = 0, std::string replaceId = {});
-    std::string_view secret() const;
+    std::string_view secret();
     [[nodiscard]] EnrollmentResult confirm(std::string_view answer = {});
     EnrollmentResult cancel();
     StoreStatus storage() const { return storage_; }

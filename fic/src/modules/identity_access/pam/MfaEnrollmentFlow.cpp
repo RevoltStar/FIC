@@ -248,13 +248,11 @@ EnrollmentResult MfaEnrollmentFlow::start(bool admin, std::string_view token, Du
     return admit() ? R::Started : finish(refusal_);
 }
 
-std::string_view MfaEnrollmentFlow::secret() const {
-    if (!active_ || !active_->lock.valid() || !authorized(active_->admin) ||
-        Clock::now() >= active_->deadline) return {};
-    if (!active_->admin) {
-        const auto& g = std::get<Grant>(active_->expected.record.data.state);
-        const auto now = clock_();
-        if (now < 0 || std::uint64_t(now) < g.issued || std::uint64_t(now) >= g.expires) return {};
+std::string_view MfaEnrollmentFlow::secret() {
+    if (!active_) return {};
+    if (!admit()) {
+        if (refusal_ == R::Expired) finish(refusal_);
+        return {};
     }
     return active_->otp.secret();
 }

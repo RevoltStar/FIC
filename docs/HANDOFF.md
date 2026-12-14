@@ -2,6 +2,9 @@
 
 ## MFA v2 — этап 5
 
+* Follow-up 5.1 на ee2ea5bd. secret() закрывает истёкший Pending через
+  finish даже при сбое записи. До исправления после отката тестовых часов
+  старый HOTP confirm возвращал Verified. Debian 13, Flow/OTP/FIDO 6/6 PASS.
 * main, база `b5a5cd67`. [Регистрация](mfa-v2/enrollment-flow.md)
   реализована только в тестовых целях. MfaEnrollmentFlow и MfaEnrollmentGrant
   используют FIC2/FICR1, отдельный attempt lock, допуск внутри публикации

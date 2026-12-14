@@ -224,6 +224,44 @@ void issuance() {
     CHECK(changed.revoke(f.info.id) == R::Ok);
 }
 
+void secretExpiry() {
+    for (int scenario : {0,1,2,3}) {
+        Scenario f(hotp);
+        f.issue();
+        auto flow = f.user();
+        CHECK(flow.begin(f.token.value()) == R::Started);
+        const auto before = f.read();
+        const auto answer = code(flow.secret(),0);
+        seconds = f.info.expires-1;
+        CHECK(!flow.secret().empty() && f.read().objectWitness == before.objectWitness);
+        if (scenario == 1) {
+            CHECK(f.admin().revoke(f.info.id) == R::Ok);
+            CHECK(f.admin().issue(f.token,7200) == R::Ok && f.admin().status(f.info) == R::Ok);
+        }
+        if (scenario == 2) failWrite = 1;
+        if (scenario == 3) {
+            bool installing = false;
+            AtomicFileWriter::setPreInstallHookForTests([&](const auto& path){ installing = path == f.file; });
+            AtomicFileWriter::setDirectoryFsyncHookForTests([&](const auto&){ return !installing; });
+            ++seconds;
+            CHECK(flow.secret().empty());
+            AtomicFileWriter::setDirectoryFsyncHookForTests({});
+            AtomicFileWriter::setPreInstallHookForTests({});
+        } else {
+            seconds = std::get<Grant>(before.record.data.state).expires;
+            CHECK(flow.secret().empty());
+        }
+        seconds = 1700000000;
+        CHECK(flow.confirm(answer) == R::Closed && flow.secret().empty());
+        CHECK(flow.confirm(answer) == R::Closed);
+        if (!scenario) CHECK(flow.storage() == S::Updated && flow.begin(f.token.value()) == R::Missing);
+        if (scenario == 1) CHECK(f.saved().id == f.info.id && f.saved().remaining == 3);
+        if (scenario == 2) CHECK(flow.storage() == S::WriteFailed && f.saved().remaining == 2);
+        if (scenario == 3) CHECK(flow.storage() == S::DurabilityUnknown);
+        CHECK(f.user().begin(f.token.value()) != R::Busy);
+    }
+}
+
 void limits() {
     Scenario f;
     f.issue();
@@ -615,6 +653,7 @@ int main(int argc, char** argv) {
     CHECK(argc == 2 && std::string(argv[1]) == "--storage");
     if (geteuid()) return 77;
     issuance();
+    secretExpiry();
     limits();
     enroll({},false);
     enroll(hotp,true);
