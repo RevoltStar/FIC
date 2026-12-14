@@ -111,6 +111,10 @@ jobs:
                 libsqlite3-dev libssl-dev libsystemd-dev libxkbcommon-dev \
                 nlohmann-json3-dev passwd pkg-config python3 qt6-base-dev \
                 qt6-base-dev-tools qt6-qpa-plugins util-linux xauth xvfb
+              if [[ "$FIC_TARGET_PLATFORM" == debian-13 ]]; then
+                apt-get install -y --no-install-recommends liboath-dev
+                pkg-config --atleast-version=2.6.0 liboath
+              fi
               ;;
             alt-p11)
               # Keep the image's default repositories; packages follow the RPM Dockerfile.
@@ -145,6 +149,29 @@ jobs:
             cmake -S . -B build-ci -DFIC_TARGET_PLATFORM="$2"
             FIC_BUILD_DIR=build-ci scripts/run-development-checks.sh full
           ' bash "$GITHUB_WORKSPACE" "$FIC_TARGET_PLATFORM"
+
+      - name: Require MFA v2 OTP and storage tests
+        if: matrix.platform == 'debian-13'
+        run: |
+          test "$(id -u)" -eq 0
+          runuser -u fic-ci -- ctest --test-dir build-ci --no-tests=error --output-on-failure \
+            -R '^mfa_otp_tests$' --output-junit otp.xml
+          ctest --test-dir build-ci --no-tests=error --output-on-failure \
+            -R '^mfa_(otp|subject)_storage_tests$' --output-junit storage.xml
+          # CTest can return success for a partial selection or a skipped test.
+          python3 - <<'PYTHON'
+          import xml.etree.ElementTree as ET
+
+          for report, required in [
+              ("otp.xml", ["mfa_otp_tests"]),
+              ("storage.xml", ["mfa_otp_storage_tests", "mfa_subject_storage_tests"]),
+          ]:
+              cases = ET.parse("build-ci/" + report).findall("testcase")
+              passed = sorted(case.get("name") for case in cases
+                              if case.get("status") == "run" and case.find("skipped") is None)
+              if passed != required:
+                  raise SystemExit(f"{report}: required {required}, ran {passed}")
+          PYTHON
 
   compiler-warnings:
     name: compiler-warnings

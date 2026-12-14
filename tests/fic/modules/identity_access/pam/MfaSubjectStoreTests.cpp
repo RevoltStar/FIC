@@ -430,6 +430,11 @@ void interrupted(Cut cut, bool creating = false) {
 } // namespace
 
 int main(int argc, char** argv) {
+    auto paths = fic::core::FicProductPaths::production();
+    if (argc == 2) paths.runtimeDir = "/test/runtime";
+    std::string error;
+    CHECK(fic::core::FicRuntimePaths::initialize(paths, error));
+    CHECK(StorePaths{}.runtime == paths.runtimeDir / "mfa-v2");
     codec();
     if (argc == 1) return 0;
     CHECK(argc == 2 && std::string(argv[1]) == "--storage");

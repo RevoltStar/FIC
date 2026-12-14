@@ -4269,7 +4269,7 @@ target_link_options(mfa_subject_store_tests PRIVATE -Wl,--wrap=mkstemp,--wrap=wr
 add_test(NAME mfa_subject_store_tests COMMAND mfa_subject_store_tests)
 add_test(NAME mfa_subject_storage_tests COMMAND mfa_subject_store_tests --storage)
 set_tests_properties(mfa_subject_store_tests mfa_subject_storage_tests PROPERTIES LABELS "unit")
-set_tests_properties(mfa_subject_storage_tests PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 90)
+set_tests_properties(mfa_subject_storage_tests PROPERTIES LABELS "unit;root" SKIP_RETURN_CODE 77 TIMEOUT 90)
 
 # Experimental MFA v2. Only the dedicated tests may depend on liboath.
 pkg_check_modules(FIC_TEST_OATH QUIET IMPORTED_TARGET liboath>=2.6.0)
@@ -4285,7 +4285,7 @@ if(FIC_TEST_OATH_FOUND)
     add_test(NAME mfa_otp_tests COMMAND mfa_otp_tests)
     add_test(NAME mfa_otp_storage_tests COMMAND mfa_otp_tests --storage)
     set_tests_properties(mfa_otp_tests mfa_otp_storage_tests PROPERTIES LABELS "unit" TIMEOUT 120)
-    set_tests_properties(mfa_otp_storage_tests PROPERTIES SKIP_RETURN_CODE 77)
+    set_tests_properties(mfa_otp_storage_tests PROPERTIES LABELS "unit;root" SKIP_RETURN_CODE 77)
 else()
     message(STATUS "MFA v2 OTP tests disabled (liboath >= 2.6.0 not found)")
 endif()

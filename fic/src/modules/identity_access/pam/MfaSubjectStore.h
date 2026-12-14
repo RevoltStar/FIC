@@ -2,6 +2,8 @@
 
 #include "MfaProfile.h"
 
+#include <fic/core/runtime/FicRuntimePaths.h>
+
 #include <cstdint>
 #include <filesystem>
 #include <functional>
@@ -96,7 +98,7 @@ struct StoreRead {
 struct StorePaths {
     std::filesystem::path records{"/etc/security/fic-mfa-v2"};
     std::filesystem::path receipts{"/etc/security/fic-mfa-v2-confirmed"};
-    std::filesystem::path runtime{"/run/fic-mfa-v2"};
+    std::filesystem::path runtime{fic::core::FicRuntimePaths::get().runtimeDir / "mfa-v2"};
     std::filesystem::path passwd{"/etc/passwd"};
 };
 

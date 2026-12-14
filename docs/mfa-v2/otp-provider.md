@@ -82,6 +82,14 @@ Debian 13 amd64, [liboath0t64 и liboath-dev](https://packages.debian.org/trixie
 (версия появления generate2). При отсутствии заголовков тесты OTP отключены
 с сообщением. Проверена только указанная Debian-сборка.
 
+В [CI](../../.github/workflows/ci.yml) для `build-and-test (debian-13)`
+обязателен liboath-dev. После проверки версии через pkg-config и общей
+сборки отдельный шаг запускает mfa_otp_tests от fic-ci и только
+mfa_otp_storage_tests и mfa_subject_storage_tests от root внутри контейнера.
+Пустая выборка, ошибка CTest, неполный список выполненных тестов или SKIP
+в отчётах JUnit приводят к отказу job. Для обычной сборки без liboath
+по-прежнему доступны daemon и остальные тесты.
+
 В [API](https://oath-toolkit.codeberg.page/liboath-api/liboath-oath.h.html)
 инициализация предшествует вычислению, после done нужна повторная init.
 Проверены global.c, totp.c и hotp.c из исходного пакета oath-toolkit 2.6.12-1.

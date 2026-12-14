@@ -1,22 +1,25 @@
 # HANDOFF
 
-## MFA v2 — этап 3
+## MFA v2 — follow-up этапа 3
 
-* main, база `23bdcdec`. [OTP-ядро](mfa-v2/otp-provider.md) использует
-  liboath и приватный MfaSubjectStore::applyOtp. Один lock на проверку
-  бюджета, вычисление и публикацию. FIC2, FICR1, контракт результатов
-  и рабочая MFA v1 без изменений. Провайдер подключён только к тестам.
-* Debian 13 profile build PASS. Для OTP нужен pkg-config liboath >= 2.6.0.
-  Целевые CTest 35 PASS, 2 SKIP без root. Оба storage-теста отдельно PASS
-  с root. Debian 13.8 Podman, ASan/UBSan, гонки, частичные отказы,
-  SIGKILL и QEMU reboot с фиксированным временем прошли.
-* Полный CTest с umask 0022 до расширения граничных тестов дал 252 PASS,
-  16 SKIP, 2 FAIL. display_manager_transaction_tests прошёл отдельно с root.
-  path_layout_static_checks отклоняет /run/fic-mfa-v2 в MfaSubjectStore.h,
-  воспроизведено на исходном коммите. Проверку и путь не меняли.
-* Реальная маршрутизация, authority и Enrollment Token остаются будущим
-  этапам. P2/P3 остаются этапу 6, P4 — production-интеграции.
-  Этап 4 не начат. План в ~/fic-mfa-v2-research-followup/.
+* main, база `257d9c43`. [OTP-ядро](mfa-v2/otp-provider.md) обязательно
+  проверяется в build-and-test (debian-13). В этом контейнере обязателен
+  liboath-dev. OTP запускается от fic-ci, оба storage-теста от root.
+  Шаг сверяет выполненные тесты по JUnit. Обычная сборка допускает
+  отсутствие liboath. Production MFA v1 и алгоритмы v2 не менялись.
+* [Блокировка](mfa-v2/subject-store.md) использует mfa-v2/store.lock под
+  FicRuntimePaths::get().runtimeDir. Для стандартного StorePaths требуется
+  инициализация путей. Каталог и lock пока не устанавливаются.
+* Сборки профиля Debian 13 с liboath и без неё прошли. Проверка путей
+  теперь проходит без исключений. Полный CTest без root с umask 0022
+  дал 253 PASS, 16 SKIP, 1 FAIL. display_manager_transaction_tests и оба
+  storage-теста отдельно прошли с root в контейнере.
+* В локальном контейнере Debian 13 с liboath 2.6.12 прошли 7/7 целевых
+  тестов. Шаг workflow отклонил пустую выборку, неполную пару storage,
+  SKIP, FAIL и DISABLED. Проверка pkg-config без liboath вернула ошибку.
+* Этап 4 не начат. Authority, Enrollment Token, обработка осиротевших
+  записей и единый lock во всех namespace остаются будущим этапам.
+  План в ~/fic-mfa-v2-research-followup/.
 
 ## fic-prelogin — ширина надписей в кнопках
 
