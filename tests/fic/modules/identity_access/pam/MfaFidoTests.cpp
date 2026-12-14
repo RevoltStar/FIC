@@ -70,10 +70,15 @@ constexpr char fixedSignature[] =
         "\x6d\x5e\x7d\x61\x30\xa9\xe0\x3d\x42\x62\x51\xf9\xc4\x97\x59\x87"
         "\xb2\x4e\x92\x85\xa7\x60\x98";
 
+enum class Descriptor { Present, Omitted, WrongType, EmptyId, InvalidId };
+
 struct Token {
     Signer signer;
     std::string id, reply, previous, lastHash;
     Fault fault{};
+    Descriptor descriptor{};
+    bool supports21 = false;
+    const Signer* substitute = nullptr;
     unsigned messages{};
     std::function<void()> touch;
 
@@ -101,7 +106,8 @@ struct Token {
             auth += std::string(17, 0) + "\x10" + id + "\xa5\x01\x02\x03\x26\x20\x01\x21\x58\x20"
                   + xy.substr(0, 32) + "\x22\x58\x20" + xy.substr(32);
         }
-        auto sig = fault == Fault::OtherKey ? Signer{}.sign(auth + hash) : signer.sign(auth + hash);
+        const auto& signingKey = !make && substitute ? *substitute : signer;
+        auto sig = fault == Fault::OtherKey ? Signer{}.sign(auth + hash) : signingKey.sign(auth + hash);
         if (randomMode == RandomMode::Fixed) sig.assign(fixedSignature, sizeof fixedSignature - 1);
         if (fault == Fault::Signature) sig.back() ^= 1;
         std::string result(1, 0);
@@ -109,9 +115,18 @@ struct Token {
             result += "\xa3\x01\x66packed\x02\x58";
             result += char(auth.size()) + auth + "\x03\xa2\x63" "alg\x26\x63sig\x58";
         } else {
-            result += "\xa3\x01\xa2\x62id\x50";
-            result += (fault == Fault::Id ? std::string(16, '?') : id);
-            result += "\x64type\x6apublic-key\x02\x58\x25" + auth + "\x03\x58";
+            switch (descriptor) {
+            case Descriptor::Present:
+                result += "\xa3\x01\xa2\x62id\x50";
+                result += (fault == Fault::Id ? std::string(16, '?') : id);
+                result += "\x64type\x6apublic-key";
+                break;
+            case Descriptor::Omitted: result += "\xa2"; break;
+            case Descriptor::WrongType: result += "\xa3\x01\xf6"; break;
+            case Descriptor::EmptyId: result += "\xa3\x01\xa1\x62id\x40"; break;
+            case Descriptor::InvalidId: result += "\xa3\x01\xa1\x62id\xf6"; break;
+            }
+            result += "\x02\x58\x25" + auth + "\x03\x58";
         }
         previous = result + char(sig.size()) + sig;
         return previous;
@@ -131,12 +146,16 @@ int tx(fido_dev_t* dev, uint8_t cmd, const unsigned char* buf, size_t n) {
         return -1;
     } else if (cmd == CTAP_CMD_CBOR && buf[0] == CTAP_CBOR_GETINFO) {
         t.reply = t.fault == Fault::Negotiation ? "\x12" :
-            std::string(1, 0) + "\xa2\x01\x81\x68" "FIDO_2_0\x03\x50" + std::string(16, 0);
+            std::string(1, 0) + "\xa2\x01" +
+            (t.supports21 ? "\x82\x68" "FIDO_2_1\x68" "FIDO_2_0" : "\x81\x68" "FIDO_2_0") +
+            "\x03\x50" + std::string(16, 0);
     } else {
         CHECK(cmd == CTAP_CMD_CBOR && (buf[0] == CTAP_CBOR_ASSERT || buf[0] == CTAP_CBOR_MAKECRED));
         bool make = buf[0] == CTAP_CBOR_MAKECRED;
         CHECK(request.find(rp) != std::string::npos);
         if (make) CHECK(request.find("\x62rk\xf4") != std::string::npos);
+        // Key 3 is a one-element allowList, also when the subject has two keys.
+        if (!make) CHECK(request.find("\x03\x81\xa2\x62id\x50") != std::string::npos);
         if (!make && request.find(t.id) == std::string::npos) {
             t.reply = "\x2e";
             return 0;
@@ -212,6 +231,32 @@ void unit() {
         a.fault = fault;
         test(reason, fido);
     }
+    a.descriptor = Descriptor::Omitted;
+    for (auto [fault, reason] : {
+        std::pair{Fault::None, R::None}, {Fault::Replay, R::Signature},
+        {Fault::Signature, R::Signature}, {Fault::Challenge, R::Signature},
+        {Fault::Rp, R::WrongRp}, {Fault::NoUp, R::MissingPresence},
+        {Fault::OtherKey, R::Signature}}) {
+        a.fault = fault;
+        test(reason, fido);
+    }
+    a.fault = Fault::None;
+    a.touch = [&] { a.fault = Fault::Negotiation; }; // GetInfo after the assertion fails
+    test(R::Protocol, fido);
+    a.touch = {};
+    a.fault = Fault::None;
+    a.supports21 = true;
+    test(R::Protocol, fido);
+    a.descriptor = Descriptor::Present;
+    test(R::None, fido);
+    a.supports21 = false;
+    a.descriptor = Descriptor::WrongType;
+    test(R::Protocol, fido);
+    a.descriptor = Descriptor::InvalidId;
+    test(R::Protocol, fido);
+    a.descriptor = Descriptor::EmptyId;
+    test(R::UnknownKey, fido);
+    a.descriptor = Descriptor::Present;
     reg.keys[0].protocol = KeyProtocol::U2f;
     a.fault = Fault::Negotiation;
     test(R::Protocol, fido);
@@ -268,6 +313,33 @@ struct Environment : Fixture {
     }
 };
 
+void omittedCredential() {
+    Environment e;
+    e.a.descriptor = e.b.descriptor = Descriptor::Omitted;
+    e.enroll();
+    const auto before = e.read();
+    CHECK(verified(e.op().verify()));
+    CHECK(e.read().objectWitness == before.objectWitness);
+    devices = {&e.b};
+    auto wrong = e.op();
+    CHECK(std::holds_alternative<Pending>(wrong.begin()));
+    e.b.substitute = &e.a.signer;
+    auto result = wrong.confirm();
+    CHECK(!verified(result) && result.reason == R::Signature);
+    CHECK(e.read().objectWitness == before.objectWitness);
+    e.b.substitute = nullptr;
+    auto second = e.op();
+    CHECK(std::holds_alternative<Pending>(second.begin()));
+    CHECK(verified(second.confirm()));
+    auto pair = e.read();
+    CHECK(verified(e.op().verify()));
+    e.b.substitute = &e.a.signer;
+    CHECK(!verified(e.op().verify()));
+    devices = {&e.a};
+    CHECK(verified(e.op().verify()));
+    CHECK(e.read().objectWitness == pair.objectWitness && e.read().receiptWitness == pair.receiptWitness);
+}
+
 void changes() {
     Environment e;
     for (auto fault : {Fault::NoUp, Fault::Signature, Fault::Challenge, Fault::Rp,
@@ -314,8 +386,9 @@ void changes() {
     CHECK(e.op().remove(e.read(), e.b.id, &bob) == S::LastRegistration);
 }
 
-void failures() {
+void failures(Descriptor descriptor) {
     Environment e;
+    e.a.descriptor = e.b.descriptor = descriptor;
     e.enroll();
     auto original = get(e.file);
     devices = {&e.b};
@@ -351,9 +424,10 @@ void failures() {
     CHECK(get(e.file) != original);
 }
 
-void stale() {
+void stale(Descriptor descriptor) {
     for (int test = 0; test < 8; ++test) {
         Environment e;
+        e.a.descriptor = descriptor;
         e.enroll();
         auto before = e.read();
         auto data = before.record.data;
@@ -451,7 +525,10 @@ int main(int argc, char** argv) {
     CHECK(argc == 2 && std::string(argv[1]) == "--storage");
     if (geteuid() != 0) return 77;
     changes();
-    failures();
-    stale();
+    omittedCredential();
+    for (auto descriptor : {Descriptor::Present, Descriptor::Omitted}) {
+        failures(descriptor);
+        stale(descriptor);
+    }
     limits();
 }

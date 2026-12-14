@@ -169,6 +169,23 @@ R create(const Device& device, const std::string& rp, Clock::time_point until, C
     return importKey(out) ? R::None : R::InvalidKey;
 }
 
+// Only CTAP 2.0 permits omission for our singleton allow-list. libfido2
+// discards the versions from open, so query them only on the exceptional path.
+R omittedCredential(const Device& device, Clock::time_point until) {
+    std::unique_ptr<fido_cbor_info_t, Release<fido_cbor_info_free>> info(fido_cbor_info_new());
+    if (!info) return R::Transport;
+    if (auto r = device.budget(until); r != R::None) return r;
+    const int rc = fido_dev_get_cbor_info(device.dev, info.get());
+    if (rc) return device.failure(rc, until);
+    const auto versions = fido_cbor_info_versions_ptr(info.get());
+    bool ctap20 = false;
+    for (size_t i = 0; i < fido_cbor_info_versions_len(info.get()); ++i) {
+        if (!std::strcmp(versions[i], "FIDO_2_0")) ctap20 = true;
+        else if (std::strcmp(versions[i], "U2F_V2")) return R::Protocol;
+    }
+    return ctap20 ? R::None : R::Protocol;
+}
+
 // Exactly one id per request, including U2F (which otherwise iterates the
 // entire allow-list). The device cannot select the verification key.
 R assertion(const Device& device, const std::string& rp, const Credential& key,
@@ -188,8 +205,13 @@ R assertion(const Device& device, const std::string& rp, const Credential& key,
     int rc = fido_dev_get_assert(device.dev, a, nullptr);
     if (rc) return device.failure(rc, until);
     if (fido_assert_count(a) != 1) return R::Protocol;
-    if (fido_assert_id_len(a, 0) != key.id.size() || !fido_assert_id_ptr(a, 0) ||
-        std::memcmp(fido_assert_id_ptr(a, 0), key.id.data(), key.id.size())) return R::UnknownKey;
+    const auto* id = fido_assert_id_ptr(a, 0);
+    const auto len = fido_assert_id_len(a, 0);
+    if (!id && !len && key.protocol == KeyProtocol::Fido2) {
+        if (auto r = omittedCredential(device, until); r != R::None) return r;
+    } else if (!id || len != key.id.size() || std::memcmp(id, key.id.data(), len)) {
+        return R::UnknownKey;
+    }
     if (!(fido_assert_flags(a, 0) & CTAP_AUTHDATA_USER_PRESENT)) return R::MissingPresence;
     rc = fido_assert_verify(a, 0, COSE_ES256, pk.get());
     if (rc == FIDO_ERR_INVALID_PARAM) {
