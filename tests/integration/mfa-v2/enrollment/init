@@ -15,9 +15,14 @@ mount -t ext4 /dev/vda /mnt
 stty -F /dev/ttyS1 raw -echo 115200
 action=$(sed -n 's/.*stage=\([a-z]*\).*/\1/p' /proc/cmdline)
 echo "Guest $(cat /etc/debian_version) $(uname -r) $action"
-case "$action" in
-dual|legacy)
- /$action /mnt/vault y >/tmp/log 2>&1 &
+setup=$action
+if [ "$action" = check ] && [ ! -x /admin ]; then setup=none; fi
+case "$setup" in
+dual|legacy|check)
+ device=$action
+ approval=y
+ if [ "$action" = check ]; then device=dual; approval=delay; fi
+ /$device /mnt/vault "$approval" >/tmp/log 2>&1 &
  sleep 3
  port=3240
  if [ "$action" = legacy ]; then port=3241; fi
@@ -26,6 +31,10 @@ dual|legacy)
  ls /dev/hidraw*
  ;;
 esac
+if [ -x /admin ]; then
+ . /admin.sh
+ exit 1
+fi
 /flow --guest "$action" &
 pid=$!
 if [ "$action" = issue ] && grep -q orderly /proc/cmdline; then

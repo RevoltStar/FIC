@@ -10,6 +10,7 @@
 #include <charconv>
 #include <chrono>
 #include <fcntl.h>
+#include <set>
 #include <sstream>
 #include <sys/file.h>
 #include <sys/random.h>
@@ -82,7 +83,7 @@ bool decimal(std::string_view value, std::uint64_t& n) {
 }
 
 // Local file identity only. Neither a PAM primary proof nor an NSS lookup.
-Status localIdentity(const Path& passwd, const Subject& subject) {
+Status localIdentity(const Path& passwd, const Subject& subject, bool retiring = false) {
     std::string error;
     Fd parent(openRootControlledDirectory(passwd.parent_path(), error));
     if (parent.fd < 0) return Status::Unavailable;
@@ -105,6 +106,12 @@ Status localIdentity(const Path& passwd, const Subject& subject) {
             uid >= UINT32_MAX) return Status::Unavailable;
         const bool sameName = line.compare(0, first, subject.name) == 0;
         if (sameName || uid == subject.uid) {
+            // Orphan retirement must prove absence of the exact old pair.
+            // A conflicting row must not hide a later exact match.
+            if (retiring) {
+                if (sameName && uid == subject.uid) return Status::Conflict;
+                continue;
+            }
             if (found || !sameName || uid != subject.uid) return Status::WrongSubject;
             found = true;
         }
@@ -158,7 +165,7 @@ struct Pair {
     Pair(const StorePaths& paths, std::uint32_t uid)
         : file(paths.records / std::to_string(uid)), proof(paths.receipts / std::to_string(uid)) {}
 
-    Status load(const Subject& subject, const MfaProfile& profile) {
+    Status load(const Subject& subject, const MfaProfile& profile, bool inspect = false) {
         SecureStateFileExpectation e;
         e.owner = e.group = e.parentOwner = e.parentGroup = 0;
         e.exactMode = 0600;
@@ -178,7 +185,7 @@ struct Pair {
         if (data.status != Read::Proven || receipt.status != Read::Proven) return Status::Unowned;
         auto record = decodeRecord(data.content);
         if (!record) return Status::Corrupt;
-        if (record->subject.uid != subject.uid || record->subject.name != subject.name)
+        if (record->subject.uid != subject.uid || (!inspect && record->subject.name != subject.name))
             return Status::WrongSubject;
         ownership = ownershipWitness(data.targetState);
         const auto receiptId = ownershipWitness(receipt.targetState);
@@ -424,6 +431,46 @@ Status MfaSubjectStore::revokeReleased(const Snapshot& expected, ProfileChangeFa
     return withdraw(expected, nullptr);
 }
 
+std::optional<std::vector<InventoryEntry>> MfaSubjectStore::inventory() const {
+    StoreLock lock(paths_);
+    if (lock.status != Status::Ready) return {};
+    std::set<std::uint32_t> ids;
+    for (const auto& dir : {paths_.records, paths_.receipts}) {
+        for (const auto& entry : std::filesystem::directory_iterator(dir)) {
+            std::uint64_t id;
+            if (!decimal(entry.path().filename().string(), id) || id >= UINT32_MAX) return {};
+            ids.insert(id);
+        }
+    }
+    std::vector<InventoryEntry> rows;
+    for (auto uid : ids) {
+        Pair pair(paths_, uid);
+        auto status = pair.load({uid, {}}, profile_, true);
+        if (pair.snapshot) {
+            const auto identity = localIdentity(paths_.passwd, pair.snapshot->record.subject);
+            if (identity != Status::Ready) status = identity;
+        }
+        rows.push_back({uid, status, std::move(pair.snapshot),
+            pair.data.status == SecureStateReadStatus::Missing,
+            pair.receipt.status == SecureStateReadStatus::Missing});
+    }
+    return rows;
+}
+
+static Status removePair(const Pair& pair);
+
+Status MfaSubjectStore::retireOrphan(const Snapshot& expected) const {
+    StoreLock lock(paths_);
+    if (lock.status != Status::Ready) return lock.status;
+    const auto& subject = expected.record.subject;
+    Pair pair(paths_, subject.uid);
+    const auto state = pair.load(subject, profile_);
+    if (state != Status::Ready && state != Status::Incompatible) return state;
+    if (!pair.matches(expected) || localIdentity(paths_.passwd, subject, true) != Status::WrongSubject)
+        return Status::Conflict;
+    return removePair(pair);
+}
+
 Status MfaSubjectStore::eraseEmpty(const Snapshot& expected) const {
     StoreLock lock(paths_);
     if (lock.status != Status::Ready) return lock.status;
@@ -431,6 +478,10 @@ Status MfaSubjectStore::eraseEmpty(const Snapshot& expected) const {
     const auto status = reload(paths_, profile_, expected, pair);
     if (status != Status::Ready) return status;
     if (!std::holds_alternative<Empty>(expected.record.data.state)) return Status::Invalid;
+    return removePair(pair);
+}
+
+static Status removePair(const Pair& pair) {
     AtomicRemoveResult removal;
     const bool ok = AtomicFileWriter::removeIfCurrentState(pair.file, pair.data.targetState, nullptr, &removal);
     if (removal.preconditionFailed) return Status::Conflict;

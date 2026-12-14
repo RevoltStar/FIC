@@ -5,6 +5,7 @@ version=${1:?kernel version}
 out=${2:?absolute directory containing dual and legacy}
 flow=${3:?path to mfa_flow_tests}
 usbip=${4:-/usr/sbin/usbip}
+admin=${5:-}
 d=$(mktemp -d)
 mkdir -p "$d"/{dev,proc,sys,mnt,run,tmp,bin,lib,etc}
 cp /bin/busybox "$d/bin"
@@ -12,10 +13,14 @@ cp "$flow" "$d/flow"
 cp "$usbip" "$d/bin"
 cp "$out"/{dual,legacy} "$d/"
 cp "$(dirname "$0")/init" "$d/"
+if [ -n "$admin" ]; then
+    cp "$admin" "$d/admin"
+    cp "$(dirname "$0")/../admin/guest.sh" "$d/admin.sh"
+fi
 chmod +x "$d/init"
 touch "$d/guest-fixture"
 cp /etc/{os-release,debian_version} "$d/etc/"
-ldd "$d/flow" "$d/bin/usbip" | awk '/=> \//{print $3} /ld-linux/{print $1}' |
+ldd "$d/flow" "$d/bin/usbip" ${admin:+"$d/admin"} | awk '/=> \//{print $3} /ld-linux/{print $1}' |
 while read -r path; do
     case "$path" in
         */ld-linux*) cp --parents -L "$path" "$d";;

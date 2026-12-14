@@ -1,6 +1,7 @@
 """Disposable QEMU TCG guest. Run from the directory with kernel and init.gz."""
 import os
 import socket
+import sys
 import subprocess
 import tempfile
 import time
@@ -26,11 +27,13 @@ def boot(disk, action, orderly=False, token=None):
         try:
             channel, _ = server.accept()
             with channel:
-                channel.settimeout(45)
+                channel.settimeout(90 if admin else 45)
+                issuing = action == "issue" or (admin and action in ("dual", "legacy"))
                 for line in vm.stdout:
                     print(line.decode(errors="replace").strip(), flush=True)
-                    if line.startswith(b"Guest") and action not in ("dual", "legacy"):
-                        if action == "issue":
+                    if (admin and line.strip() == b"READY") or (
+                            not admin and line.startswith(b"Guest") and (issuing or token is not None)):
+                        if issuing:
                             token = bytearray()
                             while len(token) < 32:
                                 chunk = channel.recv(32 - len(token))
@@ -38,7 +41,7 @@ def boot(disk, action, orderly=False, token=None):
                                     raise RuntimeError("serial channel closed")
                                 token.extend(chunk)
                         time.sleep(1)  # let the guest open ttyS1
-                        channel.sendall(token)
+                        channel.sendall(token + b"\n" if admin else token)
                     expected = "PENDING" if action == "issue" else "DONE " + action
                     if line.strip() == expected.encode():
                         if orderly:
@@ -53,13 +56,18 @@ def boot(disk, action, orderly=False, token=None):
             vm.wait()
 
 
-for scenario in ("orderly", "cut", "dual", "legacy"):
+admin = sys.argv[1:] == ["--admin"]
+scenarios = ("dual", "legacy") if admin else ("orderly", "cut", "dual", "legacy")
+for scenario in scenarios:
     with tempfile.TemporaryDirectory(dir="/var/tmp") as tmp:
         image = tmp + "/disk"
         subprocess.run(["truncate", "-s", "96M", image], check=True)
         subprocess.run(["mkfs.ext4", "-q", "-F", image], check=True)
         if scenario in ("dual", "legacy"):
-            boot(image, scenario)
+            bearer = boot(image, scenario, orderly=admin)
+            if admin:
+                boot(image, "check", orderly=True, token=bearer)
+                bearer.clear()
         else:
             bearer = boot(image, "issue", orderly=scenario == "orderly")
             boot(image, "confirm", token=bearer)

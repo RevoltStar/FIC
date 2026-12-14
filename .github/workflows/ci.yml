@@ -151,21 +151,22 @@ jobs:
             FIC_BUILD_DIR=build-ci scripts/run-development-checks.sh full
           ' bash "$GITHUB_WORKSPACE" "$FIC_TARGET_PLATFORM"
 
-      - name: Require MFA v2 OTP, FIDO, enrollment and storage tests
+      - name: Require MFA v2 admin, OTP, FIDO, enrollment and storage tests
         if: matrix.platform == 'debian-13'
         run: |
           test "$(id -u)" -eq 0
+          getent group fic >/dev/null || groupadd --system fic
           runuser -u fic-ci -- ctest --test-dir build-ci --no-tests=error --output-on-failure \
-            -R '^mfa_(fido|flow|otp)_tests$' --output-junit factors.xml
+            -R '^mfa_(admin|fido|flow|otp)_tests$' --output-junit factors.xml
           ctest --test-dir build-ci --no-tests=error --output-on-failure \
-            -R '^mfa_(fido|flow|otp|subject)_storage_tests$' --output-junit storage.xml
+            -R '^mfa_(admin|fido|flow|otp|subject)_storage_tests$' --output-junit storage.xml
           # CTest can return success for a partial selection or a skipped test.
           python3 - <<'PYTHON'
           import xml.etree.ElementTree as ET
 
           for report, required in [
-              ("factors.xml", ["mfa_fido_tests", "mfa_flow_tests", "mfa_otp_tests"]),
-              ("storage.xml", ["mfa_fido_storage_tests", "mfa_flow_storage_tests", "mfa_otp_storage_tests", "mfa_subject_storage_tests"]),
+              ("factors.xml", ["mfa_admin_tests", "mfa_fido_tests", "mfa_flow_tests", "mfa_otp_tests"]),
+              ("storage.xml", ["mfa_admin_storage_tests", "mfa_fido_storage_tests", "mfa_flow_storage_tests", "mfa_otp_storage_tests", "mfa_subject_storage_tests"]),
           ]:
               cases = ET.parse("build-ci/" + report).findall("testcase")
               passed = sorted(case.get("name") for case in cases

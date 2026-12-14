@@ -105,9 +105,19 @@ struct StorePaths {
 
 // Paths, current profile and release authority must come from trusted callers.
 // Directories are provisioned separately. No administrative or PAM entrypoint.
+struct InventoryEntry {
+    std::uint32_t uid;
+    StoreStatus status;
+    // Internal only. Never serialize a snapshot into an IPC response.
+    std::optional<Snapshot> proven;
+    bool missingObject{}, missingReceipt{};
+};
+
 class MfaSubjectStore {
 public:
     MfaSubjectStore(StorePaths paths, MfaProfile profile);
+    [[nodiscard]] std::optional<std::vector<InventoryEntry>> inventory() const;
+    [[nodiscard]] StoreStatus retireOrphan(const Snapshot&) const;
     [[nodiscard]] StoreRead read(const Subject&) const;
     [[nodiscard]] StoreStatus create(const Subject&, const SubjectData&) const;
     [[nodiscard]] StoreStatus update(const Snapshot&, const SubjectData&) const;

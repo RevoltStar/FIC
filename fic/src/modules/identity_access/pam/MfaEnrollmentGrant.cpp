@@ -68,10 +68,14 @@ void EnrollmentToken::clear() {
 }
 EnrollmentToken::~EnrollmentToken() { clear(); }
 
-EnrollmentResult MfaEnrollmentFlow::issue(EnrollmentToken& out, unsigned ttl, unsigned uses) {
+EnrollmentResult MfaEnrollmentFlow::issue(EnrollmentToken& out, unsigned ttl, unsigned uses, GrantInfo* issued) {
+    if (issued) *issued = {};
     out.clear();
     if (ttl < 300 || ttl > 86400 || uses < 1 || uses > 5) return R::Invalid;
-    return manage(nullptr, &out, ttl, uses, 0);
+    GrantInfo info;
+    auto result = manage(&info, &out, ttl, uses, 0);
+    if (issued && result == R::Ok) *issued = info;
+    return result;
 }
 
 EnrollmentResult MfaEnrollmentFlow::status(GrantInfo& out) {
@@ -126,10 +130,12 @@ EnrollmentResult MfaEnrollmentFlow::manage(GrantInfo* info, EnrollmentToken* out
             if (!enrollment::generate(candidate.value_, fresh.id)) return false;
             fresh.verifier = enrollment::verifier(initial_.subject, fresh, candidate.value_);
             if (fresh.verifier.empty()) return false;
+            if (info) *info = {fresh.id, fresh.issued, fresh.expires, fresh.remaining, true};
             data.state = std::move(fresh);
             result = R::Ok;
             return true;
         }, [&] { return pin() && authorized(true); }, nullptr);
+    lease_.reset();
     publication_ = {};
     if (storage_ != S::Created && storage_ != S::Updated && storage_ != S::Ready)
         return failure(storage_);

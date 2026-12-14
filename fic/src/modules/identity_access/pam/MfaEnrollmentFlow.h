@@ -9,7 +9,7 @@
 namespace fic::identity::pam::mfa_v2 {
 
 // Internal evidence only. No constructor from IPC/PAM request data. The
-// source must serialize changes with publication and never prompt or do I/O.
+// source must serialize changes with publication and never prompt or call IPC.
 struct Administrator { bool authorized{}; };
 enum class Route { Unsupported, LoginPassword, SshPassword, SshPublicKey };
 struct Primary {
@@ -57,6 +57,10 @@ public:
     struct Source {
         std::shared_mutex& barrier;
         std::function<EnrollmentAuthority()> read;
+        // Nonblocking cross-process lease, retained through directory sync.
+        std::function<std::shared_ptr<void>()> lease{};
+        // Optional administrative precondition checked inside StoreLock.
+        std::function<bool(const Snapshot*)> expected{};
     };
     using Duration = std::chrono::milliseconds;
     MfaEnrollmentFlow(MfaSubjectStore, Source, std::string rp = {},
@@ -65,7 +69,8 @@ public:
     MfaEnrollmentFlow(const MfaEnrollmentFlow&) = delete;
     MfaEnrollmentFlow& operator=(const MfaEnrollmentFlow&) = delete;
 
-    [[nodiscard]] EnrollmentResult issue(EnrollmentToken&, unsigned ttl = 3600, unsigned uses = 3);
+    [[nodiscard]] EnrollmentResult issue(EnrollmentToken&, unsigned ttl = 3600, unsigned uses = 3,
+                                          GrantInfo* issued = nullptr);
     [[nodiscard]] EnrollmentResult status(GrantInfo&);
     [[nodiscard]] EnrollmentResult revoke(std::uint64_t expectedId);
     [[nodiscard]] EnrollmentResult begin(std::string_view token, Duration limit = Duration(300000),
@@ -91,6 +96,7 @@ private:
     MfaSubjectStore store_;
     Source source_;
     std::shared_lock<std::shared_mutex> publication_;
+    std::shared_ptr<void> lease_;
     EnrollmentAuthority initial_;
     std::string rp_;
     MfaOtp::Clock clock_;

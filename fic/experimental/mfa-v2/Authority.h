@@ -1,0 +1,59 @@
+#pragma once
+
+#include "modules/identity_access/pam/MfaEnrollmentFlow.h"
+#include "modules/identity_access/pam/PamMfaActivationState.h"
+#include "rollback/MutationJournal.h"
+#include <nlohmann/json.hpp>
+
+namespace fic::identity::pam::mfa_v2::admin {
+using Json = nlohmann::json;
+using Path = std::filesystem::path;
+using Id = std::uint64_t;
+struct Failure { const char* reason; std::optional<std::uint32_t> uid{}; };
+inline void require(bool ok, const char* reason = "InvalidRequest") {
+    if (!ok) throw Failure{reason};
+}
+Id number(const Json&, const char*, Id maximum = UINT64_MAX);
+MfaProfile parseProfile(const Json&);
+Json encode(const MfaProfile&);
+std::string randomId();
+std::string digest(const std::string&);
+
+struct State {
+    ProfileChangeFacts facts;
+    MfaProfile profile;
+    std::string rp, fingerprint;
+    Id generation{};
+    bool available() const;
+    Json describe() const;
+    bool confirmed(const InventoryEntry&) const;
+};
+
+// Isolated route adapter. No production authorization can be inferred from it.
+struct Routes {
+    virtual ~Routes() = default;
+    virtual bool applied(rollback::MutationJournal&, const std::string&) = 0;
+    virtual bool activate(rollback::MutationJournal&, const std::string&) = 0;
+    virtual bool release(rollback::MutationJournal&) = 0;
+    virtual bool acknowledge(rollback::MutationJournal&) = 0;
+};
+
+class Authority {
+public:
+    Authority(Path, Routes&);
+    const Path root;
+    const StorePaths paths;
+    std::shared_mutex barrier;
+    void provision();
+    State read() const;
+    void change(const MfaProfile&);
+    void transition(bool enable);
+    std::shared_ptr<void> lease(bool exclusive) const;
+    MfaEnrollmentFlow::Source source(const State&, Subject, std::function<bool()> live);
+private:
+    Routes& routes;
+    MfaActivationPaths activation;
+    void load(rollback::MutationJournal&) const;
+    State inspect(rollback::MutationJournal&) const;
+};
+}

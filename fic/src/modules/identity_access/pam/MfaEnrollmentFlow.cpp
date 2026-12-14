@@ -140,7 +140,9 @@ EnrollmentResult MfaEnrollmentFlow::failure(S status) {
 // installation and directory sync, never through an interactive operation.
 bool MfaEnrollmentFlow::pin() {
     if (!publication_) publication_ = std::shared_lock(source_.barrier, std::try_to_lock);
-    return publication_.owns_lock();
+    if (!publication_) return false;
+    if (source_.lease && !lease_) lease_ = source_.lease();
+    return !source_.lease || lease_ != nullptr;
 }
 
 bool MfaEnrollmentFlow::admit() {
@@ -199,6 +201,10 @@ EnrollmentResult MfaEnrollmentFlow::start(bool admin, std::string_view token, Du
             if (Clock::now() >= p.deadline) { result = R::Timeout; return false; }
             auto* g = std::get_if<Grant>(&data.state);
             if (admin) {
+                if (source_.expected && !source_.expected(prior)) {
+                    result = R::Stale;
+                    return false;
+                }
                 result = g ? R::Existing : R::Started;
                 return !prior;
             }
@@ -229,6 +235,7 @@ EnrollmentResult MfaEnrollmentFlow::start(bool admin, std::string_view token, Du
             result = R::Started;
             return true;
         }, [&] { return pin() && (result == R::Expired ? authorized(admin) : admit()); }, &p.expected);
+    lease_.reset();
     publication_ = {};
     if (refusal_ != R::Ok) return finish(refusal_);
     if (storage_ != S::Updated && storage_ != S::Ready && storage_ != S::Created)
@@ -295,6 +302,7 @@ EnrollmentResult MfaEnrollmentFlow::finish(R result) {
             if (storage_ != S::Updated && storage_ != S::Ready) result = failure(storage_);
         }
     }
+    lease_.reset();
     publication_ = {};
     active_.reset();
     return result;

@@ -4311,18 +4311,37 @@ endif()
 
 if(FIC_TEST_OATH_FOUND AND FIC_TEST_FIDO_FOUND)
     set(pam_v2 ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam)
+    set(admin_v2 ${CMAKE_SOURCE_DIR}/fic/experimental/mfa-v2)
+    add_executable(mfa_admin_tests
+        fic/modules/identity_access/pam/MfaAdminDaemon.cpp
+        ${admin_v2}/Authority.cpp ${admin_v2}/Administration.cpp
+        ${CMAKE_SOURCE_DIR}/fic/src/daemon/AdminAudit.cpp
+        ${CMAKE_SOURCE_DIR}/fic/src/rollback/MutationJournal.cpp
+        ${CMAKE_SOURCE_DIR}/fic/src/rollback/ScopeTransition.cpp
+        ${CMAKE_SOURCE_DIR}/fic/src/modules/dac/sudo/SudoersDisabledWrapper.cpp
+        ${pam_v2}/PamMfaLifecycle.cpp ${pam_v2}/PamMfaCompatibility.cpp ${pam_v2}/PamMfaActivationState.cpp
+        ${pam_v2}/PamUnlockGraceDecision.cpp
+        ${pam_v2}/MfaFido.cpp ${pam_v2}/MfaSubjectStore.cpp ${pam_v2}/MfaSubjectCodec.cpp)
+    target_include_directories(mfa_admin_tests PRIVATE ${CMAKE_SOURCE_DIR}/fic/src ${admin_v2})
+    target_link_options(mfa_admin_tests PRIVATE -Wl,--wrap=rename,--wrap=fsync)
+    target_link_libraries(mfa_admin_tests PRIVATE fic-ipc fic-policy fic-platform)
     add_executable(mfa_flow_tests fic/modules/identity_access/pam/MfaEnrollmentFlowTests.cpp
         ${pam_v2}/MfaFido.cpp ${pam_v2}/MfaSubjectStore.cpp ${pam_v2}/MfaSubjectCodec.cpp)
     target_include_directories(mfa_flow_tests PRIVATE ${CMAKE_SOURCE_DIR}/fic/src)
     target_link_options(mfa_flow_tests PRIVATE -Wl,--wrap=mkstemp,--wrap=write,--wrap=fsync,--wrap=rename
         -Wl,--wrap=RAND_bytes,--wrap=flock,--wrap=close)
     target_compile_definitions(mfa_fido_tests PRIVATE FIC_TEST_ENROLLMENT_FLOW)
-    foreach(target IN ITEMS mfa_flow_tests mfa_fido_tests)
+    foreach(target IN ITEMS mfa_flow_tests mfa_fido_tests mfa_admin_tests)
         target_link_libraries(${target} PRIVATE fic-core OpenSSL::Crypto Threads::Threads
             PkgConfig::FIC_TEST_OATH PkgConfig::FIC_TEST_FIDO)
         target_sources(${target} PRIVATE
             ${pam_v2}/MfaEnrollmentFlow.cpp ${pam_v2}/MfaEnrollmentGrant.cpp ${pam_v2}/MfaOtp.cpp)
     endforeach()
+    add_test(NAME mfa_admin_tests COMMAND mfa_admin_tests)
+    add_test(NAME mfa_admin_storage_tests COMMAND python3
+        ${CMAKE_CURRENT_SOURCE_DIR}/integration/mfa-v2/admin/ipc_test.py $<TARGET_FILE:mfa_admin_tests>)
+    set_tests_properties(mfa_admin_tests PROPERTIES LABELS "unit" TIMEOUT 30)
+    set_tests_properties(mfa_admin_storage_tests PROPERTIES LABELS "integration;root" SKIP_RETURN_CODE 77 TIMEOUT 120)
     add_test(NAME mfa_flow_tests COMMAND mfa_flow_tests)
     add_test(NAME mfa_flow_storage_tests COMMAND mfa_flow_tests --storage)
     set_tests_properties(mfa_flow_tests PROPERTIES LABELS "unit" TIMEOUT 30)

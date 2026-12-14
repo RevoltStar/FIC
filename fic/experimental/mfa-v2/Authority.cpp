@@ -1,0 +1,340 @@
+#include "Authority.h"
+#include "modules/identity_access/pam/PamMfaCoordinator.h"
+#include <fic/core/integrity/ContentDigest.h>
+#include <fic/core/runtime/PackageState.h>
+#include <openssl/rand.h>
+#include <mutex>
+
+namespace fic::identity::pam::mfa_v2::admin {
+using namespace rollback;
+using namespace fic::core;
+namespace {
+const PolicyRef systemPolicy{"IDENTITY_ACCESS", "PAM", "mfa_required"};
+const PolicyRef sshPolicy{"NET", "SshEdit", sshMfaPolicy};
+
+SecureStateReadResult file(const Path& path) {
+    SecureStateFileExpectation e;
+    e.owner = e.group = e.parentOwner = e.parentGroup = 0;
+    e.exactMode = 0600;
+    e.exactParentMode = 0700;
+    e.requireSingleLink = true;
+    return readSecureStateFile(path, e);
+}
+
+std::string readValue(const Path& path) {
+    auto value = file(path);
+    require(value.status == SecureStateReadStatus::Proven, "ConfigRead");
+    require(AtomicFileWriter::ensureTargetDurableIfCurrentState(path, value.targetState),
+            "DurabilityUnknown");
+    return value.content;
+}
+
+void save(const Path& path, const std::string& value, bool fresh = false) {
+    AtomicWriteOptions options;
+    options.fileOwner = options.fileGroup = 0;
+    options.fileMode = 0600;
+    options.metadataPolicy = FileMetadataPolicy::EnforceProvided;
+    options.rejectSymlink = true;
+    if (fresh) options.createIfMissing = options.exclusiveCreate = true;
+    else {
+        const auto old = file(path);
+        require(old.status == SecureStateReadStatus::Proven, "ConfigRead");
+        options.expectedTargetState = old.targetState;
+    }
+    AtomicWriteResult result;
+    std::string error;
+    const bool ok = AtomicFileWriter::writeWithResult(path, value, options, &error, &result);
+    require(ok && result.durabilityConfirmed, result.installed ? "DurabilityUnknown" : "ConfigSave");
+}
+
+std::string canonical(const MfaProfile& p, const std::string& rp) {
+    auto data = encode(p).dump();
+    return digest(rp + data) + "\n" + data;
+}
+
+void published(MfaActivationPublishResult r) {
+    require(r.outcome == MfaActivationWriteOutcome::Published && r.authoritative,
+            r.outcome == MfaActivationWriteOutcome::InstalledNotDurable ? "DurabilityUnknown" : "Publication");
+}
+} // namespace
+
+std::string digest(const std::string& data) {
+    auto result = ContentDigest::sha256Hex(data);
+    require(result.size() == 64, "Digest");
+    return result;
+}
+
+std::string randomId() {
+    std::string bytes(32, 0);
+    require(RAND_bytes(reinterpret_cast<unsigned char*>(bytes.data()), bytes.size()) == 1, "Random");
+    return digest(bytes);
+}
+
+Id number(const Json& j, const char* key, Id maximum) {
+    require(j.contains(key) && j.at(key).is_number_unsigned());
+    auto n = j.at(key).get<Id>();
+    require(n <= maximum);
+    return n;
+}
+
+MfaProfile parseProfile(const Json& j) {
+    require(j.is_object() && j.contains("provider"));
+    if (j.at("provider") == "FIDO") {
+        require(j.size() == 1);
+        return *MfaProfile::validate(Mechanism::Fido, FidoProfile{});
+    }
+    const bool totp = j.at("provider") == "TOTP";
+    require(totp || j.at("provider") == "HOTP");
+    for (const auto& item : j.items()) {
+        const auto& k = item.key();
+        require(k == "provider" || k == "algorithm" || k == "limit" || k == "interval" ||
+                k == "digits" || k == "disallow_reuse" ||
+                (totp ? k == "window" || k == "period" : k == "lookahead"));
+    }
+    require(!j.contains("disallow_reuse") || j.at("disallow_reuse") == true);
+    auto field = [&](const char* key, int fallback) {
+        return j.contains(key) ? static_cast<int>(number(j, key, 300)) : fallback;
+    };
+    const auto algorithm = j.value("algorithm", "SHA1");
+    require(algorithm == "SHA1" || (totp && (algorithm == "SHA256" || algorithm == "SHA512")));
+    const auto hash = algorithm == "SHA1" ? Digest::Sha1 :
+                      algorithm == "SHA256" ? Digest::Sha256 : Digest::Sha512;
+    const int digits = field("digits", 6);
+    OtpRate rate{field("limit", 3), field("interval", 60)};
+    auto valid = totp ? MfaProfile::validate(Mechanism::Totp, TotpProfile{
+        {digits, hash, field("period", 30)}, field("window", 1), rate}) :
+        MfaProfile::validate(Mechanism::Hotp, HotpProfile{{digits}, field("lookahead", 3), rate});
+    require(valid.has_value(), "InvalidProfile");
+    return *valid;
+}
+
+Json encode(const MfaProfile& p) {
+    Json j;
+    OtpRate rate;
+    if (auto t = std::get_if<TotpProfile>(&p.parameters())) {
+        const auto& s = t->provisioning;
+        j = {{"provider","TOTP"}, {"digits",s.digits}, {"window",t->window}, {"period",s.periodSeconds},
+             {"algorithm",s.algorithm == Digest::Sha1 ? "SHA1" :
+                          s.algorithm == Digest::Sha256 ? "SHA256" : "SHA512"}};
+        rate = t->rate;
+    } else if (auto h = std::get_if<HotpProfile>(&p.parameters())) {
+        j = {{"provider","HOTP"}, {"digits",h->provisioning.digits},
+             {"lookahead",h->lookahead}, {"algorithm","SHA1"}};
+        rate = h->rate;
+    } else return {{"provider","FIDO"}};
+    j.update({{"limit", rate.limit}, {"interval", rate.intervalSeconds}, {"disallow_reuse",true}});
+    return j;
+}
+
+bool State::available() const {
+    return mayChangeProfile(facts) || facts.lifecycle == Lifecycle::Applied;
+}
+
+bool State::confirmed(const InventoryEntry& row) const {
+    if (row.status != StoreStatus::Ready || !row.proven) return false;
+    auto c = std::get_if<Confirmed>(&row.proven->record.data.state);
+    if (!c) return false;
+    auto f = std::get_if<FidoRegistration>(&c->factor);
+    return !f || f->relyingParty == rp;
+}
+
+Json State::describe() const {
+    const auto l = facts.lifecycle;
+    return {{"desired",facts.desired == Desired::Enable ? "ENABLE" : "DISABLE"},
+            {"lifecycle", l == Lifecycle::Applied ? "Applied" : l == Lifecycle::Released ? "Released" :
+                l == Lifecycle::Partial ? "Partial" : l == Lifecycle::Releasing ? "Releasing" : "RecoveryRequired"},
+            {"generation", generation}, {"profile", encode(profile)}, {"available", available()},
+            {"system", facts.system == Owner::Present}, {"ssh", facts.ssh == Owner::Present}};
+}
+
+Authority::Authority(Path dir, Routes& adapter) : root(std::move(dir)),
+    paths{root/"records",root/"receipts",root/"run",root/"passwd"}, routes(adapter),
+    activation(MfaActivationPaths::production()) {
+    activation.file = root/"activation";
+    activation.expectation.exactParentMode = 0700;
+}
+
+std::shared_ptr<void> Authority::lease(bool exclusive) const {
+    auto lock = activation;
+    lock.file = root/"authority";
+    std::string error;
+    auto result = std::make_shared<MfaActivationContextLease>(lock, exclusive, error);
+    return result->held() ? result : nullptr;
+}
+
+void Authority::provision() {
+    require(std::filesystem::is_empty(root), "ExistingInstallation");
+    const auto rp = randomId().substr(0, 40) + ".fic.invalid";
+    save(root/"rp", rp, true);
+    save(root/"profile", canonical({},rp), true);
+    save(root/"desired", "DISABLE", true);
+    save(root/"package", "INSTALLED\n", true);
+    for (const auto& dir : {paths.records, paths.receipts, paths.runtime})
+        require(std::filesystem::create_directory(dir), "Store");
+    save(paths.runtime/"store.lock", "", true);
+    std::string error;
+    require(MutationJournal(root/"journal").initializeOrLoad(error), "Journal");
+}
+
+void Authority::load(MutationJournal& journal) const {
+    std::string error;
+    require(requireInstalledPackage(error, root/"package"), "Package");
+    require(std::filesystem::exists(root/"journal") && journal.validatePersistentStateReadOnly(error) &&
+            journal.usable() && journal.lifecycleInitialized(), "Journal");
+}
+
+State Authority::inspect(MutationJournal& journal) const {
+    load(journal);
+    State state;
+    auto& facts = state.facts;
+    facts.journal = Journal::Usable;
+    state.rp = readValue(root/"rp");
+    const auto data = readValue(root/"profile");
+    try {
+        state.profile = parseProfile(Json::parse(data.substr(65)));
+        require(canonical(state.profile, state.rp) == data);
+    } catch (...) { throw Failure{"ConfigInvalid"}; }
+    state.fingerprint = digest(data);
+    const auto desired = readValue(root/"desired");
+    require(desired == "DISABLE" || ContentDigest::isCanonicalSha256Hex(desired), "ConfigInvalid");
+    facts.desired = desired == "DISABLE" ? Desired::Disable : Desired::Enable;
+    const auto system = journal.activeRecords(systemPolicy);
+    const auto ssh = journal.activeRecords(sshPolicy);
+    facts.system = system.empty() ? Owner::Absent : Owner::Present;
+    facts.ssh = ssh.empty() ? Owner::Absent : Owner::Present;
+    facts.lifecycle = Lifecycle::RecoveryRequired;
+    const auto current = MfaActivationStore(activation).read();
+    if (!current.state && current.status != MfaActivationReadStatus::Missing) return state;
+    if (system.size() > 1 || ssh.size() > 1) return state;
+    if (!system.empty()) state.generation = system.front().id;
+    const bool active = current.state && current.state->applied;
+    if (facts.desired == Desired::Disable) {
+        if (!system.empty() || !ssh.empty()) facts.lifecycle = Lifecycle::Releasing;
+        else if (!active) facts.lifecycle = Lifecycle::Released;
+        return state;
+    }
+    if (desired != state.fingerprint || (active &&
+        (current.state->activationIdentity != state.generation ||
+         current.state->graphDigest != state.fingerprint))) return state;
+    if (system.empty() && !ssh.empty()) return state;
+    if (!system.empty() && system.front().status == MutationStatus::RollbackFailed) return state;
+    if (!ssh.empty()) {
+        auto route = std::get_if<UndoReleaseSshMfa>(&ssh.front().undo.payload);
+        if (!route || (route->phase != SshMfaPhase::PreparingEnable && route->phase != SshMfaPhase::Applied))
+            return state;
+    }
+    facts.lifecycle = Lifecycle::Partial;
+    if (active && !system.empty() && system.front().status == MutationStatus::Applied &&
+        routes.applied(journal, digest(desired + std::to_string(state.generation))))
+        facts.lifecycle = Lifecycle::Applied;
+    return state;
+}
+
+State Authority::read() const {
+    MutationJournal journal(root/"journal");
+    return inspect(journal);
+}
+
+void Authority::change(const MfaProfile& next) {
+    std::unique_lock guard(barrier);
+    auto writer = lease(true);
+    require(bool(writer), "Busy");
+    const auto state = read();
+    require(mayChangeProfile(state.facts), "NotReleased");
+    if (classifyChange(state.profile,next) == ProfileChange::Unchanged) return;
+    auto rows = MfaSubjectStore(paths,state.profile).inventory();
+    require(bool(rows), "Store");
+    for (const auto& entry : *rows) {
+        require(bool(entry.proven), "Ownership");
+        if (!compatible(next,entry.proven->record.data))
+            throw Failure{"RetirementRequired",entry.uid};
+    }
+    save(root/"profile", canonical(next,state.rp));
+}
+
+void Authority::transition(bool enable) {
+    std::unique_lock guard(barrier);
+    auto writer = lease(true);
+    require(bool(writer), "Busy");
+    MutationJournal journal(root/"journal");
+    std::string error;
+    MfaActivationStore publication(activation);
+    MfaLifecycleOperations operations;
+    operations.checkAuthority = [&](std::string& detail) {
+        return requireInstalledPackage(detail,root/"package") && journal.proveCurrentSshMfaAuthority(detail);
+    };
+    if (!enable) {
+        // Release depends only on the durable owners, never on a provider or profile.
+        load(journal);
+        auto system = journal.activeRecords(systemPolicy);
+        operations.prepareRelease = [&](std::string&) { return system.size() <= 1; };
+        operations.saveDisable = [&](std::string&) {
+            if (readValue(root/"desired") != "DISABLE") save(root/"desired","DISABLE");
+            return true;
+        };
+        operations.releaseSsh = [&](std::string&) { return routes.release(journal); };
+        operations.acknowledgeSsh = [&](std::string&) { return routes.acknowledge(journal); };
+        operations.releasePam = [&](std::string& detail) {
+            if (system.empty()) {
+                const auto prior = publication.read();
+                return prior.status == MfaActivationReadStatus::Missing ||
+                       (prior.state && !prior.state->applied);
+            }
+            const auto id = system.front().id;
+            published(publication.publishReleased(id));
+            return journal.setStatus(id,MutationStatus::RolledBack,detail);
+        };
+        auto result = runMfaDisable(operations);
+        require(result.ok, result.saved ? "RecoveryRequired" : "ReleasePreflight");
+        return;
+    }
+    auto state = inspect(journal);
+    if (state.facts.lifecycle == Lifecycle::Applied) return;
+    require(mayChangeProfile(state.facts) || state.facts.lifecycle == Lifecycle::Partial, "RecoveryRequired");
+    const auto rows = MfaSubjectStore(paths,state.profile).inventory();
+    require(bool(rows), "Store");
+    require(std::any_of(rows->begin(),rows->end(),[&](const auto& r){ return state.confirmed(r); }),
+            "BootstrapRequired");
+    if (state.facts.desired == Desired::Disable) save(root/"desired",state.fingerprint);
+    if (!state.generation) {
+        MutationRecord record;
+        record.policy = systemPolicy;
+        record.resource = "capability/mfa_required";
+        UndoDisablePamCapability undo;
+        undo.capability = "mfa_required";
+        undo.activationIdentifiers = {"fic-mfa-before","fic-mfa-empty-password-guard","fic-mfa-after"};
+        record.undo.backend = MutationBackend::Pam;
+        record.undo.payload = undo;
+        require(journal.prepareMutation(record,state.generation,error), "SystemIntent");
+    }
+    const auto id = state.generation;
+    const auto reference = digest(state.fingerprint + std::to_string(id));
+    operations.existingSystemOwner = state.facts.system == Owner::Present;
+    operations.ensureSsh = [&](std::string&) { return routes.activate(journal,reference); };
+    operations.ensurePam = [&](std::string& detail) {
+        published(publication.publishApplied(id,state.fingerprint,0));
+        return journal.setStatus(id,MutationStatus::Applied,detail);
+    };
+    operations.verifyPam = [&](std::string&) {
+        auto snapshot = publication.read().state;
+        return snapshot && snapshot->applied && snapshot->activationIdentity == id &&
+               snapshot->graphDigest == state.fingerprint;
+    };
+    operations.verifySsh = [&](std::string&) { return routes.applied(journal,reference); };
+    require(runMfaEnable(operations).ok, "Partial");
+    require(read().facts.lifecycle == Lifecycle::Applied, "RecoveryRequired");
+}
+
+MfaEnrollmentFlow::Source Authority::source(const State& initial, Subject subject,
+                                            std::function<bool()> live) {
+    return {barrier, [this,initial,subject,live] {
+        try {
+            auto now = read();
+            if (live() && now.available() && now.generation == initial.generation &&
+                now.fingerprint == initial.fingerprint && now.facts.lifecycle == initial.facts.lifecycle)
+                return EnrollmentAuthority{subject,now.profile,now.facts.lifecycle,now.generation,Administrator{true}};
+        } catch (...) {}
+        return EnrollmentAuthority{};
+    }, [this] { return lease(false); }};
+}
+}

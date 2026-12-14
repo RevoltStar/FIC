@@ -19,7 +19,7 @@ RP передаётся без преобразования, 1–253 печат�
 соответствует FIC2. При CTAP2 libfido2 использует rp.id, при U2F берёт
 SHA-256 тех же байтов как application parameter. Имя машины, ответ
 аутентификатора и запись пользователя не определяют ожидаемый RP.
-Смена RP ломает имеющиеся регистрации. Provisioning остаётся этапу 6.
+Смена RP ломает имеющиеся регистрации. В [тестовом daemon](activation-authority.md) RP создаётся один раз при init.
 
 * Вызов begin читает существующий Empty, подходящий Grant или Confirmed.
   С Grant нужен [Enrollment Flow](enrollment-flow.md). Он проверяет manifest

@@ -1,25 +1,23 @@
 # HANDOFF
 
-## MFA v2 — этап 5
+## MFA v2 — этап 6
 
-* Follow-up 5.1 на ee2ea5bd. secret() закрывает истёкший Pending через
-  finish даже при сбое записи. До исправления после отката тестовых часов
-  старый HOTP confirm возвращал Verified. Debian 13, Flow/OTP/FIDO 6/6 PASS.
-* main, база `b5a5cd67`. [Регистрация](mfa-v2/enrollment-flow.md)
-  реализована только в тестовых целях. MfaEnrollmentFlow и MfaEnrollmentGrant
-  используют FIC2/FICR1, отдельный attempt lock, допуск внутри публикации
-  OTP/FIDO и тестовый источник authority. MFA v1 и daemon не подключались
-  к новому ядру. A4/A5 проверены в пределах ядра.
-* Debian 13.8 Podman, обязательный шаг JUnit 3/3 и 4/4 root, ASan/UBSan
-  4/4. QEMU TCG с ext4 прошёл reboot, SIGKILL при Pending и после confirm,
-  повторное использование остатка и виртуальные CTAP1/CTAP2 через USB/IP.
-  Скрипты в tests/integration/mfa-v2/enrollment. Профиль Debian 13 без
-  библиотек провайдеров собран. CTest 252 PASS, 15 SKIP, 1 FAIL.
-  display_manager_transaction_tests прошёл отдельно с root в контейнере.
-* Этап 6 не начат. Нужны реальные административные полномочия, сериализация
-  policy writers, durable activation generation, RP, IPC и аудит.
-  Production primary и PAM остаются следующим этапам. A6 открыт до
-  физических испытаний. План в ~/fic-mfa-v2-research-followup/.
+* main, база этапа 6 `1e72d8bb`. [API](mfa-v2/administrative-api.md),
+  [переходы и приёмка](mfa-v2/activation-authority.md). Обработчики в
+  fic/experimental/mfa-v2 собираются только в mfa_admin_tests. Production
+  IPC, регистрация политик и MFA v1 не менялись.
+* ID System intent в MutationJournal задаёт поколение, штатный lifecycle
+  и typed SSH release работают с тестовыми ресурсами. RP создаётся при
+  init. Flow удерживает межпроцессную lease до публикации. Follow-up 5.1
+  закрыл истёкший Pending при чтении secret(), в том числе при сбое записи.
+* Debian 13.8 Podman, обязательный локальный JUnit 4/4 и 5/5 root,
+  ASan/UBSan 2/2. QEMU TCG, ext4, виртуальные CTAP2 и U2F, IPC, restart,
+  reboot, расход Grant 3 → 2 → 1. Полный CTest без библиотек новых
+  провайдеров дал 252 PASS, 15 SKIP, 1 FAIL. display_manager_transaction_tests
+  прошёл отдельно с root в контейнере. Удалённый CI не запускался.
+* Этап 7 не начат. Реальный primary, PAM/SSH, общий namespace, unlock,
+  Grace и package lifecycle отложены. A6 открыт до аппаратных испытаний.
+  План в ~/fic-mfa-v2-research-followup/.
 
 ## fic-prelogin — ширина надписей в кнопках
 
