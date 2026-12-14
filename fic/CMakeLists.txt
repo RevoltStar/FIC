@@ -33,6 +33,7 @@ file(GLOB_RECURSE SRC_FILES
 # MFA v2 remains test-only until production integration.
 list(REMOVE_ITEM SRC_FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/src/modules/identity_access/pam/MfaOtp.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/modules/identity_access/pam/MfaFido.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/modules/identity_access/pam/MfaSubjectStore.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/modules/identity_access/pam/MfaSubjectCodec.cpp")
 

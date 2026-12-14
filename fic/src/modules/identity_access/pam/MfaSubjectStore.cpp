@@ -43,7 +43,8 @@ struct StoreLock {
     Fd handle{-1};
     Status status = Status::Unavailable;
 
-    explicit StoreLock(const StorePaths& paths) {
+    using Clock = std::chrono::steady_clock;
+    explicit StoreLock(const StorePaths& paths, Clock::time_point until = Clock::time_point::max()) {
         std::string error;
         Fd dir(openRootControlledDirectory(paths.runtime, error));
         if (!privateDir(dir.fd)) return;
@@ -52,7 +53,7 @@ struct StoreLock {
         if (handle.fd < 0 || ::fstat(handle.fd, &s) || !S_ISREG(s.st_mode) ||
             s.st_uid || s.st_gid || (s.st_mode & 07777) != 0600 || s.st_nlink != 1) return;
         using namespace std::chrono;
-        const auto deadline = steady_clock::now() + seconds(2);
+        const auto deadline = std::min(until, steady_clock::now() + seconds(2));
         while (::flock(handle.fd, LOCK_EX | LOCK_NB) != 0) {
             if (errno != EWOULDBLOCK && errno != EINTR) return;
             if (steady_clock::now() >= deadline) {
@@ -262,7 +263,11 @@ MfaSubjectStore::MfaSubjectStore(StorePaths paths, MfaProfile profile)
     : paths_(std::move(paths)), profile_(profile) {}
 
 StoreRead MfaSubjectStore::read(const Subject& subject) const {
-    StoreLock lock(paths_);
+    return readUntil(subject, Deadline::max());
+}
+
+StoreRead MfaSubjectStore::readUntil(const Subject& subject, Deadline until) const {
+    StoreLock lock(paths_, until);
     if (lock.status != Status::Ready) return {lock.status, {}};
     const auto status = localIdentity(paths_.passwd, subject);
     if (status != Status::Ready) return {status, {}};
@@ -303,6 +308,21 @@ Status MfaSubjectStore::applyOtp(const Subject& subject, const Snapshot* expecte
     if (!compatible(profile_, record.data)) return Status::Incompatible;
     ++record.revision;
     return publish(pair, record);
+}
+
+// No transport or prompts here. The admission check only samples local
+// cancellation, deadline and the caller's current profile generation.
+Status MfaSubjectStore::finishFido(const Snapshot& expected, const SubjectData* next, Deadline until,
+                                   const std::function<bool()>& admit) const {
+    StoreLock lock(paths_, until);
+    if (lock.status != Status::Ready) return lock.status;
+    Pair pair(paths_, expected.record.subject.uid);
+    const auto status = reload(paths_, profile_, expected, pair);
+    if (status != Status::Ready) return status;
+    if (!profile_.compatible(FidoProfile{}) || (next && !compatible(profile_, *next)))
+        return Status::Incompatible;
+    if (!admit()) return Status::Conflict;
+    return next ? replace(pair, *next) : Status::Ready;
 }
 
 Status MfaSubjectStore::update(const Snapshot& expected, const SubjectData& data) const {

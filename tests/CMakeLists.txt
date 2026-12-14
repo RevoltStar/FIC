@@ -4289,3 +4289,22 @@ if(FIC_TEST_OATH_FOUND)
 else()
     message(STATUS "MFA v2 OTP tests disabled (liboath >= 2.6.0 not found)")
 endif()
+
+# Experimental MFA v2. Keep the transport and libfido2 out of the daemon.
+pkg_check_modules(FIC_TEST_FIDO QUIET IMPORTED_TARGET libfido2>=1.15.0)
+if(FIC_TEST_FIDO_FOUND)
+    add_executable(mfa_fido_tests fic/modules/identity_access/pam/MfaFidoTests.cpp
+        ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/MfaFido.cpp
+        ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/MfaSubjectStore.cpp
+        ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/MfaSubjectCodec.cpp)
+    target_include_directories(mfa_fido_tests PRIVATE ${CMAKE_SOURCE_DIR}/fic/src)
+    target_link_libraries(mfa_fido_tests PRIVATE fic-core OpenSSL::Crypto Threads::Threads PkgConfig::FIC_TEST_FIDO)
+    target_link_options(mfa_fido_tests PRIVATE -Wl,--wrap=mkstemp,--wrap=write,--wrap=fsync,--wrap=rename
+        -Wl,--wrap=fido_dev_info_manifest,--wrap=RAND_bytes)
+    add_test(NAME mfa_fido_tests COMMAND mfa_fido_tests)
+    add_test(NAME mfa_fido_storage_tests COMMAND mfa_fido_tests --storage)
+    set_tests_properties(mfa_fido_tests PROPERTIES LABELS "unit" TIMEOUT 30)
+    set_tests_properties(mfa_fido_storage_tests PROPERTIES LABELS "unit;root" SKIP_RETURN_CODE 77 TIMEOUT 90)
+else()
+    message(STATUS "MFA v2 FIDO tests disabled (libfido2 >= 1.15.0 not found)")
+endif()

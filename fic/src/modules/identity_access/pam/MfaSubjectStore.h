@@ -4,6 +4,7 @@
 
 #include <fic/core/runtime/FicRuntimePaths.h>
 
+#include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
@@ -118,6 +119,11 @@ public:
 
 private:
     friend class MfaOtp;
+    friend class MfaFido;
+    using Deadline = std::chrono::steady_clock::time_point;
+    StoreRead readUntil(const Subject&, Deadline) const;
+    StoreStatus finishFido(const Snapshot&, const SubjectData* next, Deadline,
+                           const std::function<bool()>& admit) const;
     // Called only with a submitted answer. False discards the in-memory changes.
     StoreStatus applyOtp(const Subject&, const Snapshot* expected,
                          const std::function<bool(SubjectRecord&)>& evaluate) const;

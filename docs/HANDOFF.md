@@ -1,25 +1,27 @@
 # HANDOFF
 
-## MFA v2 — follow-up этапа 3
+## MFA v2 — этап 4
 
-* main, база `257d9c43`. [OTP-ядро](mfa-v2/otp-provider.md) обязательно
-  проверяется в build-and-test (debian-13). В этом контейнере обязателен
-  liboath-dev. OTP запускается от fic-ci, оба storage-теста от root.
-  Шаг сверяет выполненные тесты по JUnit. Обычная сборка допускает
-  отсутствие liboath. Production MFA v1 и алгоритмы v2 не менялись.
-* [Блокировка](mfa-v2/subject-store.md) использует mfa-v2/store.lock под
-  FicRuntimePaths::get().runtimeDir. Для стандартного StorePaths требуется
-  инициализация путей. Каталог и lock пока не устанавливаются.
-* Сборки профиля Debian 13 с liboath и без неё прошли. Проверка путей
-  теперь проходит без исключений. Полный CTest без root с umask 0022
-  дал 253 PASS, 16 SKIP, 1 FAIL. display_manager_transaction_tests и оба
-  storage-теста отдельно прошли с root в контейнере.
-* В локальном контейнере Debian 13 с liboath 2.6.12 прошли 7/7 целевых
-  тестов. Шаг workflow отклонил пустую выборку, неполную пару storage,
-  SKIP, FAIL и DISABLED. Проверка pkg-config без liboath вернула ошибку.
-* Этап 4 не начат. Authority, Enrollment Token, обработка осиротевших
-  записей и единый lock во всех namespace остаются будущим этапам.
-  План в ~/fic-mfa-v2-research-followup/.
+* main, база `aaa49010`. [FIDO2/U2F](mfa-v2/fido-provider.md) подключён
+  только к тестам. Для Debian 13 CI обязательны libfido2-dev и liboath-dev,
+  два обычных теста и три storage-теста с root, проверяются отчёты JUnit.
+  Daemon, MFA v1, OTP, FIC2 и FICR1 не менялись.
+* begin и confirm разделены. После касания finishFido проверяет полный CAS
+  под StoreLock. Только регистрация требует записи. Номер активации и RP
+  задаёт доверенный вызывающий код. Отмена логическая до начала commit.
+* Debian 13 в QEMU, USB/IP, два независимых экземпляра virtual-fido,
+  ES256, CTAP1 и CTAP2, повторная загрузка, замена, удаление, отказ,
+  задержка и отключение прошли. В дополнительном прогоне с измерениями
+  begin замены один раз отказал, повтор на том же диске прошёл, причина
+  не установлена. [Методика](../tests/integration/mfa-v2/fido/README.md).
+* Полные сборки профиля Debian 13 с libfido2 и без неё прошли. Полный
+  непривилегированный CTest с библиотекой дал 254 PASS, 17 SKIP, 1 FAIL.
+  display_manager_transaction_tests отдельно прошёл с root. Локальный
+  шаг CI в Debian 13 прошёл 5/5, FIDO ASan/UBSan прошли в обоих режимах.
+* A6 открыт до аппаратных испытаний перед публикацией на этапе 11.
+  Этап 5 не начат. Authority, Enrollment Token, provisioning RP и общий
+  lock во всех namespace остаются будущим этапам. План в
+  ~/fic-mfa-v2-research-followup/.
 
 ## fic-prelogin — ширина надписей в кнопках
 
