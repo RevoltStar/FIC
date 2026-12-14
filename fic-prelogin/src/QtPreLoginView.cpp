@@ -263,7 +263,9 @@ QtPreLoginView::QtPreLoginView(const PreLoginTexts& texts, std::function<void(ch
     card->setMaximumWidth(1260);
     card->setMaximumHeight(720);
     auto* cardLayout = new QVBoxLayout(card);
-    cardLayout->setContentsMargins(34, 12, 34, 10);
+    // Do not impose desktop margins before the first resize. Qt applies
+    // the initial layout minimum before delivering that event.
+    cardLayout->setContentsMargins(0, 12, 0, 10);
     cardLayout->setSpacing(4);
 
     // Шапка: щит, заголовок, подзаголовок.
@@ -346,16 +348,16 @@ QtPreLoginView::QtPreLoginView(const PreLoginTexts& texts, std::function<void(ch
     cardLayout->addWidget(separator2);
 
     // Кнопки: handoff слева, reboot/poweroff справа (существующие действия).
-    auto* buttons = new QHBoxLayout;
-    buttons->setSpacing(12);
+    actions_ = new QHBoxLayout;
+    actions_->setSpacing(12);
     handoff_ = new AnimatedButton(QString::fromStdString(texts_.get("[prelogin:ui][handoff]")));
     handoff_->setObjectName(QStringLiteral("handoff"));
     handoff_->setSymbol(AnimatedButton::Symbol::Monitor);
     handoff_->setFixedHeight(56);
     handoff_->setShortcut(QKeySequence(Qt::ALT | Qt::Key_D));
     connect(handoff_, &AnimatedButton::clicked, this, [this]{request('H');});
-    buttons->addWidget(handoff_);
-    buttons->addStretch();
+    actions_->addWidget(handoff_);
+    actions_->addStretch();
     reboot_ = new AnimatedButton(QString::fromStdString(texts_.get("[prelogin:ui][reboot]")));
     reboot_->setObjectName(QStringLiteral("reboot"));
     reboot_->setSymbol(AnimatedButton::Symbol::Restart);
@@ -364,9 +366,9 @@ QtPreLoginView::QtPreLoginView(const PreLoginTexts& texts, std::function<void(ch
     poweroff_->setObjectName(QStringLiteral("poweroff"));
     poweroff_->setSymbol(AnimatedButton::Symbol::Power);
     poweroff_->setFixedHeight(56);
-    buttons->addWidget(reboot_);
-    buttons->addWidget(poweroff_);
-    cardLayout->addLayout(buttons);
+    actions_->addWidget(reboot_);
+    actions_->addWidget(poweroff_);
+    cardLayout->addLayout(actions_);
     connect(reboot_, &AnimatedButton::clicked, this, [this]{request('R');});
     connect(poweroff_, &AnimatedButton::clicked, this, [this]{request('P');});
 
@@ -568,10 +570,12 @@ void QtPreLoginView::resizeEvent(QResizeEvent* event) {
         // Preserve room for all three steps and the countdown at 800x600.
         const bool compact = height < 680;
         card_->layout()->setSpacing(compact ? 4 : 8);
-        card_->layout()->setContentsMargins(34, compact ? 12 : 24, 34, compact ? 10 : 20);
         int desiredWidth = qMax(qRound(width * 0.82), 744);
         desiredWidth = qMin(desiredWidth, width - 40);
         desiredWidth = qMin(desiredWidth, 1400);
+        // Preserve the full painted width of the action row on wide fonts.
+        const int inset = qBound(0, (desiredWidth - actions_->minimumSize().width()) / 2, 34);
+        card_->layout()->setContentsMargins(inset, compact ? 12 : 24, inset, compact ? 10 : 20);
         card_->setMaximumWidth(qMax(320, desiredWidth));
         card_->setMaximumHeight(qMin(780, qMax(560, height - 36)));
     }

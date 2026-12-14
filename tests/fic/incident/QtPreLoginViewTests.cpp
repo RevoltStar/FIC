@@ -73,7 +73,15 @@ int main(int argc,char** argv){
                                   QSize(1536,1024), QSize(1920,1080)}) {
     QtPreLoginView view(texts, [](char){});
     view.resize(resolution);view.show();app.processEvents();
-    require(view.size() == resolution, "button layout changed the requested resolution");
+    const auto geometry = QString("%1 %2 requested %3x%4, actual %5x%6, minimum %7x%8")
+        .arg(style, QString::fromStdString(lang)).arg(resolution.width()).arg(resolution.height())
+        .arg(view.width()).arg(view.height()).arg(view.minimumWidth()).arg(view.minimumHeight());
+    require(view.size() == resolution, geometry.toUtf8().constData());
+    auto* panel = view.findChild<QWidget*>("card");
+    require(panel && view.rect().contains(panel->geometry()), "action panel outside the screen");
+    for (auto* action : panel->findChildren<AnimatedButton*>())
+     require(action->width() >= action->minimumSizeHint().width() &&
+             panel->rect().contains(action->geometry()), "action below its painted minimum");
     verifyLabel(view.findChild<AnimatedButton*>("handoff"), "[prelogin:ui][handoff]", true, resolution);
     for (const char* powerAction : {"reboot", "poweroff"}) {
      const auto actionKey = std::string("[prelogin:ui][") + powerAction + "]";

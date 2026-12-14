@@ -5,6 +5,7 @@
 #include <functional>
 #include <nlohmann/json.hpp>
 class QLabel;
+class QHBoxLayout;
 class QScrollArea;
 class QShortcut;
 class AnimatedButton;
@@ -34,6 +35,7 @@ private:
     std::function<void(char)> action_;
     QLabel *title_, *state_, *detail_, *mode_, *startup_, *banner_;
     QScrollArea* diagnostics_;
+    QHBoxLayout* actions_;
     PreLoginStepsWidget* steps_;
     AnimatedButton *handoff_, *reboot_, *poweroff_;
     QWidget* card_ = nullptr;
