@@ -83,6 +83,11 @@ MfaProfile::validate. Несовместимые регистрации и Grant
   сохраняется в форме Grant с verifier. TTL 300–86400 с, default 3600,
   uses 1–5, default 3. При потере ответа выдачи выполнить token-status,
   token-revoke по ID и новый token-issue. Старый секрет получить нельзя.
+* list, проверка bootstrap, смена профиля и поиск survivor используют
+  [инвентаризацию опубликованных пар](subject-store.md#инвентаризация-после-прерывания-записи).
+  После SIGKILL на confirm замены и перезапуска тестового daemon список
+  сохранил прежнюю Confirmed. С одними временными кандидатами список пуст,
+  ENABLE возвращает BootstrapRequired. Подбор и удаление кандидатов исключены.
 * list различает Empty, Grant, Confirmed, ReceiptOnly, NoReceipt, Mismatch,
   Corrupt, Unsafe и Unproven. У доказанной записи есть binding. При Orphan
   путь удаления повторно проверяет отсутствие точной старой пары во всём

@@ -388,6 +388,66 @@ void failures() {
     CHECK(s.read(alice).status == S::Unowned);
 }
 
+void inventoryAfterInterruption() {
+    Fixture f;
+    auto& store = f.store;
+    CHECK(store.create(alice, timeFactor()) == S::Created);
+    const auto original = f.read();
+    const auto data = f.paths.records/".1000.tmp.aB09Zz";
+    const auto proof = f.paths.receipts/".1000.tmp.123456";
+    const auto checkConfirmed = [&] {
+        auto rows = store.inventory();
+        CHECK(rows && rows->size() == 1 && rows->front().status == S::Ready);
+        const auto& proven = rows->front().proven;
+        CHECK(proven && proven->objectWitness == original.objectWitness &&
+              proven->receiptWitness == original.receiptWitness);
+    };
+    checkConfirmed();
+    put(data, get(f.file));
+    checkConfirmed();
+    fs::rename(data, proof);
+    checkConfirmed();
+    put(data, get(f.file));
+    put(f.paths.records/".0.tmp.ABCDEF", "");
+    auto candidate = encodeRecord({bob, std::string(16, 'i'), 1, grant()});
+    CHECK(candidate);
+    put(f.paths.records/".1001.tmp.123abc", *candidate);
+    put(f.paths.receipts/".4294967294.tmp.abc123", "");
+    checkConfirmed();
+    CHECK(store.read(bob).status == S::Missing);
+
+    fs::rename(f.file, f.dir/"old");
+    auto rows = store.inventory();
+    CHECK(rows && rows->size() == 1 && rows->front().missingObject && !rows->front().proven);
+    fs::rename(f.proof, f.dir/"receipt");
+    rows = store.inventory();
+    CHECK(rows && rows->empty());
+    fs::rename(f.dir/"receipt", f.proof);
+    put(f.file, "broken");
+    rows = store.inventory();
+    CHECK(rows && rows->size() == 1 && rows->front().status == S::Corrupt && !rows->front().proven);
+    fs::rename(f.dir/"old", f.file);
+
+    for (auto name : {"unknown", ".hidden", "1.tmp.abcdef", ".tmp.abcdef", "..tmp.abcdef",
+                      ".01.tmp.abcdef", ".-1.tmp.abcdef", ".4294967295.tmp.abcdef",
+                      ".18446744073709551616.tmp.abcdef", ".1.tmp.abcde", ".1.tmp.abcdefg",
+                      ".1.tmp.ab_cd1", ".1.tmp.abcde.", ".1.TMP.abcdef", "01", "4294967295"}) {
+        const auto path = f.paths.receipts/name;
+        put(path, "");
+        CHECK(!store.inventory());
+        fs::remove(path);
+    }
+    const auto other = f.paths.records/".1.tmp.abc123";
+    fs::create_symlink(f.file, other);
+    CHECK(!store.inventory());
+    fs::remove(other);
+    fs::create_directory(other);
+    CHECK(!store.inventory());
+    fs::remove(other);
+    CHECK(fs::exists(data) && fs::exists(proof));
+    checkConfirmed();
+}
+
 enum class Cut { BeforeReceipt, ReceiptRenamed, ReceiptDurable, DataRenamed, Durable };
 void interrupted(Cut cut, bool creating = false) {
     Fixture f;
@@ -440,6 +500,7 @@ int main(int argc, char** argv) {
     CHECK(argc == 2 && std::string(argv[1]) == "--storage");
     if (geteuid() != 0) return 77;
     umask(0077);
+    inventoryAfterInterruption();
     receiptIdentity();
     transitions();
     trust();

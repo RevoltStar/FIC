@@ -82,6 +82,21 @@ bool decimal(std::string_view value, std::uint64_t& n) {
     return result.ec == std::errc{} && result.ptr == end;
 }
 
+// AtomicFileWriter stages .<uid>.tmp.XXXXXX beside the published object.
+// This is a namespace filter only: never read, adopt or remove a candidate.
+bool temporaryEntry(const std::filesystem::directory_entry& entry, std::string_view name) {
+    constexpr std::string_view marker = ".tmp.";
+    const auto split = name.find(marker);
+    if (split == name.npos || split < 2 || name.front() != '.' ||
+        name.size() != split + marker.size() + 6) return false;
+    std::uint64_t uid;
+    if (!decimal(name.substr(1, split - 1), uid) || uid >= UINT32_MAX) return false;
+    const auto suffix = name.substr(split + marker.size());
+    if (suffix.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789") !=
+        suffix.npos) return false;
+    return std::filesystem::is_regular_file(entry.symlink_status());
+}
+
 // Local file identity only. Neither a PAM primary proof nor an NSS lookup.
 Status localIdentity(const Path& passwd, const Subject& subject, bool retiring = false) {
     std::string error;
@@ -438,7 +453,11 @@ std::optional<std::vector<InventoryEntry>> MfaSubjectStore::inventory() const {
     for (const auto& dir : {paths_.records, paths_.receipts}) {
         for (const auto& entry : std::filesystem::directory_iterator(dir)) {
             std::uint64_t id;
-            if (!decimal(entry.path().filename().string(), id) || id >= UINT32_MAX) return {};
+            const auto name = entry.path().filename().string();
+            if (!decimal(name, id) || id >= UINT32_MAX) {
+                if (temporaryEntry(entry, name)) continue;
+                return {};
+            }
             ids.insert(id);
         }
     }

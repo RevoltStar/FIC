@@ -634,6 +634,10 @@ void crashes() {
         auto reader = fork();
         CHECK(reader >= 0);
         if (!reader) {
+            auto current = f.read();
+            auto rows = f.store.inventory();
+            CHECK(rows && rows->size() == 1 && rows->front().status == S::Ready);
+            CHECK(rows->front().proven && rows->front().proven->objectWitness == current.objectWitness);
             if (phase == 6) CHECK(f.user().begin(f.token.value()) == R::Registered);
             else {
                 CHECK(f.saved().remaining == (phase < 2 ? 3u : 2u));

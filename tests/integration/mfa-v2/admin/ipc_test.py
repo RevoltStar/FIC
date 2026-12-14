@@ -6,6 +6,7 @@ import hmac
 import json
 import os
 from pathlib import Path
+import signal
 import socket
 import statistics
 import struct
@@ -130,6 +131,41 @@ def other_actor(authorized, **params):
     assert os.waitpid(pid, 0)[1] == 0
 
 
+def interrupted_replace():
+    original = ok("list")["entries"]
+    params = confirm(ok("replace", **proof(alice)))
+    (state/"pinned").unlink(missing_ok=True)
+    (state/"hold").touch()
+    with socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET) as stream:
+        stream.connect(str(path))
+        stream.sendall(json.dumps(dict(api_version=1, command="mfa_v2",
+                                       operation="confirm", **params)).encode())
+        for _ in range(500):
+            if (state/"pinned").exists():
+                break
+            time.sleep(.005)
+        assert (state/"pinned").exists()
+        process.kill()
+        assert process.wait(timeout=3) == -signal.SIGKILL
+    path.unlink(missing_ok=True)
+    (state/"hold").unlink()
+    (state/"pinned").unlink()
+    start()
+    deny("token-status", "Registered", **alice)
+    leftovers = [next((state/d).glob(".1001.tmp.*")) for d in ("records", "receipts")]
+    assert ok("list")["entries"] == original
+
+    # Only the killed writer's candidates remain visible. Neither may bootstrap.
+    for folder in ("records", "receipts"):
+        (state/folder/"1001").rename(base/folder)
+    assert not ok("list")["entries"]
+    deny("enable", "BootstrapRequired")
+    for folder in ("records", "receipts"):
+        (base/folder).rename(state/folder/"1001")
+    assert all(f.is_file() for f in leftovers)
+    assert ok("list")["entries"] == original
+
+
 def run():
     start()
     other_actor(False)
@@ -169,6 +205,7 @@ def run():
     request("confirm", lost=True, **params)
     deny("confirm", **params)
     assert ok("list")["entries"][0]["state"] == "Confirmed"
+    interrupted_replace()
     deny("profile", "RetirementRequired", profile=dict(provider="HOTP"))
     data = state/"records"/"1001"
     before = data.read_bytes()
