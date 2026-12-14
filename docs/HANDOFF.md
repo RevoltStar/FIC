@@ -1,5 +1,20 @@
 # HANDOFF
 
+## MFA v2 — этап 1
+
+* main, база `1edd1234`. [Контракт профиля](mfa-v2/profile-contract.md)
+  реализован в MfaProfile.h и MfaFactorContract.h. Подключён только
+  mfa_profile_tests. MFA v1 и зависимости продукта без изменений.
+* Входные факты разрешают изменение профиля только при DISABLE, Released,
+  исправном журнале и отсутствии обоих владельцев. Подключение authority,
+  хранилище и провайдеры не реализованы. Следующий этап — состояние субъекта
+  и проверка владения. План лежит в ~/fic-mfa-v2-research-followup/.
+* Сборка профиля Debian 13 и 25/25 целевых CTest прошли. Полный CTest
+  без root дал 251 PASS, 14 SKIP, 1 FAIL. display_manager_transaction_tests
+  и полный mfa_enrollment_tests прошли отдельно с root в контейнере.
+  Модель прошла ASan/UBSan и GCC 14.2 на Debian 13.8. Отдельные C++ probe
+  liboath 2.6.12 и libfido2 1.15.0 успешно собраны и запущены там же.
+
 ## fic-prelogin — ширина надписей в кнопках
 
 * База `8308f183`. Размер AnimatedButton зависел от метрик системного

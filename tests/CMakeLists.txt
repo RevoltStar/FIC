@@ -4253,3 +4253,9 @@ target_include_directories(mfa_enrollment_tests PRIVATE ${CMAKE_SOURCE_DIR}/fic/
 target_link_libraries(mfa_enrollment_tests PRIVATE fic-core OpenSSL::Crypto)
 add_test(NAME mfa_enrollment_tests COMMAND mfa_enrollment_tests)
 set_tests_properties(mfa_enrollment_tests PROPERTIES LABELS "unit")
+
+add_executable(mfa_profile_tests fic/modules/identity_access/pam/MfaProfileTests.cpp)
+target_compile_features(mfa_profile_tests PRIVATE cxx_std_17)
+target_include_directories(mfa_profile_tests PRIVATE ${CMAKE_SOURCE_DIR}/fic/src)
+add_test(NAME mfa_profile_tests COMMAND mfa_profile_tests)
+set_tests_properties(mfa_profile_tests PROPERTIES LABELS "unit")
