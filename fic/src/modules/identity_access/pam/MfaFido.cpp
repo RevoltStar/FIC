@@ -252,6 +252,13 @@ Cancel::Result MfaFido::cancel() {
     return Unavailable{};
 }
 
+FidoReason MfaFido::preflight(std::size_t index) const {
+    if (auto r = check(); r != R::None) return r;
+    Devices devices;
+    if (auto r = devices.discover(); r != R::None) return r;
+    return index < devices.count ? R::None : R::NoDevice;
+}
+
 FidoReason MfaFido::load() {
     if (auto r = check(); r != R::None) return r;
     if (snapshot_) return R::Conflict;
@@ -259,6 +266,8 @@ FidoReason MfaFido::load() {
     status_ = result.status;
     if (auto r = check(); r != R::None) return r;
     if (status_ != S::Ready) return status_ == S::Incompatible ? R::Incompatible : R::Storage;
+    if (bound_ && (bound_->objectWitness != result.snapshot->objectWitness ||
+                   bound_->receiptWitness != result.snapshot->receiptWitness)) return R::Conflict;
     snapshot_ = std::move(result.snapshot);
     registration_.relyingParty = rp_;
     if (auto* confirmed = std::get_if<Confirmed>(&snapshot_->record.data.state)) {
@@ -277,6 +286,8 @@ Begin::Result MfaFido::begin(std::size_t index, std::string replaceId) {
         return Unavailable{};
     };
     if (auto r = load(); r != R::None) return fail(r);
+    if (std::holds_alternative<Grant>(snapshot_->record.data.state) && !bound_)
+        return fail(R::Conflict);
     for (const auto& key : registration_.keys)
         if (!importKey(key)) return fail(R::InvalidKey);
     auto& keys = registration_.keys;

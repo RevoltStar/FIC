@@ -214,12 +214,17 @@ AtomicWriteOptions options(const SecureStateReadResult& prior) {
     return o;
 }
 
-Status publish(const Pair& prior, const SubjectRecord& next) {
+using Gate = std::function<bool()>;
+
+Status publish(const Pair& prior, const SubjectRecord& next, const Gate& gate = {}) {
+    bool refused = false;
     const auto bytes = encodeRecord(next);
     if (!bytes) return Status::Invalid;
     auto write = options(prior.data);
     AtomicWriteResult receipt, object;
     write.beforePublish = [&](const AtomicTargetState& prepared, std::string& error) {
+        // Never install a first receipt for a refused exclusive create.
+        if (gate && !gate()) { refused = true; return false; }
         const auto fresh = ownershipWitness(prepared);
         if (fresh.empty()) return false;
         std::string body = receiptVersion;
@@ -227,14 +232,17 @@ Status publish(const Pair& prior, const SubjectRecord& next) {
         if (prior.snapshot) body += prior.ownership + "\n";
         body += fresh + "\n";
         const auto hash = ContentDigest::sha256Hex(body);
-        return !hash.empty() && AtomicFileWriter::writeWithResult(
+        const bool durable = !hash.empty() && AtomicFileWriter::writeWithResult(
             prior.proof, hash + "\n" + body, options(prior.receipt), &error, &receipt) &&
             receipt.durabilityConfirmed;
+        // A two-witness receipt still proves the old object on refusal.
+        if (durable && prior.snapshot && gate && !gate()) refused = true;
+        return durable && !refused;
     };
     const bool ok = AtomicFileWriter::writeWithResult(prior.file, *bytes, write, nullptr, &object);
     if ((object.installed && !object.durabilityConfirmed) ||
         (receipt.installed && !receipt.durabilityConfirmed)) return Status::DurabilityUnknown;
-    if (object.preconditionFailed || receipt.preconditionFailed) return Status::Conflict;
+    if (refused || object.preconditionFailed || receipt.preconditionFailed) return Status::Conflict;
     if (!ok || !object.durabilityConfirmed || !receipt.durabilityConfirmed) return Status::WriteFailed;
     return prior.snapshot ? Status::Updated : Status::Created;
 }
@@ -249,12 +257,12 @@ Status reload(const StorePaths& paths, const MfaProfile& profile, const Snapshot
     return status;
 }
 
-Status replace(const Pair& pair, const SubjectData& next) {
+Status replace(const Pair& pair, const SubjectData& next, const Gate& gate = {}) {
     auto record = pair.snapshot->record;
     if (record.revision == UINT64_MAX) return Status::Invalid;
     ++record.revision;
     record.data = next;
-    return publish(pair, record);
+    return publish(pair, record, gate);
 }
 
 } // namespace
@@ -291,6 +299,53 @@ Status MfaSubjectStore::create(const Subject& subject, const SubjectData& data) 
     return publish(pair, {subject, id, 1, data});
 }
 
+// The only mutable states here are Missing, Empty and Grant. A terminal
+// grant can be retired even if the configured profile has since changed.
+Status MfaSubjectStore::grantOperation(const Subject& subject, bool retire,
+        const std::function<bool(const Snapshot*, SubjectData&)>& prepare,
+        const Gate& admit, Snapshot* committed) const {
+    StoreLock lock(paths_);
+    if (lock.status != Status::Ready) return lock.status;
+    const auto identity = localIdentity(paths_.passwd, subject);
+    if (identity != Status::Ready) return identity;
+    Pair pair(paths_, subject.uid);
+    const auto status = pair.load(subject, profile_);
+    if (status != Status::Ready && status != Status::Missing &&
+        !(retire && status == Status::Incompatible && pair.snapshot &&
+          std::holds_alternative<Grant>(pair.snapshot->record.data.state))) return status;
+    const auto* prior = pair.snapshot ? &*pair.snapshot : nullptr;
+    SubjectData next;
+    if (prior) next = prior->record.data;
+    const bool write = prepare(prior, next);
+    if (!write) {
+        if (prior && committed) *committed = *prior;
+        return Status::Ready;
+    }
+    if ((prior && std::holds_alternative<Confirmed>(prior->record.data.state)) ||
+        std::holds_alternative<Confirmed>(next.state) || !compatible(profile_, next))
+        return Status::Invalid;
+    SubjectRecord expected;
+    if (prior) {
+        expected = prior->record;
+        if (expected.revision == UINT64_MAX) return Status::Invalid;
+        ++expected.revision;
+    } else {
+        expected.subject = subject;
+        expected.incarnation.resize(16);
+        expected.revision = 1;
+        if (::getrandom(expected.incarnation.data(), 16, 0) != 16) return Status::Unavailable;
+    }
+    expected.data = next;
+    const auto result = publish(pair, expected, admit);
+    if ((result != Status::Updated && result != Status::Created) || !committed) return result;
+    Pair fresh(paths_, subject.uid);
+    const auto loaded = fresh.load(subject, profile_);
+    if (loaded != Status::Ready) return loaded;
+    if (encodeRecord(expected) != fresh.data.content) return Status::Conflict;
+    *committed = std::move(*fresh.snapshot);
+    return result;
+}
+
 Status MfaSubjectStore::applyOtp(const Subject& subject, const Snapshot* expected,
                                  const std::function<bool(SubjectRecord&)>& evaluate) const {
     StoreLock lock(paths_);
@@ -304,10 +359,13 @@ Status MfaSubjectStore::applyOtp(const Subject& subject, const Snapshot* expecte
     if (status != Status::Ready) return status;
     auto& record = pair.snapshot->record;
     if (record.revision == UINT64_MAX) return Status::Invalid;
+    if (expected && std::holds_alternative<Grant>(record.data.state) && !enrollmentGate_)
+        return Status::Conflict;
+    if (expected && enrollmentGate_ && !enrollmentGate_()) return Status::Conflict;
     if (!evaluate(record)) return Status::Ready;
     if (!compatible(profile_, record.data)) return Status::Incompatible;
     ++record.revision;
-    return publish(pair, record);
+    return publish(pair, record, enrollmentGate_);
 }
 
 // No transport or prompts here. The admission check only samples local
@@ -321,8 +379,10 @@ Status MfaSubjectStore::finishFido(const Snapshot& expected, const SubjectData* 
     if (status != Status::Ready) return status;
     if (!profile_.compatible(FidoProfile{}) || (next && !compatible(profile_, *next)))
         return Status::Incompatible;
+    if (next && std::holds_alternative<Grant>(expected.record.data.state) && !enrollmentGate_)
+        return Status::Conflict;
     if (!admit()) return Status::Conflict;
-    return next ? replace(pair, *next) : Status::Ready;
+    return next ? replace(pair, *next, enrollmentGate_) : Status::Ready;
 }
 
 Status MfaSubjectStore::update(const Snapshot& expected, const SubjectData& data) const {

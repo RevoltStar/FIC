@@ -185,6 +185,8 @@ MfaOtp::MfaOtp(MfaSubjectStore store, Clock clock) : store_(std::move(store)), c
 Begin::Result MfaOtp::begin(const Snapshot& snapshot, OtpEnrollment& context) const {
     context.clear();
     const auto& profile = store_.profile_;
+    if (std::holds_alternative<Grant>(snapshot.record.data.state) && !store_.enrollmentGate_)
+        return Denied{};
     if (!capabilities(profile).numericOtp || !compatible(profile, snapshot.record.data))
         return Unavailable{};
     const auto* t = std::get_if<TotpProfile>(&profile.parameters());

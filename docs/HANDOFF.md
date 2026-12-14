@@ -1,22 +1,22 @@
 # HANDOFF
 
-## MFA v2 — follow-up 4.1
+## MFA v2 — этап 5
 
-* main, база `ad1bb7d1`. [Контракт FIDO](mfa-v2/fido-provider.md).
-  До правки CTAP 2.0 без credential при одном ID в allowList давал
-  UnknownKey до проверки корректной подписи. Теперь только на этом пути
-  проверяются версии через GetInfo в пределах прежнего deadline.
-  При объявленной 2.1 ID обязателен. CTAP1 не менялся.
-* libfido2 1.15.0 одинаково представляет пропуск поля и дескриптор
-  с одним type без id. Для обоих обязательны подпись ожидаемого ключа,
-  свежий challenge, RP, UP и проверка полного снимка после касания.
-* Полная сборка профиля Debian 13 прошла, daemon без libfido2. В
-  контейнере Debian 13 прошли 8/8 целевых тестов, включая локальный
-  шаг CI с JUnit и root storage. FIDO ASan/UBSan 2/2 PASS. C1–C10,
-  confirm и verify проверены на тестовом транспорте с реальной libfido2.
-  Виртуальная матрица этапа 4 не повторялась.
-* A6 открыт до физических испытаний перед публикацией на этапе 11.
-  Этап 5 не начат. План в ~/fic-mfa-v2-research-followup/.
+* main, база `b5a5cd67`. [Регистрация](mfa-v2/enrollment-flow.md)
+  реализована только в тестовых целях. MfaEnrollmentFlow и MfaEnrollmentGrant
+  используют FIC2/FICR1, отдельный attempt lock, допуск внутри публикации
+  OTP/FIDO и тестовый источник authority. MFA v1 и daemon не подключались
+  к новому ядру. A4/A5 проверены в пределах ядра.
+* Debian 13.8 Podman, обязательный шаг JUnit 3/3 и 4/4 root, ASan/UBSan
+  4/4. QEMU TCG с ext4 прошёл reboot, SIGKILL при Pending и после confirm,
+  повторное использование остатка и виртуальные CTAP1/CTAP2 через USB/IP.
+  Скрипты в tests/integration/mfa-v2/enrollment. Профиль Debian 13 без
+  библиотек провайдеров собран. CTest 252 PASS, 15 SKIP, 1 FAIL.
+  display_manager_transaction_tests прошёл отдельно с root в контейнере.
+* Этап 6 не начат. Нужны реальные административные полномочия, сериализация
+  policy writers, durable activation generation, RP, IPC и аудит.
+  Production primary и PAM остаются следующим этапам. A6 открыт до
+  физических испытаний. План в ~/fic-mfa-v2-research-followup/.
 
 ## fic-prelogin — ширина надписей в кнопках
 

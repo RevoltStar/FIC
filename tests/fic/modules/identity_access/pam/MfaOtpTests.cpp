@@ -244,6 +244,10 @@ void enrollment() {
     auto permission = grant();
     permission.otpAttempts = {0,0};
     CHECK(f.store.update(f.read(), permission) == S::Updated);
+    CHECK(std::holds_alternative<Denied>(otp.begin(f.read(), pending)) && pending.secret().empty());
+    f.checkGrant(3);
+    permission.state = Empty{};
+    CHECK(f.store.update(f.read(), permission) == S::Updated);
     seconds = 60;
     CHECK(std::holds_alternative<Pending>(otp.begin(f.read(), pending)));
     CHECK(get(f.file).find(pending.secret()) == std::string::npos);
@@ -251,7 +255,7 @@ void enrollment() {
     auto next = response(pending, 3);
     if (next == response(pending, 2)) next.clear();
     CHECK(!verified(otp.confirm(pending, next)));
-    f.checkGrant(3);
+    CHECK(std::holds_alternative<Empty>(f.read().record.data.state));
     CHECK(f.read().record.data.otpAttempts.size() == 3);
     CHECK(std::holds_alternative<Pending>(otp.begin(f.read(), pending)));
     auto answer = response(pending, 2);

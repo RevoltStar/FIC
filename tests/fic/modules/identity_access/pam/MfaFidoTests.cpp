@@ -1,5 +1,8 @@
 #include "modules/identity_access/pam/MfaFido.h"
 #include "MfaSubjectTestSupport.h"
+#ifdef FIC_TEST_ENROLLMENT_FLOW
+#include "modules/identity_access/pam/MfaEnrollmentFlow.h"
+#endif
 
 #include <fido.h>
 #include <openssl/evp.h>
@@ -295,9 +298,7 @@ struct Environment : Fixture {
     Token a{'a'}, b{'b'}, c{'c'};
     Environment() {
         store = MfaSubjectStore(paths, fido);
-        auto initial = grant();
-        std::get<Grant>(initial.state).profile = fido;
-        CHECK(store.create(alice, initial) == S::Created);
+        CHECK(store.create(alice, {}) == S::Created);
         devices = {&a};
     }
     MfaFido op(std::chrono::milliseconds budget = 5s) {
@@ -306,12 +307,61 @@ struct Environment : Fixture {
     void enroll() {
         auto first = op();
         CHECK(std::holds_alternative<Pending>(first.begin()));
-        CHECK(std::holds_alternative<Grant>(read().record.data.state));
+        CHECK(std::holds_alternative<Empty>(read().record.data.state));
         CHECK(verified(first.confirm()));
         CHECK(!verified(first.confirm()));
         CHECK(std::get<Confirmed>(read().record.data.state).generation == 1);
     }
 };
+
+#ifdef FIC_TEST_ENROLLMENT_FLOW
+void enrollmentFlow() {
+    using E = EnrollmentResult;
+    Environment e;
+    EnrollmentAuthority a{alice,fido,Lifecycle::Applied,1,Administrator{true}};
+    auto b = a;
+    b.evidence = Primary{Route::LoginPassword,true,true,true};
+    std::shared_mutex barrier;
+    MfaEnrollmentFlow admin(e.store,{barrier,[&]{ return a; }},rp);
+    MfaEnrollmentFlow user(e.store,{barrier,[&]{ return b; }},rp);
+    EnrollmentToken token;
+    GrantInfo info;
+    CHECK(admin.issue(token) == E::Ok);
+    devices.clear();
+    CHECK(user.begin(token.value()) == E::Fido);
+    CHECK(admin.status(info) == E::Ok && info.remaining == 3);
+    devices = {&e.a};
+    CHECK(!std::holds_alternative<Pending>(e.op().begin()));
+    e.a.fault = Fault::Refuse;
+    CHECK(user.begin(token.value()) == E::Fido);
+    CHECK(admin.status(info) == E::Ok && info.remaining == 2);
+    e.a.fault = Fault::None;
+    CHECK(user.begin(token.value()) == E::Started);
+    e.a.touch = [&] { CHECK(admin.revoke(info.id) == E::Ok); };
+    CHECK(user.confirm() == E::Stale);
+    CHECK(admin.status(info) == E::Missing);
+    e.a.touch = {};
+    CHECK(admin.issue(token,3600,1) == E::Ok);
+    CHECK(user.begin(token.value()) == E::Started);
+    CHECK(admin.status(info) == E::Exhausted);
+    auto start = Clock::now();
+    CHECK(user.confirm() == E::Verified);
+    std::printf("flow CTAP2 confirmation us %ld\n",
+        std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-start).count());
+    CHECK(verified(e.op().verify()) && user.begin(token.value()) == E::Registered);
+    devices = {&e.b};
+    CHECK(admin.administrative() == E::Started && admin.confirm() == E::Verified);
+    auto saved = e.read();
+    devices = {&e.c};
+    CHECK(admin.administrative() == E::Fido);
+    CHECK(admin.administrative(5s,0,e.a.id) == E::Started);
+    e.c.fault = Fault::Signature;
+    CHECK(admin.confirm() == E::Fido && saved.objectWitness == e.read().objectWitness);
+    e.c.fault = Fault::None;
+    CHECK(admin.administrative(5s,0,e.a.id) == E::Started && admin.confirm() == E::Verified);
+    CHECK(verified(e.op().verify()));
+}
+#endif
 
 void omittedCredential() {
     Environment e;
@@ -524,6 +574,9 @@ int main(int argc, char** argv) {
     }
     CHECK(argc == 2 && std::string(argv[1]) == "--storage");
     if (geteuid() != 0) return 77;
+#ifdef FIC_TEST_ENROLLMENT_FLOW
+    enrollmentFlow();
+#endif
     changes();
     omittedCredential();
     for (auto descriptor : {Descriptor::Present, Descriptor::Omitted}) {

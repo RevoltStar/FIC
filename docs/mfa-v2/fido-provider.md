@@ -22,6 +22,9 @@ SHA-256 тех же байтов как application parameter. Имя машин
 Смена RP ломает имеющиеся регистрации. Provisioning остаётся этапу 6.
 
 * Вызов begin читает существующий Empty, подходящий Grant или Confirmed.
+  С Grant нужен [Enrollment Flow](enrollment-flow.md). Он проверяет manifest
+  до расхода, привязывает оба witness после расхода и передаёт в finishFido
+  обязательный допуск к публикации. Прямой begin с Grant запрещён.
   Индекс выбирает локальное устройство из текущего manifest. Пустой
   replaceId означает добавление, непустой должен указывать существующий
   credential. Устройство создаёт ES256 P-256 с rk=false, случайным
@@ -131,9 +134,9 @@ cancel возвращает Unavailable. Принятая отмена логи�
 
 Debian 13 amd64, libfido2-dev и libfido2-1 версии 1.15.0-1+b1,
 pkg-config libfido2 1.15.0, SONAME libfido2.so.1. CMake проверяет
-libfido2 >= 1.15.0 только для mfa_fido_tests. В job Debian 13 обязательны
+libfido2 >= 1.15.0 для mfa_fido_tests и mfa_flow_tests. В job Debian 13 обязательны
 этот тест от fic-ci и mfa_fido_storage_tests от root в контейнере вместе
-с тестами OTP и хранилища. JUnit должен подтвердить весь список без SKIP.
+с тестами OTP, Enrollment Flow и хранилища. JUnit должен подтвердить весь список без SKIP.
 USB/IP и Go не нужны CI. Отсутствие библиотеки допускается в обычной сборке.
 
 [Инициализация](https://developers.yubico.com/libfido2/Manuals/fido_init.html)

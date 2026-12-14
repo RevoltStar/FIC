@@ -52,6 +52,7 @@ public:
     [[nodiscard]] OtpResult verify(const Subject&, std::string_view answer) const;
 
 private:
+    friend class MfaEnrollmentFlow;
     static std::int64_t systemSeconds();
     OtpResult submit(const Subject&, std::string_view answer, const OtpEnrollment*) const;
     MfaSubjectStore store_;

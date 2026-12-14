@@ -34,6 +34,8 @@ file(GLOB_RECURSE SRC_FILES
 list(REMOVE_ITEM SRC_FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/src/modules/identity_access/pam/MfaOtp.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/modules/identity_access/pam/MfaFido.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/modules/identity_access/pam/MfaEnrollmentFlow.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/modules/identity_access/pam/MfaEnrollmentGrant.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/modules/identity_access/pam/MfaSubjectStore.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/modules/identity_access/pam/MfaSubjectCodec.cpp")
 

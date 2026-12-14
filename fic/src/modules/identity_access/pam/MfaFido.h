@@ -44,6 +44,9 @@ public:
                                      const Subject* survivor = nullptr);
 
 private:
+    friend class MfaEnrollmentFlow;
+    FidoReason preflight(std::size_t device) const;
+    const Snapshot* bound_ = nullptr;
     enum class Phase { Active, Cancelled, Finished };
     FidoReason check() const;
     FidoReason load();

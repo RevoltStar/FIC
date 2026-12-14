@@ -1,0 +1,39 @@
+#!/bin/busybox sh
+# Disposable initramfs only.
+[ "$$" = 1 ] && [ -f /guest-fixture ] || exit 1
+export PATH=/bin
+/bin/busybox --install -s /bin
+mount -t proc proc /proc
+mount -t sysfs sys /sys
+mount -t devtmpfs dev /dev
+exec </dev/console >/dev/console 2>&1
+set -e
+. /modules
+mkdir -p /var/run/usbip /run/usbip
+ip link set lo up
+mount -t ext4 /dev/vda /mnt
+stty -F /dev/ttyS1 raw -echo 115200
+action=$(sed -n 's/.*stage=\([a-z]*\).*/\1/p' /proc/cmdline)
+echo "Guest $(cat /etc/debian_version) $(uname -r) $action"
+case "$action" in
+dual|legacy)
+ /$action /mnt/vault y >/tmp/log 2>&1 &
+ sleep 3
+ port=3240
+ if [ "$action" = legacy ]; then port=3241; fi
+ usbip --tcp-port "$port" attach -r 127.0.0.1 -b 2-2
+ sleep 3
+ ls /dev/hidraw*
+ ;;
+esac
+/flow --guest "$action" &
+pid=$!
+if [ "$action" = issue ] && grep -q orderly /proc/cmdline; then
+ sleep 5
+ kill -0 $pid
+ sync
+ reboot -f
+fi
+wait $pid
+echo "DONE $action"
+sleep 60

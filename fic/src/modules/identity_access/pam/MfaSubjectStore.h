@@ -118,6 +118,12 @@ public:
     [[nodiscard]] StoreStatus eraseEmpty(const Snapshot&) const;
 
 private:
+    friend class MfaEnrollmentFlow;
+    // Only the private provider copy used by an active flow has a gate.
+    std::function<bool()> enrollmentGate_;
+    StoreStatus grantOperation(const Subject&, bool retire,
+        const std::function<bool(const Snapshot*, SubjectData&)>& prepare,
+        const std::function<bool()>& admit, Snapshot* committed) const;
     friend class MfaOtp;
     friend class MfaFido;
     using Deadline = std::chrono::steady_clock::time_point;
