@@ -111,20 +111,25 @@ Status localIdentity(const Path& passwd, const Subject& subject) {
     return found ? Status::Ready : Status::WrongSubject;
 }
 
-std::string witness(const AtomicTargetState& state) {
-    auto hash = ContentDigest::sha256Hex(state.content);
+// Device numbers can change after a reboot of the same filesystem.
+constexpr char receiptVersion[] = "FICR1";
+
+std::string ownershipWitness(const AtomicTargetState& state) {
+    const auto hash = ContentDigest::sha256Hex(state.content);
     if (hash.empty()) return {};
-    return std::to_string(state.identity.device) + ":" + std::to_string(state.identity.inode) + ":" + hash;
+    return std::to_string(state.identity.inode) + ":" + hash;
+}
+
+// A live snapshot must still distinguish devices for both paths.
+std::string snapshotWitness(dev_t device, const std::string& witness) {
+    return std::to_string(device) + ":" + witness;
 }
 
 bool validWitness(const std::string& line) {
-    const auto a = line.find(':');
-    if (a == std::string::npos) return false;
-    const auto b = line.find(':', a + 1);
-    std::uint64_t value;
-    return b != std::string::npos && decimal(line.substr(0, a), value) &&
-           decimal(line.substr(a + 1, b - a - 1), value) &&
-           ContentDigest::isCanonicalSha256Hex(line.substr(b + 1));
+    const auto split = line.find(':');
+    std::uint64_t inode;
+    return split != std::string::npos && decimal(line.substr(0, split), inode) &&
+           ContentDigest::isCanonicalSha256Hex(line.substr(split + 1));
 }
 
 // The checksum also covers the inactive witness. It detects corruption, not
@@ -135,7 +140,8 @@ bool proves(const std::string& proof, const std::string& actual) {
     const auto body = proof.substr(split + 1);
     if (ContentDigest::sha256Hex(body) != proof.substr(0, split)) return false;
     std::istringstream lines(body);
-    std::string first, second;
+    std::string version, first, second;
+    if (!std::getline(lines, version) || version != receiptVersion) return false;
     if (!std::getline(lines, first) || !validWitness(first)) return false;
     if (!std::getline(lines, second)) return first == actual;
     return first != second && validWitness(second) && lines.peek() == EOF &&
@@ -146,6 +152,7 @@ struct Pair {
     Path file, proof;
     SecureStateReadResult data, receipt;
     std::optional<Snapshot> snapshot;
+    std::string ownership;
 
     Pair(const StorePaths& paths, std::uint32_t uid)
         : file(paths.records / std::to_string(uid)), proof(paths.receipts / std::to_string(uid)) {}
@@ -172,17 +179,19 @@ struct Pair {
         if (!record) return Status::Corrupt;
         if (record->subject.uid != subject.uid || record->subject.name != subject.name)
             return Status::WrongSubject;
-        const auto objectId = witness(data.targetState);
-        const auto receiptId = witness(receipt.targetState);
-        if (objectId.empty() || receiptId.empty()) return Status::Unavailable;
-        if (!proves(receipt.content, objectId)) return Status::Unowned;
+        ownership = ownershipWitness(data.targetState);
+        const auto receiptId = ownershipWitness(receipt.targetState);
+        if (ownership.empty() || receiptId.empty()) return Status::Unavailable;
+        if (!proves(receipt.content, ownership)) return Status::Unowned;
 
         // Both temp files were fsynced before installation. Re-prove both
         // directory entries, including after a writer died between barriers.
         if (!AtomicFileWriter::ensureTargetDurableIfCurrentState(proof, receipt.targetState) ||
             !AtomicFileWriter::ensureTargetDurableIfCurrentState(file, data.targetState))
             return Status::DurabilityUnknown;
-        snapshot = Snapshot{std::move(*record), objectId, receiptId};
+        snapshot = Snapshot{std::move(*record),
+                            snapshotWitness(data.targetState.identity.device, ownership),
+                            snapshotWitness(receipt.targetState.identity.device, receiptId)};
         return compatible(profile, snapshot->record.data) ? Status::Ready : Status::Incompatible;
     }
 
@@ -210,9 +219,12 @@ Status publish(const Pair& prior, const SubjectRecord& next) {
     auto write = options(prior.data);
     AtomicWriteResult receipt, object;
     write.beforePublish = [&](const AtomicTargetState& prepared, std::string& error) {
-        const auto fresh = witness(prepared);
+        const auto fresh = ownershipWitness(prepared);
         if (fresh.empty()) return false;
-        const auto body = (prior.snapshot ? prior.snapshot->objectWitness + "\n" : "") + fresh + "\n";
+        std::string body = receiptVersion;
+        body += "\n";
+        if (prior.snapshot) body += prior.ownership + "\n";
+        body += fresh + "\n";
         const auto hash = ContentDigest::sha256Hex(body);
         return !hash.empty() && AtomicFileWriter::writeWithResult(
             prior.proof, hash + "\n" + body, options(prior.receipt), &error, &receipt) &&

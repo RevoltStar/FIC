@@ -1,6 +1,7 @@
 #include "modules/identity_access/pam/MfaSubjectStore.h"
 
 #include <fic/core/fs/AtomicFileWriter.h>
+#include <fic/core/integrity/ContentDigest.h>
 
 #include <cerrno>
 #include <cstdio>
@@ -22,13 +23,18 @@ using S = StoreStatus;
 
 // Only linked into this test. Count regular file syncs separately from
 // revalidation of directory entries.
-static int failPrepare, failSync, failRename;
+static int failPrepare, failWrite, failSync, failRename;
+extern "C" ssize_t __real_write(int, const void*, size_t);
 extern "C" int __real_mkstemp(char*);
 extern "C" int __real_fsync(int);
 extern "C" int __real_rename(const char*, const char*);
 extern "C" int __wrap_mkstemp(char* path) {
     if (failPrepare && !--failPrepare) { errno = ENOSPC; return -1; }
     return __real_mkstemp(path);
+}
+extern "C" ssize_t __wrap_write(int fd, const void* data, size_t size) {
+    if (failWrite && !--failWrite) { errno = ENOSPC; return -1; }
+    return __real_write(fd, data, size);
 }
 extern "C" int __wrap_fsync(int fd) {
     struct stat st{};
@@ -185,6 +191,54 @@ struct Fixture {
         CHECK(g.remaining == left && g.expires == 1700000600);
     }
 };
+
+void receiptIdentity() {
+    Fixture f;
+    CHECK(f.store.create(alice, {}) == S::Created);
+    auto first = f.read();
+    using fic::core::ContentDigest;
+    auto checksum = [](const std::string& body) {
+        return ContentDigest::sha256Hex(body) + "\n" + body;
+    };
+    auto witness = [](const fs::path& path, const std::string& live) {
+        struct stat st{};
+        CHECK(!stat(path.c_str(), &st));
+        const auto persistent = std::to_string(st.st_ino) + ":" + ContentDigest::sha256Hex(get(path));
+        CHECK(live == std::to_string(st.st_dev) + ":" + persistent);
+        return persistent + "\n";
+    };
+    const auto original = get(f.proof);
+    const auto old = witness(f.file, first.objectWitness);
+    witness(f.proof, first.receiptWitness);
+    CHECK(original == checksum("FICR1\n" + old));
+
+    // Simulate only the device component being stale, independently on each path.
+    for (auto member : {&Snapshot::objectWitness, &Snapshot::receiptWitness}) {
+        auto stale = first;
+        auto& identity = stale.*member;
+        identity.replace(0, identity.find(':'), identity[0] == '0' ? "1" : "0");
+        CHECK(f.store.update(stale, grant()) == S::Conflict);
+        CHECK(f.store.eraseEmpty(stale) == S::Conflict);
+    }
+    // Correct checksums cannot authorize legacy, unknown or mixed formats.
+    const auto legacy = first.objectWitness + "\n";
+    for (const auto& body : {legacy, "FICR2\n" + old, "FICR1\n" + old + legacy,
+                             "FICR1\n" + old + old, "FICR1\n" + old + "\n"}) {
+        put(f.proof, checksum(body));
+        CHECK(f.store.read(alice).status == S::Unowned);
+        CHECK(f.store.eraseEmpty(first) == S::Unowned);
+        CHECK(get(f.proof) == checksum(body));
+    }
+    put(f.proof, original);
+    fs::rename(f.proof, f.dir/"saved");
+    put(f.proof, original);
+    auto current = f.read();
+    CHECK(first.receiptWitness != current.receiptWitness);
+    CHECK(f.store.update(first, grant()) == S::Conflict);
+    CHECK(f.store.eraseEmpty(first) == S::Conflict);
+    CHECK(f.store.update(current, grant()) == S::Updated);
+    CHECK(get(f.proof) == checksum("FICR1\n" + old + witness(f.file, f.read().objectWitness)));
+}
 
 void transitions() {
     Fixture f;
@@ -400,7 +454,7 @@ void failures() {
     Fixture f;
     auto& s = f.store;
     CHECK(s.create(alice, grant()) == S::Created);
-    for (auto* fault : {&failPrepare, &failSync, &failRename}) {
+    for (auto* fault : {&failPrepare, &failWrite, &failSync, &failRename}) {
         for (int stage : {1, 2}) {
             auto before = f.read();
             *fault = stage;
@@ -485,6 +539,7 @@ int main(int argc, char** argv) {
     CHECK(argc == 2 && std::string(argv[1]) == "--storage");
     if (geteuid() != 0) return 77;
     umask(0077);
+    receiptIdentity();
     transitions();
     trust();
     processes();

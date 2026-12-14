@@ -4265,7 +4265,7 @@ add_executable(mfa_subject_store_tests fic/modules/identity_access/pam/MfaSubjec
     ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/MfaSubjectCodec.cpp)
 target_include_directories(mfa_subject_store_tests PRIVATE ${CMAKE_SOURCE_DIR}/fic/src)
 target_link_libraries(mfa_subject_store_tests PRIVATE fic-core OpenSSL::Crypto)
-target_link_options(mfa_subject_store_tests PRIVATE -Wl,--wrap=mkstemp,--wrap=fsync,--wrap=rename)
+target_link_options(mfa_subject_store_tests PRIVATE -Wl,--wrap=mkstemp,--wrap=write,--wrap=fsync,--wrap=rename)
 add_test(NAME mfa_subject_store_tests COMMAND mfa_subject_store_tests)
 add_test(NAME mfa_subject_storage_tests COMMAND mfa_subject_store_tests --storage)
 set_tests_properties(mfa_subject_store_tests mfa_subject_storage_tests PROPERTIES LABELS "unit")
