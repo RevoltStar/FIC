@@ -1,19 +1,22 @@
 # HANDOFF
 
-## MFA v2 — этап 1
+## MFA v2 — этап 2
 
-* main, база `1edd1234`. [Контракт профиля](mfa-v2/profile-contract.md)
-  реализован в MfaProfile.h и MfaFactorContract.h. Подключён только
-  mfa_profile_tests. MFA v1 и зависимости продукта без изменений.
-* Входные факты разрешают изменение профиля только при DISABLE, Released,
-  исправном журнале и отсутствии обоих владельцев. Подключение authority,
-  хранилище и провайдеры не реализованы. Следующий этап — состояние субъекта
-  и проверка владения. План лежит в ~/fic-mfa-v2-research-followup/.
-* Сборка профиля Debian 13 и 25/25 целевых CTest прошли. Полный CTest
-  без root дал 251 PASS, 14 SKIP, 1 FAIL. display_manager_transaction_tests
-  и полный mfa_enrollment_tests прошли отдельно с root в контейнере.
-  Модель прошла ASan/UBSan и GCC 14.2 на Debian 13.8. Отдельные C++ probe
-  liboath 2.6.12 и libfido2 1.15.0 успешно собраны и запущены там же.
+* main, база `9f9f3852`. [Хранилище субъекта](mfa-v2/subject-store.md)
+  реализовано поверх [профиля](mfa-v2/profile-contract.md). Кодек, CAS,
+  двойная квитанция и общий lock подключены только к тестам. MFA v1,
+  общие файловые компоненты и установка не менялись.
+* Debian 13 profile build PASS. С umask 0022 полный CTest без root дал
+  252 PASS, 15 SKIP, 1 FAIL. display_manager_transaction_tests прошёл
+  отдельно в контейнере с root, как и mfa_enrollment_tests и новый
+  mfa_subject_storage_tests. Финальные целевые CTest 34 PASS и 1 root SKIP.
+* Debian 13.8 Podman и QEMU прошли гонки, SIGKILL и файловые отказы.
+  ASan/UBSan прошли в Podman. VM ext4 cache=none сохранила расход Grant
+  после reboot и аварийного отключения, Confirmed после второго отключения.
+* До интеграции обеспечить единый store.lock во всех namespace, явный
+  отзыв перед сменой provisioning в Released и проверку authority.
+  Одинокая квитанция требует сверки. Провайдеры, Enrollment Flow и PAM v2
+  не подключены. План в ~/fic-mfa-v2-research-followup/.
 
 ## fic-prelogin — ширина надписей в кнопках
 

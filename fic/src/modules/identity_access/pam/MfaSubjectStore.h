@@ -1,0 +1,122 @@
+#pragma once
+
+#include "MfaProfile.h"
+
+#include <cstdint>
+#include <filesystem>
+#include <string>
+#include <vector>
+
+namespace fic::identity::pam::mfa_v2 {
+
+struct Subject {
+    std::uint32_t uid{};
+    std::string name;
+};
+
+struct Empty {};
+
+struct Grant {
+    std::uint64_t id{};
+    MfaProfile profile;
+    std::uint64_t activation{};
+    std::uint64_t issued{};
+    std::uint64_t expires{};
+    unsigned remaining{};
+    std::string verifier; // 32 binary bytes, never the bearer token
+    std::vector<std::uint64_t> attempts;
+};
+
+struct TotpRegistration {
+    TotpProvisioning provisioning;
+    std::string secret;
+    std::uint64_t lastAccepted{};
+};
+
+struct HotpRegistration {
+    HotpProvisioning provisioning;
+    std::string secret;
+    std::uint64_t nextCounter{};
+};
+
+enum class KeyProtocol { U2f, Fido2 };
+
+struct Credential {
+    KeyProtocol protocol{};
+    std::string id;
+    std::string publicKey; // ES256, x || y
+};
+
+struct FidoRegistration {
+    std::string relyingParty;
+    std::vector<Credential> keys;
+};
+
+struct Confirmed {
+    std::uint64_t generation{};
+    std::variant<TotpRegistration, HotpRegistration, FidoRegistration> factor;
+};
+
+struct SubjectData {
+    std::variant<Empty, Grant, Confirmed> state;
+    std::vector<std::uint64_t> otpAttempts;
+};
+
+struct SubjectRecord {
+    Subject subject;
+    std::string incarnation; // 16 bytes, new on every exclusive create
+    std::uint64_t revision{};
+    SubjectData data;
+};
+
+inline constexpr std::size_t maxRecordBytes = 4096;
+std::optional<std::string> encodeRecord(const SubjectRecord&);
+std::optional<SubjectRecord> decodeRecord(const std::string&);
+bool compatible(const MfaProfile&, const SubjectData&);
+
+enum class StoreStatus {
+    Unavailable, Busy, Missing, Unsafe, Corrupt, Unowned, WrongSubject, Incompatible,
+    Ready, Invalid, Conflict, LastRegistration, WriteFailed, DurabilityUnknown,
+    Created, Updated, Removed, ReceiptCleanupFailed
+};
+
+struct Snapshot {
+    SubjectRecord record;
+    std::string objectWitness;
+    std::string receiptWitness;
+};
+
+struct StoreRead {
+    StoreStatus status{};
+    // Incompatible records are available only for explicit retirement.
+    std::optional<Snapshot> snapshot;
+};
+
+struct StorePaths {
+    std::filesystem::path records{"/etc/security/fic-mfa-v2"};
+    std::filesystem::path receipts{"/etc/security/fic-mfa-v2-confirmed"};
+    std::filesystem::path runtime{"/run/fic-mfa-v2"};
+    std::filesystem::path passwd{"/etc/passwd"};
+};
+
+// Paths, current profile and release authority must come from trusted callers.
+// Directories are provisioned separately. No administrative or PAM entrypoint.
+class MfaSubjectStore {
+public:
+    MfaSubjectStore(StorePaths paths, MfaProfile profile);
+    [[nodiscard]] StoreRead read(const Subject&) const;
+    [[nodiscard]] StoreStatus create(const Subject&, const SubjectData&) const;
+    [[nodiscard]] StoreStatus update(const Snapshot&, const SubjectData&) const;
+    // With MFA active the caller must identify another confirmed local subject.
+    // The store proves that subject again under the same lock as the withdrawal.
+    [[nodiscard]] StoreStatus revoke(const Snapshot&, const Subject& survivor) const;
+    [[nodiscard]] StoreStatus revokeReleased(const Snapshot&, ProfileChangeFacts) const;
+    [[nodiscard]] StoreStatus eraseEmpty(const Snapshot&) const;
+
+private:
+    StorePaths paths_;
+    MfaProfile profile_;
+    StoreStatus withdraw(const Snapshot&, const Subject* survivor) const;
+};
+
+} // namespace fic::identity::pam::mfa_v2

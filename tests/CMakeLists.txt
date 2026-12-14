@@ -4259,3 +4259,14 @@ target_compile_features(mfa_profile_tests PRIVATE cxx_std_17)
 target_include_directories(mfa_profile_tests PRIVATE ${CMAKE_SOURCE_DIR}/fic/src)
 add_test(NAME mfa_profile_tests COMMAND mfa_profile_tests)
 set_tests_properties(mfa_profile_tests PROPERTIES LABELS "unit")
+
+add_executable(mfa_subject_store_tests fic/modules/identity_access/pam/MfaSubjectStoreTests.cpp
+    ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/MfaSubjectStore.cpp
+    ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/MfaSubjectCodec.cpp)
+target_include_directories(mfa_subject_store_tests PRIVATE ${CMAKE_SOURCE_DIR}/fic/src)
+target_link_libraries(mfa_subject_store_tests PRIVATE fic-core OpenSSL::Crypto)
+target_link_options(mfa_subject_store_tests PRIVATE -Wl,--wrap=mkstemp,--wrap=fsync,--wrap=rename)
+add_test(NAME mfa_subject_store_tests COMMAND mfa_subject_store_tests)
+add_test(NAME mfa_subject_storage_tests COMMAND mfa_subject_store_tests --storage)
+set_tests_properties(mfa_subject_store_tests mfa_subject_storage_tests PROPERTIES LABELS "unit")
+set_tests_properties(mfa_subject_storage_tests PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 90)

@@ -1,0 +1,334 @@
+#include "MfaSubjectStore.h"
+
+#include <fic/core/fs/AtomicFileWriter.h>
+#include <fic/core/fs/RootControlledDirectory.h>
+#include <fic/core/fs/SecureStateFile.h>
+#include <fic/core/integrity/ContentDigest.h>
+
+#include <algorithm>
+#include <cerrno>
+#include <charconv>
+#include <chrono>
+#include <fcntl.h>
+#include <sstream>
+#include <sys/file.h>
+#include <sys/random.h>
+#include <sys/stat.h>
+#include <thread>
+#include <unistd.h>
+
+namespace fic::identity::pam::mfa_v2 {
+namespace {
+using namespace fic::core;
+using Status = StoreStatus;
+using Path = std::filesystem::path;
+
+struct Fd {
+    int fd;
+    explicit Fd(int value) : fd(value) {}
+    ~Fd() { if (fd >= 0) ::close(fd); }
+    Fd(const Fd&) = delete;
+    Fd& operator=(const Fd&) = delete;
+};
+
+bool privateDir(int fd) {
+    struct stat s{};
+    return fd >= 0 && ::fstat(fd, &s) == 0 && s.st_uid == 0 && s.st_gid == 0 &&
+           (s.st_mode & 07777) == 0700;
+}
+
+// Each operation opens a distinct file description, even within one process.
+// The lock is provisioned once outside the store. Never create or unlink it here.
+struct StoreLock {
+    Fd handle{-1};
+    Status status = Status::Unavailable;
+
+    explicit StoreLock(const StorePaths& paths) {
+        std::string error;
+        Fd dir(openRootControlledDirectory(paths.runtime, error));
+        if (!privateDir(dir.fd)) return;
+        handle.fd = ::openat(dir.fd, "store.lock", O_RDWR | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
+        struct stat s{}, named{};
+        if (handle.fd < 0 || ::fstat(handle.fd, &s) || !S_ISREG(s.st_mode) ||
+            s.st_uid || s.st_gid || (s.st_mode & 07777) != 0600 || s.st_nlink != 1) return;
+        using namespace std::chrono;
+        const auto deadline = steady_clock::now() + seconds(2);
+        while (::flock(handle.fd, LOCK_EX | LOCK_NB) != 0) {
+            if (errno != EWOULDBLOCK && errno != EINTR) return;
+            if (steady_clock::now() >= deadline) {
+                status = Status::Busy;
+                return;
+            }
+            std::this_thread::sleep_for(milliseconds(2));
+        }
+        if (::fstatat(dir.fd, "store.lock", &named, AT_SYMLINK_NOFOLLOW) ||
+            named.st_dev != s.st_dev || named.st_ino != s.st_ino || named.st_nlink != 1) return;
+        Fd data(openRootControlledDirectory(paths.records, error));
+        Fd proof(openRootControlledDirectory(paths.receipts, error));
+        struct stat a{}, b{};
+        if (!privateDir(data.fd) || !privateDir(proof.fd) ||
+            ::fstat(data.fd, &a) || ::fstat(proof.fd, &b) ||
+            (a.st_dev == b.st_dev && a.st_ino == b.st_ino)) return;
+        status = Status::Ready;
+    }
+};
+
+bool decimal(std::string_view value, std::uint64_t& n) {
+    if (value.empty() || (value.size() > 1 && value.front() == '0')) return false;
+    const auto end = value.data() + value.size();
+    const auto result = std::from_chars(value.data(), end, n);
+    return result.ec == std::errc{} && result.ptr == end;
+}
+
+// Local file identity only. Neither a PAM primary proof nor an NSS lookup.
+Status localIdentity(const Path& passwd, const Subject& subject) {
+    std::string error;
+    Fd parent(openRootControlledDirectory(passwd.parent_path(), error));
+    if (parent.fd < 0) return Status::Unavailable;
+    SecureStateFileExpectation e;
+    e.owner = 0;
+    e.forbiddenMode = 0022;
+    e.requireSingleLink = true;
+    auto source = readSecureFileBounded(passwd, e, 4 * 1024 * 1024);
+    if (source.status != SecureStateReadStatus::Proven) return Status::Unavailable;
+    std::istringstream input(source.content);
+    std::string line;
+    bool found = false;
+    while (std::getline(input, line)) {
+        const auto first = line.find(':');
+        if (first == std::string::npos || first == 0 || std::count(line.begin(), line.end(), ':') != 6 ||
+            line.find('\0') != std::string::npos) return Status::Unavailable;
+        const auto start = line.find(':', first + 1) + 1;
+        std::uint64_t uid;
+        if (!decimal(std::string_view(line).substr(start, line.find(':', start) - start), uid) ||
+            uid >= UINT32_MAX) return Status::Unavailable;
+        const bool sameName = line.compare(0, first, subject.name) == 0;
+        if (sameName || uid == subject.uid) {
+            if (found || !sameName || uid != subject.uid) return Status::WrongSubject;
+            found = true;
+        }
+    }
+    return found ? Status::Ready : Status::WrongSubject;
+}
+
+std::string witness(const AtomicTargetState& state) {
+    auto hash = ContentDigest::sha256Hex(state.content);
+    if (hash.empty()) return {};
+    return std::to_string(state.identity.device) + ":" + std::to_string(state.identity.inode) + ":" + hash;
+}
+
+bool validWitness(const std::string& line) {
+    const auto a = line.find(':');
+    if (a == std::string::npos) return false;
+    const auto b = line.find(':', a + 1);
+    std::uint64_t value;
+    return b != std::string::npos && decimal(line.substr(0, a), value) &&
+           decimal(line.substr(a + 1, b - a - 1), value) &&
+           ContentDigest::isCanonicalSha256Hex(line.substr(b + 1));
+}
+
+// The checksum also covers the inactive witness. It detects corruption, not
+// a privileged rewrite of both files.
+bool proves(const std::string& proof, const std::string& actual) {
+    const auto split = proof.find('\n');
+    if (split != 64 || proof.back() != '\n') return false;
+    const auto body = proof.substr(split + 1);
+    if (ContentDigest::sha256Hex(body) != proof.substr(0, split)) return false;
+    std::istringstream lines(body);
+    std::string first, second;
+    if (!std::getline(lines, first) || !validWitness(first)) return false;
+    if (!std::getline(lines, second)) return first == actual;
+    return first != second && validWitness(second) && lines.peek() == EOF &&
+           (first == actual || second == actual);
+}
+
+struct Pair {
+    Path file, proof;
+    SecureStateReadResult data, receipt;
+    std::optional<Snapshot> snapshot;
+
+    Pair(const StorePaths& paths, std::uint32_t uid)
+        : file(paths.records / std::to_string(uid)), proof(paths.receipts / std::to_string(uid)) {}
+
+    Status load(const Subject& subject, const MfaProfile& profile) {
+        SecureStateFileExpectation e;
+        e.owner = e.group = e.parentOwner = e.parentGroup = 0;
+        e.exactMode = 0600;
+        e.exactParentMode = 0700;
+        e.requireSingleLink = true;
+        e.maxSize = maxRecordBytes;
+        data = readSecureStateFile(file, e);
+        e.maxSize = 320;
+        receipt = readSecureStateFile(proof, e);
+        using Read = SecureStateReadStatus;
+        if (data.status == Read::Unprovable || receipt.status == Read::Unprovable) return Status::Unsafe;
+        if (data.status == Read::Missing && receipt.status == Read::Missing) {
+            return AtomicFileWriter::ensureTargetAbsentDurableIfCurrentState(file) &&
+                   AtomicFileWriter::ensureTargetAbsentDurableIfCurrentState(proof)
+                ? Status::Missing : Status::DurabilityUnknown;
+        }
+        if (data.status != Read::Proven || receipt.status != Read::Proven) return Status::Unowned;
+        auto record = decodeRecord(data.content);
+        if (!record) return Status::Corrupt;
+        if (record->subject.uid != subject.uid || record->subject.name != subject.name)
+            return Status::WrongSubject;
+        const auto objectId = witness(data.targetState);
+        const auto receiptId = witness(receipt.targetState);
+        if (objectId.empty() || receiptId.empty()) return Status::Unavailable;
+        if (!proves(receipt.content, objectId)) return Status::Unowned;
+
+        // Both temp files were fsynced before installation. Re-prove both
+        // directory entries, including after a writer died between barriers.
+        if (!AtomicFileWriter::ensureTargetDurableIfCurrentState(proof, receipt.targetState) ||
+            !AtomicFileWriter::ensureTargetDurableIfCurrentState(file, data.targetState))
+            return Status::DurabilityUnknown;
+        snapshot = Snapshot{std::move(*record), objectId, receiptId};
+        return compatible(profile, snapshot->record.data) ? Status::Ready : Status::Incompatible;
+    }
+
+    bool matches(const Snapshot& expected) const {
+        return snapshot && snapshot->objectWitness == expected.objectWitness &&
+               snapshot->receiptWitness == expected.receiptWitness &&
+               encodeRecord(expected.record) == data.content;
+    }
+};
+
+AtomicWriteOptions options(const SecureStateReadResult& prior) {
+    AtomicWriteOptions o;
+    o.rejectSymlink = true;
+    o.fileOwner = o.fileGroup = 0;
+    o.fileMode = 0600;
+    o.metadataPolicy = FileMetadataPolicy::EnforceProvided;
+    if (prior.status == SecureStateReadStatus::Missing) o.createIfMissing = o.exclusiveCreate = true;
+    else o.expectedTargetState = prior.targetState;
+    return o;
+}
+
+Status publish(const Pair& prior, const SubjectRecord& next) {
+    const auto bytes = encodeRecord(next);
+    if (!bytes) return Status::Invalid;
+    auto write = options(prior.data);
+    AtomicWriteResult receipt, object;
+    write.beforePublish = [&](const AtomicTargetState& prepared, std::string& error) {
+        const auto fresh = witness(prepared);
+        if (fresh.empty()) return false;
+        const auto body = (prior.snapshot ? prior.snapshot->objectWitness + "\n" : "") + fresh + "\n";
+        const auto hash = ContentDigest::sha256Hex(body);
+        return !hash.empty() && AtomicFileWriter::writeWithResult(
+            prior.proof, hash + "\n" + body, options(prior.receipt), &error, &receipt) &&
+            receipt.durabilityConfirmed;
+    };
+    const bool ok = AtomicFileWriter::writeWithResult(prior.file, *bytes, write, nullptr, &object);
+    if ((object.installed && !object.durabilityConfirmed) ||
+        (receipt.installed && !receipt.durabilityConfirmed)) return Status::DurabilityUnknown;
+    if (object.preconditionFailed || receipt.preconditionFailed) return Status::Conflict;
+    if (!ok || !object.durabilityConfirmed || !receipt.durabilityConfirmed) return Status::WriteFailed;
+    return prior.snapshot ? Status::Updated : Status::Created;
+}
+
+Status reload(const StorePaths& paths, const MfaProfile& profile, const Snapshot& expected, Pair& pair) {
+    const auto& subject = expected.record.subject;
+    auto status = localIdentity(paths.passwd, subject);
+    if (status != Status::Ready) return status;
+    status = pair.load(subject, profile);
+    if (status == Status::Missing) return Status::Conflict;
+    if (pair.snapshot && !pair.matches(expected)) return Status::Conflict;
+    return status;
+}
+
+Status replace(const Pair& pair, const SubjectData& next) {
+    auto record = pair.snapshot->record;
+    if (record.revision == UINT64_MAX) return Status::Invalid;
+    ++record.revision;
+    record.data = next;
+    return publish(pair, record);
+}
+
+} // namespace
+
+MfaSubjectStore::MfaSubjectStore(StorePaths paths, MfaProfile profile)
+    : paths_(std::move(paths)), profile_(profile) {}
+
+StoreRead MfaSubjectStore::read(const Subject& subject) const {
+    StoreLock lock(paths_);
+    if (lock.status != Status::Ready) return {lock.status, {}};
+    const auto status = localIdentity(paths_.passwd, subject);
+    if (status != Status::Ready) return {status, {}};
+    Pair pair(paths_, subject.uid);
+    const auto result = pair.load(subject, profile_);
+    return {result, std::move(pair.snapshot)};
+}
+
+Status MfaSubjectStore::create(const Subject& subject, const SubjectData& data) const {
+    StoreLock lock(paths_);
+    if (lock.status != Status::Ready) return lock.status;
+    auto status = localIdentity(paths_.passwd, subject);
+    if (status != Status::Ready) return status;
+    Pair pair(paths_, subject.uid);
+    status = pair.load(subject, profile_);
+    if (pair.snapshot) return Status::Conflict;
+    if (status != Status::Missing) return status;
+    if (!compatible(profile_, data)) return Status::Incompatible;
+    std::string id(16, '\0');
+    if (::getrandom(id.data(), id.size(), 0) != static_cast<ssize_t>(id.size())) return Status::Unavailable;
+    return publish(pair, {subject, id, 1, data});
+}
+
+Status MfaSubjectStore::update(const Snapshot& expected, const SubjectData& data) const {
+    StoreLock lock(paths_);
+    if (lock.status != Status::Ready) return lock.status;
+    Pair pair(paths_, expected.record.subject.uid);
+    const auto status = reload(paths_, profile_, expected, pair);
+    if (status != Status::Ready) return status;
+    if (!compatible(profile_, data)) return Status::Incompatible;
+    if (std::holds_alternative<Confirmed>(expected.record.data.state) &&
+        !std::holds_alternative<Confirmed>(data.state)) return Status::Invalid;
+    return replace(pair, data);
+}
+
+Status MfaSubjectStore::withdraw(const Snapshot& expected, const Subject* survivor) const {
+    StoreLock lock(paths_);
+    if (lock.status != Status::Ready) return lock.status;
+    Pair pair(paths_, expected.record.subject.uid);
+    const auto status = reload(paths_, profile_, expected, pair);
+    if (status != Status::Ready && status != Status::Incompatible) return status;
+    if (survivor && std::holds_alternative<Confirmed>(expected.record.data.state)) {
+        if (survivor->uid == expected.record.subject.uid) return Status::LastRegistration;
+        const auto identity = localIdentity(paths_.passwd, *survivor);
+        if (identity != Status::Ready) return identity;
+        Pair other(paths_, survivor->uid);
+        if (other.load(*survivor, profile_) != Status::Ready ||
+            !std::holds_alternative<Confirmed>(other.snapshot->record.data.state))
+            return Status::LastRegistration;
+    }
+    return replace(pair, {Empty{}, expected.record.data.otpAttempts});
+}
+
+Status MfaSubjectStore::revoke(const Snapshot& expected, const Subject& survivor) const {
+    return withdraw(expected, &survivor);
+}
+
+Status MfaSubjectStore::revokeReleased(const Snapshot& expected, ProfileChangeFacts facts) const {
+    if (!mayChangeProfile(facts)) return Status::Invalid;
+    return withdraw(expected, nullptr);
+}
+
+Status MfaSubjectStore::eraseEmpty(const Snapshot& expected) const {
+    StoreLock lock(paths_);
+    if (lock.status != Status::Ready) return lock.status;
+    Pair pair(paths_, expected.record.subject.uid);
+    const auto status = reload(paths_, profile_, expected, pair);
+    if (status != Status::Ready) return status;
+    if (!std::holds_alternative<Empty>(expected.record.data.state)) return Status::Invalid;
+    AtomicRemoveResult removal;
+    const bool ok = AtomicFileWriter::removeIfCurrentState(pair.file, pair.data.targetState, nullptr, &removal);
+    if (removal.preconditionFailed) return Status::Conflict;
+    if (removal.removed && !removal.durabilityConfirmed) return Status::DurabilityUnknown;
+    if (!ok || !removal.removed) return Status::WriteFailed;
+    AtomicRemoveResult cleanup;
+    if (!AtomicFileWriter::removeIfCurrentState(pair.proof, pair.receipt.targetState, nullptr, &cleanup))
+        return cleanup.removed ? Status::DurabilityUnknown : Status::ReceiptCleanupFailed;
+    return cleanup.removed && cleanup.durabilityConfirmed ? Status::Removed : Status::ReceiptCleanupFailed;
+}
+
+} // namespace fic::identity::pam::mfa_v2
