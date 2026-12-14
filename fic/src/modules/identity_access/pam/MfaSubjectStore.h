@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -114,6 +115,10 @@ public:
     [[nodiscard]] StoreStatus eraseEmpty(const Snapshot&) const;
 
 private:
+    friend class MfaOtp;
+    // Called only with a submitted answer. False discards the in-memory changes.
+    StoreStatus applyOtp(const Subject&, const Snapshot* expected,
+                         const std::function<bool(SubjectRecord&)>& evaluate) const;
     StorePaths paths_;
     MfaProfile profile_;
     StoreStatus withdraw(const Snapshot&, const Subject* survivor) const;

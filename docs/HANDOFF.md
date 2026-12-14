@@ -1,20 +1,22 @@
 # HANDOFF
 
-## MFA v2 — follow-up этапа 2
+## MFA v2 — этап 3
 
-* main, база `6a292ea8`. [Хранилище субъекта](mfa-v2/subject-store.md)
-  использует FICR1 (inode + SHA256). Live CAS обоих файлов сохраняет
-  device/inode/digest. Старые экспериментальные квитанции отклоняются.
-  FIC2, MFA v1 и общие файловые примитивы не менялись. V2 только в тестах.
-* Debian 13.8 QEMU, Device Mapper после reboot. Смена номера на исходном
-  коде дала 5 Unowned на ext4. После исправления ext4, XFS и Btrfs дали
-  15 Ready, 15 Conflict по старым снимкам и 15 успешных свежих обновлений.
-* Сборка профиля Debian 13 прошла. Целевые CTest 34 PASS и 1 root SKIP.
-  Storage с root и ASan/UBSan прошёл в Debian 13.8 Podman. Проверены
-  частичные отказы обоих файлов, SIGKILL и гонки. Полный CTest не повторяли.
-* P2/P3 (удалённые пользователи, одинокие квитанции) остаются этапу 6.
-  P4 (единый lock во всех namespace) остаётся production-интеграции.
-  Этап 3 не начат. План в ~/fic-mfa-v2-research-followup/.
+* main, база `23bdcdec`. [OTP-ядро](mfa-v2/otp-provider.md) использует
+  liboath и приватный MfaSubjectStore::applyOtp. Один lock на проверку
+  бюджета, вычисление и публикацию. FIC2, FICR1, контракт результатов
+  и рабочая MFA v1 без изменений. Провайдер подключён только к тестам.
+* Debian 13 profile build PASS. Для OTP нужен pkg-config liboath >= 2.6.0.
+  Целевые CTest 35 PASS, 2 SKIP без root. Оба storage-теста отдельно PASS
+  с root. Debian 13.8 Podman, ASan/UBSan, гонки, частичные отказы,
+  SIGKILL и QEMU reboot с фиксированным временем прошли.
+* Полный CTest с umask 0022 до расширения граничных тестов дал 252 PASS,
+  16 SKIP, 2 FAIL. display_manager_transaction_tests прошёл отдельно с root.
+  path_layout_static_checks отклоняет /run/fic-mfa-v2 в MfaSubjectStore.h,
+  воспроизведено на исходном коммите. Проверку и путь не меняли.
+* Реальная маршрутизация, authority и Enrollment Token остаются будущим
+  этапам. P2/P3 остаются этапу 6, P4 — production-интеграции.
+  Этап 4 не начат. План в ~/fic-mfa-v2-research-followup/.
 
 ## fic-prelogin — ширина надписей в кнопках
 

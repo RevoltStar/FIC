@@ -4270,3 +4270,22 @@ add_test(NAME mfa_subject_store_tests COMMAND mfa_subject_store_tests)
 add_test(NAME mfa_subject_storage_tests COMMAND mfa_subject_store_tests --storage)
 set_tests_properties(mfa_subject_store_tests mfa_subject_storage_tests PROPERTIES LABELS "unit")
 set_tests_properties(mfa_subject_storage_tests PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 90)
+
+# Experimental MFA v2. Only the dedicated tests may depend on liboath.
+pkg_check_modules(FIC_TEST_OATH QUIET IMPORTED_TARGET liboath>=2.6.0)
+if(FIC_TEST_OATH_FOUND)
+    add_executable(mfa_otp_tests fic/modules/identity_access/pam/MfaOtpTests.cpp
+        ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/MfaOtp.cpp
+        ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/MfaSubjectStore.cpp
+        ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/MfaSubjectCodec.cpp)
+    target_include_directories(mfa_otp_tests PRIVATE ${CMAKE_SOURCE_DIR}/fic/src)
+    target_link_libraries(mfa_otp_tests PRIVATE fic-core OpenSSL::Crypto Threads::Threads PkgConfig::FIC_TEST_OATH)
+    target_link_options(mfa_otp_tests PRIVATE -Wl,--wrap=mkstemp,--wrap=write,--wrap=fsync,--wrap=rename
+        -Wl,--wrap=RAND_bytes,--wrap=oath_init,--wrap=oath_done,--wrap=oath_totp_generate2,--wrap=oath_hotp_generate)
+    add_test(NAME mfa_otp_tests COMMAND mfa_otp_tests)
+    add_test(NAME mfa_otp_storage_tests COMMAND mfa_otp_tests --storage)
+    set_tests_properties(mfa_otp_tests mfa_otp_storage_tests PROPERTIES LABELS "unit" TIMEOUT 120)
+    set_tests_properties(mfa_otp_storage_tests PROPERTIES SKIP_RETURN_CODE 77)
+else()
+    message(STATUS "MFA v2 OTP tests disabled (liboath >= 2.6.0 not found)")
+endif()

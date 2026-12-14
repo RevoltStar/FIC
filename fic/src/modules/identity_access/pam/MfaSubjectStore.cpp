@@ -286,6 +286,25 @@ Status MfaSubjectStore::create(const Subject& subject, const SubjectData& data) 
     return publish(pair, {subject, id, 1, data});
 }
 
+Status MfaSubjectStore::applyOtp(const Subject& subject, const Snapshot* expected,
+                                 const std::function<bool(SubjectRecord&)>& evaluate) const {
+    StoreLock lock(paths_);
+    if (lock.status != Status::Ready) return lock.status;
+    Pair pair(paths_, subject.uid);
+    const auto identity = localIdentity(paths_.passwd, subject);
+    if (identity != Status::Ready) return identity;
+    const auto status = pair.load(subject, profile_);
+    if (expected && (status == Status::Missing || (pair.snapshot && !pair.matches(*expected))))
+        return Status::Conflict;
+    if (status != Status::Ready) return status;
+    auto& record = pair.snapshot->record;
+    if (record.revision == UINT64_MAX) return Status::Invalid;
+    if (!evaluate(record)) return Status::Ready;
+    if (!compatible(profile_, record.data)) return Status::Incompatible;
+    ++record.revision;
+    return publish(pair, record);
+}
+
 Status MfaSubjectStore::update(const Snapshot& expected, const SubjectData& data) const {
     StoreLock lock(paths_);
     if (lock.status != Status::Ready) return lock.status;
