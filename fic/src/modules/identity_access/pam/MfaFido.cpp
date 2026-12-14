@@ -256,6 +256,7 @@ FidoReason MfaFido::preflight(std::size_t index) const {
     if (auto r = check(); r != R::None) return r;
     Devices devices;
     if (auto r = devices.discover(); r != R::None) return r;
+    if (index == onlyDevice) return devices.count == 1 ? R::None : R::NoDevice;
     return index < devices.count ? R::None : R::NoDevice;
 }
 
@@ -300,6 +301,10 @@ Begin::Result MfaFido::begin(std::size_t index, std::string replaceId) {
     Devices devices;
     if (auto r = devices.discover(); r != R::None) return fail(r);
     Device device;
+    if (index == onlyDevice) {
+        if (devices.count != 1) return fail(R::NoDevice);
+        index = 0;
+    }
     if (auto r = device.open(devices, index, deadline_); r != R::None) return fail(r);
     if (auto r = check(); r != R::None) return fail(r);
     Credential candidate;

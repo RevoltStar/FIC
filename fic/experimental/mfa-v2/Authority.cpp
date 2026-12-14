@@ -144,6 +144,7 @@ Json State::describe() const {
             {"lifecycle", l == Lifecycle::Applied ? "Applied" : l == Lifecycle::Released ? "Released" :
                 l == Lifecycle::Partial ? "Partial" : l == Lifecycle::Releasing ? "Releasing" : "RecoveryRequired"},
             {"generation", generation}, {"profile", encode(profile)}, {"available", available()},
+            {"editable", mayChangeProfile(facts)},
             {"system", facts.system == Owner::Present}, {"ssh", facts.ssh == Owner::Present}};
 }
 

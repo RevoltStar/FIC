@@ -10,6 +10,43 @@ _fic_completion()
         cword=$COMP_CWORD
         cur="${COMP_WORDS[COMP_CWORD]}"
     fi
+    if [[ ${words[0]##*/} == fic-cli-v2 ]]; then
+        local options='' option
+        if (( cword == 1 )); then
+            options=mfa
+        elif [[ ${words[1]} == mfa ]]; then
+            case "$cword:${words[2]}" in
+                2:*) options='help status list profile enable disable create replace add-key remove-key revoke retire-orphan token' ;;
+                3:token) options='issue status revoke' ;;
+                3:profile) options='TOTP HOTP FIDO' ;;
+                *:token)
+                    if [[ ${words[3]} == issue ]] && (( cword >= 5 && cword % 2 == 1 )); then
+                        options='--ttl --uses'
+                    fi ;;
+                *:profile)
+                    case "${words[3]}" in
+                        TOTP) options='--digits --algorithm --period --window --limit --interval' ;;
+                        HOTP) options='--digits --lookahead --limit --interval' ;;
+                        *) return 0 ;;
+                    esac
+                    if (( cword % 2 )); then
+                        case "${words[cword-1]}" in
+                            --digits) options='6 8' ;;
+                            --algorithm) options='SHA1 SHA256 SHA512' ;;
+                            --period) options='30 60' ;;
+                            --window) options='0 1' ;;
+                            *) options='' ;;
+                        esac
+                    fi ;;
+            esac
+        fi
+        for option in $options; do
+            if [[ $option == "$cur"* && ( $option != --* || " ${words[*]:0:cword} " != *" $option "* ) ]]; then
+                COMPREPLY+=("$option")
+            fi
+        done
+        return 0
+    fi
 
     _fic_get_modules()
     {

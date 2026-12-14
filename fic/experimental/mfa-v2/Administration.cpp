@@ -190,7 +190,7 @@ Json Administration::execute(const Peer& actor, const Json& j, Json& fields) {
     const auto op = j.at("operation").get<std::string>();
     static const std::set<std::string> allowed{"status","profile","enable","disable","list",
         "create","replace","add-key","revoke","confirm","cancel","poll","retire-orphan",
-        "token-issue","token-status","token-revoke"};
+        "token-issue","token-status","token-revoke","resolve","remove-key"};
     require(allowed.count(op));
     fields["operation"] = op;
     if (op == "confirm" || op == "cancel" || op == "poll") return resume(actor,j,fields);
@@ -225,6 +225,12 @@ Json Administration::execute(const Peer& actor, const Json& j, Json& fields) {
         return success({{"entries",entries}});
     }
     require(state.available(), "Authority");
+    if (op == "resolve") {
+        schema(j,{"user"});
+        const auto target = store.resolve(j.at("user").get<std::string>());
+        require(bool(target),"TargetOrOwnership");
+        return success({{"uid",target->uid},{"user",target->name}});
+    }
     const Subject user{static_cast<std::uint32_t>(number(j,"uid",UINT32_MAX-1)),
                        j.at("user").get<std::string>()};
     require(!user.name.empty() && user.name.size() <= 128 &&
@@ -284,6 +290,28 @@ Json Administration::execute(const Peer& actor, const Json& j, Json& fields) {
         return out;
     }
     auto confirmed = prior.snapshot ? std::get_if<Confirmed>(&prior.snapshot->record.data.state) : nullptr;
+    if (op == "remove-key") {
+        schema(j,{"uid","user","revision","instance","key"});
+        require(confirmed && prior.status == S::Ready,"Missing");
+        expected(j,*prior.snapshot);
+        const auto* reg = std::get_if<FidoRegistration>(&confirmed->factor);
+        require(reg && reg->keys.size() == 2,"InvalidKey");
+        std::string id;
+        for (const auto& k : reg->keys)
+            if (digest(k.id) == j.at("key")) id = k.id;
+        require(!id.empty(),"InvalidKey");
+        std::unique_lock guard(auth.barrier);
+        auto writer = auth.lease(true);
+        require(bool(writer),"Busy");
+        const auto now = auth.read();
+        require(now.available() && now.fingerprint == state.fingerprint,"Authority");
+        std::atomic_uint64_t epoch{now.generation};
+        MfaFido provider(store,user,state.rp,epoch);
+        const auto result = provider.remove(*prior.snapshot,id);
+        require(result == S::Updated, result == S::DurabilityUnknown ? "DurabilityUnknown" :
+                result == S::Conflict ? "Stale" : "Storage");
+        return success();
+    }
     if (op == "revoke") {
         schema(j,{"uid","user","revision","instance"});
         require(confirmed,"Missing");
@@ -343,13 +371,15 @@ Json Administration::execute(const Peer& actor, const Json& j, Json& fields) {
     auto out = success({{"ticket",id},{"state",fido ? "Working" : "Pending"}});
     if (fido) {
         t.job = std::async(std::launch::async,[&t,limit=budget,replace] {
-            return t.flow->administrative(limit,0,replace);
+            return t.flow->administrative(limit,MfaFido::onlyDevice,replace);
         });
     } else {
         checked(t.flow->administrative(budget),*t.flow,R::Started);
         auto material = t.flow->secret();
         require(!material.empty(),"Authority");
-        out["seed_hex"] = hex(material);
+        out.update({{"seed_hex",hex(material)},{"issuer","FIC-"+state.rp},
+                    {"uid",user.uid},{"user",user.name},{"profile",encode(state.profile)}});
+        if (std::holds_alternative<HotpProfile>(state.profile.parameters())) out["counter"] = 0;
     }
     require(tickets.emplace(id,std::move(entry)).second,"Random");
     return out;

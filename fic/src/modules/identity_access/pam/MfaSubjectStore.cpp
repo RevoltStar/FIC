@@ -98,7 +98,7 @@ bool temporaryEntry(const std::filesystem::directory_entry& entry, std::string_v
 }
 
 // Local file identity only. Neither a PAM primary proof nor an NSS lookup.
-Status localIdentity(const Path& passwd, const Subject& subject, bool retiring = false) {
+Status localIdentity(const Path& passwd, const Subject& subject, bool retiring = false, Subject* lookup = nullptr) {
     std::string error;
     Fd parent(openRootControlledDirectory(passwd.parent_path(), error));
     if (parent.fd < 0) return Status::Unavailable;
@@ -120,6 +120,14 @@ Status localIdentity(const Path& passwd, const Subject& subject, bool retiring =
         if (!decimal(std::string_view(line).substr(start, line.find(':', start) - start), uid) ||
             uid >= UINT32_MAX) return Status::Unavailable;
         const bool sameName = line.compare(0, first, subject.name) == 0;
+        if (lookup) {
+            if (sameName) {
+                if (found) return Status::WrongSubject;
+                lookup->uid = static_cast<std::uint32_t>(uid);
+                found = true;
+            }
+            continue;
+        }
         if (sameName || uid == subject.uid) {
             // Orphan retirement must prove absence of the exact old pair.
             // A conflicting row must not hide a later exact match.
@@ -291,6 +299,14 @@ Status replace(const Pair& pair, const SubjectData& next, const Gate& gate = {})
 
 MfaSubjectStore::MfaSubjectStore(StorePaths paths, MfaProfile profile)
     : paths_(std::move(paths)), profile_(profile) {}
+
+std::optional<Subject> MfaSubjectStore::resolve(const std::string& name) const {
+    Subject target{0, name};
+    // Verify uniqueness in both directions. Every mutation rechecks the pair.
+    if (localIdentity(paths_.passwd, target, false, &target) != Status::Ready ||
+        localIdentity(paths_.passwd, target) != Status::Ready) return {};
+    return target;
+}
 
 StoreRead MfaSubjectStore::read(const Subject& subject) const {
     return readUntil(subject, Deadline::max());

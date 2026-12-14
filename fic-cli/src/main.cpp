@@ -1,3 +1,6 @@
+#ifdef FIC_MFA_EXPERIMENT
+#include "MfaCommands.h"
+#else
 #include <cstdint>
 #include <cstdio>
 #include <termios.h>
@@ -396,7 +399,11 @@ bool parse_device_id_arg(const std::string& text, int& deviceId)
 }
 } // namespace
 
+#endif
 int main(int argc, char* argv[]) {
+#ifdef FIC_MFA_EXPERIMENT
+    return mfaCommands(argc, argv);
+#else
     if (argc < 2) {
         print_help();
         return 1;
@@ -724,4 +731,5 @@ int main(int argc, char* argv[]) {
     std::cout << "Unknown command" << std::endl;
     print_help();
     return 1;
+#endif
 }

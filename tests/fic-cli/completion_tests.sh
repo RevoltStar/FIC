@@ -44,7 +44,7 @@ assert_reply()
 {
     local expected=$1 actual sorted
     shift
-    COMP_WORDS=(fic-cli "$@")
+    COMP_WORDS=("${command_name:-fic-cli}" "$@")
     COMP_CWORD=$(("${#COMP_WORDS[@]}" - 1))
     COMPREPLY=(stale)
     _fic_completion >terminal 2>&1 || :
@@ -115,3 +115,15 @@ _init_completion()
 }
 assert_reply newbie mfa create newb
 assert_reply rollback policy roll
+
+command_name=fic-cli-v2
+assert_reply mfa ''
+assert_reply $'help\nstatus\nlist\nprofile\nenable\ndisable\ncreate\nreplace\nadd-key\nremove-key\nrevoke\nretire-orphan\ntoken' mfa ''
+assert_reply $'issue\nstatus\nrevoke' mfa token ''
+assert_reply $'--ttl\n--uses' mfa token issue alice ''
+assert_reply '--uses' mfa token issue alice --ttl 300 ''
+assert_reply '' mfa token revoke alice ''
+assert_reply $'TOTP\nHOTP\nFIDO' mfa profile ''
+assert_reply $'SHA1\nSHA256\nSHA512' mfa profile TOTP --algorithm ''
+assert_reply '' mfa profile HOTP --period
+assert_reply '' mfa profile FIDO ''

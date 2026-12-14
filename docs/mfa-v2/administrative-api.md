@@ -1,4 +1,4 @@
-# MFA v2. Административный API этапа 6
+# MFA v2. Административный API этапов 6–7
 
 Код в `fic/experimental/mfa-v2` входит только в `mfa_admin_tests` при
 наличии обеих библиотек провайдеров. Тестовый daemon использует штатные
@@ -30,13 +30,15 @@ IDENTITY_ACCESS.conf, системные PAM и SSH остаются прежн�
 
 | operation | Дополнительные поля | Результат при успехе |
 |---|---|---|
-| status | нет | profile, desired, lifecycle, generation, system, ssh, available |
+| status | нет | profile, desired, lifecycle, generation, system, ssh, available, editable |
+| resolve | user | однозначная локальная пара user и uid |
 | list | нет | entries с безопасными метаданными, включая состояние привязки и массив идентификаторов keys для FIDO |
 | profile | profile | атомарная замена всего профиля |
 | enable, disable | нет | результат перехода тестовых маршрутов |
 | create | цель | новый ticket |
 | replace | цель, условие записи, только для FIDO также key из keys | ticket замены |
 | add-key | цель, условие записи | ticket второго ключа FIDO |
+| remove-key | цель, условие записи, key из keys | удаление одного из двух FIDO credentials |
 | confirm | ticket, только для OTP также answer из 6 или 8 цифр | Confirmed либо Working |
 | poll | ticket | Working, Pending или Confirmed для FIDO |
 | cancel | ticket | закрывает попытку до финального confirm |
@@ -62,6 +64,24 @@ true). Только TOTP допускает period и window, только HOTP 
 MfaProfile::validate. Несовместимые регистрации и Grants сначала отзывают.
 Даже runtime-изменение требует Released. Совместимые агрегаты сохраняются
 байт в байт. Grant связан с полным профилем, включая runtime.
+
+## Контракт [экспериментальных клиентов](administrative-clients.md)
+
+* editable отражает mayChangeProfile. Для профиля недостаточно available,
+  так как это поле истинно также в Applied. Ошибка чтения status не означает
+  DISABLE. Для disable профиль читать не требуется.
+* resolve ищет имя только в локальном источнике Store, проверяет однозначность
+  UID и имени. Полученная пара не даёт прав на операцию. Изменяющий запрос
+  повторно проверяется сервером.
+* Начало OTP возвращает вместе с ticket проверенные user и uid, issuer,
+  profile и seed_hex. Только для HOTP передаётся counter со значением 0.
+  Снимок относится к тому же Flow, который выдал материал. Никаких
+  параметров [provisioning](otp-provisioning.md) от клиента begin не принимает.
+* Административное создание FIDO требует единственное устройство в локальном
+  manifest. remove-key сверяет digest, instance, revision, профиль и authority
+  под защитой writer при публикации через MfaFido::remove и CAS хранилища.
+  Проверка версии до захвата writer дополняется CAS. В AdminAudit регистрируются
+  операция, цель и результат. Последний ключ удаляется только через revoke.
 
 ## Регистрация и отказы
 

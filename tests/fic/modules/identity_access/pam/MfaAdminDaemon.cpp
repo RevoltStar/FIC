@@ -249,6 +249,13 @@ int main(int argc, char** argv) try {
                                          "carol:x:1003:1003::/:/bin/sh\n";
         return 0;
     }
+    if (mode == "verify-next") {
+        std::string answer;
+        std::getline(std::cin,answer);
+        MfaOtp otp({auth.paths,auth.read().profile});
+        require(std::holds_alternative<Verified>(otp.verify({1001,"alice"},answer).completion));
+        return 0;
+    }
     if (mode == "measure") {
         using Clock = Administration::Clock;
         auto start = Clock::now();

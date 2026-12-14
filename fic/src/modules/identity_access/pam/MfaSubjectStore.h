@@ -115,6 +115,7 @@ struct InventoryEntry {
 
 class MfaSubjectStore {
 public:
+    std::optional<Subject> resolve(const std::string& name) const;
     MfaSubjectStore(StorePaths paths, MfaProfile profile);
     [[nodiscard]] std::optional<std::vector<InventoryEntry>> inventory() const;
     [[nodiscard]] StoreStatus retireOrphan(const Snapshot&) const;

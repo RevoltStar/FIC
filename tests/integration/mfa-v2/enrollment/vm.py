@@ -57,14 +57,15 @@ def boot(disk, action, orderly=False, token=None):
 
 
 admin = sys.argv[1:] == ["--admin"]
-scenarios = ("dual", "legacy") if admin else ("orderly", "cut", "dual", "legacy")
+clients = sys.argv[1:] == ["--clients"]
+scenarios = ("dual", "legacy") if admin or clients else ("orderly", "cut", "dual", "legacy")
 for scenario in scenarios:
     with tempfile.TemporaryDirectory(dir="/var/tmp") as tmp:
         image = tmp + "/disk"
         subprocess.run(["truncate", "-s", "96M", image], check=True)
         subprocess.run(["mkfs.ext4", "-q", "-F", image], check=True)
         if scenario in ("dual", "legacy"):
-            bearer = boot(image, scenario, orderly=admin)
+            bearer = boot(image, scenario, orderly=admin or clients)
             if admin:
                 boot(image, "check", orderly=True, token=bearer)
                 bearer.clear()

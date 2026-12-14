@@ -112,7 +112,8 @@ jobs:
                 nlohmann-json3-dev passwd pkg-config python3 qt6-base-dev \
                 qt6-base-dev-tools qt6-qpa-plugins util-linux xauth xvfb
               if [[ "$FIC_TARGET_PLATFORM" == debian-13 ]]; then
-                apt-get install -y --no-install-recommends liboath-dev libfido2-dev
+                apt-get install -y --no-install-recommends liboath-dev libfido2-dev libqrencode-dev zbar-tools
+                pkg-config --exists libqrencode
                 pkg-config --atleast-version=2.6.0 liboath
                 pkg-config --atleast-version=1.15.0 libfido2
               fi
@@ -147,7 +148,9 @@ jobs:
           runuser -u fic-ci -- bash -euo pipefail -c '
             test "$(id -u)" -ne 0
             cd "$1"
-            cmake -S . -B build-ci -DFIC_TARGET_PLATFORM="$2"
+            clients=OFF
+            if [[ "$2" == debian-13 ]]; then clients=ON; fi
+            cmake -S . -B build-ci -DFIC_TARGET_PLATFORM="$2" -DFIC_MFA_CLIENT_TESTS="$clients"
             FIC_BUILD_DIR=build-ci scripts/run-development-checks.sh full
           ' bash "$GITHUB_WORKSPACE" "$FIC_TARGET_PLATFORM"
 
@@ -157,16 +160,16 @@ jobs:
           test "$(id -u)" -eq 0
           getent group fic >/dev/null || groupadd --system fic
           runuser -u fic-ci -- ctest --test-dir build-ci --no-tests=error --output-on-failure \
-            -R '^mfa_(admin|fido|flow|otp)_tests$' --output-junit factors.xml
+            -R '^mfa_(admin|client|fido|flow|otp)_tests$' --output-junit factors.xml
           ctest --test-dir build-ci --no-tests=error --output-on-failure \
-            -R '^mfa_(admin|fido|flow|otp|subject)_storage_tests$' --output-junit storage.xml
+            -R '^mfa_(admin|client|fido|flow|otp|qr|subject)_storage_tests$' --output-junit storage.xml
           # CTest can return success for a partial selection or a skipped test.
           python3 - <<'PYTHON'
           import xml.etree.ElementTree as ET
 
           for report, required in [
-              ("factors.xml", ["mfa_admin_tests", "mfa_fido_tests", "mfa_flow_tests", "mfa_otp_tests"]),
-              ("storage.xml", ["mfa_admin_storage_tests", "mfa_fido_storage_tests", "mfa_flow_storage_tests", "mfa_otp_storage_tests", "mfa_subject_storage_tests"]),
+              ("factors.xml", ["mfa_admin_tests", "mfa_client_tests", "mfa_fido_tests", "mfa_flow_tests", "mfa_otp_tests"]),
+              ("storage.xml", ["mfa_admin_storage_tests", "mfa_client_storage_tests", "mfa_fido_storage_tests", "mfa_flow_storage_tests", "mfa_otp_storage_tests", "mfa_qr_storage_tests", "mfa_subject_storage_tests"]),
           ]:
               cases = ET.parse("build-ci/" + report).findall("testcase")
               passed = sorted(case.get("name") for case in cases

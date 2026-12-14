@@ -1,3 +1,12 @@
+#ifdef FIC_MFA_EXPERIMENT
+#include "features/policies/widgets/PolicyEditorWidget.h"
+#include "MfaPanel.h"
+
+PolicyEditorWidget::PolicyEditorWidget(const std::string& module,
+    const std::vector<PolicyDescriptor>&, QWidget* parent) : QWidget(parent) {
+    if (module == "IDENTITY_ACCESS") installMfaPanel(this);
+}
+#else
 #include <QIntValidator>
 #include <QInputDialog>
 #include <QDialogButtonBox>
@@ -613,3 +622,5 @@ PolicyEditorWidget::EditorType PolicyEditorWidget::editorType(const std::string&
     if (editor == "combobox") return EditorType::ComboBox;
     return EditorType::Unknown;
 }
+
+#endif

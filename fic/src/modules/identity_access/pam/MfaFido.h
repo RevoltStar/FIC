@@ -29,6 +29,7 @@ public:
     MfaFido(MfaSubjectStore, Subject, std::string rp, const std::atomic_uint64_t& epoch,
             std::chrono::milliseconds budget = std::chrono::seconds(30));
 
+    static constexpr std::size_t onlyDevice = static_cast<std::size_t>(-1);
     // Add to an empty slot or replace the indicated existing id. Select
     // the device by index in the local manifest, never by arbitrary path.
     [[nodiscard]] Begin::Result begin(std::size_t device = 0, std::string replaceId = {});

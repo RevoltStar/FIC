@@ -100,6 +100,10 @@ def proof(target):
 
 
 def confirm(begin, hotp=False, **kw):
+    if not hotp:
+        remaining = 30 - time.time() % 30
+        if remaining < 2:
+            time.sleep(remaining + .05)
     counter = 0 if hotp else int(time.time()) // 30
     mac = hmac.digest(bytes.fromhex(begin["seed_hex"]), struct.pack(">Q", counter), "sha1")
     index = mac[-1] & 15
@@ -191,7 +195,13 @@ def run():
     deny("profile", profile=dict(provider="HOTP", lookahead=True))
     deny("profile", profile=dict(provider="TOTP", digits=2**40))
     deny("enable", "BootstrapRequired")
+    deny("resolve", **alice)
+    assert ok("resolve", user="alice")["uid"] == 1001
+    deny("resolve", user="1001")
     pending = ok("create", **alice)
+    assert pending["profile"] == ok("status")["profile"]
+    assert pending["user"] == "alice" and pending["uid"] == 1001 and pending["issuer"]
+    assert "counter" not in pending
     ok("profile", profile=dict(provider="HOTP"))
     ok("profile", profile=dict(provider="TOTP"))
     deny("confirm", **confirm(pending))
@@ -205,6 +215,7 @@ def run():
     request("confirm", lost=True, **params)
     deny("confirm", **params)
     assert ok("list")["entries"][0]["state"] == "Confirmed"
+    deny("remove-key", "InvalidKey", key="0"*64, **proof(alice))
     interrupted_replace()
     deny("profile", "RetirementRequired", profile=dict(provider="HOTP"))
     data = state/"records"/"1001"

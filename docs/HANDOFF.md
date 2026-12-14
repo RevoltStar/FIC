@@ -1,34 +1,24 @@
 # HANDOFF
 
-## MFA v2 — follow-up 6.1
+## MFA v2 — этап 7
 
-* main, база `f5523630`. [Inventory](mfa-v2/subject-store.md#инвентаризация-после-прерывания-записи)
-  пропускает только обычные файлы точного временного формата writer.
-  После SIGKILL перед rename receipt прежний read работал, list возвращал
-  Store. Теперь list и bootstrap видят только опубликованные пары.
-  Очистка, протокол публикации и MFA v1 не менялись.
-* Полная сборка профиля Debian 13, локальные тесты 5/5. В Debian 13.8
-  обязательная выборка JUnit 4/4 и 5/5 root, включая SIGKILL и IPC.
-  Первый прогон остановился раньше новой проверки на старом TOTP confirm
-  с потерей ответа. Без изменений три повтора и итоговый прогон прошли.
-  Причина единичного отказа не установлена.
-
-* main, база этапа 6 `1e72d8bb`. [API](mfa-v2/administrative-api.md),
-  [переходы и приёмка](mfa-v2/activation-authority.md). Обработчики в
-  fic/experimental/mfa-v2 собираются только в mfa_admin_tests. Production
-  IPC, регистрация политик и MFA v1 не менялись.
-* ID System intent в MutationJournal задаёт поколение, штатный lifecycle
-  и typed SSH release работают с тестовыми ресурсами. RP создаётся при
-  init. Flow удерживает межпроцессную lease до публикации. Follow-up 5.1
-  закрыл истёкший Pending при чтении secret(), в том числе при сбое записи.
-* Debian 13.8 Podman, обязательный локальный JUnit 4/4 и 5/5 root,
-  ASan/UBSan 2/2. QEMU TCG, ext4, виртуальные CTAP2 и U2F, IPC, restart,
-  reboot, расход Grant 3 → 2 → 1. Полный CTest без библиотек новых
-  провайдеров дал 252 PASS, 15 SKIP, 1 FAIL. display_manager_transaction_tests
-  прошёл отдельно с root в контейнере. Удалённый CI не запускался.
-* Этап 7 не начат. Реальный primary, PAM/SSH, общий namespace, unlock,
-  Grace и package lifecycle отложены. A6 открыт до аппаратных испытаний.
-  План в ~/fic-mfa-v2-research-followup/.
+* main, база `38ff9ee9`. [Клиенты и приёмка](mfa-v2/administrative-clients.md),
+  [OTP и QR](mfa-v2/otp-provisioning.md), [API](mfa-v2/administrative-api.md).
+  Только `-DFIC_MFA_CLIENT_TESTS=ON`, тестовый daemon, фиксированный сокет,
+  без установки и fallback. Варианты fic-cli-v2 и fic-gui-v2 используют
+  общий клиент. API добавляет resolve, editable, remove-key и параметры
+  OTP из снимка begin. Lifecycle, CAS и хранение остаются у daemon.
+* Debian 13.8, JUnit 5/5 и 7/7 root без SKIP, ASan/UBSan 5/5.
+  Следующий код обоих OTP проверен MfaOtp. Переход через границу шага
+  воспроизвёл отказ TOTP, в тесте оставлен запас 2 с. QEMU CTAP2 и CTAP1
+  через CLI и Qt прошли. Синтетические QR обоих интерфейсов декодированы
+  ZBar для 14 сочетаний параметров. Полный локальный CTest без новых
+  библиотек дал 252 PASS, 15 SKIP и один отказ display_manager_transaction_tests
+  из-за требования root. Отдельно в root-контейнере этот тест прошёл.
+* Этап 8 не начат. Мобильное приложение, физический скан, время для
+  человека, аппаратный FIDO, PAM/SSH, self-enrollment и публикация
+  не проверены. A6, A7, A10 остаются открытыми. План в
+  ~/fic-mfa-v2-research-followup/.
 
 ## fic-prelogin — ширина надписей в кнопках
 

@@ -1,3 +1,6 @@
+#ifdef FIC_MFA_EXPERIMENT
+#include "features/policies/widgets/PolicyEditorWidget.h"
+#endif
 #include "app/MainWindow.h"
 
 #include <QApplication>
@@ -89,7 +92,11 @@ int main(int argc, char *argv[])
     if (argc == 2 && std::string(argv[1]) == "--gui-smoke-test") {
         return runGuiSmokeTest(a);
     }
+#ifdef FIC_MFA_EXPERIMENT
+    PolicyEditorWidget w("IDENTITY_ACCESS", {});
+#else
     MainWindow w;
+#endif
     w.show();
     return a.exec();
 }
