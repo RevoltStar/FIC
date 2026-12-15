@@ -50,11 +50,14 @@ public:
     [[nodiscard]] Cancel::Result cancel(OtpEnrollment&) const;
     [[nodiscard]] OtpResult confirm(OtpEnrollment&, std::string_view answer) const;
     [[nodiscard]] OtpResult verify(const Subject&, std::string_view answer) const;
+    [[nodiscard]] OtpResult verify(const Snapshot&, std::string_view answer,
+                                   const PinVerification&) const;
 
 private:
     friend class MfaEnrollmentFlow;
     static std::int64_t systemSeconds();
-    OtpResult submit(const Subject&, std::string_view answer, const OtpEnrollment*) const;
+    OtpResult submit(const Subject&, std::string_view answer, const OtpEnrollment*,
+                     const Snapshot* expected) const;
     MfaSubjectStore store_;
     Clock clock_;
 };

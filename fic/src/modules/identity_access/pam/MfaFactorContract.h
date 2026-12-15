@@ -2,6 +2,8 @@
 
 #include "MfaProfile.h"
 
+#include <functional>
+#include <memory>
 #include <type_traits>
 
 namespace fic::identity::pam::mfa_v2 {
@@ -40,6 +42,11 @@ struct Confirm { using Result = std::variant<Denied, Unavailable, Pending, Regis
 struct Verify { using Result = std::variant<Denied, Unavailable, Pending, VerificationCandidate>; };
 struct Cancel { using Result = std::variant<Unavailable, Cancelled>; };
 using Completion = std::variant<Denied, Unavailable, Verified>;
+
+// Runtime caller re-proves the captured authority and returns its shared
+// lease. The provider invokes this after the conversation or transport,
+// before StoreLock, and retains it until the verification result is final.
+using PinVerification = std::function<std::shared_ptr<void>()>;
 
 // The caller supplies a provider with its context bound. Dispatch once,
 // exclusively on the global profile, with no per-subject selector or retry.

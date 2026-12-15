@@ -162,14 +162,14 @@ jobs:
           runuser -u fic-ci -- ctest --test-dir build-ci --no-tests=error --output-on-failure \
             -R '^mfa_(admin|client|fido|flow|otp)_tests$' --output-junit factors.xml
           ctest --test-dir build-ci --no-tests=error --output-on-failure \
-            -R '^mfa_(admin|client|fido|flow|otp|qr|subject)_storage_tests$' --output-junit storage.xml
+            -R '^mfa_(admin|client|fido|flow|otp|qr|subject|system_login_topology)_storage_tests$' --output-junit storage.xml
           # CTest can return success for a partial selection or a skipped test.
           python3 - <<'PYTHON'
           import xml.etree.ElementTree as ET
 
           for report, required in [
               ("factors.xml", ["mfa_admin_tests", "mfa_client_tests", "mfa_fido_tests", "mfa_flow_tests", "mfa_otp_tests"]),
-              ("storage.xml", ["mfa_admin_storage_tests", "mfa_client_storage_tests", "mfa_fido_storage_tests", "mfa_flow_storage_tests", "mfa_otp_storage_tests", "mfa_qr_storage_tests", "mfa_subject_storage_tests"]),
+              ("storage.xml", ["mfa_admin_storage_tests", "mfa_client_storage_tests", "mfa_fido_storage_tests", "mfa_flow_storage_tests", "mfa_otp_storage_tests", "mfa_qr_storage_tests", "mfa_subject_storage_tests", "mfa_system_login_topology_storage_tests"]),
           ]:
               cases = ET.parse("build-ci/" + report).findall("testcase")
               passed = sorted(case.get("name") for case in cases

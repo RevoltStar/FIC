@@ -584,4 +584,18 @@ int main(int argc, char** argv) {
         stale(descriptor);
     }
     limits();
+    Environment e;
+    e.enroll();
+    bool touched = false;
+    e.a.touch = [&] { touched = true; };
+    CHECK(e.op().verify([&] {
+        CHECK(touched);
+        return std::shared_ptr<void>{};
+    }).reason == R::Conflict);
+    touched = false;
+    CHECK(verified(e.op().verify([&] {
+        CHECK(touched);
+        return std::make_shared<int>(0);
+    })));
+    CHECK(e.op().verify(PinVerification{}).reason == R::Conflict);
 }

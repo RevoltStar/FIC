@@ -1,3 +1,4 @@
+#include "SystemLoginTopology.h"
 #include "modules/identity_access/pam/PamNopasswdloginPackageProof.h"
 #include "modules/identity_access/pam/PamNopasswdloginTransaction.h"
 #include "modules/identity_access/pam/PamNopasswdloginFragment.h"
@@ -1614,9 +1615,119 @@ void testPackagedPamProof() {
             "failed query must fail closed");
 }
 
+void testSystemLoginTopology() {
+    using fic::identity::pam::mfa_v2::verifySystemLoginTopology;
+    char pattern[] = "/run/fic-system-login-topology.XXXXXX";
+    const char* directory = mkdtemp(pattern);
+    require(directory, "root-only fixture directory");
+    struct Cleanup {
+        fs::path root;
+        ~Cleanup() {
+            std::error_code error;
+            fs::remove_all(root, error);
+        }
+    } fixture{directory};
+    fic::platform::PlatformProfile platform;
+    platform.id = "debian-13";
+    platform.pam = makePlatform(fixture.root);
+    const auto pam = fixture.root / "pam.d";
+    const auto modules = fixture.root / "security";
+    const auto nss = fixture.root / "nsswitch.conf";
+    const std::string login =
+        "auth optional pam_faildelay.so delay=3000000\n"
+        "auth requisite pam_nologin.so\n"
+        "session [success=ok ignore=ignore module_unknown=ignore default=bad] pam_selinux.so close\n"
+        "session required pam_loginuid.so\n"
+        "session optional pam_motd.so motd=/run/motd.dynamic\n"
+        "session optional pam_motd.so noupdate\n"
+        "session [success=ok ignore=ignore module_unknown=ignore default=bad] pam_selinux.so open\n"
+        "session required pam_env.so readenv=1\n"
+        "session required pam_env.so readenv=1 envfile=/etc/default/locale\n"
+        "@include common-auth\n"
+        "auth optional pam_group.so\n"
+        "session required pam_limits.so\n"
+        "session optional pam_mail.so standard\n"
+        "session optional pam_keyinit.so force revoke\n"
+        "@include common-account\n"
+        "@include common-session\n"
+        "@include common-password\n";
+    const std::string auth =
+        "auth [success=ignore default=die] pam_localuser.so\n"
+        "auth [success=ok default=die] pam_unix.so\n"
+        "auth [success=ok default=die] pam_fic_factor.so\n";
+    const std::string account =
+        "account [success=1 new_authtok_reqd=done default=ignore] pam_unix.so\n"
+        "account requisite pam_deny.so\n"
+        "account required pam_permit.so\n";
+    for (const auto* name : {"pam_faildelay.so", "pam_nologin.so", "pam_group.so",
+                             "pam_localuser.so", "pam_unix.so", "pam_fic_factor.so",
+                             "pam_deny.so", "pam_permit.so", "pam_selinux.so", "pam_loginuid.so",
+                             "pam_motd.so", "pam_env.so", "pam_limits.so", "pam_mail.so",
+                             "pam_keyinit.so", "pam_umask.so"})
+        writeFile(modules / name, "isolated module-byte fixture");
+    writeFile(nss, "passwd: files\nshadow: files\n");
+    writeFile(pam / "login", login);
+    writeFile(pam / "common-auth", auth);
+    writeFile(pam / "common-account", account);
+    const std::string session =
+        "session [default=1] pam_permit.so\n"
+        "session requisite pam_deny.so\n"
+        "session required pam_permit.so\n"
+        "session optional pam_umask.so\n"
+        "session required pam_unix.so\n";
+    writeFile(pam / "common-session", session);
+    writeFile(pam / "common-password",
+              "password [success=1 default=ignore] pam_unix.so obscure yescrypt\n"
+              "password requisite pam_deny.so\n"
+              "password required pam_permit.so\n");
+
+    std::string error;
+    const auto proof = [&] { return verifySystemLoginTopology(platform, nss, error); };
+    const auto original = proof();
+    require(original.has_value(), error);
+
+    writeFile(modules / "pam_fic_factor.so", "modified module bytes");
+    const auto modified = proof();
+    require(modified && modified->digest != original->digest, "module bytes missing from digest");
+    fs::remove(modules / "pam_fic_factor.so");
+    fs::create_symlink("pam_permit.so", modules / "pam_fic_factor.so");
+    require(!proof(), "symlink module admitted");
+    fs::remove(modules / "pam_fic_factor.so");
+    writeFile(modules / "pam_fic_factor.so", "isolated module-byte fixture");
+    writeFile(nss, "passwd: files sss\nshadow: files\n");
+    require(!proof(), "SSSD identity source admitted by files-only verifier");
+    writeFile(nss, "passwd: files\nshadow: files\npasswd: files\n");
+    require(!proof(), "duplicate NSS source admitted");
+    writeFile(nss, "passwd: files\nshadow: files\n");
+    writeFile(pam / "common-auth", "auth sufficient pam_permit.so\n" + auth);
+    require(!proof(), "unproved early success admitted");
+    writeFile(pam / "common-auth", auth);
+    writeFile(pam / "login", "auth optional pam_nologin.so\n" + login);
+    require(!proof(), "unapproved outer login rule admitted");
+    writeFile(pam / "login", login);
+    writeFile(pam / "common-account", "account required pam_permit.so\n");
+    require(!proof(), "account topology drift admitted");
+    writeFile(pam / "common-account", account);
+    writeFile(pam / "common-session", "session required pam_permit.so\n");
+    require(!proof(), "session topology drift admitted");
+    writeFile(pam / "common-session", session);
+    const auto restored = proof();
+    require(restored && restored->digest == original->digest, "stable graph digest changed");
+}
+
 } // namespace
 
-int main() {
+int main(int argc, char** argv) {
+    if (argc == 2 && std::string(argv[1]) == "--system-login-topology") {
+        if (geteuid() != 0) return 77;
+        try {
+            testSystemLoginTopology();
+            return EXIT_SUCCESS;
+        } catch (const std::exception& exception) {
+            std::cerr << exception.what() << '\n';
+            return EXIT_FAILURE;
+        }
+    }
     const fs::path root = fs::temp_directory_path() /
         ("fic-pam-analyzer-test-" + std::to_string(::getpid()));
     fs::remove_all(root);

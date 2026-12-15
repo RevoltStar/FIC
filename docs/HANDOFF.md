@@ -1,18 +1,17 @@
 # HANDOFF
 
-## MFA v2 — начало этапа 8
+## MFA v2 — продолжение 8.1
 
-* main, база `edc4b99a`. Добавлена символьная проверка интерактивного
-  auth stack MFA v2 с контролем каждого входа в локальный фактор.
-  OTP provisioning и строки терминального QR выделены из admin IPC.
-  [Принятые границы и статус](mfa-v2/system-pam-stage8.md).
-* Целевые CTest прошли. В контейнере Debian 13 прошли 3 unit и 3 root
-  проверки анализатора и клиентов и 10 проверок ядра MFA и DisplayManager.
-  Полная локальная сборка прошла. CTest дал 252 PASS, 15 SKIP и один
-  отказ теста DisplayManager, который прошёл в root-контейнере.
-* Подготовительная часть. Остались PAM worker, доказательство account
-  eligibility, реальная System publication и native acceptance в VM.
-  Готовность и приёмка этапа 7 приведены ниже.
+* База `80059b33`. Экспериментальный verifier читает защищённый
+  files-only стек Debian 13 login. OTP/FIDO получили overloads
+  с короткой verification lease после ввода или touch.
+  [Поддерживаемая форма и границы](mfa-v2/system-pam-stage8.md).
+* 10/10 CTest в одноразовом Debian 13. Новый root-тест входит в
+  обязательную выборку CI. Account probe показал, что заблокированный
+  пароль может сопровождаться PAM_SUCCESS в account-фазе.
+* 8.1 открыт. Остались System owner, publication/release, PAM worker
+  и реальные сессии. Для 8.2 проверена семантика штатного account,
+  enrollment и Linux VT ещё не подключены. 8.3 и этап 9 не начаты.
 
 ## MFA v2 — этап 7
 

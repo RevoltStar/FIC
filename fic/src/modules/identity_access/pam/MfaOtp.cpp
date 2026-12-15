@@ -211,20 +211,29 @@ OtpResult MfaOtp::confirm(OtpEnrollment& context, std::string_view answer) const
         context.clear();
         return {Unavailable{}, OtpReason::Incompatible, StoreStatus::Invalid};
     }
-    const auto result = submit(context.expected_->record.subject, answer, &context);
+    const auto result = submit(context.expected_->record.subject, answer, &context, &*context.expected_);
     context.clear();
     return result;
 }
 
 OtpResult MfaOtp::verify(const Subject& subject, std::string_view answer) const {
-    return submit(subject, answer, nullptr);
+    return submit(subject, answer, nullptr, nullptr);
+}
+
+OtpResult MfaOtp::verify(const Snapshot& expected, std::string_view answer,
+                         const PinVerification& pin) const {
+    if (!std::holds_alternative<Confirmed>(expected.record.data.state))
+        return {Denied{}, OtpReason::NoRegistration, StoreStatus::Invalid};
+    auto lease = pin ? pin() : nullptr;
+    if (!lease) return {Unavailable{}, OtpReason::Storage, StoreStatus::Conflict};
+    return submit(expected.record.subject, answer, nullptr, &expected);
 }
 
 OtpResult MfaOtp::submit(const Subject& subject, std::string_view answer,
-                         const OtpEnrollment* context) const {
+                         const OtpEnrollment* context, const Snapshot* expected) const {
     OtpReason reason = OtpReason::Storage;
     bool candidate = false;
-    const auto status = store_.applyOtp(subject, context ? &*context->expected_ : nullptr,
+    const auto status = store_.applyOtp(subject, expected,
         [&](SubjectRecord& record) {
             const auto now = clock_ ? clock_() : -1;
             if (context) {

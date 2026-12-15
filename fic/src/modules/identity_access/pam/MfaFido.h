@@ -37,6 +37,7 @@ public:
     // A signature alone never grants factor completion.
     [[nodiscard]] Verify::Result verifyCandidate(const FidoRegistration&);
     [[nodiscard]] FidoResult verify();
+    [[nodiscard]] FidoResult verify(const PinVerification&);
     [[nodiscard]] Cancel::Result cancel();
     FidoReason reason() const { return reason_; }
 
@@ -53,7 +54,8 @@ private:
     FidoReason load();
     Confirm::Result confirmCandidate();
     FidoReason prove(const std::vector<Credential>&);
-    FidoResult finish(FidoReason, const SubjectData*);
+    FidoResult verify(const PinVerification*);
+    FidoResult finish(FidoReason, const SubjectData*, const PinVerification* = nullptr);
     MfaSubjectStore store_;
     Subject subject_;
     std::string rp_;

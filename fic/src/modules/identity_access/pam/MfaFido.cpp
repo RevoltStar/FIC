@@ -344,8 +344,13 @@ FidoReason MfaFido::prove(const std::vector<Credential>& keys) {
     return last;
 }
 
-FidoResult MfaFido::finish(R r, const SubjectData* next) {
+FidoResult MfaFido::finish(R r, const SubjectData* next, const PinVerification* pin) {
+    std::shared_ptr<void> lease;
     if (auto stop = check(); stop != R::None) r = stop;
+    if (r == R::None && pin) {
+        if (*pin) lease = (*pin)();
+        if (!lease) r = R::Conflict;
+    }
     if (r == R::None) {
         status_ = store_.finishFido(*snapshot_, next, deadline_, [&] {
             r = check();
@@ -402,12 +407,20 @@ Verify::Result MfaFido::verifyCandidate(const FidoRegistration& reg) {
 }
 
 FidoResult MfaFido::verify() {
+    return verify(nullptr);
+}
+
+FidoResult MfaFido::verify(const PinVerification& pin) {
+    return verify(&pin);
+}
+
+FidoResult MfaFido::verify(const PinVerification* pin) {
     const auto r = load();
     if (r != R::None) return finish(r, nullptr);
     if (registration_.keys.empty()) return finish(R::UnknownKey, nullptr);
     const auto proof = verifyCandidate(registration_);
     if (!std::holds_alternative<VerificationCandidate>(proof)) return finish(reason_, nullptr);
-    return finish(R::None, nullptr);
+    return finish(R::None, nullptr, pin);
 }
 
 StoreStatus MfaFido::remove(const Snapshot& snapshot, const std::string& id, const Subject* survivor) {

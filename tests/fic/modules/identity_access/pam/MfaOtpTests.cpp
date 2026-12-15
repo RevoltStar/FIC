@@ -224,6 +224,25 @@ std::string response(const OtpEnrollment& context, U at) {
     return digits;
 }
 
+void pinnedVerification() {
+    Fixture fixture;
+    CHECK(fixture.store.create(alice, timed()) == S::Created);
+    MfaOtp otp(fixture.store, clockNow);
+    seconds = 60;
+    const auto before = fixture.read();
+    const PinVerification refuse = [] { return std::shared_ptr<void>{}; };
+    const PinVerification accept = [] { return std::make_shared<int>(0); };
+
+    CHECK(otp.verify(before, codes[2], refuse).storage == S::Conflict);
+    CHECK(otp.verify(before, codes[2], PinVerification{}).storage == S::Conflict);
+    CHECK(fixture.read().record.revision == before.record.revision);
+    CHECK(fixture.read().record.data.otpAttempts.empty());
+
+    CHECK(verified(otp.verify(before, codes[2], accept)));
+    CHECK(otp.verify(before, codes[2], accept).storage == S::Conflict);
+    CHECK(position(fixture.read().record.data) == 2);
+}
+
 void enrollment() {
     Fixture f;
     CHECK(f.store.create(alice, {}) == S::Created);
@@ -516,6 +535,7 @@ int main(int argc, char** argv) {
     CHECK(argc == 2 && std::string(argv[1]) == "--storage");
     if (geteuid() != 0) return 77;
     umask(0077);
+    pinnedVerification();
     enrollment();
     concurrent();
     persistentBudget();

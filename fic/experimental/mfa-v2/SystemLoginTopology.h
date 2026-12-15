@@ -1,0 +1,19 @@
+#pragma once
+
+#include "platform/PlatformProfile.h"
+#include <optional>
+
+namespace fic::identity::pam::mfa_v2 {
+
+struct SystemLoginTopology {
+    std::string digest;
+};
+
+// Proves an already-published, deliberately narrow Debian 13 login stack.
+// Files and module directories must be supplied by the trusted platform
+// composition. Success is evidence about the graph, not activation ownership.
+std::optional<SystemLoginTopology> verifySystemLoginTopology(
+    const fic::platform::PlatformProfile&, const std::filesystem::path& nsswitch,
+    std::string& error);
+
+} // namespace fic::identity::pam::mfa_v2

@@ -1707,6 +1707,7 @@ target_link_libraries(pam_configuration_tests PRIVATE fic-core fic-platform)
 add_test(NAME pam_configuration_tests COMMAND pam_configuration_tests)
 
 add_executable(pam_control_flow_analyzer_tests
+    ${CMAKE_SOURCE_DIR}/fic/experimental/mfa-v2/SystemLoginTopology.cpp
     ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PamNopasswdloginPackageProof.cpp
     ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PamNopasswdloginTransaction.cpp
     ${CMAKE_SOURCE_DIR}/fic/src/rollback/MutationJournal.cpp
@@ -1732,6 +1733,7 @@ add_executable(pam_control_flow_analyzer_tests
     ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PwqualityConfigFile.cpp
 )
 target_include_directories(pam_control_flow_analyzer_tests PRIVATE
+    ${CMAKE_SOURCE_DIR}/fic/experimental/mfa-v2
     ${CMAKE_SOURCE_DIR}/fic/src
 )
 target_link_libraries(pam_control_flow_analyzer_tests PRIVATE
@@ -1739,6 +1741,11 @@ target_link_libraries(pam_control_flow_analyzer_tests PRIVATE
 )
 add_test(NAME pam_control_flow_analyzer_tests
          COMMAND pam_control_flow_analyzer_tests)
+
+add_test(NAME mfa_system_login_topology_storage_tests
+         COMMAND pam_control_flow_analyzer_tests --system-login-topology)
+set_tests_properties(mfa_system_login_topology_storage_tests PROPERTIES
+    LABELS "unit;root" SKIP_RETURN_CODE 77)
 
 # Debian 13 mandatory system MFA: renderer, compiled-in catalog, single
 # pam-auth-update publication unit and the symbolic two-branch proof.
