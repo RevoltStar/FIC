@@ -177,6 +177,7 @@ struct ExecutionBudget {
     const std::filesystem::path* mfaFactorSource = nullptr;
     PamMfaForm mfaForm = PamMfaForm::InteractiveTwoPrompt;
     bool unlockPasswordOnly = false;
+    bool systemMfaV2 = false;
     SshMfaStage sshStage = SshMfaStage::None;
     // Debian 13 system-wide MFA: the selector outcome is a verified catalog
     // fact, not a client-controlled one.
@@ -523,7 +524,8 @@ void recordEvidence(ExecutionState& state,
                     const PamRule& rule,
                     const std::string& result,
                     PamProviderKind provider, bool systemMfaForm,
-                    bool localPasswordHistory, bool scopedFaillockSkip) {
+                    bool localPasswordHistory, bool scopedFaillockSkip,
+                    bool systemV2Factor) {
     const std::string module = moduleBaseName(rule);
     const bool expectedProvider = module == pamProviderModuleName(provider);
     if (expectedProvider) {
@@ -614,12 +616,13 @@ void recordEvidence(ExecutionState& state,
     if (rule.group == PamManagementGroup::Auth && !expectedProvider &&
         (role == PamModuleRole::CredentialAuthenticator ||
          role == PamModuleRole::Unknown)) {
-        if (systemMfaForm && (module == "pam_google_authenticator.so" || module == unlock::module)) {
-            // The TOTP factor is not a primary credential: its failure (or a
+        if (systemV2Factor ||
+            (systemMfaForm && (module == "pam_google_authenticator.so" || module == unlock::module))) {
+            // A second factor is not a primary credential: its failure (or a
             // provider error / missing registration) must not be accounted by
             // pam_faillock authfail as a wrong password.
             state.evidence.otpFactorFailureObserved |=
-                authenticationFailureResult(result);
+                (systemV2Factor ? result != "success" : authenticationFailureResult(result));
             return;
         }
         if (systemMfaForm && module == "pam_unix.so" &&
@@ -957,10 +960,31 @@ bool executeStack(const std::vector<PamStackEntry>& entries,
                 rule.source == *budget.mfaFactorSource && rule.module == "pam_fic_ssh_stage.so";
             const bool primary = budget.mfaPrimarySource &&
                 (rule.module == "pam_unix.so" || rule.module == "pam_sss.so");
-            const bool factor = budget.mfaFactorSource && rule.source == *budget.mfaFactorSource &&
-                                (rule.module == "pam_google_authenticator.so" ||
-                                 (budget.mfaForm == PamMfaForm::SystemTwoBranch &&
-                                  rule.module == unlock::module && !budget.unlockPasswordOnly));
+            const auto module = moduleBaseName(rule);
+            const bool systemV2Factor = budget.systemMfaV2 && module == "pam_fic_factor.so";
+            if (budget.systemMfaV2 &&
+                (module == "pam_google_authenticator.so" || module == unlock::module ||
+                 module == "pam_fic_ssh_stage.so")) {
+                error = "legacy or SSH factor is outside the System MFA v2 graph";
+                return false;
+            }
+            if (systemV2Factor &&
+                (rule.source != *budget.mfaFactorSource || !rule.arguments.empty() ||
+                 compactControl(rule.control) != "[success=okdefault=die]" ||
+                 incoming.subject != IdentitySubject::Local || !incoming.evidence.mfaPrimaryVerified ||
+                 incoming.evidence.mfaFactorReached || incoming.impression == Impression::Negative ||
+                 incoming.evidence.authfailReached || incoming.evidence.authsuccReached ||
+                 (incoming.evidence.preauthReached && !incoming.evidence.preauthSucceeded) ||
+                 incoming.evidence.preauthDenied || incoming.evidence.preauthFailedClosed ||
+                 budget.modelBlankPassword)) {
+                error = "System MFA v2 factor reachable without admitted local primary evidence";
+                return false;
+            }
+            const bool factor = systemV2Factor ||
+                (!budget.systemMfaV2 && budget.mfaFactorSource && rule.source == *budget.mfaFactorSource &&
+                 (rule.module == "pam_google_authenticator.so" ||
+                  (budget.mfaForm == PamMfaForm::SystemTwoBranch &&
+                   rule.module == unlock::module && !budget.unlockPasswordOnly)));
             const bool mfaPreauth = budget.sshStage != SshMfaStage::None &&
                 rule.module == "pam_faillock.so" && hasArgument(rule, "preauth");
             const bool authfail = rule.module == "pam_faillock.so" && hasArgument(rule, "authfail");
@@ -974,7 +998,7 @@ bool executeStack(const std::vector<PamStackEntry>& entries,
                     budget.sshStage == SshMfaStage::Totp ? "auth_err" : "service_err"}
                 : moduleOutcomes(rule, service, platformConfig);
             if (budget.mfaForm == PamMfaForm::SystemTwoBranch &&
-                budget.mfaServiceSelector != nullptr &&
+                budget.mfaServiceSelector != nullptr && !budget.systemMfaV2 &&
                 moduleBaseName(rule) == "pam_succeed_if.so" &&
                 hasArgument(rule, "in") &&
                 hasArgument(rule, *budget.mfaServiceSelector)) {
@@ -1044,12 +1068,13 @@ bool executeStack(const std::vector<PamStackEntry>& entries,
                 if (mfaPreauth && result != "success") state.evidence.mfaPreauthFailed = true;
                 if (budget.mfaPrimarySource && result == "success") {
                     if (rule.module == "pam_unix.so" &&
-                        (state.subject == IdentitySubject::NonLocal ||
+                        ((!budget.systemMfaV2 && state.subject == IdentitySubject::NonLocal) ||
                          (budget.modelBlankPassword &&
                           !hasArgument(rule, "nullok") &&
                           !hasArgument(rule, "nullok_secure") &&
                           !hasArgument(rule, "nullresetok")))) continue;
-                    if (rule.module == "pam_sss.so" && state.subject == IdentitySubject::Local)
+                    if (!budget.systemMfaV2 && rule.module == "pam_sss.so" &&
+                        state.subject == IdentitySubject::Local)
                         continue;
                     if (primary && rule.source == *budget.mfaPrimarySource) {
                         const bool tokenAccepted =
@@ -1065,7 +1090,13 @@ bool executeStack(const std::vector<PamStackEntry>& entries,
                                 : (budget.mfaForm != PamMfaForm::SingleInputForwardPass ||
                                    (state.evidence.mfaForwardedToken &&
                                     hasArgument(rule, "use_first_pass")));
-                        if (tokenAccepted)
+                        // For v2 the backend must match the identity evidence in
+                        // force at the successful rule. A later pam_localuser
+                        // verdict cannot reinterpret an earlier primary success.
+                        const bool matchingProvider = !budget.systemMfaV2 ||
+                            (rule.module == "pam_unix.so" && state.subject == IdentitySubject::Local) ||
+                            (rule.module == "pam_sss.so" && state.subject == IdentitySubject::NonLocal);
+                        if (tokenAccepted && matchingProvider)
                             state.evidence.mfaPrimaryVerified = true;
                     } else if (factor) {
                         state.evidence.mfaFactorVerified = true;
@@ -1078,7 +1109,7 @@ bool executeStack(const std::vector<PamStackEntry>& entries,
                 recordEvidence(state, entry.rule, result, provider,
                                budget.mfaForm == PamMfaForm::SystemTwoBranch ||
                                budget.sshStage != SshMfaStage::None,
-                               budget.localPasswordHistory, scopedFaillockSkip);
+                               budget.localPasswordHistory, scopedFaillockSkip, systemV2Factor);
                 const auto found = control.actions.find(result);
                 const ControlAction action = found == control.actions.end()
                     ? control.defaultAction
@@ -2202,19 +2233,20 @@ bool proveMfaAuthenticationPaths(
              proveSubject(IdentitySubject::Unknown, false, SshMfaStage::Invalid)));
 }
 
-bool proveSystemMfaAuthenticationPaths(const PamEffectiveStack &stack,
+static bool proveSystemMfaPaths(const PamEffectiveStack &stack,
                                        const fic::platform::PamPlatformConfig &platformConfig,
                                        const std::filesystem::path &primarySource,
                                        const std::string &serviceSelector, bool singleInputService,
                                        bool hasSssdPasswordRoute, std::string &error,
                                        std::optional<fic::platform::PamFaillockStrategy> faillock,
-                                       bool unlockPasswordOnly) {
+                                       bool unlockPasswordOnly, bool systemMfaV2) {
     error.clear();
     const auto proveSubject = [&](IdentitySubject subject, bool blank) {
         ExecutionState initial;
         initial.subject = subject;
         ExecutionBudget budget;
         budget.trackUnix = true;
+        budget.systemMfaV2 = systemMfaV2;
         budget.unlockPasswordOnly = unlockPasswordOnly;
         budget.modelBlankPassword = blank;
         budget.mfaPrimarySource = &primarySource;
@@ -2313,13 +2345,15 @@ bool proveSystemMfaAuthenticationPaths(const PamEffectiveStack &stack,
             // The verified pam_rootok path of su/su-l is a privileged-caller
             // exemption, not an MFA success.
             if (e.trustedAuthenticationBypass) continue;
-            const bool verified =
-                e.mfaPrimaryVerified &&
-                (subject == IdentitySubject::NonLocal ? !e.mfaFactorReached
-                 : unlockPasswordOnly   ? !e.mfaFactorVerified
-                 : singleInputService ? (e.mfaFactorBeforePrimary && e.mfaForwardedToken)
+            const auto identity = systemMfaV2 ? state.subject : subject;
+            const bool verified = e.mfaPrimaryVerified &&
+                (identity == IdentitySubject::NonLocal ? !e.mfaFactorReached
+                 : unlockPasswordOnly ? !e.mfaFactorVerified
+                 : singleInputService ? e.mfaFactorBeforePrimary && e.mfaForwardedToken
                                       : e.mfaFactorAfterPrimary);
-            if (blank || !verified) {
+            const bool v2IdentityProven = identity == IdentitySubject::Local ||
+                (identity == IdentitySubject::NonLocal && hasSssdPasswordRoute);
+            if (blank || !verified || (systemMfaV2 && !v2IdentityProven)) {
                 error = blank
                     ? "empty primary password reaches a successful MFA path"
                     : "authentication success lacks the required subject-specific MFA evidence";
@@ -2327,7 +2361,9 @@ bool proveSystemMfaAuthenticationPaths(const PamEffectiveStack &stack,
             }
             mfaSuccess = true;
         }
-        if (blank) return true;
+        // The unknown-input pass checks unsafe paths beginning before any
+        // localuser verdict. Success is required only for configured subjects.
+        if (blank || (systemMfaV2 && subject == IdentitySubject::Unknown)) return true;
         if (!mfaSuccess) {
             error = "no successful path for the declared System MFA subject";
             return false;
@@ -2337,7 +2373,32 @@ bool proveSystemMfaAuthenticationPaths(const PamEffectiveStack &stack,
     return proveSubject(IdentitySubject::Local, false) &&
            proveSubject(IdentitySubject::Local, true) &&
            (!hasSssdPasswordRoute ||
-            proveSubject(IdentitySubject::NonLocal, false));
+            proveSubject(IdentitySubject::NonLocal, false)) &&
+           (!systemMfaV2 || proveSubject(IdentitySubject::Unknown, false));
+}
+
+bool proveSystemMfaAuthenticationPaths(const PamEffectiveStack& stack,
+                                       const fic::platform::PamPlatformConfig& platform,
+                                       const std::filesystem::path& primarySource,
+                                       const std::string& serviceSelector, bool singleInputService,
+                                       bool hasSssd, std::string& error,
+                                       std::optional<fic::platform::PamFaillockStrategy> faillock,
+                                       bool unlockPasswordOnly) {
+    return proveSystemMfaPaths(stack, platform, primarySource, serviceSelector, singleInputService,
+                               hasSssd, error, faillock, unlockPasswordOnly, false);
+}
+
+bool proveSystemMfaV2AuthenticationPaths(const PamEffectiveStack& stack,
+                                         const fic::platform::PamPlatformConfig& platform,
+                                         const std::filesystem::path& primarySource,
+                                         bool hasSssd, std::string& error,
+                                         std::optional<fic::platform::PamFaillockStrategy> faillock) {
+    if (stack.group != PamManagementGroup::Auth || primarySource.empty()) {
+        error = "System MFA v2 proof requires an effective auth stack and its primary source";
+        return false;
+    }
+    return proveSystemMfaPaths(stack, platform, primarySource, "", false,
+                               hasSssd, error, faillock, false, true);
 }
 
 bool proveAccountLockoutReachability(const PamEffectiveStack& account,

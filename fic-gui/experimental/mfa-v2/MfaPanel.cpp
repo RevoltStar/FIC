@@ -277,12 +277,12 @@ class Panel : public QWidget {
         auto confirm = button("confirm");
         QLineEdit* answer = nullptr;
         if (otp) {
-            Provisioning data(j);
+            auto data = provisioningFromBegin(j);
             auto qr = new QLabel;
             qr->setObjectName("qr");
             try {
                 qr->setPixmap(picture(Matrix(data.uri), devicePixelRatioF()));
-            } catch (const Error&) {
+            } catch (const std::runtime_error&) {
                 qr->setText(trKey("QR"));
             }
             layout->addWidget(qr, 0, Qt::AlignCenter);

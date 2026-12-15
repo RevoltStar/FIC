@@ -1176,6 +1176,60 @@ void testMfaAuthenticationPaths() {
     check(strict, mfa, "auth [success=reset default=ignore] pam_permit.so\n", false);
 }
 
+void testSystemMfaV2AuthenticationPaths() {
+    using namespace fic::identity::pam;
+    using Strategy = fic::platform::PamFaillockStrategy;
+    const auto check = [](const std::string& rules, bool expected, bool sssd = false,
+                          std::optional<Strategy> strategy = {}) {
+        PamEffectiveStack stack;
+        stack.service = "login";
+        std::vector<PamRule> parsed;
+        std::string error;
+        require(PamConfiguration::parseRulesContent("common-auth", rules, parsed, error), error);
+        for (auto& rule : parsed) stack.entries.push_back({std::move(rule), {}});
+        const bool proved = proveSystemMfaV2AuthenticationPaths(stack, {}, "common-auth", sssd, error, strategy);
+        require(proved == expected, "unexpected System MFA v2 graph verdict: " + error + "\n" + rules);
+    };
+
+    const std::string local = "auth [success=ignore default=die] pam_localuser.so\n";
+    const std::string unixPrimary = "auth [success=ok default=die] pam_unix.so\n";
+    const std::string factor = "auth [success=ok default=die] pam_fic_factor.so\n";
+    check(local + unixPrimary + factor, true);
+    check(local + factor + unixPrimary, false);
+    check(unixPrimary + factor, false);
+    check(local + unixPrimary + factor + factor, false);
+    check(local + unixPrimary + "auth sufficient pam_permit.so\n" + factor, false);
+    check(local + "auth required pam_deny.so\n" + unixPrimary + factor, false);
+    check(local + "auth required pam_unix.so\n" + factor, false);
+    check(local + "auth [success=ok default=die] pam_unix.so nullok\n" + factor, false);
+    check(local + unixPrimary + "auth optional pam_fic_factor.so\n", false);
+    check(local + unixPrimary + "auth [success=ok default=die] pam_fic_factor.so forward_pass\n", false);
+    check(local + unixPrimary + "auth requisite pam_google_authenticator.so\n" + factor, false);
+
+    // The verified SSSD branch must leave before reaching the local factor.
+    const std::string mixed =
+        "auth [success=ignore perm_denied=3 default=die] pam_localuser.so\n" +
+        unixPrimary + factor + "auth [success=done default=die] pam_permit.so\n" +
+        "auth [user_unknown=ignore default=die] pam_unix.so try_first_pass\n" +
+        "auth [success=ok default=die] pam_sss.so use_first_pass\n";
+    check(mixed, true, true);
+    check(mixed + factor, false, true);
+    check(mixed, false);
+    check(unixPrimary + local + factor, false);
+
+    const std::string passwordRoutes =
+        "auth [success=2 default=ignore] pam_unix.so\n"
+        "auth [default=die] pam_faillock.so authfail\n"
+        "auth requisite pam_deny.so\n";
+    const std::string preauth = "auth [success=ok default=die] pam_faillock.so preauth\n";
+    const std::string authsucc = "auth required pam_faillock.so authsucc\n";
+    check(local + preauth + passwordRoutes + factor, true, false, Strategy::PreauthRequisite);
+    check(local + passwordRoutes + factor + authsucc, true, false, Strategy::Authsucc);
+    check(local + passwordRoutes + authsucc + factor, false, false, Strategy::Authsucc);
+    check(local + "auth required pam_faillock.so preauth\n" + passwordRoutes + factor,
+          false, false, Strategy::PreauthRequired);
+}
+
 void testRuleSuppressionProof(const fs::path& root) {
     using namespace fic::identity::pam;
     const auto platform = makePlatform(root / "suppression");
@@ -1572,6 +1626,7 @@ int main() {
         testNopasswdloginFragment();
         testRuleSuppressionProof(root);
         testMfaAuthenticationPaths();
+        testSystemMfaV2AuthenticationPaths();
         testEmptyUnixPasswordPaths();
         testDetectPamFaillockStrategy(root);
         testDebianGeneratedTopologiesAreEffective(root);

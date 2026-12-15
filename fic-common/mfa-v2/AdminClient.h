@@ -1,4 +1,6 @@
 #pragma once
+#include "Provisioning.h"
+
 #include <nlohmann/json.hpp>
 
 namespace fic::mfa {
@@ -14,14 +16,5 @@ Json call(const std::string& operation, Json fields = Json::object());
 Json target(const std::string& operation, const Json& row, std::string key = {});
 bool allowed(const std::string& operation, const Json& status, const Json& row);
 
-struct Provisioning {
-    std::string key, uri;
-    explicit Provisioning(const Json& begin);
-};
-struct Matrix {
-    int width;
-    std::vector<unsigned char> modules;
-    explicit Matrix(const std::string& uri);
-    bool dark(int x, int y) const { return modules[y * width + x]; }
-};
+Provisioning provisioningFromBegin(const Json&);
 } // namespace fic::mfa

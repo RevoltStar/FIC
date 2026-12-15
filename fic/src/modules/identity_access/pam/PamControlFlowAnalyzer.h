@@ -159,6 +159,16 @@ bool proveSystemMfaAuthenticationPaths(
     std::optional<fic::platform::PamFaillockStrategy> faillock = std::nullopt,
     bool unlockPasswordOnly = false);
 
+// Experimental, interactive System MFA v2. Admits only proved local primary
+// paths to the factor, including paths that would eventually fail. As for v1,
+// the caller must admit the actual module bodies/arguments and source files
+// separately. This is an auth proof, not account eligibility or worker trust.
+bool proveSystemMfaV2AuthenticationPaths(
+    const PamEffectiveStack&, const fic::platform::PamPlatformConfig&,
+    const std::filesystem::path& primarySource, bool hasSssdPasswordRoute,
+    std::string& error,
+    std::optional<fic::platform::PamFaillockStrategy> faillock = std::nullopt);
+
 // Account-phase counterpart: every successful account path must reach the
 // (required) pam_faillock account rule and no account denial may be ignored.
 bool proveAccountLockoutReachability(const PamEffectiveStack& account,

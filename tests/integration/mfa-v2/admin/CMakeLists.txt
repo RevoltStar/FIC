@@ -1,16 +1,16 @@
-pkg_check_modules(QR REQUIRED IMPORTED_TARGET libqrencode)
 find_package(Qt6 REQUIRED COMPONENTS Widgets Concurrent Test)
 set(common ${CMAKE_SOURCE_DIR}/fic-common/mfa-v2)
 set(gui ${CMAKE_SOURCE_DIR}/fic-gui)
 set(cli ${CMAKE_SOURCE_DIR}/fic-cli/src)
 set(panel ${gui}/experimental/mfa-v2)
-add_library(mfa_client STATIC ${common}/AdminClient.cpp ${common}/Provisioning.cpp)
-target_include_directories(mfa_client PUBLIC ${common})
+add_subdirectory(${common} provisioning)
+
+add_library(mfa_client STATIC ${common}/AdminClient.cpp)
 target_compile_definitions(mfa_client PRIVATE
     MFA_ADMIN_SOCKET="/run/fic-mfa-v2-test/ipc/admin.sock"
     MFA_LANG_DIR="${CMAKE_SOURCE_DIR}/fic/src/resources/lang")
 target_compile_definitions(mfa_client PUBLIC FIC_MFA_EXPERIMENT)
-target_link_libraries(mfa_client PUBLIC fic-ipc fic-core PkgConfig::QR)
+target_link_libraries(mfa_client PUBLIC fic-ipc fic-core mfa_provisioning)
 
 add_executable(fic-cli-v2 ${cli}/main.cpp ${cli}/MfaCommands.cpp)
 target_link_libraries(fic-cli-v2 PRIVATE mfa_client)

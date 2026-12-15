@@ -82,6 +82,33 @@ void validateProfile(const Json& p) {
     }
 }
 
+Provisioning provisioningFromBegin(const Json& begin) try {
+    const auto& profile = begin.at("profile");
+    validateProfile(profile);
+    const bool hotp = profile.at("provider") == "HOTP";
+    check(profile.at("provider") != "FIDO");
+    check(hotp ? begin.at("counter").is_number_unsigned() && begin.at("counter") == 0
+               : !begin.contains("counter"));
+    const auto& name = profile.at("algorithm");
+    const auto algorithm = name == "SHA1" ? OtpAlgorithm::Sha1 :
+                           name == "SHA256" ? OtpAlgorithm::Sha256 : OtpAlgorithm::Sha512;
+    const auto seedBytes = name == "SHA1" ? 20u : name == "SHA256" ? 32u : 64u;
+    hex(begin.at("seed_hex"), seedBytes * 2);
+    const auto& encoded = begin.at("seed_hex").get_ref<const std::string&>();
+    std::string seed;
+    seed.reserve(seedBytes);
+    const auto nibble = [](char digit) { return digit <= '9' ? digit - '0' : digit - 'a' + 10; };
+    for (std::size_t i = 0; i < encoded.size(); i += 2)
+        seed.push_back(static_cast<char>(16 * nibble(encoded[i]) + nibble(encoded[i + 1])));
+    std::optional<unsigned> period;
+    if (!hotp) period = profile.at("period").get<unsigned>();
+    return {seed, begin.at("issuer").get_ref<const std::string&>(),
+            begin.at("user").get_ref<const std::string&>(), algorithm,
+            profile.at("digits").get<unsigned>(), period};
+} catch (const std::exception&) {
+    throw Error{"Protocol"};
+}
+
 Json parse(const std::string& op, const Json& fields, Json j) try {
     check(j.at("api_version").is_number_integer() && j.at("api_version") == ipc::API_VERSION &&
           j.at("message").is_string() && j.at("ok").is_boolean());
@@ -129,7 +156,7 @@ Json parse(const std::string& op, const Json& fields, Json j) try {
             check(issuer.size() <= 128 &&
                   issuer.find_first_not_of(
                       "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789.-_") == issuer.npos);
-            Provisioning validated(j);
+            provisioningFromBegin(j);
         } else
             check(!j.contains("seed_hex"));
     } else if (op == "poll")

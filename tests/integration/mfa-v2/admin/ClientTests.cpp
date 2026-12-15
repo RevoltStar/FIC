@@ -40,11 +40,11 @@ void contracts() {
                 {"limit", 3u},
                 {"disallow_reuse", true}}},
               {"counter", 0u}};
-    CHECK(Provisioning(j).uri ==
+    CHECK(provisioningFromBegin(j).uri ==
           "otpauth://hotp/Demo%20%25:test%20user%20%24%25%20%D0%96?"
           "secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&issuer=Demo%20%25&algorithm=SHA1&digits=6&counter=0");
     auto& p = j.at("profile");
-    auto bad = [&](Json k) { reject([&] { Provisioning test(k); }); };
+    auto bad = [&](Json k) { reject([&] { provisioningFromBegin(k); }); };
     j["counter"] = 1u;
     bad(j);
     j.erase("counter");
@@ -59,7 +59,7 @@ void contracts() {
                                             : p["algorithm"] == "SHA256" ? 64
                                                                          : 128,
                                             '0');
-                Provisioning data(j);
+                auto data = provisioningFromBegin(j);
                 CHECK(data.key.find_first_not_of('A') == std::string::npos);
                 CHECK(data.key.size() == (j["seed_hex"].get<std::string>().size() * 4 + 4) / 5);
                 Matrix qr(data.uri);
@@ -77,7 +77,20 @@ void contracts() {
     bad(j);
     p["period"] = 45u;
     bad(j);
-    reject([] { Matrix huge(std::string(4000, 'x')); });
+    try {
+        Matrix huge(std::string(4000, 'x'));
+        CHECK(false);
+    } catch (const std::runtime_error&) {
+    }
+    const Matrix matrix(Provisioning(std::string(20, 'x'), "Demo", "alice",
+                                     OtpAlgorithm::Sha1, 6, 30).uri);
+    const auto columns = static_cast<unsigned>(matrix.width);
+    const auto lines = terminalQrRows(matrix, columns + 1, 100, 512);
+    CHECK(lines && lines->size() == (columns + 1) / 2);
+    for (const auto& line : *lines) CHECK(line.substr(line.size() - 4) == "\033[0m");
+    CHECK(!terminalQrRows(matrix, columns, 100));
+    CHECK(!terminalQrRows(matrix, columns + 1, 5));
+    CHECK(!terminalQrRows(matrix, columns + 1, 100, 16));
     Json ok = {{"api_version", 1}, {"ok", true}, {"message", ""}};
     reject([&] { parse("status", {}, ok); });
     reject([&] { parse("poll", {}, ok); });

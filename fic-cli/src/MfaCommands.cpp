@@ -77,20 +77,14 @@ class Terminal {
     }
     void render(const Matrix& qr) {
         winsize size{};
-        if (ioctl(fd, TIOCGWINSZ, &size) || size.ws_col <= qr.width ||
-            size.ws_row < (qr.width + 1) / 2 + 10) {
+        const auto lines = ioctl(fd, TIOCGWINSZ, &size) == 0
+            ? terminalQrRows(qr, size.ws_col, size.ws_row) : std::nullopt;
+        if (!lines) {
             show(text("narrow") + "\n");
             return;
         }
         rendering = true;
-        for (int y = 0; y < qr.width; y += 2) {
-            std::string line = "\033[30;107m";
-            for (int x = 0; x < qr.width; ++x) {
-                bool bottom = y + 1 < qr.width && qr.dark(x, y + 1);
-                line += qr.dark(x, y) ? (bottom ? "█" : "▀") : (bottom ? "▄" : " ");
-            }
-            show(line + "\033[0m\n");
-        }
+        for (const auto& line : *lines) show(line + "\n");
         rendering = false;
     }
 };
@@ -104,14 +98,13 @@ void enroll(const std::string& op, Json fields) {
     bool finalizing = false;
     try {
         if (begin.at("state") == "Pending") {
-            Provisioning otp(begin);
+            auto otp = provisioningFromBegin(begin);
             const auto& p = begin.at("profile");
             tty.show(text("scan") + "\n" + begin.at("issuer").get<std::string>() + " · " +
                      begin.at("user").get<std::string>() + "\n");
             try {
                 tty.render(Matrix(otp.uri));
-            } catch (const Error& e) {
-                if (e.code != "QR") throw;
+            } catch (const std::runtime_error&) {
                 tty.show(text("QR") + "\n");
             }
             tty.show(text("manual") + ": " + otp.key + "\n" + p.at("provider").get<std::string>() + " " +
