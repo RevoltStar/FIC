@@ -4362,3 +4362,32 @@ if(FIC_MFA_CLIENT_TESTS)
     endif()
     add_subdirectory(integration/mfa-v2/admin)
 endif()
+
+option(FIC_MFA_SYSTEM_TESTS "Build the unpublished Debian 13 System login MFA v2 experiment" OFF)
+if(FIC_MFA_SYSTEM_TESTS)
+    if(NOT FIC_TARGET_PLATFORM STREQUAL "debian-13" OR NOT TARGET mfa_admin_tests
+       OR NOT CMAKE_LIBRARY_ARCHITECTURE OR NOT FIC_ACCESS_PAM_LIBRARY)
+        message(FATAL_ERROR "System login MFA v2 requires Debian 13, PAM, liboath and libfido2")
+    endif()
+    get_target_property(system_core mfa_admin_tests SOURCES)
+    list(FILTER system_core EXCLUDE REGEX "(MfaAdminDaemon|Administration|AdminAudit)\\.cpp$")
+    add_library(mfa_system_core STATIC ${system_core}
+        ${admin_v2}/SystemLogin.cpp ${admin_v2}/SystemLoginTopology.cpp)
+    set_target_properties(mfa_system_core fic-core fic-policy fic-platform fic-pam-nopasswdlogin-test-support
+        PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    target_include_directories(mfa_system_core PUBLIC ${CMAKE_SOURCE_DIR}/fic/src ${admin_v2})
+    target_compile_definitions(mfa_system_core PUBLIC FIC_MFA_SYSTEM_TESTS
+        PRIVATE FIC_SYSTEM_MULTIARCH="${CMAKE_LIBRARY_ARCHITECTURE}")
+    target_link_libraries(mfa_system_core PUBLIC fic-core fic-policy fic-platform
+        fic-pam-nopasswdlogin-test-support OpenSSL::Crypto Threads::Threads
+        PkgConfig::FIC_TEST_OATH PkgConfig::FIC_TEST_FIDO)
+    add_library(pam_fic_factor MODULE ${admin_v2}/pam_fic_factor.cpp)
+    set_target_properties(pam_fic_factor PROPERTIES PREFIX "" CXX_VISIBILITY_PRESET hidden)
+    target_include_directories(pam_fic_factor PRIVATE ${FIC_ACCESS_PAM_INCLUDE_DIR})
+    target_link_libraries(pam_fic_factor PRIVATE mfa_system_core ${FIC_ACCESS_PAM_LIBRARY})
+    # The stage 6 fault-injection fixture stays independent of real System PAM.
+    add_executable(mfa_system_daemon fic/modules/identity_access/pam/MfaAdminDaemon.cpp
+        ${admin_v2}/Administration.cpp ${CMAKE_SOURCE_DIR}/fic/src/daemon/AdminAudit.cpp)
+    target_link_options(mfa_system_daemon PRIVATE -Wl,--wrap=rename,--wrap=fsync)
+    target_link_libraries(mfa_system_daemon PRIVATE mfa_system_core fic-ipc)
+endif()

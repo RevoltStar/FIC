@@ -1,0 +1,29 @@
+#!/bin/busybox sh
+set -eu
+[ "$$" = 1 ] && [ -f /guest-fixture ] || exit 1
+export PATH=/bin:/usr/bin:/usr/sbin LANG=C.UTF-8
+umask 0022
+chmod 0755 /
+/bin/busybox --install -s /bin
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t devtmpfs devtmpfs /dev
+mount -t tmpfs -o mode=0755 tmpfs /run
+exec </dev/console >/dev/console 2>&1
+. /modules
+ip link set lo up
+mkdir -p /var/run/usbip /run/usbip
+mount -t ext4 /dev/vda /mnt
+if [ ! -d /mnt/pam.d ]; then cp -a /etc/pam.d /mnt/pam.d; fi
+mount --bind /mnt/pam.d /etc/pam.d
+mkdir -p /var/lib /var/log /run/fic-mfa-v2-test
+chmod 0755 /run /run/fic-mfa-v2-test /var /var/lib
+# The kernel mounts the same dedicated persistent state at the real daemon path.
+mkdir -p /mnt/var-lib
+mount --bind /mnt/var-lib /var/lib
+chmod 0755 /var/lib
+stty -F /dev/ttyS2 raw -echo 115200
+syslogd -n -O /dev/console &
+/usr/bin/python3 /system-driver.py
+sync
+reboot -f

@@ -4,6 +4,9 @@
 #include <fic/core/runtime/PackageState.h>
 #include <openssl/rand.h>
 #include <mutex>
+#ifdef FIC_MFA_SYSTEM_TESTS
+#include "SystemLogin.h"
+#endif
 
 namespace fic::identity::pam::mfa_v2::admin {
 using namespace rollback;
@@ -149,11 +152,21 @@ Json State::describe() const {
 }
 
 Authority::Authority(Path dir, Routes& adapter) : root(std::move(dir)),
-    paths{root/"records",root/"receipts",root/"run",root/"passwd"}, routes(adapter),
+    paths{root/"records",root/"receipts",root/"run",root/"passwd"}, routes(&adapter),
     activation(MfaActivationPaths::production()) {
     activation.file = root/"activation";
     activation.expectation.exactParentMode = 0700;
 }
+
+#ifdef FIC_MFA_SYSTEM_TESTS
+Authority::Authority() : root(SystemLogin::stateDirectory),
+    paths{root/"records",root/"receipts",root/"run","/etc/passwd"}, routes(nullptr),
+    activation(MfaActivationPaths::production()) {
+    activation.file = root/"activation";
+    activation.expectation.exactParentMode = 0700;
+}
+
+#endif
 
 std::shared_ptr<void> Authority::lease(bool exclusive) const {
     auto lock = activation;
@@ -199,7 +212,14 @@ State Authority::inspect(MutationJournal& journal) const {
     const auto desired = readValue(root/"desired");
     require(desired == "DISABLE" || ContentDigest::isCanonicalSha256Hex(desired), "ConfigInvalid");
     facts.desired = desired == "DISABLE" ? Desired::Disable : Desired::Enable;
-    const auto system = journal.activeRecords(systemPolicy);
+    auto system = journal.activeRecords(systemPolicy);
+#ifdef FIC_MFA_SYSTEM_TESTS
+    if (!routes) {
+        require(system.empty(), "LegacySystemOwner");
+        system = journal.activeRecords(SystemLogin::policy);
+        require(system.empty() || (system.size() == 1 && SystemLogin::owns(system.front())), "SystemOwner");
+    }
+#endif
     const auto ssh = journal.activeRecords(sshPolicy);
     facts.system = system.empty() ? Owner::Absent : Owner::Present;
     facts.ssh = ssh.empty() ? Owner::Absent : Owner::Present;
@@ -214,6 +234,29 @@ State Authority::inspect(MutationJournal& journal) const {
         else if (!active) facts.lifecycle = Lifecycle::Released;
         return state;
     }
+#ifdef FIC_MFA_SYSTEM_TESTS
+    if (!routes) {
+        if (desired != state.fingerprint || !ssh.empty() || system.empty()) {
+            facts.lifecycle = system.empty() && ssh.empty() && !active
+                ? Lifecycle::Partial : Lifecycle::RecoveryRequired;
+            return state;
+        }
+        facts.lifecycle = Lifecycle::Partial;
+        if (system.front().status == MutationStatus::RollbackFailed) {
+            facts.lifecycle = Lifecycle::RecoveryRequired;
+            return state;
+        }
+        if (active && system.front().status == MutationStatus::Applied &&
+            current.state->activationIdentity == state.generation) {
+            const auto graph = SystemLogin::graph(root,state.generation);
+            if (!graph.empty() && current.state->graphDigest == digest(state.fingerprint + graph)) {
+                state.appliedGraph = graph;
+                facts.lifecycle = Lifecycle::Applied;
+            } else facts.lifecycle = Lifecycle::RecoveryRequired;
+        }
+        return state;
+    }
+#endif
     if (desired != state.fingerprint || (active &&
         (current.state->activationIdentity != state.generation ||
          current.state->graphDigest != state.fingerprint))) return state;
@@ -226,7 +269,7 @@ State Authority::inspect(MutationJournal& journal) const {
     }
     facts.lifecycle = Lifecycle::Partial;
     if (active && !system.empty() && system.front().status == MutationStatus::Applied &&
-        routes.applied(journal, digest(desired + std::to_string(state.generation))))
+        routes->applied(journal, digest(desired + std::to_string(state.generation))))
         facts.lifecycle = Lifecycle::Applied;
     return state;
 }
@@ -258,6 +301,9 @@ void Authority::transition(bool enable) {
     auto writer = lease(true);
     require(bool(writer), "Busy");
     MutationJournal journal(root/"journal");
+#ifdef FIC_MFA_SYSTEM_TESTS
+    if (!routes) return transitionSystem(enable,journal);
+#endif
     std::string error;
     MfaActivationStore publication(activation);
     MfaLifecycleOperations operations;
@@ -273,8 +319,8 @@ void Authority::transition(bool enable) {
             if (readValue(root/"desired") != "DISABLE") save(root/"desired","DISABLE");
             return true;
         };
-        operations.releaseSsh = [&](std::string&) { return routes.release(journal); };
-        operations.acknowledgeSsh = [&](std::string&) { return routes.acknowledge(journal); };
+        operations.releaseSsh = [&](std::string&) { return routes->release(journal); };
+        operations.acknowledgeSsh = [&](std::string&) { return routes->acknowledge(journal); };
         operations.releasePam = [&](std::string& detail) {
             if (system.empty()) {
                 const auto prior = publication.read();
@@ -311,7 +357,7 @@ void Authority::transition(bool enable) {
     const auto id = state.generation;
     const auto reference = digest(state.fingerprint + std::to_string(id));
     operations.existingSystemOwner = state.facts.system == Owner::Present;
-    operations.ensureSsh = [&](std::string&) { return routes.activate(journal,reference); };
+    operations.ensureSsh = [&](std::string&) { return routes->activate(journal,reference); };
     operations.ensurePam = [&](std::string& detail) {
         published(publication.publishApplied(id,state.fingerprint,0));
         return journal.setStatus(id,MutationStatus::Applied,detail);
@@ -321,10 +367,64 @@ void Authority::transition(bool enable) {
         return snapshot && snapshot->applied && snapshot->activationIdentity == id &&
                snapshot->graphDigest == state.fingerprint;
     };
-    operations.verifySsh = [&](std::string&) { return routes.applied(journal,reference); };
+    operations.verifySsh = [&](std::string&) { return routes->applied(journal,reference); };
     require(runMfaEnable(operations).ok, "Partial");
     require(read().facts.lifecycle == Lifecycle::Applied, "RecoveryRequired");
 }
+
+#ifdef FIC_MFA_SYSTEM_TESTS
+void Authority::transitionSystem(bool enable, MutationJournal& journal) {
+    load(journal);
+    require(journal.activeRecords(sshPolicy).empty() &&
+            journal.activeRecords(systemPolicy).empty(), "UnexpectedOwner");
+    const auto owners = journal.activeRecords(SystemLogin::policy);
+    require(owners.empty() || (owners.size() == 1 && SystemLogin::owns(owners.front())), "SystemOwner");
+    MfaActivationStore publication(activation);
+    std::string error;
+    if (!enable) {
+        save(root/"desired", "DISABLE");
+        if (owners.empty()) {
+            const auto prior = publication.read();
+            require(prior.status == MfaActivationReadStatus::Missing ||
+                    (prior.state && !prior.state->applied), "SystemOwner");
+            return;
+        }
+        const auto id = owners.front().id;
+        published(publication.publishReleased(id));
+        require(SystemLogin::deactivate(root,id), "RecoveryRequired");
+        require(journal.setStatus(id,MutationStatus::RolledBack,error), "Journal");
+        return;
+    }
+    const auto state = inspect(journal);
+    if (state.facts.lifecycle == Lifecycle::Applied) return;
+    require(mayChangeProfile(state.facts) || state.facts.lifecycle == Lifecycle::Partial, "RecoveryRequired");
+    const auto rows = MfaSubjectStore(paths,state.profile).inventory();
+    require(bool(rows),"Store");
+    require(std::any_of(rows->begin(),rows->end(),[&](const auto& row){ return state.confirmed(row); }),
+            "BootstrapRequired");
+    auto id = state.generation;
+    if (!id) {
+        require(SystemLogin::preflight(),"SystemBaseline");
+        MutationRecord record;
+        record.policy = SystemLogin::policy;
+        record.resource = "capability/mfa_v2_system_login";
+        record.undo.backend = MutationBackend::Pam;
+        UndoDisablePamCapability undo;
+        undo.capability = "mfa_v2_system_login";
+        undo.topology = PamTopologyKind::ExperimentalSystemLogin;
+        undo.activationIdentifiers = {"fic-mfa-v2-login"};
+        record.undo.payload = std::move(undo);
+        require(journal.prepareMutation(record,id,error),"SystemIntent");
+    }
+    save(root/"desired",state.fingerprint);
+    require(SystemLogin::activate(root,id),"Partial");
+    const auto graph = SystemLogin::graph(root,id);
+    require(!graph.empty(),"SystemTopology");
+    published(publication.publishApplied(id,digest(state.fingerprint + graph),0));
+    require(journal.setStatus(id,MutationStatus::Applied,error),"Journal");
+    require(inspect(journal).facts.lifecycle == Lifecycle::Applied,"RecoveryRequired");
+}
+#endif
 
 MfaEnrollmentFlow::Source Authority::source(const State& initial, Subject subject,
                                             std::function<bool()> live) {
@@ -332,7 +432,8 @@ MfaEnrollmentFlow::Source Authority::source(const State& initial, Subject subjec
         try {
             auto now = read();
             if (live() && now.available() && now.generation == initial.generation &&
-                now.fingerprint == initial.fingerprint && now.facts.lifecycle == initial.facts.lifecycle)
+                now.fingerprint == initial.fingerprint && now.appliedGraph == initial.appliedGraph &&
+                now.facts.lifecycle == initial.facts.lifecycle)
                 return EnrollmentAuthority{subject,now.profile,now.facts.lifecycle,now.generation,Administrator{true}};
         } catch (...) {}
         return EnrollmentAuthority{};

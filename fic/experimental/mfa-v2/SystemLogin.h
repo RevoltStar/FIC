@@ -1,0 +1,22 @@
+#pragma once
+
+#include "SystemLoginTopology.h"
+#include "rollback/MutationJournal.h"
+
+namespace fic::identity::pam::mfa_v2::admin {
+
+// Linked into the experimental daemon/worker only.
+class SystemLogin {
+public:
+    static const PolicyRef policy;
+    static constexpr const char* stateDirectory = "/var/lib/fic-mfa-v2-system";
+
+    static bool preflight();
+    static bool enabled(const std::filesystem::path& root, std::uint64_t id);
+    static std::string graph(const std::filesystem::path& root, std::uint64_t id);
+    static bool activate(const std::filesystem::path& root, std::uint64_t id);
+    static bool deactivate(const std::filesystem::path& root, std::uint64_t id);
+    static bool owns(const rollback::MutationRecord&);
+};
+
+} // namespace fic::identity::pam::mfa_v2::admin

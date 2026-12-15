@@ -1,17 +1,19 @@
 # HANDOFF
 
-## MFA v2 — продолжение 8.1
+## MFA v2 — этап 8.1
 
-* База `80059b33`. Экспериментальный verifier читает защищённый
-  files-only стек Debian 13 login. OTP/FIDO получили overloads
-  с короткой verification lease после ввода или touch.
-  [Поддерживаемая форма и границы](mfa-v2/system-pam-stage8.md).
-* 10/10 CTest в одноразовом Debian 13. Новый root-тест входит в
-  обязательную выборку CI. Account probe показал, что заблокированный
-  пароль может сопровождаться PAM_SUCCESS в account-фазе.
-* 8.1 открыт. Остались System owner, publication/release, PAM worker
-  и реальные сессии. Для 8.2 проверена семантика штатного account,
-  enrollment и Linux VT ещё не подключены. 8.3 и этап 9 не начаты.
+* База `2aaa9497`. В экспериментальной Debian 13 сборке
+  `FIC_MFA_SYSTEM_TESTS=ON` System daemon публикует и снимает только
+  `login` под MutationJournal. PAM worker использует общий Store,
+  OTP/FIDO и короткую authority lease. Applied означает System-only.
+* QEMU Debian 13, настоящий login с UID и loginuid 1001 для TOTP,
+  HOTP, CTAP2 и CTAP1/U2F. Проверены отказ без точного authority,
+  retry после сбоя публикации, restart, reboot, reapply, восстановление
+  login и новое поколение. Прошли 17 целевых CTest.
+  [Контракт и приёмка](mfa-v2/system-pam-stage8.md).
+* 8.2 и 8.3 остаются открытыми. Account probe предыдущей работы
+  показал, что блокировка пароля может дать PAM_SUCCESS в account-группе.
+  Production MFA v2 не опубликована. Этап 9 не начат.
 
 ## MFA v2 — этап 7
 

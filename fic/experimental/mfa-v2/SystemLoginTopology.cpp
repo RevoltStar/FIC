@@ -70,8 +70,14 @@ bool match(const PamEffectiveStack& stack, const Path& directory,
 }
 } // namespace
 
+const char* loginFactorRules() {
+    return "auth [success=ignore default=die] pam_localuser.so\n"
+           "auth [success=ok default=die] pam_unix.so\n"
+           "auth [success=ok default=die] pam_fic_factor.so\n";
+}
+
 std::optional<SystemLoginTopology> verifySystemLoginTopology(
-    const fic::platform::PlatformProfile& platform, const Path& nsswitch, std::string& error) {
+    const fic::platform::PlatformProfile& platform, const Path& nsswitch, std::string& error, const std::string* projectedLogin) {
     const auto fail = [&](const char* reason) -> std::optional<SystemLoginTopology> {
         error = reason;
         return {};
@@ -97,6 +103,7 @@ std::optional<SystemLoginTopology> verifySystemLoginTopology(
     for (const auto* name : {"login", "common-auth", "common-account", "common-session", "common-password"}) {
         const auto path = directory / name;
         if (!capture(path, 65536)) return fail("untrusted PAM source");
+        if (projectedLogin && path == directory / "login") inputs.at(path) = *projectedLogin;
         if (!config.projectService(name, inputs.at(path), error)) return {};
         sources.insert(path);
     }
@@ -105,16 +112,26 @@ std::optional<SystemLoginTopology> verifySystemLoginTopology(
         !config.buildEffectiveStack("login", PamManagementGroup::Account, account, error) ||
         !config.buildEffectiveStack("login", PamManagementGroup::Session, session, error) ||
         !config.buildEffectiveStack("login", PamManagementGroup::Password, password, error)) return {};
+    const bool inlineFactor = !auth.sourceFiles.count(directory / "common-auth");
+    if (inlineFactor) sources.erase(directory / "common-auth");
     for (const auto* stack : {&auth, &account, &session, &password})
         if (stack->sourceFiles != sources) return fail("unsupported login include domain");
+    const auto* factorSource = inlineFactor ? "login" : "common-auth";
     if (!match(auth, directory, {
             {"login", "auth optional pam_faildelay.so delay=3000000\n"
                       "auth requisite pam_nologin.so\n"},
-            {"common-auth", "auth [success=ignore default=die] pam_localuser.so\n"
-                            "auth [success=ok default=die] pam_unix.so\n"
-                            "auth [success=ok default=die] pam_fic_factor.so\n"},
+            {factorSource, loginFactorRules()},
             {"login", "auth optional pam_group.so\n"}}))
         return fail("unsupported effective login auth stack");
+    if (inlineFactor) {
+        PamEffectiveStack shared;
+        if (!config.buildEffectiveStack("common-auth", PamManagementGroup::Auth, shared, error) ||
+            !match(shared, directory, {
+                {"common-auth", "auth [success=1 default=ignore] pam_unix.so nullok\n"
+                                "auth requisite pam_deny.so\n"
+                                "auth required pam_permit.so\n"}}))
+            return fail("unsupported shared auth baseline");
+    }
     if (!match(account, directory, {
             {"common-account", "account [success=1 new_authtok_reqd=done default=ignore] pam_unix.so\n"
                                "account requisite pam_deny.so\n"
@@ -142,16 +159,18 @@ std::optional<SystemLoginTopology> verifySystemLoginTopology(
                                 "password requisite pam_deny.so\n"
                                 "password required pam_permit.so\n"}}))
         return fail("unsupported effective login password stack");
-    if (!proveSystemMfaV2AuthenticationPaths(auth, platform.pam, directory / "common-auth", false, error))
+    if (!proveSystemMfaV2AuthenticationPaths(auth, platform.pam, directory / factorSource, false, error))
         return {};
 
     std::error_code ec;
     const auto moduleDirectory = std::filesystem::canonical(platform.pam.moduleDirectories.front(), ec);
     if (ec) return fail("unprovable PAM module directory");
     for (const auto* stack : {&auth, &account, &session, &password}) {
-        for (const auto& entry : stack->entries)
-            if (!capture(moduleDirectory / entry.rule.module, 4 * 1024 * 1024))
+        for (const auto& entry : stack->entries) {
+            const auto module = moduleDirectory / entry.rule.module;
+            if (!inputs.count(module) && !capture(module, 16 * 1024 * 1024))
                 return fail("untrusted PAM module");
+        }
     }
     std::string material = "FIC Debian 13 System login v2\n";
     for (const auto& [path, bytes] : inputs) {
@@ -163,7 +182,7 @@ std::optional<SystemLoginTopology> verifySystemLoginTopology(
     auto digest = fic::core::ContentDigest::sha256Hex(material);
     if (digest.empty()) return fail("cannot fingerprint login graph");
     error.clear();
-    return SystemLoginTopology{std::move(digest)};
+    return SystemLoginTopology{std::move(digest), inlineFactor};
 }
 
 } // namespace fic::identity::pam::mfa_v2

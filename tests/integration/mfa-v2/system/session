@@ -1,0 +1,2 @@
+#!/bin/sh
+printf 'FIC_SESSION uid=%s loginuid=%s\n' "$(id -u)" "$(cat /proc/self/loginuid)"

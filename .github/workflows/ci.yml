@@ -150,7 +150,7 @@ jobs:
             cd "$1"
             clients=OFF
             if [[ "$2" == debian-13 ]]; then clients=ON; fi
-            cmake -S . -B build-ci -DFIC_TARGET_PLATFORM="$2" -DFIC_MFA_CLIENT_TESTS="$clients"
+            cmake -S . -B build-ci -DFIC_TARGET_PLATFORM="$2" -DFIC_MFA_CLIENT_TESTS="$clients" -DFIC_MFA_SYSTEM_TESTS="$clients"
             FIC_BUILD_DIR=build-ci scripts/run-development-checks.sh full
           ' bash "$GITHUB_WORKSPACE" "$FIC_TARGET_PLATFORM"
 

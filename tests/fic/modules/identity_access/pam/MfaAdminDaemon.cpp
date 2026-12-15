@@ -1,4 +1,7 @@
 #include "Administration.h"
+#ifdef FIC_MFA_SYSTEM_TESTS
+#include "SystemLogin.h"
+#endif
 #include <fic/ipc/FicAdminSocket.h>
 #include <fic/ipc/FicIpcClient.h>
 #include <fic/core/fs/RootControlledDirectory.h>
@@ -232,23 +235,37 @@ int main(int argc, char** argv) try {
     require(geteuid() == 0 && argc == 3);
     umask(0077);
     const Path base = argv[2];
+#ifdef FIC_MFA_SYSTEM_TESTS
+    require(base == "/run/fic-mfa-v2-test", "SystemSocketRoot");
+    const Path root = SystemLogin::stateDirectory;
+#else
     const auto root = base/"state";
+#endif
     const auto socket = base/"ipc"/"admin.sock";
     std::string error;
     int dir = fic::core::openRootControlledDirectory(base,error);
     require(dir >= 0,"Directory");
     close(dir);
     faultRoot = root;
+#ifdef FIC_MFA_SYSTEM_TESTS
+    Authority auth;
+#else
     Fixture fixture(root);
     Authority auth(root,fixture);
+#endif
     const std::string mode = argv[1];
     if (mode == "init") {
         require(std::filesystem::create_directory(root),"AlreadyInitialized");
         auth.provision();
+#ifndef FIC_MFA_SYSTEM_TESTS
         std::ofstream(auth.paths.passwd) << "alice:x:1001:1001::/:/bin/sh\nbob:x:1002:1002::/:/bin/sh\n"
                                          "carol:x:1003:1003::/:/bin/sh\n";
+#endif
         return 0;
     }
+#ifdef FIC_MFA_SYSTEM_TESTS
+    require(mode == "serve","SystemMode");
+#endif
     if (mode == "verify-next") {
         std::string answer;
         std::getline(std::cin,answer);

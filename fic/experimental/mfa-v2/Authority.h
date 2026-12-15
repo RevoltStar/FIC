@@ -22,7 +22,7 @@ std::string digest(const std::string&);
 struct State {
     ProfileChangeFacts facts;
     MfaProfile profile;
-    std::string rp, fingerprint;
+    std::string rp, fingerprint, appliedGraph;
     Id generation{};
     bool available() const;
     Json describe() const;
@@ -41,6 +41,9 @@ struct Routes {
 class Authority {
 public:
     Authority(Path, Routes&);
+#ifdef FIC_MFA_SYSTEM_TESTS
+    Authority();
+#endif
     const Path root;
     const StorePaths paths;
     std::shared_mutex barrier;
@@ -51,7 +54,10 @@ public:
     std::shared_ptr<void> lease(bool exclusive) const;
     MfaEnrollmentFlow::Source source(const State&, Subject, std::function<bool()> live);
 private:
-    Routes& routes;
+    Routes* routes;
+#ifdef FIC_MFA_SYSTEM_TESTS
+    void transitionSystem(bool, rollback::MutationJournal&);
+#endif
     MfaActivationPaths activation;
     void load(rollback::MutationJournal&) const;
     State inspect(rollback::MutationJournal&) const;

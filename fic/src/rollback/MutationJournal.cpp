@@ -1025,7 +1025,9 @@ json serializeUndoAction(const UndoAction& action) {
         value["capability"] = pam->capability;
         value["topology"] = pam->topology == PamTopologyKind::PamAuthUpdate
             ? "pam_auth_update" : pam->topology == PamTopologyKind::AltTcbJournalBoundV1
-                ? "alt_tcb_journal_bound_v1" : "alt_tcb_managed";
+                ? "alt_tcb_journal_bound_v1"
+                : pam->topology == PamTopologyKind::ExperimentalSystemLogin
+                    ? "experimental_system_login" : "alt_tcb_managed";
         value["activation_identifiers"] = pam->activationIdentifiers;
         value["had_applied_provenance"] = pam->hadAppliedProvenance;
         value["previous_strategy"] = pam->previousStrategy
@@ -1169,7 +1171,8 @@ bool validatePamUndoPayload(const UndoDisablePamCapability& payload,
     }
     if (payload.topology != PamTopologyKind::PamAuthUpdate &&
         payload.topology != PamTopologyKind::AltTcbManaged &&
-        payload.topology != PamTopologyKind::AltTcbJournalBoundV1) {
+        payload.topology != PamTopologyKind::AltTcbJournalBoundV1 &&
+        payload.topology != PamTopologyKind::ExperimentalSystemLogin) {
         error = "disable_pam_capability has an unknown topology kind";
         return false;
     }
@@ -1181,6 +1184,17 @@ bool validatePamUndoPayload(const UndoDisablePamCapability& payload,
             return false;
         }
         return true;
+    }
+    if (payload.capability == "mfa_v2_system_login") {
+        if (payload.topology == PamTopologyKind::ExperimentalSystemLogin &&
+            payload.activationIdentifiers == std::vector<std::string>{"fic-mfa-v2-login"} &&
+            !payload.hadAppliedProvenance) return true;
+        error = "invalid experimental System login undo domain";
+        return false;
+    }
+    if (payload.topology == PamTopologyKind::ExperimentalSystemLogin) {
+        error = "experimental topology is reserved for System login v2";
+        return false;
     }
     if (payload.capability == "mfa_required") {
         const std::vector<std::string> core{"fic-mfa-before",
@@ -1832,6 +1846,8 @@ bool deserializeUndoAction(const json& value, UndoAction& action, std::string& e
         payload.previousError = previousError->get<std::string>();
         if (*topology == "pam_auth_update") {
             payload.topology = PamTopologyKind::PamAuthUpdate;
+        } else if (*topology == "experimental_system_login") {
+            payload.topology = PamTopologyKind::ExperimentalSystemLogin;
         } else if (*topology == "alt_tcb_managed") {
             payload.topology = PamTopologyKind::AltTcbManaged;
         } else if (*topology == "alt_tcb_journal_bound_v1") {
