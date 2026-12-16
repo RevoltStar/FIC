@@ -53,6 +53,7 @@ if [[ "$driver" == d13_empty_password_native.py ]]; then
     docker cp "$FIC_D13_OWNERSHIP_TEST_BINARY" "$name:/usr/local/bin/d13-ownership-tests"
     docker cp "$repo/tests/integration/sssd-research/common.py" "$name:/usr/local/bin/common.py"
     docker cp "$repo/tests/integration/sssd-research/r2_auth.py" "$name:/usr/local/bin/r2_auth.py"
+    docker cp "$repo/tests/integration/sssd-research/ldap_fixture.py" "$name:/usr/local/bin/ldap_fixture.py"
     docker cp "$repo/tests/integration/sssd-research/pam-probe.py" "$name:/usr/local/bin/pam-probe.py"
 fi
 if [[ "$driver" == d13_mfa_native.py ]]; then
@@ -70,7 +71,7 @@ if [[ "$driver" == d13_mfa_native.py ]]; then
     for fixture in auth.c outcome.c ssh_observer.c; do
         docker cp "$repo/tests/integration/pam-mfa-d13/$fixture" "$name:/var/tmp/$fixture"
     done
-    for fixture in common.py r2_auth.py; do
+    for fixture in common.py r2_auth.py ldap_fixture.py; do
         docker cp "$repo/tests/integration/sssd-research/$fixture" "$name:/usr/local/bin/$fixture"
     done
 fi

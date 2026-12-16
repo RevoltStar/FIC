@@ -23,5 +23,9 @@ PY
 docker exec "$name" timeout 60 sh -ec 'until systemctl show-environment >/dev/null 2>&1; do sleep .1; done; systemctl is-system-running --wait >/dev/null 2>&1 || true; mkdir -p /run/sssd-research-out'
 docker cp "$build/sssd_engine_probe" "$name:/usr/local/bin/sssd-engine-probe"
 for script in common.py "${stage,,}.py"; do docker cp "$repo/tests/integration/sssd-research/$script" "$name:/usr/local/bin/$script"; done
-if [[ "$stage" == R2* ]]; then docker cp "$repo/tests/integration/sssd-research/pam-probe.py" "$name:/usr/local/bin/pam-probe.py"; fi
+if [[ "$stage" == R2* ]]; then
+  for script in pam-probe.py ldap_fixture.py; do
+    docker cp "$repo/tests/integration/sssd-research/$script" "$name:/usr/local/bin/$script"
+  done
+fi
 docker exec "$name" python3 "/usr/local/bin/${stage,,}.py" "$platform"

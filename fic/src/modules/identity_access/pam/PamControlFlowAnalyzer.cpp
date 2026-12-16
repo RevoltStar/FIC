@@ -1077,8 +1077,10 @@ bool executeStack(const std::vector<PamStackEntry>& entries,
                         state.subject == IdentitySubject::Local)
                         continue;
                     if (primary && rule.source == *budget.mfaPrimarySource) {
-                        const bool tokenAccepted =
-                            budget.mfaForm == PamMfaForm::SystemTwoBranch
+                        const bool directSssd = budget.systemMfaV2 && rule.module == "pam_sss.so" &&
+                            hasArgument(rule, "forward_pass");
+                        const bool tokenAccepted = directSssd ||
+                            (budget.mfaForm == PamMfaForm::SystemTwoBranch
                                 ? (state.subject == IdentitySubject::NonLocal
                                     ? (rule.module == "pam_sss.so" &&
                                        state.evidence.unixPrimaryTokenSourceReached &&
@@ -1089,7 +1091,7 @@ bool executeStack(const std::vector<PamStackEntry>& entries,
                                          hasArgument(rule, "try_first_pass")))))
                                 : (budget.mfaForm != PamMfaForm::SingleInputForwardPass ||
                                    (state.evidence.mfaForwardedToken &&
-                                    hasArgument(rule, "use_first_pass")));
+                                    hasArgument(rule, "use_first_pass"))));
                         // For v2 the backend must match the identity evidence in
                         // force at the successful rule. A later pam_localuser
                         // verdict cannot reinterpret an earlier primary success.
@@ -1110,6 +1112,9 @@ bool executeStack(const std::vector<PamStackEntry>& entries,
                                budget.mfaForm == PamMfaForm::SystemTwoBranch ||
                                budget.sshStage != SshMfaStage::None,
                                budget.localPasswordHistory, scopedFaillockSkip, systemV2Factor);
+                if (budget.systemMfaV2 && module == "pam_unix.so" &&
+                    result != "auth_err" && result != "success")
+                    state.evidence.primaryProviderUnavailable = true;
                 const auto found = control.actions.find(result);
                 const ControlAction action = found == control.actions.end()
                     ? control.defaultAction
@@ -2286,7 +2291,12 @@ static bool proveSystemMfaPaths(const PamEffectiveStack &stack,
                 return false;
             }
             if (!trustedBypass) {
-                if (faillock.has_value()) {
+                if (systemMfaV2 && state.subject == IdentitySubject::NonLocal) {
+                    if (e.authfailReached || e.authsuccReached || e.preauthReached) {
+                        error = "System MFA v2 domain authentication reaches local faillock";
+                        return false;
+                    }
+                } else if (faillock.has_value()) {
                     // A wrong primary password that cannot be recovered by
                     // another provider (and is not an account/preauth denial)
                     // must reach and be counted by pam_faillock authfail. This

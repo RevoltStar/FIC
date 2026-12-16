@@ -43,11 +43,11 @@ int eligibility() {
     return 0;
 }
 
-int fakeClient(const char* module) {
+int fakeClient(const char* module, const char* service) {
     char pattern[] = "/tmp/fic-mfa-pam-test-XXXXXX";
     const char* directory = mkdtemp(pattern);
     if (!directory) return 1;
-    const auto path = std::filesystem::path(directory) / "login";
+    const auto path = std::filesystem::path(directory) / service;
     std::ofstream(path) << "auth requisite " << module << "\n";
     bool asked = false;
     const pam_conv conversation{
@@ -56,7 +56,7 @@ int fakeClient(const char* module) {
             return PAM_CONV_ERR;
         }, &asked};
     pam_handle_t* pam = nullptr;
-    int result = pam_start_confdir("login", "bob", &conversation, directory, &pam);
+    int result = pam_start_confdir(service, "bob", &conversation, directory, &pam);
     const bool started = result == PAM_SUCCESS;
     if (started) {
         result = pam_authenticate(pam, 0);
@@ -69,7 +69,17 @@ int fakeClient(const char* module) {
 }
 
 int main(int argc, const char** argv) {
-    const int result = argc == 1 ? eligibility() : fakeClient(argv[1]);
+    int result = 0;
+    if (argc == 1) {
+        result = eligibility();
+    } else if (argc == 2) {
+        result = fakeClient(argv[1], "login");
+    } else {
+        for (const char* service : {"sudo", "sudo-i", "su", "su-l", "polkit-1"}) {
+            result = fakeClient(argv[1], service);
+            if (result != 0) break;
+        }
+    }
     if (result != 0) std::cerr << "System PAM enrollment assertion " << result << '\n';
     return result;
 }

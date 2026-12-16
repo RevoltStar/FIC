@@ -16,6 +16,7 @@ public:
     static std::string graph(const std::filesystem::path& root, std::uint64_t id);
     static bool activate(const std::filesystem::path& root, std::uint64_t id);
     static bool deactivate(const std::filesystem::path& root, std::uint64_t id);
+    static bool covers(const std::filesystem::path& root, std::uint64_t id, const std::string& service);
     static bool owns(const rollback::MutationRecord&);
 };
 

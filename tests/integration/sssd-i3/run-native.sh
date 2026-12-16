@@ -27,6 +27,7 @@ docker exec "$container" timeout 60 sh -ec 'until systemctl show-environment >/d
 docker cp "$build/sssd_i3_probe" "$container:/usr/local/bin/sssd-i3-probe"
 docker cp "$repo/tests/integration/sssd-research/common.py" "$container:/usr/local/bin/common.py"
 docker cp "$repo/tests/integration/sssd-research/r2_auth.py" "$container:/usr/local/bin/r2_auth.py"
+docker cp "$repo/tests/integration/sssd-research/ldap_fixture.py" "$container:/usr/local/bin/ldap_fixture.py"
 docker cp "$repo/tests/integration/sssd-research/pam-probe.py" "$container:/usr/local/bin/pam-probe.py"
 case "${FIC_SSSD_I3_SCENARIO:-}" in
  shared-boundary) native_script=shared_boundary.py ;;

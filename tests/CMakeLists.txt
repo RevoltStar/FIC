@@ -4397,6 +4397,8 @@ if(FIC_MFA_SYSTEM_TESTS)
     add_dependencies(mfa_login_eligibility_tests pam_fic_factor)
     add_test(NAME mfa_login_eligibility_tests COMMAND mfa_login_eligibility_tests)
     add_test(NAME mfa_pam_enrollment_tests COMMAND mfa_login_eligibility_tests $<TARGET_FILE:pam_fic_factor>)
+    add_test(NAME mfa_pam_privilege_context_tests
+        COMMAND mfa_login_eligibility_tests $<TARGET_FILE:pam_fic_factor> --privilege)
     # The stage 6 fault-injection fixture stays independent of real System PAM.
     add_executable(mfa_system_daemon fic/modules/identity_access/pam/MfaAdminDaemon.cpp
         ${admin_v2}/Administration.cpp ${CMAKE_SOURCE_DIR}/fic/src/daemon/AdminAudit.cpp)

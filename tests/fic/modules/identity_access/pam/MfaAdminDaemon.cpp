@@ -28,7 +28,8 @@ extern "C" int __wrap_rename(const char* from, const char* to) {
     const auto at = [&](const char* flag) { return !access((faultRoot/flag).c_str(),F_OK); };
     const Path target(to);
 #ifdef FIC_MFA_SYSTEM_TESTS
-    if (target == "/etc/pam.d/login" && at("fail-login-rename")) {
+    if ((target == "/etc/pam.d/login" && at("fail-login-rename")) ||
+        (target == "/etc/pam.d/sudo-i" && at("fail-privilege-rename"))) {
         errno = EIO;
         return -1;
     }

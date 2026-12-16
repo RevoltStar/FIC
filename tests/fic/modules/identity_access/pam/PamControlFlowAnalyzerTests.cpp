@@ -3,6 +3,7 @@
 #include "modules/identity_access/pam/PamNopasswdloginTransaction.h"
 #include "modules/identity_access/pam/PamNopasswdloginFragment.h"
 #include "modules/identity_access/pam/PamControlFlowAnalyzer.h"
+#include "modules/identity_access/pam/PamEmptyPasswordLogin.h"
 #include "modules/identity_access/pam/PamConfiguration.h"
 #include "modules/identity_access/pam/PamCapabilityVerifier.h"
 #include "../../../platform/SddmTestProfiles.h"
@@ -1219,7 +1220,7 @@ void testSystemMfaV2AuthenticationPaths() {
     check(unixPrimary + local + factor, false);
 
     const std::string passwordRoutes =
-        "auth [success=2 default=ignore] pam_unix.so\n"
+        "auth [success=2 auth_err=ignore default=die] pam_unix.so\n"
         "auth [default=die] pam_faillock.so authfail\n"
         "auth requisite pam_deny.so\n";
     const std::string preauth = "auth [success=ok default=die] pam_faillock.so preauth\n";
@@ -1617,6 +1618,8 @@ void testPackagedPamProof() {
 
 void testSystemLoginTopology() {
     using fic::identity::pam::mfa_v2::verifySystemLoginTopology;
+    using fic::identity::pam::emptyPasswordActivePrefix;
+    using fic::identity::pam::emptyPasswordGuardRules;
     char pattern[] = "/run/fic-system-login-topology.XXXXXX";
     const char* directory = mkdtemp(pattern);
     require(directory, "root-only fixture directory");
@@ -1713,6 +1716,97 @@ void testSystemLoginTopology() {
     writeFile(pam / "common-session", session);
     const auto restored = proof();
     require(restored && restored->digest == original->digest, "stable graph digest changed");
+
+    writeFile(modules / "pam_faillock.so", "isolated module-byte fixture");
+    writeFile(fixture.root / "security/faillock.conf", "deny = 3\n");
+    const std::string preauth = " pam_faillock.so preauth local_users_only\n";
+    const std::string failure = "auth [default=die] pam_faillock.so authfail local_users_only\n";
+    const std::string success = "auth required pam_faillock.so authsucc local_users_only\n";
+    const std::string reset = "account required pam_faillock.so local_users_only\n";
+    const std::string suffix = "auth requisite pam_deny.so\nauth required pam_permit.so\n";
+    for (const std::string control : {"required", "requisite", ""}) {
+        const bool accountReset = !control.empty();
+        writeFile(pam / "common-auth",
+                  (accountReset ? "auth " + control + preauth : "") +
+                  "auth [success=2 default=ignore] pam_unix.so nullok" +
+                  (accountReset ? " try_first_pass\n" : "\n") + failure + suffix +
+                  (accountReset ? "" : success));
+        writeFile(pam / "common-account", (accountReset ? reset : "") + account);
+        const auto rules = fic::identity::pam::mfa_v2::projectSystemLoginAuth(platform);
+        require(rules.has_value(), "recognized Debian faillock baseline");
+        auto candidate = login;
+        const std::string include = "@include common-auth\n";
+        candidate.replace(candidate.find(include), include.size(), *rules);
+        const auto tested = verifySystemLoginTopology(platform, nss, error, &candidate);
+        require(tested && tested->loginOnly, error);
+        if (accountReset) {
+            writeFile(pam / "common-account", account);
+            require(!verifySystemLoginTopology(platform, nss, error, &candidate),
+                    "missing account reset admitted");
+        }
+    }
+
+    using fic::identity::pam::mfa_v2::projectSystemLoginAuth;
+    using fic::identity::pam::mfa_v2::proveSystemPrivilegeAuth;
+    writeFile(pam / "common-auth",
+              "auth [success=1 default=ignore] pam_unix.so nullok\n" + suffix);
+    writeFile(pam / "common-account", account);
+    writeFile(pam / "common-session-noninteractive", session);
+    const auto rules = projectSystemLoginAuth(platform);
+    require(rules.has_value(), "privilege baseline");
+    const std::string limits = "session required pam_limits.so\n";
+    const std::string suffixAccount = "@include common-account\n";
+    const auto sudo = limits + *rules + suffixAccount + "@include common-session-noninteractive\n";
+    require(!proveSystemPrivilegeAuth(platform, "sudo", sudo, error).empty(), error);
+    require(proveSystemPrivilegeAuth(platform, "sudo", "auth sufficient pam_permit.so\n" + sudo, error).empty(),
+            "sudo admits added authentication bypass");
+    const auto su = "auth sufficient pam_rootok.so\n"
+                    "session required pam_env.so readenv=1\n"
+                    "session required pam_env.so readenv=1 envfile=/etc/default/locale\n"
+                    "session optional pam_mail.so nopen\n" +
+                    limits + *rules + suffixAccount + "@include common-session\n";
+    const auto alias = "auth include su\naccount include su\npassword include su\n"
+                       "session optional pam_keyinit.so force revoke\nsession include su\n";
+    writeFile(pam / "su-l", alias);
+    writeFile(modules / "pam_rootok.so", "isolated module-byte fixture");
+    for (const auto* name : {"su", "su-l"})
+        platform.pam.trustedAuthenticationBypasses.push_back(
+            {name, "pam_rootok.so", fic::platform::PamTrustedAuthenticationBypassReason::AlreadyPrivilegedCaller});
+    require(!proveSystemPrivilegeAuth(platform, "su", su, error).empty(), error);
+    writeFile(pam / "su-l", "auth sufficient pam_permit.so\n" + std::string(alias));
+    require(proveSystemPrivilegeAuth(platform, "su", su, error).empty(), "su-l bypass admitted");
+
+    writeFile(nss, "passwd: files sss\nshadow: files sss\n");
+    writeFile(pam / "common-auth",
+              "auth [success=2 default=ignore] pam_unix.so nullok\n"
+              "auth [success=1 default=ignore] pam_sss.so use_first_pass\n" + suffix);
+    writeFile(pam / "common-account", account + "account sufficient pam_localuser.so\n"
+              "account [default=bad success=ok user_unknown=ignore] pam_sss.so\n");
+    writeFile(pam / "common-session", session + "session optional pam_sss.so\n");
+    writeFile(pam / "common-password",
+              "password [success=2 default=ignore] pam_unix.so obscure yescrypt\n"
+              "password sufficient pam_sss.so use_authtok\n"
+              "password requisite pam_deny.so\npassword required pam_permit.so\n");
+    writeFile(modules / "pam_sss.so", "isolated module-byte fixture");
+    const auto mixed = projectSystemLoginAuth(platform);
+    require(mixed.has_value(), "mixed Debian baseline");
+    auto candidate = login;
+    const std::string include = "@include common-auth\n";
+    candidate.replace(candidate.find(include), include.size(), *mixed);
+    const auto mixedProof = verifySystemLoginTopology(platform, nss, error, &candidate);
+    require(mixedProof && mixedProof->loginOnly, error);
+
+    writeFile(pam / "fic-empty-password", std::string(emptyPasswordActivePrefix) + "42\n" + emptyPasswordGuardRules);
+    writeFile(pam / "common-auth",
+              "auth [success=2 default=ignore] pam_unix.so nullok\n"
+              "auth [success=1 default=ignore] pam_sss.so use_first_pass\n" + suffix +
+              "auth substack fic-empty-password\n");
+    const auto guarded = projectSystemLoginAuth(platform);
+    require(guarded && guarded->find(emptyPasswordGuardRules) != std::string::npos,
+            "independent empty-password guard was not preserved in the projection");
+    candidate = login;
+    candidate.replace(candidate.find(include), include.size(), *guarded);
+    require(verifySystemLoginTopology(platform, nss, error, &candidate).has_value(), error);
 }
 
 } // namespace

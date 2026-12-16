@@ -1,16 +1,15 @@
 """Real local LDAP + native pam_sss; fixture credentials only, TLS on loopback."""
 from common import *
+from ldap_fixture import certificate_command, configuration as ldap_configuration, records
 import sys,shutil,re,secrets,resource
 report.update(stage='R2_AUTH',platform=sys.argv[1],scope='one synthetic LDAP password user; not AD/IPA/smartcard/passkey')
 mfa_only=sys.argv[2:] == ['--mfa-only']
 fixture=Path('/run/sssd-ldap');fixture.mkdir();(fixture/'db').mkdir()
 schema=Path('/etc/ldap/schema') if Path('/etc/ldap/schema').exists() else Path('/etc/openldap/schema')
-cert=fixture/'cert.pem';key=fixture/'key.pem'
-assert run(['openssl','req','-x509','-newkey','rsa:2048','-nodes','-keyout',str(key),'-out',str(cert),'-days','2','-subj','/CN=127.0.0.1','-addext','subjectAltName=IP:127.0.0.1'])['exit_code']==0
-conf=''.join(f'include {schema/name}.schema\n' for name in ('core','cosine','inetorgperson','nis'))
+cert=fixture/'cert.pem'
+assert run(certificate_command(fixture))['exit_code']==0
 modules=list(Path('/usr/lib/ldap').glob('back_mdb.so'))
-if modules:conf+=f'moduleload {modules[0]}\n'
-conf+=f'pidfile {fixture}/slapd.pid\nargsfile {fixture}/slapd.args\nTLSCertificateFile {cert}\nTLSCertificateKeyFile {key}\nTLSCACertificateFile {cert}\ndatabase mdb\nmaxsize 10485760\nsuffix dc=example,dc=test\nrootdn cn=admin,dc=example,dc=test\nrootpw Research-admin-only\ndirectory {fixture}/db\naccess to attrs=userPassword by self write by anonymous auth by * none\naccess to * by * read\n'
+conf=ldap_configuration(fixture,schema,modules[0] if modules else None,'Research-admin-only')
 write(fixture/'slapd.conf',conf)
 # This single-threaded fixture must not inherit Docker's billion-FD limit:
 # slapd sizes its connection table from it, exhausting a small native-test VM.
@@ -23,33 +22,10 @@ try:
   if q['exit_code']==0:break
   time.sleep(.05)
  else:raise RuntimeError('local slapd readiness failed; see slapd.log (fixture failure)')
- ldif='''dn: dc=example,dc=test
-objectClass: top
-objectClass: domain
-dc: example
-
-dn: uid=research,dc=example,dc=test
-objectClass: inetOrgPerson
-objectClass: posixAccount
-cn: Research Fixture
-sn: Fixture
-uid: research
-uidNumber: 160001
-gidNumber: 160001
-homeDirectory: /nonexistent
-loginShell: /bin/sh
-userPassword: Research-only-42
-
-dn: cn=research,dc=example,dc=test
-objectClass: posixGroup
-cn: research
-gidNumber: 160001
-memberUid: research
-'''
+ ldif=records('Research-only-42')
  if mfa_only:
   password=secrets.token_hex(24)
-  ldif=ldif.replace('Research-only-42',password).replace('homeDirectory: /nonexistent',
-                                                      'homeDirectory: /home/fic-d13-ldap')
+  ldif=records(password,'/home/fic-d13-ldap')
   bind_file=fixture/'ldap-bind'
   write(bind_file,'Research-admin-only')
   provision=['-y',str(bind_file)]

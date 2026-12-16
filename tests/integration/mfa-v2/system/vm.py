@@ -121,13 +121,13 @@ class Guest:
         now = self.call("clock")["time"]
         time.sleep(30-now%30+.2)
 
-    def enroll(self, provider):
+    def enroll(self, provider, user="alice"):
         profile = {"provider":provider}
         if provider != "FIDO":
             profile["limit"] = 10  # Exercise replay without triggering the rate limit.
         self.admin("profile",profile=profile)
-        subject = self.admin("resolve",user="alice")
-        entry = self.admin("create",user="alice",uid=subject["uid"])
+        subject = self.admin("resolve",user=user)
+        entry = self.admin("create",user=user,uid=subject["uid"])
         ticket = entry["ticket"]
         if provider=="FIDO":
             for desired in ("Pending","Confirmed"):

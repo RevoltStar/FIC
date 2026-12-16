@@ -4,7 +4,10 @@ import fcntl
 import json
 import os
 import re
+import resource
+import pwd
 import socket
+import signal
 import struct
 import subprocess as sp
 import termios
@@ -17,6 +20,13 @@ SOCKET = ROOT + "/ipc/admin.sock"
 daemon = None
 device = None
 logins = {}
+ldap_server = None
+sssd = None
+privilege_drift = {}
+
+
+class FixtureReadinessError(RuntimeError):
+    pass
 
 
 def boot(request):
@@ -59,6 +69,21 @@ def restart():
     raise RuntimeError("daemon startup")
 
 
+def faillock_baseline(strategy):
+    if strategy not in {"none", "preauth-required", "notify", "authsucc", "guard"}:
+        raise ValueError("unknown faillock test baseline")
+    source = Path("/faillock-fixtures") / strategy
+    for name in ("common-auth", "common-account"):
+        (Path("/etc/pam.d") / name).write_bytes((source / name).read_bytes())
+    if strategy == "guard":
+        (Path("/etc/pam.d")/"fic-empty-password").write_bytes((source/"fic-empty-password").read_bytes())
+
+
+def tally(user):
+    output = sp.check_output(["/usr/sbin/faillock", "--user", user], text=True)
+    return len(re.findall(r"\sV\s*$", output, re.MULTILINE))
+
+
 def ipc(request):
     request = dict(request, api_version=1, command="mfa_v2")
     with socket.socket(socket.AF_UNIX,socket.SOCK_SEQPACKET) as conn:
@@ -83,6 +108,155 @@ def start_login(user, channel):
     with open(path, "r+b", buffering=0) as tty:
         logins[channel] = sp.Popen(["/bin/setsid", "-c", "/usr/bin/login", user],
                                    stdin=tty, stdout=tty, stderr=tty)
+
+
+def privilege_setup(password_hash):
+    passwd = Path("/etc/passwd")
+    passwd.write_text(passwd.read_text().replace(":/bin/fic-session", ":/bin/sh"))
+    shadow = Path("/etc/shadow")
+    shadow.write_text(shadow.read_text().replace("root:!:1:", f"root:{password_hash}:1:"))
+    fragment = Path("/etc/sudoers.d/83-fic-fixture")
+    fragment.write_text("Defaults passwd_tries=1\n"
+                        "bob ALL=(ALL:ALL) ALL\n"
+                        "alice ALL=(ALL:ALL) ALL\n"
+                        "bob ALL=(root) NOPASSWD: /usr/bin/id\n")
+    fragment.chmod(0o440)
+
+
+def polkit_setup():
+    with open("/etc/passwd", "a") as output:
+        output.write(Path("/polkit-passwd").read_text())
+    with open("/etc/group", "a") as output:
+        output.write(Path("/polkit-group").read_text())
+        output.write("sudo:x:27:alice\n")
+    helper = Path("/usr/lib/dbus-1.0/dbus-daemon-launch-helper")
+    mode = helper.stat().st_mode & 0o7777
+    os.chown(helper, 0, pwd.getpwnam("messagebus").pw_gid)
+    helper.chmod(mode)
+    Path("/run/dbus").mkdir(exist_ok=True)
+    sp.run(["/usr/bin/dbus-uuidgen", "--ensure=/etc/machine-id"], check=True, stdout=sp.DEVNULL)
+    sp.run(["/usr/bin/dbus-daemon", "--system", "--fork"], check=True, stdout=sp.DEVNULL)
+
+
+def start_directory():
+    global ldap_server
+    with open("/dev/console", "wb", buffering=0) as diagnostics:
+        ldap_server = sp.Popen(
+            ["/usr/sbin/slapd", "-d", "0", "-f", "/run/sssd-ldap/slapd.conf",
+             "-h", "ldap://127.0.0.1:1389"],
+            stdout=sp.DEVNULL, stderr=diagnostics,
+            preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_NOFILE, (1024, 1024)))
+    for _ in range(100):
+        with socket.socket() as probe:
+            if probe.connect_ex(("127.0.0.1", 1389)) == 0:
+                return
+        if ldap_server.poll() is not None:
+            break
+        time.sleep(.05)
+    raise FixtureReadinessError("LDAP readiness")
+
+
+def start_sssd():
+    global sssd
+    with open("/dev/console", "wb", buffering=0) as diagnostics:
+        sssd = sp.Popen(["/usr/sbin/sssd", "-i"], stdout=sp.DEVNULL, stderr=diagnostics)
+    for _ in range(100):
+        if sssd.poll() is not None:
+            break
+        if Path("/var/lib/sss/pipes/pam").exists():
+            return
+        time.sleep(.05)
+    raise FixtureReadinessError("SSSD PAM socket readiness")
+
+
+def sssd_setup(password, strategy, cache):
+    from ldap_fixture import certificate_command, configuration, records
+    if strategy not in {"mixed", "mixed-lockout"}:
+        raise ValueError("invalid SSSD baseline")
+    for name in ("passwd", "group"):
+        with open("/etc/"+name, "a") as output:
+            output.write(Path("/sssd-"+name).read_text())
+    source = Path("/sssd-fixtures") / strategy
+    for name in ("common-auth", "common-account", "common-session", "common-password"):
+        (Path("/etc/pam.d") / name).write_bytes((source / name).read_bytes())
+    Path("/etc/nsswitch.conf").write_text(
+        "passwd: files sss\ngroup: files sss\nshadow: files sss\nhosts: files dns\n")
+    fixture = Path("/run/sssd-ldap")
+    fixture.mkdir(mode=0o700)
+    (fixture/"db").mkdir(mode=0o700)
+    sp.run(certificate_command(fixture), check=True, stdout=sp.DEVNULL, stderr=sp.DEVNULL,
+           env=dict(os.environ, OPENSSL_CONF="/etc/ssl/openssl.cnf"))
+    module = next(Path("/usr/lib/ldap").glob("back_mdb.so"))
+    config = fixture/"slapd.conf"
+    config.write_text(configuration(fixture,Path("/etc/ldap/schema"),module,os.urandom(24).hex()))
+    sp.run(["/usr/sbin/slapadd", "-f", str(config)], input=records(password, "/home/research", "/bin/fic-session"),
+           text=True, check=True, stdout=sp.DEVNULL, stderr=sp.DEVNULL)
+    home = Path("/home/research")
+    home.mkdir()
+    os.chown(home, 160001, 160001)
+    Path("/etc/sssd").mkdir(exist_ok=True)
+    for path in ("/run/sssd", "/var/lib/sss/db", "/var/lib/sss/mc", "/var/lib/sss/pipes/private",
+                 "/var/lib/sss/pubconf", "/var/log/sssd"):
+        Path(path).mkdir(parents=True, exist_ok=True)
+    Path("/var/lib/sss/pipes/private").chmod(0o700)
+    Path("/var/lib/sss/db").chmod(0o700)
+    settings = Path("/etc/sssd/sssd.conf")
+    settings.write_text(f"""[sssd]
+services = nss,pam
+domains = test
+
+[pam]
+pam_cert_auth = false
+pam_passkey_auth = false
+
+[domain/test]
+id_provider = ldap
+auth_provider = ldap
+subdomains_provider = none
+use_fully_qualified_names = true
+cache_credentials = {"true" if cache else "false"}
+cached_auth_timeout = 0
+ldap_uri = ldap://127.0.0.1:1389
+ldap_search_base = dc=example,dc=test
+ldap_id_use_start_tls = true
+ldap_tls_reqcert = demand
+ldap_tls_cacert = /run/sssd-ldap/cert.pem
+ldap_network_timeout = 2
+ldap_opt_timeout = 2
+""")
+    settings.chmod(0o600)
+    start_directory()
+    start_sssd()
+    sp.run(["/usr/bin/getent", "passwd", "research@test"], check=True,
+           stdout=sp.DEVNULL, timeout=20)
+
+
+def start_privilege(route, caller):
+    commands = {
+        "sudo": ["/usr/bin/sudo", "-k", "--", "/bin/fic-op"],
+        "sudo-i": ["/usr/bin/sudo", "-k", "-i", "/bin/fic-op"],
+        "sudo-alice": ["/usr/bin/sudo", "-k", "-u", "alice", "--", "/bin/fic-op"],
+        "sudo-nopasswd": ["/usr/bin/sudo", "-n", "--", "/usr/bin/id", "-u"],
+        "sudo-cache": ["/bin/sh", "-ec", "/usr/bin/sudo /bin/fic-op && /usr/bin/sudo -n /bin/fic-op"],
+        "polkit": ["/usr/bin/pkexec", "--user", "root", "/bin/fic-op"],
+        "su": ["/usr/bin/su", "root", "-c", "/bin/fic-op"],
+        "su-alice": ["/usr/bin/su", "alice", "-c", "/bin/fic-op"],
+        "su-l": ["/usr/bin/su", "-l", "root", "-c", "/bin/fic-op"],
+        "su-l-alice": ["/usr/bin/su", "-l", "alice", "-c", "/bin/fic-op"],
+        "su-bob": ["/usr/bin/su", "bob", "-c", "/bin/fic-op"],
+    }
+    uid = {"root": 0, "alice": 1001, "bob": 1002}[caller]
+    if "serial" in logins:
+        logins["serial"].wait(timeout=12)
+    with open("/dev/ttyS1", "r+b", buffering=0) as tty:
+        def bind():
+            os.setsid()
+            fcntl.ioctl(tty, termios.TIOCSCTTY, 0)
+            os.setgroups([uid])
+            os.setgid(uid)
+            os.setuid(uid)
+        logins["serial"] = sp.Popen(commands[route], stdin=tty, stdout=tty, stderr=tty,
+                                    preexec_fn=bind)
 
 
 def account_mode(mode):
@@ -204,6 +378,27 @@ with open("/dev/ttyS2","r+b",buffering=0) as bus:
                 reply = {"ok":True}
             elif action == "login-result":
                 reply = {"exit": logins[request.get("channel", "serial")].wait(timeout=15)}
+            elif action == "privilege-setup":
+                privilege_setup(request["hash"])
+                reply = {"ok": True}
+            elif action == "polkit-setup":
+                polkit_setup()
+                reply = {"ok": True}
+            elif action == "sssd-setup":
+                sssd_setup(request["password"], request["strategy"], request["cache"])
+                reply = {"ok": True}
+            elif action == "ldap-offline":
+                ldap_server.terminate()
+                ldap_server.wait(timeout=10)
+                sssd.send_signal(signal.SIGUSR1)
+                reply = {"ok": True}
+            elif action == "ldap-online":
+                start_directory()
+                sssd.send_signal(signal.SIGUSR2)
+                reply = {"ok": True}
+            elif action == "privilege":
+                start_privilege(request["route"], request["caller"])
+                reply = {"ok": True}
             elif action == "kill-login":
                 process = logins[request.get("channel", "serial")]
                 process.kill()
@@ -244,6 +439,28 @@ with open("/dev/ttyS2","r+b",buffering=0) as bus:
             elif action == "restart":
                 restart()
                 reply = {"ok":True}
+            elif action == "faillock-baseline":
+                faillock_baseline(request["strategy"])
+                reply = {"ok": True}
+            elif action == "empty-shadow":
+                path = Path("/etc/shadow")
+                path.write_text(re.sub(r"^alice:[^:]*:", "alice::", path.read_text(), flags=re.MULTILINE))
+                reply = {"ok": True}
+            elif action == "hide-registration":
+                record = STATE / "records" / "1001"
+                hidden = STATE / "hidden-alice"
+                if request["enable"]:
+                    record.rename(hidden)
+                else:
+                    hidden.rename(record)
+                reply = {"ok": True}
+            elif action == "guard-digest":
+                reply = {"digest": hashlib.sha256(Path("/etc/pam.d/fic-empty-password").read_bytes()).hexdigest()}
+            elif action == "tally":
+                reply = {"count": tally(request["user"])}
+            elif action == "reset-tally":
+                sp.run(["/usr/sbin/faillock", "--reset", "--user", request["user"]], check=True)
+                reply = {"ok": True}
             elif action == "clock":
                 reply = {"time": time.time()}
             elif action == "login-digest":
@@ -271,6 +488,25 @@ with open("/dev/ttyS2","r+b",buffering=0) as bus:
                 else:
                     flag.unlink()
                 reply = {"ok": True}
+            elif action == "privilege-rename-fault":
+                flag = STATE / "fail-privilege-rename"
+                if request["enable"]:
+                    flag.touch()
+                else:
+                    flag.unlink()
+                reply = {"ok": True}
+            elif action == "privilege-drift":
+                target = Path("/etc/pam.d/sudo-i")
+                if request["enable"]:
+                    privilege_drift["sudo-i"] = target.read_bytes()
+                    change = (b"\nauth sufficient pam_permit.so\n" if request.get("incompatible")
+                              else b"\n# external fixture drift\n")
+                    target.write_bytes(privilege_drift["sudo-i"] + change)
+                else:
+                    target.write_bytes(privilege_drift.pop("sudo-i"))
+                reply = {"digest": hashlib.sha256(target.read_bytes()).hexdigest()}
+            elif action == "privilege-drift-digest":
+                reply = {"digest": hashlib.sha256(Path("/etc/pam.d/sudo-i").read_bytes()).hexdigest()}
             elif action == "profile-damage":
                 path = STATE / "profile"
                 if request["enable"]:
@@ -307,4 +543,9 @@ with open("/dev/ttyS2","r+b",buffering=0) as bus:
             bus.write(json.dumps(reply).encode()+b"\n")
         except Exception as error:
             # Avoid writing requests, responses or secrets to console logs.
-            bus.write(json.dumps({"test_error":type(error).__name__}).encode()+b"\n")
+            reason = type(error).__name__
+            if isinstance(error, sp.CalledProcessError) and isinstance(error.cmd, list):
+                reason += f" ({Path(error.cmd[0]).name}, exit {error.returncode})"
+            if isinstance(error, FixtureReadinessError):
+                reason += f" ({error})"
+            bus.write(json.dumps({"test_error":reason}).encode()+b"\n")

@@ -1,33 +1,29 @@
 # HANDOFF
 
-## MFA v2 — локальная самостоятельная регистрация
+## MFA v2 — System PAM 8.3
 
-* main, база 8.2 `44500fdb`. В экспериментальной Debian 13 сборке
-  `FIC_MFA_SYSTEM_TESTS=ON` System daemon публикует и снимает только
-  `login` под MutationJournal. PAM worker использует общий Store,
-  OTP/FIDO и короткую authority lease. Applied означает System-only.
-* 8.1.1 проверен в Debian 13 QEMU с одним ext4-диском как vda, затем
-  как vdb. Исходный witness дал RecoveryRequired, исправление сохранило
-  готовую активацию и retry подготовки после сбоя rename. При изменении
-  PAM-файла CAS продолжает проверять текущий device.
-* Незарегистрированный субъект с текущим Grant проходит проверку
-  локального аккаунта до запроса токена. Enrollment Flow
-  публикует Confirmed в той же PAM-транзакции. Штатный account/session
-  остаётся у login. Перед публикацией worker повторяет проверки
-  eligibility и authority под lease.
-  [Контракт и нативная матрица](mfa-v2/pam-self-enrollment.md).
-* Штатная и экспериментальная Debian 13 сборки прошли. В обоих
-  install staging экспериментальных исполняемых файлов нет.
-  Целевой JUnit подтвердил 18 непривилегированных и 8 root-тестов
-  без SKIP. В полном root CTest 271 PASS, 5 SKIP и 6 отказов окружения.
-  MutationJournal прошёл непривилегированно, пять SSSD evidence checks
-  прошли в основном checkout с историей Git.
-* Debian 13.8 QEMU прошёл E01–E30 и повтор приёмки 8.1. Для TOTP,
-  HOTP и SHA512 URI ZBar декодировал пиксели Linux VT. Оба
-  недостаточных размера оставили работоспособную ручную настройку.
-* A6 и мобильная часть A7 остаются открытыми. Этап 8.3
-  охватывает faillock, sudo, su, polkit и SSSD. SSH, графические
-  маршруты и Grace B в эту приёмку не входят.
+* main, исходная база 8.2 `6585500b`. Экспериментальная Debian 13
+  сборка `FIC_MFA_SYSTEM_TESTS=ON`. Один System owner связывает scope,
+  файловые witnesses, activation generation, проверенный граф и профиль.
+  Публикация адресована `login`, `sudo`, `sudo-i`, `su`, штатному
+  wrapper `su-l` и `polkit-1`. Self-enrollment доступен только в `login`.
+* Debian 13.8 QEMU подтвердил плоские формы faillock, отдельный
+  empty-password guard, реальные privilege-команды с HOTP и виртуальными
+  CTAP1/CTAP2. Проверены правильная identity, rootok, NOPASSWD, timestamp,
+  общая защита от replay и отказ расходовать Grant. Подтверждены
+  частичный ENABLE, повтор с тем же generation и условный DISABLE
+  при конфликте. LDAP/SSSD проверен online, offline с кэшем и без него.
+  Нативные регрессии 8.1, 8.1.1 и E01–E30, включая Linux VT, прошли.
+* Обе сборки и install staging проверены. Новый обязательный
+  privilege-context тест проходит. Три отказа широкого unprivileged
+  CTest из-за прав прошли отдельно с root. Изменённые компоненты
+  анализа PAM и тест топологии прошли под ASan/UBSan.
+* Плоские формы faillock поддержаны. Managed include-wrapper,
+  активные History/Quality в `common-password` и изменение параметров
+  faillock под активной authority требуют дополнительной работы.
+  A6 и мобильная часть A7 открыты. Графические маршруты, SSH, Grace B
+  и production-пакеты относятся к следующим этапам.
+  [Контракт и приёмка](mfa-v2/system-routes-stage83.md).
 
 ## MFA v2 — этап 7
 

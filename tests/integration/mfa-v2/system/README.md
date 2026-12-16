@@ -73,3 +73,30 @@ QR и действительный session shell. Снимок нужен тол
 argv/environment во время локального диалога. В стенде нет production
 journald и debug logger. Отдельная физическая проверка мобильного
 сканирования и аппаратного FIDO остаётся открытой.
+
+## Faillock, privilege routes и LDAP/SSSD
+
+Для privilege-прогона установите в Debian builder `sudo`, `polkitd`,
+`pkexec` и `dbus`. При упаковке выставьте `FIC_PRIVILEGE_FIXTURE=1` и
+`FIC_POLKIT_FIXTURE=1`. Скрипт использует штатный текстовый агент pkexec.
+
+Для faillock задайте `FIC_FAILLOCK_FIXTURES` на корень исходных профилей
+`none`, `guard`, `preauth-required`, `notify` и `authsucc`. Каждый
+содержит штатные `common-*`; `none` содержит `etc/nsswitch.conf`.
+Формы создаются в одноразовом Debian builder через `pam-auth-update`
+с recipes из `packaging/deb/pam-configs`. Для SSSD добавьте в builder `sssd-ldap`,
+`libpam-sss`, `libnss-sss` и `slapd`. `FIC_SSSD_FIXTURES` указывает
+на каталог с профилями `mixed` и `mixed-lockout` со штатным
+SSSD auth, account, session и password. LDAP использует общее описание из
+`sssd-research/ldap_fixture.py` и поднимается в госте.
+
+Из каталога результата упаковки выполните нужные проверки.
+
+```sh
+python3 /path/to/FIC/tests/integration/mfa-v2/system/faillock.py guard preauth-required notify authsucc
+python3 /path/to/FIC/tests/integration/mfa-v2/system/faillock.py --fido
+python3 /path/to/FIC/tests/integration/mfa-v2/system/privilege.py --polkit
+python3 /path/to/FIC/tests/integration/mfa-v2/system/privilege.py dual --polkit
+python3 /path/to/FIC/tests/integration/mfa-v2/system/privilege.py legacy --polkit
+python3 /path/to/FIC/tests/integration/mfa-v2/system/sssd_login.py
+```
