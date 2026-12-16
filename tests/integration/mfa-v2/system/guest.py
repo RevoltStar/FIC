@@ -123,6 +123,11 @@ with open("/dev/ttyS2","r+b",buffering=0) as bus:
                 reply = {"time": time.time()}
             elif action == "login-digest":
                 reply = {"digest":hashlib.sha256(Path("/etc/pam.d/login").read_bytes()).hexdigest()}
+            elif action == "login-identity":
+                target = Path("/etc/pam.d/login")
+                identity = target.stat()
+                reply = {"device": identity.st_dev, "inode": identity.st_ino,
+                         "digest": hashlib.sha256(target.read_bytes()).hexdigest()}
             elif action == "detach":
                 sp.run(["/usr/sbin/usbip","detach","-p","0"],check=True,
                        stdout=sp.DEVNULL,stderr=sp.DEVNULL)
@@ -134,6 +139,13 @@ with open("/dev/ttyS2","r+b",buffering=0) as bus:
                 else:
                     flag.unlink()
                 reply = {"ok":True}
+            elif action == "login-rename-fault":
+                flag = STATE / "fail-login-rename"
+                if request["enable"]:
+                    flag.touch()
+                else:
+                    flag.unlink()
+                reply = {"ok": True}
             elif action == "profile-damage":
                 path = STATE / "profile"
                 if request["enable"]:

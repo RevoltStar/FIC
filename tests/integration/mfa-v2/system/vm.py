@@ -136,7 +136,7 @@ class Guest:
 
 
 @contextlib.contextmanager
-def boot(directory, disk):
+def boot(directory, disk, *, renumber=False):
     with contextlib.ExitStack() as stack:
         servers = []
         for name in ("tty","rpc"):
@@ -153,6 +153,14 @@ def boot(directory, disk):
                    "-append","console=ttyS0 quiet panic=1",
                    "-drive",f"file={disk},if=virtio,cache=none,format=raw",
                    "-serial","stdio","-serial",f"unix:{directory}/tty","-serial",f"unix:{directory}/rpc"]
+        if renumber:
+            dummy = directory / "dummy.raw"
+            with dummy.open("wb") as image:
+                image.truncate(1024*1024)
+            append = command.index("-append") + 1
+            command[append] += " fic-state=vdb"
+            drive = command.index("-drive")
+            command[drive:drive] = ["-drive", f"file={dummy},if=virtio,format=raw"]
         with open(directory/"console","wb") as log:
             host = sp.Popen(command,stdin=sp.DEVNULL,stdout=log,stderr=log)
             try:
@@ -176,6 +184,26 @@ def status(guest, expected):
 
 
 def run(directory, disk, which):
+    if which == "retry":
+        with boot(directory, disk) as guest:
+            seed = guest.enroll("HOTP")
+            identity = guest.call("login-identity")
+            guest.call("login-rename-fault", enable=True)
+            guest.admin("enable", ok=False)
+            generation = status(guest, "Partial")
+            require(guest.call("login-identity") == identity, "failed rename changed predecessor")
+        with boot(directory, disk, renumber=True) as guest:
+            moved = guest.call("login-identity")
+            require(moved["device"] != identity["device"] and moved["inode"] == identity["inode"] and
+                    moved["digest"] == identity["digest"], "predecessor was not renumbered intact")
+            guest.call("login-rename-fault", enable=False)
+            guest.admin("enable")
+            require(status(guest, "Applied") == generation, "retry replaced generation")
+            guest.login(answer=guest.code(seed, 1), success=True)
+            guest.admin("disable")
+            require(guest.call("login-digest") == {"digest": identity["digest"]}, "retry release baseline")
+            print("System login: retried prepared publication after device renumbering", flush=True)
+        return
     if which != "otp":
         with boot(directory,disk) as guest:
             baseline = guest.call("login-digest")
@@ -235,9 +263,17 @@ def run(directory, disk, which):
         guest.login()
         guest.call("drift",enable=False)
         status(guest,"Applied")
+        identity = guest.call("login-identity")
         print("TOTP: initialized, applied, restarted, login, rejection, reapply and drift",flush=True)
-    with boot(directory,disk) as guest:
+    with boot(directory,disk,renumber=True) as guest:
+        moved = guest.call("login-identity")
+        require(moved["device"] != identity["device"], "device must be renumbered")
+        require((moved["inode"], moved["digest"]) == (identity["inode"], identity["digest"]),
+                "renumbering changed the published PAM file")
+        print("System login: preserved inode and bytes across device renumbering", flush=True)
         require(status(guest,"Applied")==first,"reboot changed generation")
+        guest.admin("enable")
+        require(status(guest,"Applied")==first,"reapply after device renumbering changed generation")
         guest.wait_step()
         guest.login(answer=guest.code(seed),success=True)
         before = guest.get_row()
@@ -263,7 +299,7 @@ def run(directory, disk, which):
 if __name__=="__main__":
     password = secrets.token_urlsafe(16)
     password_hash = sp.check_output(["openssl","passwd","-6","-stdin"],input=(password+"\n").encode()).decode().strip()
-    for which in sys.argv[1:] or ("otp","dual","legacy"):
+    for which in sys.argv[1:] or ("otp","dual","legacy","retry"):
         with tempfile.TemporaryDirectory(dir="/tmp",prefix="fic81-") as tmp:
             directory = Path(tmp)
             disk = directory/"root.ext4"
@@ -274,5 +310,7 @@ if __name__=="__main__":
                 run(directory,disk,which)
             except Exception:
                 # Console contains boot diagnostics only. Login runs on ttyS1.
-                print((directory/"console").read_text(errors="replace"),file=sys.stderr)
+                console = directory / "console"
+                if console.exists():
+                    print(console.read_text(errors="replace"),file=sys.stderr)
                 raise

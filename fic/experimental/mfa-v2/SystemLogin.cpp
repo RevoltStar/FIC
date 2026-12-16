@@ -56,8 +56,11 @@ Path witness(const Path& root, std::uint64_t id) {
     return root / ("system-login-" + std::to_string(id));
 }
 
-Json identity(const AtomicTargetState& state) {
-    return Json::array({state.identity.device, state.identity.inode});
+std::uint64_t persistentInode(const AtomicTargetState& state) {
+    // In the trusted PAM directory, durable ownership binds the inode and
+    // exact bytes. The kernel may assign a different st_dev after reboot.
+    // AtomicFileWriter still compares the complete current target state.
+    return state.identity.inode;
 }
 
 std::optional<Json> loadWitness(const Path& root, std::uint64_t id) {
@@ -65,7 +68,8 @@ std::optional<Json> loadWitness(const Path& root, std::uint64_t id) {
     if (file.status != SecureStateReadStatus::Proven) return {};
     auto record = Json::parse(file.content, nullptr, false);
     if (!record.is_object() || !record.contains("original") || !record["original"].is_string() ||
-        !record.contains("source") || !record.contains("target")) return {};
+        !record.contains("source") || !record["source"].is_number_unsigned() ||
+        !record.contains("target") || !record["target"].is_number_unsigned()) return {};
     return record;
 }
 
@@ -107,7 +111,7 @@ std::string SystemLogin::graph(const Path& root, std::uint64_t id) {
     const auto previous = loadWitness(root,id);
     const auto current = readFile(login);
     if (!previous || current.status != SecureStateReadStatus::Proven ||
-        previous->at("target") != identity(current.targetState)) return {};
+        previous->at("target") != persistentInode(current.targetState)) return {};
     const auto candidate = project(previous->at("original").get<std::string>());
     if (!candidate || *candidate != current.content) return {};
     if (!AtomicFileWriter::ensureTargetDurableIfCurrentState(login, current.targetState)) return {};
@@ -126,15 +130,15 @@ bool SystemLogin::activate(const Path& root, std::uint64_t id) {
     if (!candidate || prove(&*candidate).empty()) return false;
     const auto prior = loadWitness(root,id);
     if (prior && (prior->at("original") != current.content ||
-                  prior->at("source") != identity(current.targetState))) return false;
+                  prior->at("source") != persistentInode(current.targetState))) return false;
     if (!prior && readFile(witness(root,id), true).status != SecureStateReadStatus::Missing) return false;
 
     AtomicWriteOptions options;
     options.expectedTargetState = current.targetState;
     options.rejectSymlink = true;
     options.beforePublish = [&](const AtomicTargetState& target, std::string&) {
-        return saveWitness(root,id, {{"original",current.content}, {"source",identity(current.targetState)},
-                                     {"target",identity(target)}});
+        return saveWitness(root,id, {{"original",current.content}, {"source",persistentInode(current.targetState)},
+                                     {"target",persistentInode(target)}});
     };
     return AtomicFileWriter::write(login,*candidate,options) && enabled(root,id);
 }
@@ -152,7 +156,7 @@ bool SystemLogin::deactivate(const Path& root, std::uint64_t id) {
         return AtomicFileWriter::ensureTargetDurableIfCurrentState(login,current.targetState);
     const auto candidate = project(before);
     if (!candidate || *candidate != current.content ||
-        prior->at("target") != identity(current.targetState)) return false;
+        prior->at("target") != persistentInode(current.targetState)) return false;
     AtomicWriteOptions options;
     options.expectedTargetState = current.targetState;
     options.rejectSymlink = true;

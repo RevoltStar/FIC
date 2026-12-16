@@ -27,6 +27,12 @@ extern "C" int __real_fsync(int);
 extern "C" int __wrap_rename(const char* from, const char* to) {
     const auto at = [&](const char* flag) { return !access((faultRoot/flag).c_str(),F_OK); };
     const Path target(to);
+#ifdef FIC_MFA_SYSTEM_TESTS
+    if (target == "/etc/pam.d/login" && at("fail-login-rename")) {
+        errno = EIO;
+        return -1;
+    }
+#endif
     if ((target == faultRoot/"profile" && at("fail-config")) ||
         (target == faultRoot/"journal" && at("fail-journal")) ||
         (target.parent_path() == faultRoot/"receipts" && at("fail-store"))) {
