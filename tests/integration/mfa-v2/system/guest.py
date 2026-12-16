@@ -8,6 +8,7 @@ import resource
 import pwd
 import socket
 import signal
+import shutil
 import struct
 import subprocess as sp
 import termios
@@ -77,6 +78,43 @@ def faillock_baseline(strategy):
         (Path("/etc/pam.d") / name).write_bytes((source / name).read_bytes())
     if strategy == "guard":
         (Path("/etc/pam.d")/"fic-empty-password").write_bytes((source/"fic-empty-password").read_bytes())
+
+
+def run_policy_writer(*arguments):
+    if not Path("/policy-writer").is_file():
+        raise FixtureReadinessError("managed PAM writer was not packed")
+    env = dict(os.environ,DEBIAN_FRONTEND="noninteractive",
+               FIC_MFA_SYSTEM_POLICY_GUARD="1",
+               FIC_PAM_C2_JOURNAL_PATH="/opt/fic/db/mutation-journal.json")
+    result = sp.run(["/policy-writer",*arguments],env=env,stdin=sp.DEVNULL,
+                    capture_output=True,text=True,timeout=60)
+    error = result.stderr + "\n".join(line for line in result.stdout.splitlines()
+                                      if line.startswith("error=") or "[ERROR]" in line)
+    return {"exit":result.returncode,"error":error.strip()[-700:]}
+
+
+def managed_pam_setup():
+    env = dict(os.environ,DEBIAN_FRONTEND="noninteractive",LANG="C",LC_ALL="C")
+    hooks = ["fic-faillock-hook-"+role for role in ("preauth","authfail","authsucc","account")]
+    Path("/var/lib/pam").mkdir(exist_ok=True)
+    Path("/var/lib/dpkg/info").mkdir(parents=True,exist_ok=True)
+    templates = Path("/libpam-runtime.templates")
+    if not templates.is_file():
+        raise FixtureReadinessError("missing packaged libpam-runtime templates")
+    shutil.copyfile(templates,"/var/lib/dpkg/info/libpam-runtime.templates")
+    result = sp.run(["/usr/sbin/pam-auth-update","--force","--enable","unix","fic-empty-password-hook",*hooks],
+                    env=env,capture_output=True,text=True)
+    if result.returncode:
+        raise FixtureReadinessError(result.stderr.strip()[-500:])
+    selection = Path("/var/lib/pam/auth")
+    if not selection.is_file():
+        raise FixtureReadinessError("pam-auth-update did not publish the auth selection. " +
+                                    (result.stdout + result.stderr).strip()[-1000:])
+    auth = selection.read_text()
+    for hook in ["fic-empty-password-hook",*hooks[:3]]:
+        if f"Module: {hook}\n" not in auth:
+            raise FixtureReadinessError(f"missing {hook} after profile generation")
+    return run_policy_writer("bootstrap")
 
 
 def tally(user):
@@ -239,6 +277,7 @@ def start_privilege(route, caller):
         "sudo-nopasswd": ["/usr/bin/sudo", "-n", "--", "/usr/bin/id", "-u"],
         "sudo-cache": ["/bin/sh", "-ec", "/usr/bin/sudo /bin/fic-op && /usr/bin/sudo -n /bin/fic-op"],
         "polkit": ["/usr/bin/pkexec", "--user", "root", "/bin/fic-op"],
+        "passwd": ["/usr/bin/passwd"],
         "su": ["/usr/bin/su", "root", "-c", "/bin/fic-op"],
         "su-alice": ["/usr/bin/su", "alice", "-c", "/bin/fic-op"],
         "su-l": ["/usr/bin/su", "-l", "root", "-c", "/bin/fic-op"],
@@ -442,6 +481,36 @@ with open("/dev/ttyS2","r+b",buffering=0) as bus:
             elif action == "faillock-baseline":
                 faillock_baseline(request["strategy"])
                 reply = {"ok": True}
+            elif action == "managed-pam-setup":
+                reply = managed_pam_setup()
+            elif action == "managed-lockout":
+                strategy = request["strategy"]
+                if strategy not in {"preauth_required","preauth_requisite","authsucc"}:
+                    raise ValueError("managed faillock test strategy")
+                reply = run_policy_writer("lockout-activate",strategy)
+            elif action == "managed-empty-password":
+                reply = run_policy_writer("empty-password")
+            elif action == "managed-lockout-disable":
+                reply = run_policy_writer("rollback","enable_authentication_lockout")
+            elif action == "managed-lockout-option":
+                name = request["name"]
+                if name not in {"deny","fail-interval","unlock-time"}:
+                    raise ValueError("managed faillock option")
+                reply = run_policy_writer("lockout-"+name,str(int(request["value"])))
+            elif action == "managed-password":
+                intent = run_policy_writer("intent",str(int(request["quality"])),str(int(request["history"])))
+                reply = run_policy_writer("apply") if intent["exit"] == 0 else intent
+            elif action == "managed-policy-digest":
+                pam = Path("/etc/pam.d")
+                names = ["common-auth","common-account","common-password"]
+                paths = [pam/name for name in [*names,"fic-empty-password"]]
+                paths += sorted(pam.glob("fic-faillock-*")) + sorted(pam.glob("fic-password-*"))
+                reply = {path.name:hashlib.sha256(path.read_bytes()).hexdigest() for path in paths}
+            elif action == "managed-transition-digest":
+                paths = (Path("/opt/fic/db/mutation-journal.json"),Path("/etc/security/faillock.conf"),
+                         STATE/"journal",STATE/"activation")
+                reply = {str(path):hashlib.sha256(path.read_bytes()).hexdigest() if path.exists() else None
+                         for path in paths}
             elif action == "empty-shadow":
                 path = Path("/etc/shadow")
                 path.write_text(re.sub(r"^alice:[^:]*:", "alice::", path.read_text(), flags=re.MULTILINE))

@@ -4,6 +4,8 @@
 #include "modules/identity_access/pam/PamNopasswdloginFragment.h"
 #include "modules/identity_access/pam/PamControlFlowAnalyzer.h"
 #include "modules/identity_access/pam/PamEmptyPasswordLogin.h"
+#include "modules/identity_access/pam/PamManagedFaillockSlots.h"
+#include "modules/identity_access/pam/PamManagedPasswordSlots.h"
 #include "modules/identity_access/pam/PamConfiguration.h"
 #include "modules/identity_access/pam/PamCapabilityVerifier.h"
 #include "../../../platform/SddmTestProfiles.h"
@@ -1616,7 +1618,7 @@ void testPackagedPamProof() {
             "failed query must fail closed");
 }
 
-void testSystemLoginTopology() {
+void testSystemLoginTopology(bool managedOnly = false) {
     using fic::identity::pam::mfa_v2::verifySystemLoginTopology;
     using fic::identity::pam::emptyPasswordActivePrefix;
     using fic::identity::pam::emptyPasswordGuardRules;
@@ -1686,6 +1688,46 @@ void testSystemLoginTopology() {
 
     std::string error;
     const auto proof = [&] { return verifySystemLoginTopology(platform, nss, error); };
+    if (managedOnly) {
+        using namespace fic::identity::pam::faillock;
+        const std::string managedAuth =
+            "auth include fic-faillock-preauth\n"
+            "auth [success=2 default=ignore] pam_unix.so nullok try_first_pass\n"
+            "auth include fic-faillock-authfail\n"
+            "auth requisite pam_deny.so\nauth required pam_permit.so\n"
+            "auth include fic-faillock-authsucc\n";
+        writeFile(pam/"common-auth",managedAuth);
+        writeFile(pam/"common-account","account include fic-faillock-account\n" + account);
+        for (const auto& slot : kManagedFaillockSlots)
+            writeFile(pam/(std::string("fic-faillock-")+slot.name),neutralManagedSlot(slot));
+        const auto rules = fic::identity::pam::mfa_v2::projectSystemLoginAuth(platform);
+        require(rules && *rules == auth,"neutral managed faillock must project no lockout");
+        auto candidate = login;
+        const std::string include = "@include common-auth\n";
+        candidate.replace(candidate.find(include),include.size(),*rules);
+        require(verifySystemLoginTopology(platform,nss,error,&candidate).has_value(),error);
+        const auto path = pam/"fic-faillock-preauth";
+        writeFile(path,activeManagedSlot(kManagedFaillockSlots.front(),
+                          fic::platform::PamFaillockStrategy::PreauthRequired,42));
+        require(!fic::identity::pam::mfa_v2::projectSystemLoginAuth(platform),
+                "partial managed lockout admitted");
+        writeFile(path,neutralManagedSlot(kManagedFaillockSlots.front()));
+        writeFile(pam/"common-account",account);
+        require(!verifySystemLoginTopology(platform,nss,error,&candidate),
+                "unattached managed account slot admitted");
+        writeFile(pam/"common-account","account include fic-faillock-account\n" + account);
+        std::string quality;
+        require(fic::identity::pam::PamManagedPasswordSlots::renderActiveQuality(42,quality,error),error);
+        writeFile(pam/"fic-password-quality",quality);
+        require(!verifySystemLoginTopology(platform,nss,error,&candidate),
+                "an active detached Password Quality slot was admitted");
+        writeFile(pam/"common-password","password include fic-password-quality\n"
+            "password [success=1 default=ignore] pam_unix.so obscure yescrypt\n"
+            "password requisite pam_deny.so\npassword required pam_permit.so\n");
+        require(!verifySystemLoginTopology(platform,nss,error,&candidate),
+                "an unowned Password Quality include was admitted");
+        return;
+    }
     const auto original = proof();
     require(original.has_value(), error);
 
@@ -1812,10 +1854,11 @@ void testSystemLoginTopology() {
 } // namespace
 
 int main(int argc, char** argv) {
-    if (argc == 2 && std::string(argv[1]) == "--system-login-topology") {
+    if (argc == 2 && (std::string_view(argv[1]) == "--system-login-topology" ||
+                      std::string_view(argv[1]) == "--system-managed-topology")) {
         if (geteuid() != 0) return 77;
         try {
-            testSystemLoginTopology();
+            testSystemLoginTopology(std::string_view(argv[1]) == "--system-managed-topology");
             return EXIT_SUCCESS;
         } catch (const std::exception& exception) {
             std::cerr << exception.what() << '\n';

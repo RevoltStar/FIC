@@ -17,7 +17,8 @@ public:
 protected:
     PamOptionPolicy(
         fic::platform::PamPlatformConfig platformConfig,
-        fic::platform::PamPolicyFeature feature);
+        fic::platform::PamPolicyFeature feature,
+        fic::identity::pam::PamCapabilityVerifier::StructuralProof composite = {});
 
     bool applyPam(const std::string& expectedValue) override;
 
@@ -68,6 +69,7 @@ protected:
     // re-derive the C2 capability decision from it).
     fic::platform::PamPlatformConfig platformConfig_;
     fic::platform::PamPolicyFeature feature_;
+    fic::identity::pam::PamCapabilityVerifier::StructuralProof composite_;
 };
 
 #endif // FIC_IDENTITY_ACCESS_PAM_OPTION_POLICY_H

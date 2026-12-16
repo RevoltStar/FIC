@@ -9,5 +9,5 @@ using SystemMfaFaillockProof = std::function<bool(const fic::rollback::MutationR
     std::optional<fic::platform::PamFaillockStrategy>, std::string&)>;
 bool checkMfaFaillockCompatibility(const fic::rollback::MutationJournal&,
     std::optional<fic::platform::PamFaillockStrategy>, std::string&,
-    const SystemMfaFaillockProof& = {});
+    const SystemMfaFaillockProof& = {}, const PolicyRef* systemPolicy = nullptr);
 }

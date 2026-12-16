@@ -100,3 +100,28 @@ python3 /path/to/FIC/tests/integration/mfa-v2/system/privilege.py dual --polkit
 python3 /path/to/FIC/tests/integration/mfa-v2/system/privilege.py legacy --polkit
 python3 /path/to/FIC/tests/integration/mfa-v2/system/sssd_login.py
 ```
+
+## Штатные managed writers
+
+В Debian 13 builder потребуются `perl`, `debconf`, `libpam-runtime`,
+`libpam-pwquality` и словарь cracklib. Например, словарь можно собрать
+из `cracklib-runtime` и `wamerican` командой
+`create-cracklib-dict /usr/share/dict/words` в disposable builder.
+
+```sh
+cmake --build build-system --target mfa_system_daemon pam_fic_factor fic-pam-c2-wiring-driver
+FIC_MANAGED_PAM_FIXTURE=1 FIC_FAILLOCK_FIXTURES="$stock" \
+    bash tests/integration/mfa-v2/system/pack.sh "$output" "$PWD/build-system" "$kernel_version"
+```
+
+В госте устанавливаются штатные шаблоны `pam-auth-update` и профили FIC.
+Исходные managed slots применяет существующий C2 wiring driver.
+Журнал policy writers сохраняется на гостевом диске по штатному пути,
+отдельно от журнала экспериментальной System MFA.
+
+```sh
+cd "$output"
+python3 /path/to/FIC/tests/integration/mfa-v2/system/managed.py neutral required requisite authsucc history quality
+python3 /path/to/FIC/tests/integration/mfa-v2/system/faillock.py --managed preauth-required notify authsucc
+python3 /path/to/FIC/tests/integration/mfa-v2/system/faillock.py --managed --fido authsucc
+```

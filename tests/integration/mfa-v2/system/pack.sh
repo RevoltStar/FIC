@@ -63,6 +63,31 @@ if [[ -n ${FIC_SSSD_FIXTURES:-} ]]; then
     getent passwd sssd >"$d/sssd-passwd"
     getent group sssd >"$d/sssd-group"
 fi
+if [[ ${FIC_MANAGED_PAM_FIXTURE:-0} == 1 ]]; then
+    repo=$(cd "$here"/../../../.. && pwd)
+    install -Dm0755 "$build/tests/fic-pam-c2-wiring-driver" "$d/policy-writer"
+    install -Dm0644 "$build/fic/generated/scripts/config/IDENTITY_ACCESS.conf" "$d/opt/fic/config/IDENTITY_ACCESS.conf"
+    install -Dm0644 "$repo/fic/src/resources/config/AUDIT.conf" "$d/opt/fic/config/AUDIT.conf"
+    install -Dm0644 /var/lib/dpkg/info/libpam-runtime.templates "$d/libpam-runtime.templates"
+    mkdir -p "$d/usr/share/pam-configs"
+    cp -p /usr/share/pam-configs/unix "$d/usr/share/pam-configs/"
+    cp -p "$repo"/packaging/deb/pam-configs/{fic-faillock-hook-*,fic-password-*-hook,fic-empty-password-hook} "$d/usr/share/pam-configs/"
+    cp -p "$repo"/packaging/deb/pam-slots/fic-faillock-* "$d/etc/pam.d/"
+    chmod 0644 "$d/etc/pam.d"/fic-faillock-*
+    install -m0644 "$repo"/packaging/deb/pam-slots/fic-empty-password "$d/etc/pam.d/"
+    cp -p /usr/sbin/pam-auth-update "$d/usr/sbin/"
+    cp -p /usr/bin/{perl,passwd} "$d/usr/bin/"
+    cp -p /etc/debconf.conf "$d/etc/"
+    sed -i '/^Config:/a Frontend: Noninteractive' "$d/etc/debconf.conf"
+    if [[ -d /var/cache/cracklib ]]; then
+        cp -a --parents /var/cache/cracklib "$d/"
+    fi
+    if [[ ${FIC_PRIVILEGE_FIXTURE:-0} != 1 ]]; then
+        rm -f -- "$d/etc/pam.d/"{sudo,sudo-i,su,su-l}
+    fi
+    cp -a --parents /usr/share/{debconf,pam,perl5,perl} /usr/lib/"$(dpkg-architecture -qDEB_HOST_MULTIARCH)"/perl* "$d/"
+    mkdir -p "$d/var/cache/debconf"
+fi
 cp -L /etc/os-release "$d/etc/"
 mkdir -p "$d/etc/default"
 touch "$d/etc/default/locale"
@@ -74,14 +99,22 @@ mkdir -p "$d$path"
 for file in pam_faildelay pam_faillock pam_nologin pam_group pam_localuser pam_unix pam_deny pam_permit pam_selinux pam_loginuid pam_motd pam_env pam_limits pam_mail pam_keyinit pam_umask; do
     cp -L "$path/$file.so" "$d$path/"
 done
+if [[ ${FIC_MANAGED_PAM_FIXTURE:-0} == 1 ]]; then
+    cp -p "$path"/{pam_pwquality,pam_pwhistory}.so "$d$path/"
+fi
 if [[ ${FIC_PRIVILEGE_FIXTURE:-0} = 1 ]]; then cp -p "$path/pam_rootok.so" "$d$path/"; fi
 cp "$build/tests/pam_fic_factor.so" "$d$path/"
 if [[ -n ${FIC_SSSD_FIXTURES:-} ]]; then cp -p "$path/pam_sss.so" "$d$path/"; fi
 for so in /usr/lib/"$multiarch"/libnss_files.so.2; do
     test ! -f "$so" || cp -L --parents "$so" "$d/"
 done
+binaries=("$d/admin" "$d/usr/bin/"* "$d$path/"*.so)
+for program in "$d/usr/sbin/"*; do
+    if [[ $program != "$d/usr/sbin/pam-auth-update" ]]; then binaries+=("$program"); fi
+done
 {
-    ldd "$d/admin" "$d/usr/bin/"* "$d/usr/sbin/"* "$d$path/"*.so
+    ldd "${binaries[@]}"
+    if [[ -f "$d/policy-writer" ]]; then ldd "$d/policy-writer"; fi
     find "$d/usr/lib" -name '*.so' -exec ldd {} +
     if [[ -d "$d/usr/libexec/sudo" ]]; then ldd "$d/usr/libexec/sudo/"*.so; fi
     if [[ -d "$d/usr/lib/polkit-1" ]]; then ldd "$d/usr/lib/polkit-1/"*; fi

@@ -1706,7 +1706,13 @@ target_include_directories(pam_configuration_tests PRIVATE
 target_link_libraries(pam_configuration_tests PRIVATE fic-core fic-platform)
 add_test(NAME pam_configuration_tests COMMAND pam_configuration_tests)
 
+set(fic_mfa_system_password_proof_sources
+    ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PamPasswordTopologyState.cpp
+    ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PamPasswordTopologyModel.cpp
+    ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PamManagedPasswordSlotWriter.cpp
+)
 add_executable(pam_control_flow_analyzer_tests
+    ${fic_mfa_system_password_proof_sources}
     ${CMAKE_SOURCE_DIR}/fic/experimental/mfa-v2/SystemLoginTopology.cpp
     ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PamNopasswdloginPackageProof.cpp
     ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PamNopasswdloginTransaction.cpp
@@ -1745,6 +1751,10 @@ add_test(NAME pam_control_flow_analyzer_tests
 add_test(NAME mfa_system_login_topology_storage_tests
          COMMAND pam_control_flow_analyzer_tests --system-login-topology)
 set_tests_properties(mfa_system_login_topology_storage_tests PROPERTIES
+    LABELS "unit;root" SKIP_RETURN_CODE 77)
+add_test(NAME mfa_system_managed_topology_storage_tests
+         COMMAND pam_control_flow_analyzer_tests --system-managed-topology)
+set_tests_properties(mfa_system_managed_topology_storage_tests PROPERTIES
     LABELS "unit;root" SKIP_RETURN_CODE 77)
 
 # Debian 13 mandatory system MFA: renderer, compiled-in catalog, single
@@ -2359,6 +2369,8 @@ add_executable(fic-pam-c2-wiring-driver EXCLUDE_FROM_ALL
 target_sources(fic-pam-c2-wiring-driver PRIVATE
     ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PamSystemMfaTransaction.cpp
     ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/policies/PamFailedAuthenticationAttemptsPolicy.cpp
+    ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/policies/PamFailedAuthenticationCountingPeriodPolicy.cpp
+    ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/policies/PamFailedAuthenticationUnlockTimePolicy.cpp
     ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/policies/PamPasswordMinLengthPolicy.cpp
     ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/policies/PamCapabilityActivationPolicy.cpp
 )
@@ -4375,7 +4387,9 @@ if(FIC_MFA_SYSTEM_TESTS)
     get_target_property(system_core mfa_admin_tests SOURCES)
     list(FILTER system_core EXCLUDE REGEX "(MfaAdminDaemon|Administration|AdminAudit)\\.cpp$")
     add_library(mfa_system_core STATIC ${system_core}
-        ${admin_v2}/SystemLogin.cpp ${admin_v2}/SystemLoginTopology.cpp)
+        ${admin_v2}/SystemLogin.cpp ${admin_v2}/SystemLoginTopology.cpp
+        ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PamMfaCompatibility.cpp
+        ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PamProviderManagedBlock.cpp)
     set_target_properties(mfa_system_core fic-core fic-policy fic-platform fic-pam-nopasswdlogin-test-support
         PROPERTIES POSITION_INDEPENDENT_CODE ON)
     target_include_directories(mfa_system_core PUBLIC ${CMAKE_SOURCE_DIR}/fic/src ${admin_v2})
@@ -4384,6 +4398,7 @@ if(FIC_MFA_SYSTEM_TESTS)
     target_link_libraries(mfa_system_core PUBLIC fic-core fic-policy fic-platform
         fic-pam-nopasswdlogin-test-support OpenSSL::Crypto Threads::Threads
         PkgConfig::FIC_TEST_OATH PkgConfig::FIC_TEST_FIDO)
+    target_link_libraries(fic-pam-c2-wiring-driver PRIVATE mfa_system_core)
     add_library(pam_fic_factor MODULE ${admin_v2}/pam_fic_factor.cpp
         ${admin_v2}/LoginEnrollment.cpp ${admin_v2}/LoginEligibility.cpp)
     set_target_properties(pam_fic_factor PROPERTIES PREFIX "" CXX_VISIBILITY_PRESET hidden)

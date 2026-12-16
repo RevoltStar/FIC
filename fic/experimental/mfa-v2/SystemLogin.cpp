@@ -70,9 +70,10 @@ std::optional<std::string> project(const std::string& source) {
     return rules ? project(source, *rules) : std::nullopt;
 }
 
-std::string prove(const std::string& service, const std::string& candidate, std::string& detail) {
+std::string prove(const std::string& service, const std::string& candidate, std::string& detail,
+                  const std::string* earlierFaillockConfig = nullptr) {
     if (service != "login") return proveSystemPrivilegeAuth(platform(), service, candidate, detail);
-    auto topology = verifySystemLoginTopology(platform(), nss, detail, &candidate);
+    auto topology = verifySystemLoginTopology(platform(), nss, detail, &candidate, earlierFaillockConfig);
     return topology && topology->loginOnly ? topology->digest : std::string{};
 }
 
@@ -246,7 +247,12 @@ bool SystemLogin::preflight() {
     return true;
 }
 
-std::string SystemLogin::graph(const Path& root, std::uint64_t id) {
+std::optional<SystemLoginTopology> SystemLogin::currentLogin() {
+    std::string detail;
+    return verifySystemLoginTopology(platform(),nss,detail);
+}
+
+std::string SystemLogin::graph(const Path& root, std::uint64_t id, const std::string* earlierFaillockConfig) {
     const auto services = scope(root,id);
     if (!services) return {};
     std::string graph;
@@ -259,7 +265,7 @@ std::string SystemLogin::graph(const Path& root, std::uint64_t id) {
             publishedBytes(*previous) != current.content ||
             !AtomicFileWriter::ensureTargetDurableIfCurrentState(target,current.targetState)) return {};
         std::string detail;
-        const auto digest = prove(service,current.content,detail);
+        const auto digest = prove(service,current.content,detail,earlierFaillockConfig);
         if (digest.empty()) return {};
         graph += digest;
     }

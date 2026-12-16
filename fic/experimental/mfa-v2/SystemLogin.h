@@ -13,7 +13,9 @@ public:
 
     static bool preflight();
     static bool enabled(const std::filesystem::path& root, std::uint64_t id);
-    static std::string graph(const std::filesystem::path& root, std::uint64_t id);
+    static std::string graph(const std::filesystem::path& root, std::uint64_t id,
+                             const std::string* earlierFaillockConfig = nullptr);
+    static std::optional<SystemLoginTopology> currentLogin();
     static bool activate(const std::filesystem::path& root, std::uint64_t id);
     static bool deactivate(const std::filesystem::path& root, std::uint64_t id);
     static bool covers(const std::filesystem::path& root, std::uint64_t id, const std::string& service);

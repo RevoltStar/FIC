@@ -2,11 +2,13 @@
 #include "modules/identity_access/pam/PamSystemMfaTopology.h"
 namespace fic::identity::pam {
 bool checkMfaFaillockCompatibility(const fic::rollback::MutationJournal& journal,
-    std::optional<fic::platform::PamFaillockStrategy> requested, std::string& error, const SystemMfaFaillockProof& systemProof) {
+    std::optional<fic::platform::PamFaillockStrategy> requested, std::string& error,
+    const SystemMfaFaillockProof& systemProof, const PolicyRef* systemPolicy) {
     using namespace fic::rollback;
     if (!journal.proveCurrentSshMfaAuthority(error)) return false;
     const auto records = journal.activeRecords({"NET","SshEdit",sshMfaPolicy});
-    const auto system = journal.activeRecords({"IDENTITY_ACCESS","PAM",systemMfaPolicy});
+    const auto system = journal.activeRecords(systemPolicy ? *systemPolicy
+        : PolicyRef{"IDENTITY_ACCESS","PAM",systemMfaPolicy});
     if (!system.empty()) {
         const auto* undo = std::get_if<UndoDisablePamCapability>(&system.front().undo.payload);
         if (system.size()!=1 || system.front().status!=MutationStatus::Applied ||

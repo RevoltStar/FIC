@@ -19,10 +19,12 @@
 
 PamOptionPolicy::PamOptionPolicy(
     fic::platform::PamPlatformConfig platformConfig,
-    fic::platform::PamPolicyFeature feature)
+    fic::platform::PamPolicyFeature feature,
+    fic::identity::pam::PamCapabilityVerifier::StructuralProof composite)
     : PamPolicy(),
       platformConfig_(std::move(platformConfig)),
-      feature_(feature) {
+      feature_(feature),
+      composite_(std::move(composite)) {
     const auto capability =
         fic::identity::pam::pamPolicyCapability(feature_);
     if (fic::identity::pam::pamPolicySupport(platformConfig_, feature_) !=
@@ -45,7 +47,7 @@ bool PamOptionPolicy::verifyCapability(
     fic::identity::pam::PamCapabilityVerification& verification,
     fic::identity::pam::PamCapabilityVerificationMode mode) const {
     using namespace fic::identity::pam;
-    PamCapabilityVerifier::StructuralProof graph;
+    auto graph = composite_;
     auto platform=fic::platform::makeBuildPlatformProfile();
     if (platform.id=="debian-13" && capability==fic::platform::PamCapability::AuthenticationLockout) {
         std::string detail;

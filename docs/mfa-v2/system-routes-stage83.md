@@ -37,15 +37,13 @@ identity перед принятием результата.
 | `preauth_required`, `preauth_requisite` | Строгий preauth перед локальным паролем и Grant. Только достигнутый PAM_AUTH_ERR от локального primary вызывает authfail. Сброс выполняет проверенный штатный account stack после успешного auth. |
 | `authsucc` | System-only форма. Строгий preauth до пароля и Grant. Authsucc после успешного полного локального auth. Поздний account или session отказ может следовать уже после сброса. |
 
-Допускаются проверенные плоские формы Debian pam-auth-update и отдельный
-канонический empty-password guard. Его тело учитывается в локальной
-проекции, а исходный slot остаётся под своим владельцем. Активные
-управляемые include-wrapper варианты `fic-faillock-*` и дополнительные
-формы `common-password` с активным History или Quality данным verifier
-не приняты. Изменение внешней конфигурации faillock под активным owner
-делает authority недействительной. Следует сначала снять System MFA,
-затем изменить faillock и включить MFA с новым поколением. Изменение
-обычных параметров на лету и блокировка внешних writers не доказаны.
+В исходной приёмке 8.3 допускались плоские формы Debian pam-auth-update
+и отдельный канонический empty-password guard. Его тело учитывается в
+локальной проекции, а исходный slot остаётся под своим владельцем.
+Управляемые include-wrapper и активные формы History/Quality описаны
+в [follow-up 8.3.1](#follow-up-831). Сторонний drift защищённых файлов
+делает authority недействительной. Для несогласованной смены стратегии
+сначала требуется снять MFA.
 [Linux-PAM 1.7.0, pam_faillock](https://raw.githubusercontent.com/linux-pam/linux-pam/v1.7.0/modules/pam_faillock/pam_faillock.c)
 
 В смешанной конфигурации точный `pam_localuser` отделяет локальный
@@ -142,3 +140,145 @@ ASan/UBSan применены к изменённым реализациям а�
 отказали из-за прав на файлы установки и тестовые фикстуры, затем
 прошли с root в одноразовом builder. Нативные tests package hooks,
 daemon singleton и maintenance preflight в этом builder пропущены.
+
+## Follow-up 8.3.1
+
+Управляемые `fic-faillock-*` проверяются по тому же каноническому формату,
+который использует `PamAuthUpdateTopologyManager`. Проверяются все четыре
+слота, единые стратегия и MutationId, позиции include и завершённая запись
+владельца в witness-aware журнале PAM-политик. Runtime proof сохраняет
+исходные байты слотов и проверяет account reset отдельно от auth. System MFA
+владеет проекциями сервисов, а общие стеки и файлы провайдеров остаются под
+владельцами соответствующих политик.
+
+Для History и Quality используется read-only снимок C2 и тот же
+символьный анализ password stack. Различаются штатный History Initial,
+Quality, требующий токен History при совместной работе и прямой штатный
+distro Quality. Снимок связывает источники password rules, состояние
+выбора профилей, слоты и настройки провайдеров. Для зарегистрированного
+пользователя обработка обязательной смены пароля остаётся у штатного
+`login`. Для самостоятельной регистрации account eligibility по-прежнему
+проверяется до выдачи или принятия регистрационного материала.
+
+Экспериментальный gate вызывает штатные policy writers под эксклюзивной
+authority lease. Для изменения структуры History/Quality и несовместимой
+смены присутствия или стратегии faillock требуется Released до вызова
+writer. Сохранение intent и фактический apply остаются разными операциями.
+Экспериментальный gate также требует Released перед apply/reapply
+обычных параметров History/Quality.
+Изменение обычного числового параметра допускается после проверки уже
+действующей стратегии. Перед обновлением activation proof сверяются
+целевой Applied owner записи провайдера, точный результат штатного
+изменения одного параметра и прежний граф с исходным `faillock.conf`.
+Поколение сохраняется. Out-of-band drift и промежуточная запись после
+прерванной публикации не переутверждаются автоматически.
+
+### Нативные сценарии
+
+В Debian 13.8 QEMU исходные профили установлены из packaged hooks.
+Реальные writer и C2 coordinator применили каждую строку таблицы в
+госте. В каждую строку входил independent empty-password guard.
+
+На бинарнике 8.3 получен `SystemBaseline` в двух независимых прогонах.
+В первом штатный writer сформировал управляемый
+`preauth_requisite`. Во втором C2 coordinator активировал History и
+Quality без managed faillock. Оба отказа оставили Released,
+нулевое поколение и исходные байты `login`.
+
+Фактический files-only `common-auth` содержит `include` preauth,
+`pam_unix` с `success=2`, `nullok` и `try_first_pass`, затем `include`
+authfail, штатные deny/permit, `include` authsucc и `substack` независимого
+guard. `common-account` начинает со штатного `include fic-faillock-account`.
+Нейтральный slot содержит `optional pam_deny.so`. Для обеих preauth
+стратегий активны preauth, authfail и account. Для authsucc активны
+authfail и authsucc. Активные слоты каждой формы содержат один MutationId,
+который проверяется по Applied записи владельца faillock.
+
+В `common-password` отдельная Quality использует `fic-password-quality`.
+Отдельная History использует локальный gate и `fic-password-history-initial`.
+В совместной форме Quality предшествует локальному consumer History с
+`use_authtok`. Все выбранные слоты проверяются по C2 journal ownership,
+включая согласованность пары History.
+
+| Управляемый faillock | History | Quality | ENABLE | Login | Self-enrollment | Password change | DISABLE |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Нейтральные hooks | DISABLE | DISABLE | PASS | PASS | PASS | — | PASS |
+| `preauth_required` | DISABLE | DISABLE | PASS | PASS | PASS | — | PASS |
+| `preauth_requisite` | ENABLE | ENABLE | PASS | PASS | PASS | PASS, в том числе обязательная | PASS |
+| `authsucc` (login-only) | DISABLE | DISABLE | PASS | PASS | PASS | — | PASS |
+| Нейтральные hooks | ENABLE (History Initial) | DISABLE | PASS | PASS | PASS | — | PASS |
+| Нейтральные hooks | DISABLE | ENABLE | PASS | PASS | PASS | — | PASS |
+
+В совместном сценарии `passwd` отклонил слабый и ранее использованный
+пароли. После штатной обязательной смены пароля `login` создал сессию
+с новым паролем и существующим HOTP. После DISABLE History продолжила
+отклонять повтор старого пароля. Общие PAM-файлы и чужие slots
+совпали побайтно до ENABLE и после DISABLE.
+
+Нативный управляемый `preauth_requisite` дополнительно прошёл матрицу
+неверного OTP, повтора OTP, Token, отмены, блокировки и reset. В
+управляемом `authsucc` проверен виртуальный FIDO. Полный успех сбросил
+tally, а вход без устройства оставил ранее начисленную попытку.
+
+| Операция | Фактическая мутация | Authority | Generation | Результат |
+| --- | --- | --- | --- | --- |
+| Reapply действующей стратегии | Запущен штатный writer, граф совпал | Applied | Прежнее | PASS |
+| Несовместимая стратегия, включение или снятие | Writer не запущен, PAM, оба журнала и activation proof совпали | Applied | Прежнее | Отказ |
+| `deny`, `fail_interval`, `unlock_time` | Штатный writer обновил параметр, System обновил proof | Applied | Прежнее | Login и self-enrollment прошли |
+| Смена стратегии при Prepared | Writer не запущен после отказа rename | Partial, затем Applied после retry | Прежнее | Отказ смены, успешный retry |
+| Сторонний drift | Изменён account stack | RecoveryRequired до возврата исходных байтов | Прежнее | Восстановлен прежний proof |
+| Изменение History/Quality при Applied | Writer не запущен | Applied | Прежнее | Требуется Released |
+| DISABLE, смена стратегии, ENABLE | Штатный writer изменил стратегию после release | Released, затем Applied | Новое при ENABLE | Login с прежним HOTP прошёл |
+
+Desired intent для штатных операций подчиняется прежнему контракту FIC.
+Отказ в apply сохраняет защищённые объекты и не служит откатом intent.
+
+Повторно прошли нативные login с TOTP, HOTP, CTAP1 и CTAP2, reboot
+и перенумерация устройств этапов 8.1–8.1.1, все E01–E30 этапа 8.2
+с обеими границами Linux VT QR, sudo/sudo-i/su/su-l/pkexec с OTP, CTAP1
+и CTAP2 и LDAP/SSSD с кэшем и без него. Обе сборки и install staging прошли.
+Обязательные локальные выборки GitHub Actions дали 9/9 обычных и 9/9
+storage-тестов без SKIP. ASan/UBSan прошли для изменённых verifier,
+анализатора и их topology tests.
+
+Широкий root CTest дал 273 PASS, 4 SKIP и 7 FAIL. MutationJournal прошёл
+при повторе без root, I1–I5 прошли при проверке с историей Git. Остался
+отказ `package_writer_processes_tests` в rootless builder. Базовый
+[GitHub Actions 49758430500](https://github.com/RevoltStar/FIC/actions/runs/49758430500)
+завершился success.
+
+### Внутренние замеры
+
+Временные probes записывали имя операции и время в микросекундах.
+Человеческое время между prompts и ответами исключено. Оба прогона
+использовали один инструментированный бинарник, Debian 13.8, Linux
+6.12.121+deb13-amd64, QEMU 10.2.1 TCG с двумя vCPU и отдельный гостевой
+ext4-диск с `cache=none`. Файл диска находился на хостовом tmpfs.
+Files-only соответствует форме 8.2. Managed использует
+`preauth_requisite`, History, Quality и independent empty-password guard,
+созданные штатными writers. В каждом прогоне было пять завершённых HOTP
+login и Enrollment Flow и три случая конкуренции за StoreLock.
+
+Границы probes — `SystemLogin::graph`, `Authority::read`, проверка HOTP
+после получения ответа, `MfaEnrollmentFlow::begin` и `confirm` после
+ответа, захват и снятие StoreLock и authority lease. Busy измерен при
+удерживаемом StoreLock. Вложенные операции измерены отдельно. Их значения
+нельзя складывать.
+
+| Операция | Наблюдений в каждой среде | Files-only, медиана / максимум, мс | Managed, медиана / максимум, мс |
+| --- | ---: | ---: | ---: |
+| System graph proof | 164 | 630,87 / 916,00 | 726,86 / 1122,92 |
+| Runtime authority | 164 | 641,05 / 1046,61 | 736,77 / 1195,82 |
+| HOTP verification и публикация | 5 | 603,17 / 742,74 | 730,22 / 962,02 |
+| Enrollment begin | 5 | 4593,92 / 4873,96 | 5434,14 / 5919,65 |
+| Enrollment confirmation | 5 | 3183,03 / 3674,78 | 3833,21 / 3964,86 |
+| Удержание StoreLock | 70 | 9,68 / 2914,46 | 9,49 / 3327,15 |
+| Удержание authority lease | 30 | 1214,36 / 2911,03 | 1390,46 / 3197,01 |
+| Busy при удерживаемом StoreLock | 3 | 2001,11 / 2002,53 | 2002,47 / 2002,49 |
+
+В этом прогоне managed graph proof добавил около 96 мс к медиане.
+Медиана удержания StoreLock осталась около 10 мс, а наблюдаемый максимум
+достиг 3,33 с. Длительные операции включали вложенную проверку authority
+и постоянную запись. Busy в обеих конфигурациях занял около 2 с.
+Сопоставимой серии для MFA v1 не было. Измерения TCG не дают основания
+изменять CAS, durability или вводить кеш authority.

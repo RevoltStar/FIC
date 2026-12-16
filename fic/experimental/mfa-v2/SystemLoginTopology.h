@@ -8,6 +8,7 @@ namespace fic::identity::pam::mfa_v2 {
 struct SystemLoginTopology {
     std::string digest;
     bool loginOnly = false;
+    std::optional<fic::platform::PamFaillockStrategy> faillock;
 };
 
 // Proves an already-published, deliberately narrow Debian 13 login stack.
@@ -15,7 +16,8 @@ struct SystemLoginTopology {
 // composition. Success is evidence about the graph, not activation ownership.
 std::optional<SystemLoginTopology> verifySystemLoginTopology(
     const fic::platform::PlatformProfile&, const std::filesystem::path& nsswitch,
-    std::string& error, const std::string* projectedLogin = nullptr);
+    std::string& error, const std::string* projectedLogin = nullptr,
+    const std::string* earlierFaillockConfig = nullptr);
 
 // Fixture profile retained for graph fixtures. System publication uses the
 // login-only projection to keep common-auth and all other services intact.

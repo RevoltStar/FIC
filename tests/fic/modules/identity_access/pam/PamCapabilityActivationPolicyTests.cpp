@@ -3,6 +3,7 @@
 #include "modules/identity_access/pam/AltPamPasswordHistoryTopologyManager.h"
 #include "modules/identity_access/pam/PamAuthUpdateTopologyManager.h"
 #include "modules/identity_access/pam/PamPlatformComposition.h"
+#include "modules/identity_access/pam/PamMfaCompatibility.h"
 #include "modules/identity_access/pam/PamProviderCatalog.h"
 #include "modules/identity_access/pam/PamTopologyManagerFactory.h"
 #include "modules/identity_access/pam/PamSystemMfaTopology.h"
@@ -672,6 +673,39 @@ void addSystemMfaGuardProofs(
             return fic::identity::pam::verifySystemMfaLockoutScope(
                 platform, scope, error);
         }};
+}
+
+void testExperimentalSystemOwner(const std::filesystem::path& root) {
+    using namespace fic::rollback;
+    using fic::identity::pam::checkMfaFaillockCompatibility;
+    using Strategy = fic::platform::PamFaillockStrategy;
+    const PolicyRef policy{"IDENTITY_ACCESS","PAM","mfa_v2_system_login"};
+    MutationJournal journal(root/"experimental-system-journal.json");
+    std::string error;
+    require(journal.initializeOrLoad(error),error);
+    UndoDisablePamCapability undo;
+    undo.capability = policy.policyName;
+    undo.topology = PamTopologyKind::ExperimentalSystemLogin;
+    undo.activationIdentifiers = {"fic-mfa-v2-login"};
+    MutationRecord record;
+    record.policy = policy;
+    record.resource = "capability/"+policy.policyName;
+    record.undo = {MutationBackend::Pam,undo};
+    MutationId owner = 0;
+    require(journal.prepareMutation(record,owner,error),error);
+    unsigned proofs = 0;
+    const auto proof = [&](const auto& current,auto requested,auto&) {
+        ++proofs;
+        return current.id == owner && requested == Strategy::PreauthRequisite;
+    };
+    require(!checkMfaFaillockCompatibility(journal,Strategy::PreauthRequisite,error,proof,&policy) &&
+            proofs == 0,"Prepared experimental owner allowed a write");
+    require(journal.setStatus(owner,MutationStatus::Applied,error),error);
+    require(checkMfaFaillockCompatibility(journal,Strategy::PreauthRequisite,error,proof,&policy),
+            "reapply of the pinned experimental strategy was rejected");
+    require(!checkMfaFaillockCompatibility(journal,Strategy::Authsucc,error,proof,&policy) &&
+            !checkMfaFaillockCompatibility(journal,{},error,proof,&policy),
+            "experimental owner allowed a strategy or presence change");
 }
 
 void testNativeSddmPreparedRecovery(const std::filesystem::path& root) {
@@ -1916,6 +1950,7 @@ int main() {
         testForeignManagedSlotFaillock(root);
         testExternalPwquality(root);
         testNativeSddmPreparedRecovery(root);
+        testExperimentalSystemOwner(root);
     } catch (const std::exception& exception) {
         std::cerr << "PamCapabilityActivationPolicyTests failed: "
                   << exception.what() << '\n';

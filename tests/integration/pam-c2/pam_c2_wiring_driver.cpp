@@ -11,6 +11,7 @@
 // host policy state outside the gate harness.
 #include "modules/identity_access/IdentityAccessPolicy.h"
 #include "modules/identity_access/pam/PamAuthUpdateTopologyManager.h"
+#include "modules/identity_access/pam/PamEmptyPasswordLogin.h"
 #include "modules/identity_access/pam/PamManagedPasswordSlotBootstrap.h"
 #include "modules/identity_access/pam/PamPasswordTopologyCoordinator.h"
 #include "modules/identity_access/pam/PamSystemMfaTopology.h"
@@ -21,11 +22,17 @@
 #include "modules/identity_access/pam/policies/PamPasswordMinLengthPolicy.h"
 #include "modules/identity_access/pam/policies/PamCapabilityActivationPolicy.h"
 #include "modules/identity_access/pam/policies/PamFailedAuthenticationAttemptsPolicy.h"
+#include "modules/identity_access/pam/policies/PamFailedAuthenticationCountingPeriodPolicy.h"
+#include "modules/identity_access/pam/policies/PamFailedAuthenticationUnlockTimePolicy.h"
 #include "modules/identity_access/pam/PamPasswordTopologyState.h"
 #include "platform/PlatformExecutableResolver.h"
 #include "platform/PlatformProfile.h"
 #include "rollback/DaemonMutationJournal.h"
 #include "rollback/PamRollback.h"
+#ifdef FIC_MFA_SYSTEM_TESTS
+#include "Authority.h"
+#include "SystemLogin.h"
+#endif
 
 #include <fic/core/config/ModuleConfigFileHandler.h>
 #include <fic/core/fs/AtomicFileWriter.h>
@@ -34,6 +41,7 @@
 
 #include <cstdlib>
 #include <filesystem>
+#include <functional>
 #include <iostream>
 #include <optional>
 #include <string>
@@ -48,6 +56,79 @@ using fic::rollback::PamRollbackResult;
 using fic::rollback::PamRollbackState;
 
 namespace {
+
+fic::identity::pam::PamCapabilityVerifier::StructuralProof
+systemLockoutProof(const fic::platform::PamPlatformConfig& platform) {
+#ifdef FIC_MFA_SYSTEM_TESTS
+    using namespace fic::identity::pam;
+    using namespace mfa_v2::admin;
+    using mfa_v2::Lifecycle;
+    if (std::getenv("FIC_MFA_SYSTEM_POLICY_GUARD") &&
+        Authority().read().facts.lifecycle == Lifecycle::Applied) {
+        return [platform](const auto& capability,const auto& services,auto& result) {
+            Authority authority;
+            // The experimental writer already holds the exclusive lease.
+            // After a provider write, the old digest is intentionally stale.
+            // This callback proves structure; the caller verifies and
+            // publishes the exact authorized file delta separately.
+            const auto state = authority.read();
+            if (!state.generation || SystemLogin::graph(authority.root,state.generation).empty()) {
+                result.detail = "experimental System graph cannot be proven";
+                return false;
+            }
+            PamConfiguration configuration(platform);
+            for (const auto& service : services) {
+                if (SystemLogin::covers(authority.root,state.generation,service)) continue;
+                PamCapabilityVerification verification;
+                if (!PamCapabilityVerifier::verify(configuration,platform,{service},capability.capability,
+                        capability.provider,verification,PamCapabilityVerificationMode::Structural)) {
+                    result.detail = formatPamCapabilityVerification(verification);
+                    return false;
+                }
+            }
+            return true;
+        };
+    }
+#else
+    (void)platform;
+#endif
+    return {};
+}
+
+bool guardedPolicy(const std::string& command, const std::string& value,
+                   const std::function<bool()>& writer) {
+#ifdef FIC_MFA_SYSTEM_TESTS
+    if (std::getenv("FIC_MFA_SYSTEM_POLICY_GUARD")) {
+        using namespace fic::identity::pam::mfa_v2::admin;
+        auto operation = SystemPamPolicyChange::Password;
+        std::optional<fic::platform::PamFaillockStrategy> strategy;
+        if (command == "lockout-activate" ||
+            (command == "rollback" && value == "enable_authentication_lockout")) {
+            operation = SystemPamPolicyChange::Lockout;
+            if (command == "lockout-activate") {
+                strategy = fic::platform::parsePamFaillockStrategy(value);
+                if (!strategy) return false;
+            }
+        } else if (command == "lockout-deny") {
+            operation = SystemPamPolicyChange::Deny;
+        } else if (command == "lockout-fail-interval") {
+            operation = SystemPamPolicyChange::FailInterval;
+        } else if (command == "lockout-unlock-time") {
+            operation = SystemPamPolicyChange::UnlockTime;
+        }
+        try {
+            return Authority().applyPamPolicyChange(operation,strategy,writer);
+        } catch (const Failure& error) {
+            std::cerr << "System PAM policy writer: " << error.reason << '\n';
+            return false;
+        }
+    }
+#else
+    (void)command;
+    (void)value;
+#endif
+    return writer();
+}
 
 const fic::platform::PlatformExecutableResolver& gateExecutables() {
     fic::platform::PlatformExecutables executables;
@@ -208,11 +289,24 @@ int main(int argc, char** argv) {
         return 0;
     }
 
-    if (command == "lockout-activate" || command == "lockout-deny") {
+    if (command == "empty-password") {
+        auto* journal = fic::rollback::DaemonMutationJournal::instance().tryGet(hashError);
+        const auto profile = fic::platform::makeBuildPlatformProfile();
+        const bool ok = journal && guardedPolicy(command,{},[&] {
+            return fic::identity::pam::applyEmptyPasswordLogin(profile.pam,*journal,hashError);
+        });
+        if (!ok) std::cerr << hashError << '\n';
+        return ok ? 0 : 1;
+    }
+
+    if (command == "lockout-activate" || command == "lockout-deny" ||
+        command == "lockout-fail-interval" || command == "lockout-unlock-time") {
         if (argc != 3) return 2;
         const bool activate = command == "lockout-activate";
-        const std::string name = activate ? "enable_authentication_lockout"
-                                         : "failed_authentication_attempts";
+        const std::string name = activate ? "enable_authentication_lockout" :
+            command == "lockout-fail-interval" ? "failed_authentication_counting_period" :
+            command == "lockout-unlock-time" ? "failed_authentication_unlock_time" :
+            "failed_authentication_attempts";
         ModuleConfigFileHandler config("IDENTITY_ACCESS");
         if (!config.loadConfig() ||
             !config.setPolicyStatus(name, "ENABLE") ||
@@ -220,8 +314,14 @@ int main(int argc, char** argv) {
             !config.saveConfig()) return 2;
         const auto profile = fic::platform::makeBuildPlatformProfile();
         if (!activate) {
-            PamFailedAuthenticationAttemptsPolicy policy(profile.pam);
-            return policy.apply() ? 0 : 1;
+            return guardedPolicy(command,argv[2],[&] {
+                const auto proof = systemLockoutProof(profile.pam);
+                if (command == "lockout-fail-interval")
+                    return PamFailedAuthenticationCountingPeriodPolicy(profile.pam,proof).apply();
+                if (command == "lockout-unlock-time")
+                    return PamFailedAuthenticationUnlockTimePolicy(profile.pam,proof).apply();
+                return PamFailedAuthenticationAttemptsPolicy(profile.pam,proof).apply();
+            }) ? 0 : 1;
         }
         PamCapabilityActivationPolicyOptions options;
         options.managerFactory = makeGateLockoutManager;
@@ -236,9 +336,19 @@ int main(int argc, char** argv) {
                         profile, services, error);
                 }};
         }
-        PamCapabilityActivationPolicy policy(profile.pam,
-            fic::platform::PamCapability::AuthenticationLockout, std::move(options));
-        return policy.apply() ? 0 : 1;
+        return guardedPolicy(command,argv[2],[&] {
+            if (const auto proof = systemLockoutProof(profile.pam)) {
+                options.verifier = [&profile,proof](const auto& capability,const auto& services,auto& result) {
+                    fic::identity::pam::PamConfiguration config(profile.pam);
+                    using namespace fic::identity::pam;
+                    return PamCapabilityVerifier::verify(config,profile.pam,services,capability.capability,
+                        capability.provider,result,PamCapabilityVerificationMode::Structural,proof);
+                };
+            }
+            PamCapabilityActivationPolicy policy(profile.pam,
+                fic::platform::PamCapability::AuthenticationLockout,std::move(options));
+            return policy.apply();
+        }) ? 0 : 1;
     }
 
     if (command == "quality-min-length") {
@@ -250,7 +360,7 @@ int main(int argc, char** argv) {
             !config.saveConfig()) return 2;
         const auto profile = fic::platform::makeBuildPlatformProfile();
         PamPasswordMinLengthPolicy policy(profile.pam);
-        const bool ok = policy.apply();
+        const bool ok = guardedPolicy(command,{},[&] { return policy.apply(); });
         std::cout << "success=" << (ok ? 1 : 0) << '\n';
         return ok ? 0 : 1;
     }
@@ -303,7 +413,7 @@ int main(int argc, char** argv) {
         else
             policy = std::make_unique<PamPasswordHistoryEnforceForRootPolicy>(
                 profile.pam, coordinatorFactory);
-        const bool ok = policy->apply();
+        const bool ok = guardedPolicy(command,{},[&] { return policy->apply(); });
         std::cout << "success=" << (ok ? 1 : 0) << "\n";
         return ok ? 0 : 1;
     }
@@ -454,7 +564,7 @@ int main(int argc, char** argv) {
             command == "activate-quality" ? PamCapability::PasswordQuality
                                            : PamCapability::PasswordHistory,
             std::move(options));
-        const bool ok = policy.apply();
+        const bool ok = guardedPolicy(command,{},[&] { return policy.apply(); });
         std::cout << "success=" << (ok ? 1 : 0) << '\n';
         return ok ? 0 : 1;
     }
@@ -469,7 +579,7 @@ int main(int argc, char** argv) {
             return 2;
         }
         std::string error;
-        const bool ok = coordinator->applyJointRequestedState(error);
+        const bool ok = guardedPolicy(command,{},[&] { return coordinator->applyJointRequestedState(error); });
         const auto& result = coordinator->lastResult();
         std::cout << "success=" << (ok ? 1 : 0) << "\n";
         std::cout << "changedSystemState="
@@ -502,67 +612,70 @@ int main(int argc, char** argv) {
             std::cout << "rollback NothingToDo no active records\n";
             return 0;
         }
-        bool allReleased = true;
-        for (const fic::rollback::MutationRecord& record : active) {
-            const auto* payload =
-                std::get_if<fic::rollback::UndoDisablePamCapability>(
-                    &record.undo.payload);
-            if (payload == nullptr) {
-                std::cerr << "record " << record.id
-                          << " has a foreign undo payload\n";
-                allReleased = false;
-                continue;
+        const bool released = guardedPolicy(command,policyName,[&] {
+            bool allReleased = true;
+            for (const fic::rollback::MutationRecord& record : active) {
+                const auto* payload =
+                    std::get_if<fic::rollback::UndoDisablePamCapability>(
+                        &record.undo.payload);
+                if (payload == nullptr) {
+                    std::cerr << "record " << record.id
+                              << " has a foreign undo payload\n";
+                    allReleased = false;
+                    continue;
+                }
+                // Production PAM rollback backend (the exact function
+                // RollbackExecutor dispatches to for PAM records).
+                PamRollbackOptions options;
+                if (policyName == "enable_authentication_lockout") {
+                    options.platform = fic::platform::makeBuildPlatformProfile().pam;
+                    options.managerFactory = makeGateLockoutManager;
+                }
+                options.jointTransition =
+                    [](bool qualityRequested, bool historyRequested,
+                        std::string& transitionError) {
+                        return runTransition(qualityRequested, historyRequested,
+                            transitionError);
+                    };
+                options.jointRequestedState =
+                    [](bool& qualityRequested, bool& historyRequested,
+                        std::string& intentError) {
+                        PamPasswordRequestedState requested;
+                        if (!fic::identity::pam::readJointPasswordConfigIntent(
+                                requested, intentError)) {
+                            return false;
+                        }
+                        qualityRequested = requested.qualityRequested;
+                        historyRequested = requested.historyRequested;
+                        return true;
+                    };
+                const PamRollbackResult result = fic::rollback::undoPamCapability(
+                    options, record.id, *payload);
+                if (policyName == "enable_authentication_lockout" &&
+                    (result.state == PamRollbackState::Released ||
+                     result.state == PamRollbackState::AlreadyReleased) &&
+                    !journal->setStatus(record.id, fic::rollback::MutationStatus::RolledBack, error)) {
+                    std::cerr << "rollback journal update failed: " << error << '\n';
+                    return false;
+                }
+                const char* stateName = "Failed";
+                if (result.state == PamRollbackState::Released) {
+                    stateName = "Released";
+                } else if (result.state == PamRollbackState::AlreadyReleased) {
+                    stateName = "AlreadyReleased";
+                } else if (result.state == PamRollbackState::Conflict) {
+                    stateName = "Conflict";
+                }
+                std::cout << "rollback record=" << record.id << " state="
+                          << stateName << " message=" << result.message << "\n";
+                if (result.state != PamRollbackState::Released &&
+                    result.state != PamRollbackState::AlreadyReleased) {
+                    allReleased = false;
+                }
             }
-            // Production PAM rollback backend (the exact function
-            // RollbackExecutor dispatches to for PAM records).
-            PamRollbackOptions options;
-            if (policyName == "enable_authentication_lockout") {
-                options.platform = fic::platform::makeBuildPlatformProfile().pam;
-                options.managerFactory = makeGateLockoutManager;
-            }
-            options.jointTransition =
-                [](bool qualityRequested, bool historyRequested,
-                    std::string& transitionError) {
-                    return runTransition(qualityRequested, historyRequested,
-                        transitionError);
-                };
-            options.jointRequestedState =
-                [](bool& qualityRequested, bool& historyRequested,
-                    std::string& intentError) {
-                    PamPasswordRequestedState requested;
-                    if (!fic::identity::pam::readJointPasswordConfigIntent(
-                            requested, intentError)) {
-                        return false;
-                    }
-                    qualityRequested = requested.qualityRequested;
-                    historyRequested = requested.historyRequested;
-                    return true;
-                };
-            const PamRollbackResult result = fic::rollback::undoPamCapability(
-                options, record.id, *payload);
-            if (policyName == "enable_authentication_lockout" &&
-                (result.state == PamRollbackState::Released ||
-                 result.state == PamRollbackState::AlreadyReleased) &&
-                !journal->setStatus(record.id, fic::rollback::MutationStatus::RolledBack, error)) {
-                std::cerr << "rollback journal update failed: " << error << '\n';
-                return 1;
-            }
-            const char* stateName = "Failed";
-            if (result.state == PamRollbackState::Released) {
-                stateName = "Released";
-            } else if (result.state == PamRollbackState::AlreadyReleased) {
-                stateName = "AlreadyReleased";
-            } else if (result.state == PamRollbackState::Conflict) {
-                stateName = "Conflict";
-            }
-            std::cout << "rollback record=" << record.id << " state="
-                      << stateName << " message=" << result.message << "\n";
-            if (result.state != PamRollbackState::Released &&
-                result.state != PamRollbackState::AlreadyReleased) {
-                allReleased = false;
-            }
-        }
-        return allReleased ? 0 : 1;
+            return allReleased;
+        });
+        return released ? 0 : 1;
     }
 
     std::cerr << "unknown command: " << command << "\n";

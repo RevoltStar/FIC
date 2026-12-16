@@ -6,6 +6,11 @@
 #include <mutex>
 #ifdef FIC_MFA_SYSTEM_TESTS
 #include "SystemLogin.h"
+#include "modules/identity_access/pam/PamMfaCompatibility.h"
+#include "modules/identity_access/pam/PamProviderManagedBlock.h"
+#include <fic/core/fs/RootControlledDirectory.h>
+#include <fic/core/runtime/FicRuntimePaths.h>
+#include <unistd.h>
 #endif
 
 namespace fic::identity::pam::mfa_v2::admin {
@@ -159,6 +164,52 @@ Authority::Authority(Path dir, Routes& adapter) : root(std::move(dir)),
 }
 
 #ifdef FIC_MFA_SYSTEM_TESTS
+namespace {
+const Path faillockConfig = "/etc/security/faillock.conf";
+
+std::string readFaillockConfig() {
+    std::string detail;
+    const auto directory = openRootControlledDirectory(faillockConfig.parent_path(),detail);
+    require(directory >= 0,"FaillockConfiguration");
+    close(directory);
+    SecureStateFileExpectation expectation;
+    expectation.owner = expectation.group = 0;
+    expectation.forbiddenMode = 07022;
+    expectation.requireSingleLink = true;
+    const auto contents = readSecureFileBounded(faillockConfig,expectation,65536);
+    require(contents.status == SecureStateReadStatus::Proven,"FaillockConfiguration");
+    return contents.content;
+}
+
+bool provesFaillockOptionWrite(SystemPamPolicyChange change,
+                               const std::string& before, const std::string& after) {
+    const auto [policy, key] = change == SystemPamPolicyChange::Deny
+        ? std::pair{"failed_authentication_attempts","deny"}
+        : change == SystemPamPolicyChange::FailInterval
+        ? std::pair{"failed_authentication_counting_period","fail_interval"}
+        : std::pair{"failed_authentication_unlock_time","unlock_time"};
+    MutationJournal journal(FicProductPaths::production().mutationJournalFile);
+    std::string detail;
+    if (!journal.validatePersistentStateReadOnly(detail)) return false;
+    const auto owners = journal.activeRecords({"IDENTITY_ACCESS","PAM",policy});
+    if (owners.size() != 1) return false;
+    const auto& owner = owners.front();
+    const auto* undo = std::get_if<UndoRemovePamProviderManagedEntry>(&owner.undo.payload);
+    if (owner.status != MutationStatus::Applied || !owner.error.empty() ||
+        owner.resource != faillockConfig || owner.undo.backend != MutationBackend::Pam || !undo ||
+        undo->policyName != policy ||
+        undo->providerName != "pam_faillock" || undo->configPath != faillockConfig ||
+        undo->managedKey != key) return false;
+    std::string actualKey, value;
+    if (!parseCanonicalPamProviderEntryBody(undo->appliedBody,actualKey,value) || actualKey != key ||
+        value.empty() || value.find_first_not_of("0123456789") != value.npos) return false;
+    const auto placement = undo->placement == PamProviderBlockPlacementContract::End
+        ? PamProviderBlockPlacementRequest::End : PamProviderBlockPlacementRequest::Beginning;
+    const auto expected = setPamProviderManagedEntry(before,{"pam_faillock",policy,key,value,owner.id},placement);
+    return expected.ok && expected.content == after;
+}
+} // namespace
+
 Authority::Authority() : root(SystemLogin::stateDirectory),
     paths{root/"records",root/"receipts",root/"run","/etc/passwd"}, routes(nullptr),
     activation(MfaActivationPaths::production()) {
@@ -166,6 +217,50 @@ Authority::Authority() : root(SystemLogin::stateDirectory),
     activation.expectation.exactParentMode = 0700;
 }
 
+bool Authority::applyPamPolicyChange(SystemPamPolicyChange operation,
+    std::optional<fic::platform::PamFaillockStrategy> strategy, const std::function<bool()>& writer) {
+    std::unique_lock guard(barrier);
+    auto exclusive = lease(true);
+    require(bool(exclusive),"Busy");
+    MutationJournal journal(root/"journal");
+    const auto before = inspect(journal);
+    if (before.facts.lifecycle == Lifecycle::Released) return writer();
+    require(before.facts.lifecycle == Lifecycle::Applied,"SystemPolicyChangeNeedsRelease");
+    require(operation != SystemPamPolicyChange::Password,"SystemPolicyChangeNeedsRelease");
+    const auto topology = SystemLogin::currentLogin();
+    require(bool(topology),"SystemTopology");
+    const bool lockout = operation == SystemPamPolicyChange::Lockout;
+    std::string detail;
+    require(checkMfaFaillockCompatibility(journal,lockout ? strategy : topology->faillock,detail,
+        [&](const auto&,auto requested,auto&) { return requested == topology->faillock; },&SystemLogin::policy),
+        "SystemPolicyChangeNeedsRelease");
+    if (lockout) {
+        if (!writer()) return false;
+        require(read().appliedGraph == before.appliedGraph,"RecoveryRequired");
+        return true;
+    }
+    require(topology->faillock.has_value(),"SystemPolicyChangeNeedsRelease");
+    const auto oldConfig = readFaillockConfig();
+    require(SystemLogin::graph(root,before.generation,&oldConfig) == before.appliedGraph,"RecoveryRequired");
+    if (!writer()) return false;
+    const auto currentConfig = readFaillockConfig();
+    if (currentConfig == oldConfig) {
+        require(read().appliedGraph == before.appliedGraph,"RecoveryRequired");
+        return true;
+    }
+    require(provesFaillockOptionWrite(operation,oldConfig,currentConfig) &&
+            SystemLogin::graph(root,before.generation,&oldConfig) == before.appliedGraph,
+            "RecoveryRequired");
+    const auto graph = SystemLogin::graph(root,before.generation);
+    require(!graph.empty(),"RecoveryRequired");
+    if (graph != before.appliedGraph)
+        published(MfaActivationStore(activation).publishApplied(before.generation,
+            digest(before.fingerprint + graph),0));
+    const auto current = read();
+    require(current.facts.lifecycle == Lifecycle::Applied &&
+            current.generation == before.generation,"RecoveryRequired");
+    return true;
+}
 #endif
 
 std::shared_ptr<void> Authority::lease(bool exclusive) const {

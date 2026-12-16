@@ -4,6 +4,11 @@
 приёмки описаны в [System-маршрутах этапа 8.3](system-routes-stage83.md).
 Ниже сохранены детали исходной интеграции login.
 
+Follow-up 8.3.1 использует те же managed-slot форматы и журнал владения,
+что штатные writers faillock, Password History и Password Quality.
+Приёмка различает фактическую конфигурацию, полученную от writer,
+и результат входа с ней.
+
 ## Подготовка и контракт
 
 Символьная проверка `proveSystemMfaV2AuthenticationPaths` принимает

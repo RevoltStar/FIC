@@ -319,6 +319,7 @@ def password_change(guest, key):
     finally:
         vm.password = original
     pass_case("E18")
+    return replacement
 
 
 def serial_fido(guest, kind):

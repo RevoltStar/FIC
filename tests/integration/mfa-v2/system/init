@@ -8,6 +8,7 @@ chmod 0755 /
 mount -t proc proc /proc
 mount -t sysfs sysfs /sys
 mount -t devtmpfs devtmpfs /dev
+ln -s /proc/self/fd /dev/fd
 if [ -x /usr/bin/sudo ]; then
     mkdir -p /dev/pts
     mount -t devpts -o gid=5,mode=0620,ptmxmode=0666 devpts /dev/pts
@@ -31,6 +32,10 @@ chmod 0755 /run /run/fic-mfa-v2-test /var /var/lib
 mkdir -p /mnt/var-lib
 mount --bind /mnt/var-lib /var/lib
 chmod 0755 /var/lib
+if [ -x /policy-writer ]; then
+    mkdir -p /mnt/policy-db /opt/fic/db
+    mount --bind /mnt/policy-db /opt/fic/db
+fi
 stty -F /dev/ttyS2 raw -echo 115200
 syslogd -n -O /dev/console &
 /usr/bin/python3 /system-driver.py

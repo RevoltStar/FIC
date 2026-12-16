@@ -1,29 +1,30 @@
 # HANDOFF
 
-## MFA v2 — System PAM 8.3
+## MFA v2 — System PAM 8.3.1
 
-* main, исходная база 8.2 `6585500b`. Экспериментальная Debian 13
-  сборка `FIC_MFA_SYSTEM_TESTS=ON`. Один System owner связывает scope,
-  файловые witnesses, activation generation, проверенный граф и профиль.
-  Публикация адресована `login`, `sudo`, `sudo-i`, `su`, штатному
-  wrapper `su-l` и `polkit-1`. Self-enrollment доступен только в `login`.
-* Debian 13.8 QEMU подтвердил плоские формы faillock, отдельный
-  empty-password guard, реальные privilege-команды с HOTP и виртуальными
-  CTAP1/CTAP2. Проверены правильная identity, rootok, NOPASSWD, timestamp,
-  общая защита от replay и отказ расходовать Grant. Подтверждены
-  частичный ENABLE, повтор с тем же generation и условный DISABLE
-  при конфликте. LDAP/SSSD проверен online, offline с кэшем и без него.
-  Нативные регрессии 8.1, 8.1.1 и E01–E30, включая Linux VT, прошли.
-* Обе сборки и install staging проверены. Новый обязательный
-  privilege-context тест проходит. Три отказа широкого unprivileged
-  CTest из-за прав прошли отдельно с root. Изменённые компоненты
-  анализа PAM и тест топологии прошли под ASan/UBSan.
-* Плоские формы faillock поддержаны. Managed include-wrapper,
-  активные History/Quality в `common-password` и изменение параметров
-  faillock под активной authority требуют дополнительной работы.
-  A6 и мобильная часть A7 открыты. Графические маршруты, SSH, Grace B
-  и production-пакеты относятся к следующим этапам.
-  [Контракт и приёмка](mfa-v2/system-routes-stage83.md).
+* База `bb2cd96c`. System MFA остаётся экспериментальной. Один
+  System owner связывает scope, файловые witnesses, generation,
+  проверенный граф и глобальный профиль. Self-enrollment работает через
+  локальный `login`. Штатные PAM writers остаются владельцами своих slots.
+* Общие форматы managed faillock и C2 proof переиспользуют штатные
+  проверки FIC. Debian 13.8 QEMU подтвердил все шесть сочетаний
+  [нативной матрицы](mfa-v2/system-routes-stage83.md#нативные-сценарии).
+  В совместной конфигурации проверены обязательная смена пароля,
+  отклонение слабого и повторного паролей и снятие System MFA.
+* Экспериментальный gate использует authority lease и существующий
+  межполитический guard. Смена presence/strategy и структурные изменения
+  History/Quality требуют Released. Все три обычных числовых параметра
+  faillock проверены при той же активации. Новый ENABLE после release
+  использует новое generation. Проверены Prepared и external drift.
+* [Команды](../tests/integration/mfa-v2/system/README.md) и
+  [внутренние замеры](mfa-v2/system-routes-stage83.md#внутренние-замеры)
+  files-only и полной managed композиции. Обязательные CTest выборки
+  дали 9/9 и 9/9. Повторены нативные регрессии 8.1–8.3, включая
+  E01–E30 и Linux VT QR. В полном CTest остался отказ
+  `package_writer_processes_tests` в rootless builder.
+  GitHub Actions базы `49758430500` завершился success. Физический FIDO
+  и мобильная приёмка открыты. SSH, графические маршруты, Grace B
+  и production-публикация относятся к следующим этапам.
 
 ## MFA v2 — этап 7
 

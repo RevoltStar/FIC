@@ -2,9 +2,13 @@
 
 #include "modules/identity_access/pam/PamControlFlowAnalyzer.h"
 #include "modules/identity_access/pam/PamEmptyPasswordLogin.h"
+#include "modules/identity_access/pam/PamManagedFaillockOwnership.h"
+#include "modules/identity_access/pam/PamManagedFaillockSlots.h"
+#include "modules/identity_access/pam/PamPasswordTopologyState.h"
 #include <fic/core/fs/RootControlledDirectory.h>
 #include <fic/core/fs/SecureStateFile.h>
 #include <fic/core/integrity/ContentDigest.h>
+#include <fic/core/runtime/FicRuntimePaths.h>
 
 #include <algorithm>
 #include <map>
@@ -105,6 +109,56 @@ struct LoginBaseline {
     }
 };
 
+struct ManagedFaillock {
+    bool attached = false;
+    std::optional<Strategy> strategy;
+    std::map<Path, std::string> slots;
+};
+
+std::optional<ManagedFaillock> projectFaillock(
+    PamConfiguration& config, const fic::platform::PlatformProfile& platform,
+    const std::string& auth, const std::string& account, std::string& error) {
+    using namespace faillock;
+    const auto& directory = platform.pam.configDirectories.front();
+    std::vector<PamRule> rules;
+    std::vector<PamRule> accountRules;
+    if (!PamConfiguration::parseRulesContent(directory/"common-auth",auth,rules,error) ||
+        !PamConfiguration::parseRulesContent(directory/"common-account",account,accountRules,error)) return {};
+    rules.insert(rules.end(),accountRules.begin(),accountRules.end());
+    ManagedFaillock result;
+    std::optional<std::uint64_t> owner;
+    std::array<ManagedSlotInspection,kManagedFaillockSlots.size()> inspections;
+    for (const auto& rule : rules) {
+        if (rule.includeTarget.rfind("fic-faillock-",0) == 0) result.attached = true;
+    }
+    if (!result.attached) return result;
+    for (std::size_t i = 0; i < kManagedFaillockSlots.size(); ++i) {
+        const auto& spec = kManagedFaillockSlots[i];
+        const std::string name = std::string("fic-faillock-") + spec.name;
+        const auto path = directory/name;
+        const auto bytes = trustedBytes(path,4096);
+        auto& slot = inspections[i];
+        if (!bytes || !inspectManagedSlot(spec,*bytes,slot,error) ||
+            !config.projectService(name,*bytes,error)) return {};
+        if (slot.state == ManagedSlotState::Active) {
+            if (owner && (*owner != slot.mutationId || result.strategy != slot.strategy))
+                return {};
+            owner = slot.mutationId;
+            result.strategy = slot.strategy;
+        }
+        result.slots.emplace(path,*bytes);
+    }
+    if (!owner) return result;
+    for (std::size_t i = 0; i < inspections.size(); ++i) {
+        if ((inspections[i].state == ManagedSlotState::Active) !=
+            strategyUsesSlot(kManagedFaillockSlots[i].role,*result.strategy)) return {};
+    }
+    const auto* capability = capabilityConfig(platform.pam,fic::platform::PamCapability::AuthenticationLockout);
+    if (!capability || !proveManagedFaillockJournalOwnership(*owner,result.strategy,*capability,
+            fic::core::FicProductPaths::production().mutationJournalFile,error,true)) return {};
+    return result;
+}
+
 std::optional<std::string> projectGuard(PamConfiguration& config, const Path& directory,
                                        const std::string& auth, std::string& error) {
     std::vector<PamRule> rules;
@@ -130,7 +184,8 @@ std::optional<std::string> projectGuard(PamConfiguration& config, const Path& di
 }
 
 std::optional<LoginBaseline> baseline(PamEffectiveStack shared, const Path& directory,
-                                      const std::string& guardBytes) {
+                                      const std::string& guardBytes,
+                                      const ManagedFaillock& managed) {
     const bool guard = !guardBytes.empty() && guardBytes != emptyPasswordNeutral;
     if (!guardBytes.empty()) {
         if (shared.entries.empty() || shared.sourceFiles.erase(directory/emptyPasswordSlot) != 1) return {};
@@ -138,6 +193,29 @@ std::optional<LoginBaseline> baseline(PamEffectiveStack shared, const Path& dire
         if (!entry.isSubstack() || entry.rule.source != directory/"common-auth" ||
             entry.rule.includeTarget != emptyPasswordSlot) return {};
         shared.entries.pop_back();
+    }
+    if (managed.attached) {
+        using namespace faillock;
+        std::set<Path> sources{directory/"common-auth"};
+        for (const auto& [path, bytes] : managed.slots)
+            if (path.filename() != "fic-faillock-account") sources.insert(path);
+        if (shared.sourceFiles != sources) return {};
+        const auto body = [&](const char* name) -> const std::string& {
+            return managed.slots.at(directory/name);
+        };
+        for (const bool mixed : {false,true}) {
+            const auto unixRule = mixed ? "auth [success=3 default=ignore] pam_unix.so nullok try_first_pass\n"
+                                        : "auth [success=2 default=ignore] pam_unix.so nullok try_first_pass\n";
+            if (match(shared,directory,{
+                {"fic-faillock-preauth",body("fic-faillock-preauth")},
+                {"common-auth",std::string(unixRule) + (mixed
+                    ? "auth [success=2 default=ignore] pam_sss.so use_first_pass\n" : "")},
+                {"fic-faillock-authfail",body("fic-faillock-authfail")},
+                {"common-auth",authEnd},
+                {"fic-faillock-authsucc",body("fic-faillock-authsucc")}}))
+                return LoginBaseline{managed.strategy,mixed,guard};
+        }
+        return {};
     }
     if (shared.sourceFiles != std::set<Path>{directory/"common-auth"}) return {};
     if (match(shared, directory, {{"common-auth", std::string(unixStock) + authEnd}}))
@@ -196,6 +274,132 @@ std::string factorRules(const LoginBaseline& input) {
            "auth [success=1 default=die] pam_permit.so\n"
            "auth [success=ok default=die] pam_sss.so forward_pass\n";
 }
+
+bool matchAccount(const PamEffectiveStack& account, const Path& directory,
+                  const LoginBaseline& stock, const ManagedFaillock& managed) {
+    Rules expected;
+    if (managed.attached)
+        expected.emplace_back("fic-faillock-account",managed.slots.at(directory/"fic-faillock-account"));
+    const auto unixAccount = "account [success=1 new_authtok_reqd=done default=ignore] pam_unix.so\n"
+                             "account requisite pam_deny.so\n"
+                             "account required pam_permit.so\n";
+    expected.emplace_back("common-account",std::string(!managed.attached && stock.resetsInAccount() ? accountReset : "") +
+        unixAccount + (stock.sssd ? "account sufficient pam_localuser.so\n"
+                                   "account [default=bad success=ok user_unknown=ignore] pam_sss.so\n" : ""));
+    return match(account,directory,expected);
+}
+
+std::optional<PamPasswordTopologyClass> projectPasswordPolicies(
+    PamConfiguration& config, const Path& directory,
+    std::map<Path,std::string>& inputs, std::string& error) {
+    std::vector<PamRule> rules;
+    const auto common = directory/"common-password";
+    if (!PamConfiguration::parseRulesContent(common,inputs.at(common),rules,error)) return {};
+    const auto& slots = PamManagedPasswordSlots::slots();
+    const bool composed = std::any_of(rules.begin(),rules.end(),[&](const PamRule& rule) {
+        return rule.module == "pam_pwquality.so" || std::any_of(slots.begin(),slots.end(),[&](const auto& slot) {
+            return rule.includeTarget == slot.fileName;
+        });
+    });
+    if (!composed) {
+        for (const auto& slot : slots) {
+            const auto path = directory/slot.fileName;
+            std::error_code ec;
+            const auto file = std::filesystem::symlink_status(path,ec);
+            if (file.type() == std::filesystem::file_type::not_found) continue;
+            if (ec) return {};
+            const auto bytes = trustedBytes(path,65536);
+            if (!bytes || *bytes != PamManagedPasswordSlots::renderNeutral(slot)) return {};
+            inputs.emplace(path,*bytes);
+        }
+        return PamPasswordTopologyClass::None;
+    }
+    for (const auto& slot : slots) {
+        const auto path = directory/slot.fileName;
+        const auto bytes = trustedBytes(path,65536);
+        if (!bytes || !config.projectService(slot.fileName,*bytes,error)) return {};
+        inputs.emplace(path,*bytes);
+    }
+    fic::rollback::MutationJournal journal(fic::core::FicProductPaths::production().mutationJournalFile);
+    PamPasswordStateInspectionOptions options;
+    options.configDirectory = directory;
+    PamPasswordTopologySnapshot snapshot;
+    if (!journal.validatePersistentStateReadOnly(error) ||
+        !inspectPamPasswordTopology(options,journal,snapshot,error) ||
+        !provePamPasswordTopologySemantics(snapshot,error)) return {};
+    const auto state = snapshot.classification.topologyClass;
+    for (const auto* name : {"pwquality.conf","pwhistory.conf"}) {
+        if (name == std::string_view("pwhistory.conf") &&
+            (state == PamPasswordTopologyClass::FicQuality ||
+             state == PamPasswordTopologyClass::ForeignQuality)) continue;
+        const auto path = directory.parent_path()/"security"/name;
+        const auto bytes = trustedBytes(path,65536);
+        if (!bytes) return {};
+        inputs.emplace(path,*bytes);
+    }
+    const auto stateFile = Path("/var/lib/pam/password");
+    const auto selection = trustedBytes(stateFile,65536);
+    if (!selection) return {};
+    inputs.emplace(stateFile,*selection);
+    return state;
+}
+
+bool matchPassword(const PamEffectiveStack& stack, const Path& directory,
+                   const fic::platform::PamPlatformConfig& platform,
+                   PamPasswordTopologyClass state, bool sssd,
+                   const std::map<Path,std::string>& inputs, std::string& error) {
+    using State = PamPasswordTopologyClass;
+    Rules expected;
+    const auto includeSlot = [&](const ManagedPasswordSlotSpec& slot) {
+        expected.emplace_back(slot.fileName,inputs.at(directory/slot.fileName));
+    };
+    const bool initial = state == State::FicHistoryInitial;
+    const bool history = initial || state == State::FicQualityPlusFicHistory ||
+        state == State::ForeignQualityPlusFicHistory;
+    const bool quality = state != State::None;
+    constexpr char gate[] = "password [success=ignore perm_denied=1 default=die] pam_localuser.so\n";
+    switch (state) {
+    case State::None: break;
+    case State::FicQuality:
+    case State::FicQualityPlusFicHistory:
+        includeSlot(PamManagedPasswordSlots::qualitySlot());
+        break;
+    case State::ForeignQuality:
+    case State::ForeignQualityPlusFicHistory:
+        expected.emplace_back("common-password","password requisite pam_pwquality.so retry=3\n");
+        break;
+    case State::FicHistoryInitial: break;
+    default: return false;
+    }
+    if (history) {
+        expected.emplace_back("common-password",gate);
+        includeSlot(initial ? PamManagedPasswordSlots::historyInitialSlot() :
+                             PamManagedPasswordSlots::historyNormalSlot());
+    }
+    if (initial)
+        expected.emplace_back("common-password",
+            "password [success=1 perm_denied=ignore default=die] pam_localuser.so\n"
+            "password requisite pam_pwquality.so retry=3 local_users_only\n");
+    const auto appendPrimary = [&](bool useAuthtok) {
+        expected.emplace_back("common-password",
+            std::string(sssd ? "password [success=2 default=ignore] pam_unix.so obscure" :
+                               "password [success=1 default=ignore] pam_unix.so obscure") +
+            (useAuthtok ? " use_authtok try_first_pass yescrypt\n" : " yescrypt\n") +
+            (sssd ? "password sufficient pam_sss.so use_authtok\n" : "") +
+            "password requisite pam_deny.so\npassword required pam_permit.so\n");
+    };
+    appendPrimary(quality);
+    if (!match(stack,directory,expected)) {
+        if (state != State::FicQuality) return false;
+        expected.pop_back();
+        appendPrimary(false);
+        if (!match(stack,directory,expected)) return false;
+    }
+    if (!quality) return true;
+    PamPasswordFlowAnalysis analysis;
+    return analyzePasswordFlow(stack,platform,{!initial,history,history,initial},analysis,error) &&
+        analysis.violations.empty();
+}
 } // namespace
 
 const char* loginFactorRules() {
@@ -209,15 +413,17 @@ std::optional<std::string> projectSystemLoginAuth(const fic::platform::PlatformP
     const auto& directory = platform.pam.configDirectories.front();
     const auto source = directory / "common-auth";
     const auto bytes = trustedBytes(source, 65536);
-    if (!bytes) return {};
+    const auto account = trustedBytes(directory/"common-account",65536);
+    if (!bytes || !account) return {};
     PamConfiguration config(platform.pam);
     PamEffectiveStack shared;
     std::string error;
     const auto guard = projectGuard(config,directory,*bytes,error);
-    if (!guard) return {};
+    const auto managed = projectFaillock(config,platform,*bytes,*account,error);
+    if (!guard || !managed) return {};
     if (!config.projectService("common-auth", *bytes, error) ||
         !config.buildEffectiveStack("common-auth", PamManagementGroup::Auth, shared, error)) return {};
-    const auto stock = baseline(std::move(shared), directory, *guard);
+    const auto stock = baseline(std::move(shared), directory, *guard, *managed);
     return stock ? std::optional(factorRules(*stock)) : std::nullopt;
 }
 
@@ -245,13 +451,17 @@ std::string proveSystemPrivilegeAuth(const fic::platform::PlatformProfile& platf
     };
     if (!project("common-auth") || !project("common-account")) return {};
     const auto commonAuth = trustedBytes(directory/"common-auth",65536);
-    if (!commonAuth) return {};
+    const auto commonAccount = trustedBytes(directory/"common-account",65536);
+    if (!commonAuth || !commonAccount) return {};
     const auto guard = projectGuard(config,directory,*commonAuth,error);
-    if (!guard) return {};
+    const auto managed = projectFaillock(config,platform,*commonAuth,*commonAccount,error);
+    if (!guard || !managed) return {};
     if (!guard->empty()) material += fic::core::ContentDigest::sha256Hex(*guard);
+    for (const auto& [path, bytes] : managed->slots)
+        material += fic::core::ContentDigest::sha256Hex(bytes);
     PamEffectiveStack shared;
     if (!config.buildEffectiveStack("common-auth", PamManagementGroup::Auth, shared, error)) return {};
-    const auto stock = baseline(std::move(shared), directory, *guard);
+    const auto stock = baseline(std::move(shared), directory, *guard, *managed);
     if (!stock) {
         error = "unproven privilege auth baseline";
         return {};
@@ -307,14 +517,16 @@ std::string proveSystemPrivilegeAuth(const fic::platform::PlatformProfile& platf
             error = "unsupported effective privilege auth stack";
             return {};
         }
-        if (!proveSystemMfaV2AuthenticationPaths(auth, platform.pam, path, stock->sssd, error, stock->strategy) ||
+        if (!matchAccount(account,directory,*stock,*managed) ||
+            !proveSystemMfaV2AuthenticationPaths(auth, platform.pam, path, stock->sssd, error, stock->strategy) ||
             (stock->resetsInAccount() && !proveAccountLockoutReachability(account, platform.pam, error))) return {};
     }
     return fic::core::ContentDigest::sha256Hex(service + candidate + material);
 }
 
 std::optional<SystemLoginTopology> verifySystemLoginTopology(
-    const fic::platform::PlatformProfile& platform, const Path& nsswitch, std::string& error, const std::string* projectedLogin) {
+    const fic::platform::PlatformProfile& platform, const Path& nsswitch, std::string& error,
+    const std::string* projectedLogin, const std::string* earlierFaillockConfig) {
     const auto fail = [&](const char* reason) -> std::optional<SystemLoginTopology> {
         error = reason;
         return {};
@@ -346,7 +558,13 @@ std::optional<SystemLoginTopology> verifySystemLoginTopology(
     }
     const auto guard = projectGuard(config,directory,inputs.at(directory/"common-auth"),error);
     if (!guard) return fail("unproven independent empty-password guard");
+    const auto managed = projectFaillock(config,platform,inputs.at(directory/"common-auth"),
+                                        inputs.at(directory/"common-account"),error);
+    if (!managed) return fail("unproven managed faillock slots");
     if (!guard->empty()) inputs.emplace(directory/emptyPasswordSlot,*guard);
+    inputs.insert(managed->slots.begin(),managed->slots.end());
+    const auto passwordPolicies = projectPasswordPolicies(config,directory,inputs,error);
+    if (!passwordPolicies) return fail("unproven managed password policies");
     PamEffectiveStack auth, account, session, password;
     if (!config.buildEffectiveStack("login", PamManagementGroup::Auth, auth, error) ||
         !config.buildEffectiveStack("login", PamManagementGroup::Account, account, error) ||
@@ -354,15 +572,27 @@ std::optional<SystemLoginTopology> verifySystemLoginTopology(
         !config.buildEffectiveStack("login", PamManagementGroup::Password, password, error)) return {};
     const bool inlineFactor = !auth.sourceFiles.count(directory / "common-auth");
     if (inlineFactor) sources.erase(directory / "common-auth");
-    for (const auto* stack : {&auth, &account, &session, &password})
-        if (stack->sourceFiles != sources) return fail("unsupported login include domain");
+    auto accountSources = sources;
+    if (managed->attached) accountSources.insert(directory/"fic-faillock-account");
+    auto passwordSources = sources;
+    using PasswordState = PamPasswordTopologyClass;
+    if (*passwordPolicies == PasswordState::FicQuality || *passwordPolicies == PasswordState::FicQualityPlusFicHistory)
+        passwordSources.insert(directory/PamManagedPasswordSlots::qualitySlot().fileName);
+    if (*passwordPolicies == PasswordState::FicHistoryInitial)
+        passwordSources.insert(directory/PamManagedPasswordSlots::historyInitialSlot().fileName);
+    if (*passwordPolicies == PasswordState::FicQualityPlusFicHistory ||
+        *passwordPolicies == PasswordState::ForeignQualityPlusFicHistory)
+        passwordSources.insert(directory/PamManagedPasswordSlots::historyNormalSlot().fileName);
+    if (auth.sourceFiles != sources || account.sourceFiles != accountSources ||
+        session.sourceFiles != sources || password.sourceFiles != passwordSources)
+        return fail("unsupported login include domain");
     const auto* factorSource = inlineFactor ? "login" : "common-auth";
     LoginBaseline stock;
     if (inlineFactor) {
         PamEffectiveStack shared;
         if (!config.buildEffectiveStack("common-auth", PamManagementGroup::Auth, shared, error))
             return fail("unproven shared auth source");
-        const auto checked = baseline(std::move(shared), directory, *guard);
+        const auto checked = baseline(std::move(shared), directory, *guard, *managed);
         if (!checked) return fail("unsupported shared auth baseline");
         stock = *checked;
     }
@@ -373,15 +603,12 @@ std::optional<SystemLoginTopology> verifySystemLoginTopology(
             {factorSource, factorRules(stock)},
             {"login", "auth optional pam_group.so\n"}}))
         return fail("unsupported effective login auth stack");
-    if (stock.strategy && !capture(nsswitch.parent_path() / "security/faillock.conf", 65536))
-        return fail("untrusted faillock configuration");
-    if (!match(account, directory, {
-            {"common-account", std::string(stock.resetsInAccount() ? accountReset : "") +
-                               "account [success=1 new_authtok_reqd=done default=ignore] pam_unix.so\n"
-                               "account requisite pam_deny.so\n"
-                               "account required pam_permit.so\n" +
-                               (stock.sssd ? "account sufficient pam_localuser.so\n"
-                                "account [default=bad success=ok user_unknown=ignore] pam_sss.so\n" : "")}}))
+    if (stock.strategy) {
+        const auto path = nsswitch.parent_path()/"security/faillock.conf";
+        if (!capture(path,65536)) return fail("untrusted faillock configuration");
+        if (earlierFaillockConfig) inputs.at(path) = *earlierFaillockConfig;
+    }
+    if (!matchAccount(account,directory,stock,*managed))
         return fail("unsupported effective login account stack");
     if (!match(session, directory, {
             {"login", "session [success=ok ignore=ignore module_unknown=ignore default=bad] pam_selinux.so close\n"
@@ -401,12 +628,7 @@ std::optional<SystemLoginTopology> verifySystemLoginTopology(
                                "session required pam_unix.so\n" +
                                std::string(stock.sssd ? "session optional pam_sss.so\n" : "")}}))
         return fail("unsupported effective login session stack");
-    if (!match(password, directory, {
-            {"common-password", std::string(stock.sssd
-                ? "password [success=2 default=ignore] pam_unix.so obscure yescrypt\n"
-                  "password sufficient pam_sss.so use_authtok\n"
-                : "password [success=1 default=ignore] pam_unix.so obscure yescrypt\n") +
-                "password requisite pam_deny.so\npassword required pam_permit.so\n"}}))
+    if (!matchPassword(password,directory,platform.pam,*passwordPolicies,stock.sssd,inputs,error))
         return fail("unsupported effective login password stack");
     if (stock.resetsInAccount() && !proveAccountLockoutReachability(account, platform.pam, error))
         return {};
@@ -434,7 +656,7 @@ std::optional<SystemLoginTopology> verifySystemLoginTopology(
     auto digest = fic::core::ContentDigest::sha256Hex(material);
     if (digest.empty()) return fail("cannot fingerprint login graph");
     error.clear();
-    return SystemLoginTopology{std::move(digest), inlineFactor};
+    return SystemLoginTopology{std::move(digest), inlineFactor, stock.strategy};
 }
 
 } // namespace fic::identity::pam::mfa_v2

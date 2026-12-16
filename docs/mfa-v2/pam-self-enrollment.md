@@ -149,3 +149,9 @@ evidence I1–I5 прошли из основного checkout с историе
 описана в [матрице 8.3](system-routes-stage83.md). Только `login`
 может использовать Grant. `sudo`, `sudo-i`, `su`, `su-l` и
 `polkit-1` требуют Confirmed у аутентифицируемого локального субъекта.
+
+В 8.3.1 проверка account eligibility продолжает действовать с
+управляемыми faillock slots и доказанным password stack C2.
+Обязательная смена пароля остаётся штатной операцией `login` для
+зарегистрированного пользователя. Для self-enrollment такой аккаунт
+по-прежнему не проходит eligibility.

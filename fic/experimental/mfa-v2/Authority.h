@@ -3,6 +3,9 @@
 #include "modules/identity_access/pam/MfaEnrollmentFlow.h"
 #include "modules/identity_access/pam/PamMfaActivationState.h"
 #include "rollback/MutationJournal.h"
+#ifdef FIC_MFA_SYSTEM_TESTS
+#include "platform/PlatformProfile.h"
+#endif
 #include <nlohmann/json.hpp>
 
 namespace fic::identity::pam::mfa_v2::admin {
@@ -38,11 +41,17 @@ struct Routes {
     virtual bool acknowledge(rollback::MutationJournal&) = 0;
 };
 
+#ifdef FIC_MFA_SYSTEM_TESTS
+enum class SystemPamPolicyChange { Lockout, Password, Deny, FailInterval, UnlockTime };
+#endif
+
 class Authority {
 public:
     Authority(Path, Routes&);
 #ifdef FIC_MFA_SYSTEM_TESTS
     Authority();
+    bool applyPamPolicyChange(SystemPamPolicyChange,
+        std::optional<fic::platform::PamFaillockStrategy>, const std::function<bool()>& writer);
 #endif
     const Path root;
     const StorePaths paths;

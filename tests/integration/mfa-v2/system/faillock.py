@@ -5,6 +5,7 @@ import sys
 import tempfile
 
 import enrollment as test
+import managed
 import vm
 from vm import require
 
@@ -14,10 +15,21 @@ def count(guest, user, expected):
             f"unexpected password tally for {user}, expected {expected}")
 
 
-def run(directory, disk, strategy):
+def prepare(guest, strategy, use_managed):
+    if use_managed:
+        managed.apply(guest,"managed-pam-setup")
+        writer_names = {"preauth-required":"preauth_required","notify":"preauth_requisite","authsucc":"authsucc"}
+        managed.apply(guest,"managed-lockout",strategy=writer_names[strategy])
+        managed.apply(guest,"managed-empty-password")
+        return guest.call("managed-policy-digest")
+    guest.call("faillock-baseline", strategy=strategy)
+    return None
+
+
+def run(directory, disk, strategy, use_managed=False):
     with vm.boot(directory, disk, enrollment=True) as guest:
         baseline = guest.call("login-digest")
-        guest.call("faillock-baseline", strategy=strategy)
+        managed_files = prepare(guest,strategy,use_managed)
         seed = guest.enroll("HOTP")
         guest.admin("enable")
         generation = vm.status(guest, "Applied")
@@ -109,6 +121,13 @@ def run(directory, disk, strategy):
 
         guest.admin("enable")
         require(vm.status(guest, "Applied") == generation, "reapply changed generation")
+        if use_managed:
+            managed.transition(guest,"disable")
+            require(guest.call("login-digest") == baseline, "release lost original login")
+            require(guest.call("managed-policy-digest") == managed_files, "release changed independent PAM slots")
+            test.committed(guest)
+            print(f"{strategy} managed writer: tally, locked Grant, reset, cancellation and release PASS",flush=True)
+            return
         # A privileged external edit is not silently adopted into the old
         # activation. Release still authenticates the owned login bytes.
         guest.call("faillock-baseline", strategy="none")
@@ -144,9 +163,9 @@ def guarded_login(directory, disk):
         print("independent empty-password guard: native refusal and unchanged slot PASS",flush=True)
 
 
-def fido_accounting(directory, disk, strategy):
+def fido_accounting(directory, disk, strategy, use_managed=False):
     with vm.boot(directory, disk, enrollment=True) as guest:
-        guest.call("faillock-baseline",strategy=strategy)
+        managed_files = prepare(guest,strategy,use_managed)
         guest.call("attach",kind="dual")
         guest.enroll("FIDO")
         guest.admin("enable")
@@ -162,12 +181,15 @@ def fido_accounting(directory, disk, strategy):
         guest.admin("disable")
         guest.call("profile-damage",enable=False)
         vm.status(guest,"Released")
+        if use_managed:
+            require(guest.call("managed-policy-digest") == managed_files, "FIDO release changed independent PAM slots")
         print(f"{strategy} PASS: virtual FIDO reset, no tally without device, independent release",flush=True)
 
 
 if __name__ == "__main__":
     vm.make_credentials()
-    strategies = [arg for arg in sys.argv[1:] if arg != "--fido"]
+    strategies = [arg for arg in sys.argv[1:] if arg not in {"--fido","--managed"}]
+    use_managed = "--managed" in sys.argv
     for strategy in strategies or ("preauth-required", "notify", "authsucc"):
         with tempfile.TemporaryDirectory(dir="/tmp", prefix="fic83-lockout-") as work:
             directory = Path(work)
@@ -176,8 +198,8 @@ if __name__ == "__main__":
                 image.truncate(96*1024*1024)
             subprocess.run(["mkfs.ext4", "-q", "-F", str(disk)], check=True)
             if "--fido" in sys.argv:
-                fido_accounting(directory, disk, strategy)
+                fido_accounting(directory, disk, strategy, use_managed)
             elif strategy == "guard":
                 guarded_login(directory, disk)
             else:
-                run(directory, disk, strategy)
+                run(directory, disk, strategy, use_managed)
