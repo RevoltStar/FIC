@@ -1,4 +1,5 @@
 #include "Authority.h"
+#include "LoginEnrollment.h"
 
 #include <fic/core/fs/RootControlledDirectory.h>
 #include <openssl/crypto.h>
@@ -77,20 +78,26 @@ int authenticate(pam_handle_t* handle) {
     const auto subject = store.resolve(name);
     if (!subject) return PAM_AUTH_ERR;
     const auto record = store.read(*subject);
-    if (record.status != StoreStatus::Ready || !record.snapshot ||
-        !std::holds_alternative<Confirmed>(record.snapshot->record.data.state)) return PAM_AUTH_ERR;
+    if (record.status != StoreStatus::Ready || !record.snapshot) return PAM_AUTH_ERR;
 
+    const auto liveLogin = [&] {
+        if (!trustedLogin(handle)) return false;
+        const char* currentUser = item(handle,PAM_USER);
+        return currentUser && name == currentUser;
+    };
     const PinVerification pin = [&]() -> std::shared_ptr<void> {
         auto lease = authority.lease(false);
-        if (!lease || !trustedLogin(handle)) return {};
-        const char* currentUser = item(handle,PAM_USER);
-        if (!currentUser || name != currentUser) return {};
+        if (!lease || !liveLogin()) return {};
         const auto current = authority.read();
         if (current.facts.lifecycle != Lifecycle::Applied ||
             current.generation != initial.generation || current.fingerprint != initial.fingerprint ||
             current.appliedGraph != initial.appliedGraph) return {};
         return lease;
     };
+
+    if (std::holds_alternative<Grant>(record.snapshot->record.data.state))
+        return enrollSystemLogin(handle,authority,initial,store,*record.snapshot,pin,liveLogin);
+    if (!std::holds_alternative<Confirmed>(record.snapshot->record.data.state)) return PAM_AUTH_ERR;
 
     if (capabilities(initial.profile).localDevice) {
         if (pam_info(handle,"Touch your registered security key.") != PAM_SUCCESS) return PAM_CONV_ERR;

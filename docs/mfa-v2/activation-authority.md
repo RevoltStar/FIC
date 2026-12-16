@@ -64,8 +64,10 @@ typed SSH intent, receipts, commit, begin/release/finish и ACK. Сбой
 доказательства. Отказ без эффекта допускает только штатный abort.
 Недоказанный промежуточный SSH-эффект может потребовать восстановления
 перед release. Никто не подменяет predecessor и не очищает журнал вручную.
-Физическая публикация System PAM и SSH, проверка runtime и интеграция с
-боевым PolicyRegistry остаются этапам 8–11.
+Этапы 8.1–8.2 подключают физическую System PAM-публикацию и worker
+в экспериментальном System-only режиме. Используются тот же профиль,
+durable поколение и межпроцессная lease. SSH и боевой PolicyRegistry
+остаются отдельными этапами. [System PAM](system-pam-stage8.md)
 
 ## Сериализация
 
@@ -87,7 +89,9 @@ typed SSH intent, receipts, commit, begin/release/finish и ACK. Сбой
 * Будущие writers должны участвовать в том же протоколе, включая переход
   в UNINSTALLING. Внешний порядок identity → SSH → PAM → store сохраняется.
   В тестах состояние пакета меняется под исключительной lease. Реальные
-  package scripts, PAM workers и привилегированный unlock не подключены.
+  package scripts и привилегированный unlock не подключены.
+  [Worker login](pam-self-enrollment.md) проходит тот же протокол lease
+  при принятии токена и публикации Confirmed.
 
 ## Проверки и воспроизведение
 

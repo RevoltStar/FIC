@@ -1,0 +1,226 @@
+#include "LoginEnrollment.h"
+
+#include "LoginEligibility.h"
+#include "Provisioning.h"
+
+#include <fic/core/config/MultilineConfigFileHandler.h>
+#include <openssl/crypto.h>
+#include <security/pam_ext.h>
+
+#include <algorithm>
+#include <array>
+#include <clocale>
+#include <cstdlib>
+#include <cstring>
+#include <linux/kd.h>
+#include <sys/ioctl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+namespace fic::identity::pam::mfa_v2 {
+namespace {
+namespace otp = fic::mfa;
+constexpr std::size_t messageLimit = PAM_MAX_MSG_SIZE;
+constexpr char clearScreen[] = "\033[0m\033[3J\033[2J\033[H";
+
+struct Answer {
+    char* data = nullptr;
+    ~Answer() {
+        if (data) {
+            OPENSSL_cleanse(data, std::strlen(data));
+            std::free(data);
+        }
+    }
+};
+
+bool privateConversation() {
+    struct stat input{}, output{}, error{};
+    return isatty(STDOUT_FILENO) && isatty(STDERR_FILENO) &&
+        fstat(STDIN_FILENO, &input) == 0 && fstat(STDOUT_FILENO, &output) == 0 &&
+        fstat(STDERR_FILENO, &error) == 0 && input.st_rdev == output.st_rdev &&
+        input.st_rdev == error.st_rdev;
+}
+
+class Conversation {
+public:
+    explicit Conversation(pam_handle_t* handle)
+        : handle_(handle), messages_(std::string("/usr/share/fic-mfa-v2-experiment/lang/") +
+                                     (russian() ? "ru.lang" : "en.lang")) {}
+
+    bool load() { return messages_.loadConfig(); }
+    std::string message(const char* key) {
+        return messages_.getValue(std::string("[mfa2:login:") + key + "]");
+    }
+    bool info(const std::string& message) const {
+        if (message.empty() || message.size() >= messageLimit) return false;
+        // Skip the formatted pam_info copy for provisioning. The same trusted
+        // PAM conversation still owns the actual output.
+        const void* value = nullptr;
+        if (pam_get_item(handle_, PAM_CONV, &value) != PAM_SUCCESS || !value) return false;
+        const auto* conv = static_cast<const pam_conv*>(value);
+        if (!conv->conv) return false;
+        const pam_message msg{PAM_TEXT_INFO, message.c_str()};
+        const pam_message* pointer = &msg;
+        pam_response* response = nullptr;
+        const int result = conv->conv(1, &pointer, &response, conv->appdata_ptr);
+        if (response) {
+            if (response->resp) {
+                OPENSSL_cleanse(response->resp, std::strlen(response->resp));
+                std::free(response->resp);
+            }
+            std::free(response);
+        }
+        return result == PAM_SUCCESS;
+    }
+    bool prompt(const char* key, Answer& answer) {
+        const auto text = message(key);
+        return !text.empty() && text.size() < messageLimit &&
+            pam_prompt(handle_, PAM_PROMPT_ECHO_OFF, &answer.data, "%s ",text.c_str()) == PAM_SUCCESS &&
+            answer.data;
+    }
+
+private:
+    static bool russian() {
+        const char* locale = std::setlocale(LC_MESSAGES, nullptr);
+        return locale && std::string_view(locale).substr(0, 2) == "ru";
+    }
+    pam_handle_t* handle_;
+    MultilineConfigFileHandler messages_;
+};
+
+struct ClearProvisioning {
+    otp::Provisioning& provisioning;
+    ~ClearProvisioning() {
+        OPENSSL_cleanse(provisioning.key.data(), provisioning.key.size());
+        OPENSSL_cleanse(provisioning.uri.data(), provisioning.uri.size());
+    }
+};
+
+otp::OtpAlgorithm algorithm(Digest value) {
+    switch (value) {
+    case Digest::Sha1: return otp::OtpAlgorithm::Sha1;
+    case Digest::Sha256: return otp::OtpAlgorithm::Sha256;
+    case Digest::Sha512: return otp::OtpAlgorithm::Sha512;
+    }
+    return otp::OtpAlgorithm::Sha1; // Input is a validated profile.
+}
+
+bool nativeVt() {
+    int display = 0, keyboard = 0;
+    return ioctl(STDIN_FILENO, KDGETMODE, &display) == 0 && display == KD_TEXT &&
+           ioctl(STDIN_FILENO, KDGKBMODE, &keyboard) == 0 && keyboard == K_UNICODE;
+}
+
+bool hasQrGlyphs() {
+    std::array<unipair, 4096> entries{};
+    unimapdesc map{static_cast<unsigned short>(entries.size()), entries.data()};
+    if (ioctl(STDIN_FILENO, GIO_UNIMAP, &map) != 0 || map.entry_ct > entries.size()) return false;
+    std::array<unsigned short, 3> positions{};
+    const std::array<unsigned short, 3> codepoints{0x2580, 0x2584, 0x2588};
+    for (std::size_t i = 0; i < codepoints.size(); ++i) {
+        const auto end = entries.begin() + map.entry_ct;
+        const auto glyph = std::find_if(entries.begin(), end,
+            [&](const unipair& entry) { return entry.unicode == codepoints[i]; });
+        if (glyph == end) return false;
+        positions[i] = glyph->fontpos;
+    }
+    std::sort(positions.begin(), positions.end());
+    return std::adjacent_find(positions.begin(), positions.end()) == positions.end();
+}
+
+std::optional<std::vector<std::string>> qrRows(const otp::Provisioning& provisioning, bool vt) {
+    winsize size{};
+    if (!vt || ioctl(STDOUT_FILENO, TIOCGWINSZ, &size) != 0 || !hasQrGlyphs()) return {};
+    try {
+        otp::Matrix matrix(provisioning.uri);
+        auto rows = otp::terminalQrRows(matrix, size.ws_col, size.ws_row, messageLimit);
+        OPENSSL_cleanse(matrix.modules.data(), matrix.modules.size());
+        return rows;
+    } catch (const std::runtime_error&) {
+        return {};
+    }
+}
+
+EnrollmentResult waitForOtp(Conversation& conversation, MfaEnrollmentFlow& flow,
+                            const admin::State& state, const Subject& subject) {
+    const auto secret = flow.secret();
+    if (secret.empty()) return EnrollmentResult::Unauthorized;
+    const auto spec = state.profile.provisioning();
+    const auto* totp = std::get_if<TotpProvisioning>(&spec);
+    const unsigned digits = totp ? totp->digits : std::get<HotpProvisioning>(spec).digits;
+    const std::optional<unsigned> period = totp ? std::optional<unsigned>(totp->periodSeconds) : std::nullopt;
+    const auto digest = totp ? totp->algorithm : Digest::Sha1;
+    const std::string issuer = "FIC-" + state.rp;
+    otp::Provisioning provisioning(secret, issuer, subject.name, algorithm(digest), digits, period);
+    const ClearProvisioning clear{provisioning};
+    const bool vt = nativeVt();
+    auto rows = qrRows(provisioning, vt);
+    if (rows) {
+        bool complete = conversation.info(clearScreen);
+        for (auto& row : *rows) {
+            if (complete) complete = conversation.info(row);
+            OPENSSL_cleanse(row.data(), row.size());
+        }
+        if (!complete) {
+            conversation.info(clearScreen);
+            return EnrollmentResult::Cancelled;
+        }
+    } else if (vt && !conversation.info(clearScreen)) {
+        return EnrollmentResult::Cancelled;
+    }
+    std::string keyLine = conversation.message("secret") + " " + provisioning.key;
+    const bool keyShown = conversation.info(keyLine);
+    OPENSSL_cleanse(keyLine.data(), keyLine.size());
+    const auto hash = digest == Digest::Sha512 ? "SHA512" : digest == Digest::Sha256 ? "SHA256" : "SHA1";
+    const std::string parameters = std::string(totp ? "TOTP" : "HOTP") + " " + hash + " / " +
+        std::to_string(digits) + (totp ? " / " + std::to_string(*period) + " s" : " / counter=0");
+    Answer confirmation;
+    const bool answered = keyShown && conversation.info(parameters) &&
+        conversation.info(issuer + ":" + subject.name) &&
+        conversation.prompt("confirm", confirmation);
+    const bool cleared = !vt || conversation.info(clearScreen);
+    if (!answered || !cleared || !*confirmation.data) return EnrollmentResult::Cancelled;
+    return flow.confirm(confirmation.data);
+}
+}
+
+int enrollSystemLogin(pam_handle_t* handle, admin::Authority& authority, const admin::State& initial,
+                      const MfaSubjectStore& store, const Snapshot& snapshot, const PinVerification& pin,
+                      const std::function<bool()>& liveLogin) {
+    const auto* grant = std::get_if<Grant>(&snapshot.record.data.state);
+    const auto now = std::time(nullptr);
+    if (!grant || !grant->remaining || grant->activation != initial.generation || now < 0 ||
+        static_cast<std::uint64_t>(now) < grant->issued || static_cast<std::uint64_t>(now) >= grant->expires ||
+        !privateConversation()) return PAM_AUTH_ERR;
+    const auto& subject = snapshot.record.subject;
+    const auto evidence = [&] {
+        if (!liveLogin() || !privateConversation()) return EnrollmentAuthority{};
+        const auto current = authority.read();
+        if (current.facts.lifecycle != Lifecycle::Applied ||
+            current.generation != initial.generation || current.fingerprint != initial.fingerprint ||
+            current.appliedGraph != initial.appliedGraph || !eligibleLoginAccount(subject))
+            return EnrollmentAuthority{};
+        return EnrollmentAuthority{subject, current.profile, current.facts.lifecycle, current.generation,
+                                   Primary{Route::LoginPassword, true, true, true}};
+    };
+    {
+        auto lease = pin();
+        if (!lease || evidence().lifecycle != Lifecycle::Applied) return PAM_AUTH_ERR;
+    }
+    MfaEnrollmentFlow flow(store, {authority.barrier, evidence, pin}, initial.rp);
+    Conversation conversation(handle);
+    if (!conversation.load()) return PAM_CONV_ERR;
+    const bool fido = capabilities(initial.profile).localDevice;
+    if (fido && !conversation.info(conversation.message("create-key"))) return PAM_CONV_ERR;
+    {
+        Answer token;
+        if (!conversation.prompt("token", token) || !*token.data) return PAM_CONV_ERR;
+        if (flow.begin(token.data) != EnrollmentResult::Started) return PAM_AUTH_ERR;
+    }
+    if (fido && !conversation.info(conversation.message("confirm-key"))) return PAM_CONV_ERR;
+    const auto result = fido ? flow.confirm() : waitForOtp(conversation, flow, initial, subject);
+    if (result == EnrollmentResult::Cancelled) return PAM_CONV_ERR;
+    return result == EnrollmentResult::Verified ? PAM_SUCCESS : PAM_AUTH_ERR;
+}
+
+}

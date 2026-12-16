@@ -12,10 +12,16 @@ cp /bin/busybox "$d/bin/"
 cp "$(readlink -f /usr/bin/python3)" "$d/usr/bin/python3"
 cp -a /usr/lib/python3.* "$d/usr/lib/"
 cp /usr/bin/login "$d/usr/bin/"
+if [[ -x /usr/bin/setfont && -f /usr/share/consolefonts/CyrKoi-Terminus16.psf.gz ]]; then
+    cp /usr/bin/setfont "$d/usr/bin/"
+    zcat /usr/share/consolefonts/CyrKoi-Terminus16.psf.gz >"$d/console.psf"
+fi
 cp /usr/sbin/{usbip,unix_chkpwd,unix_update} "$d/usr/sbin/"
 cp "$here/init" "$d/init"
 cp "$here/guest.py" "$d/system-driver.py"
 cp "$here/session" "$d/bin/fic-session"
+mkdir -p "$d/usr/share/fic-mfa-v2-experiment/lang"
+cp "$here"/../../../../fic/src/resources/lang/{en,ru}.lang "$d/usr/share/fic-mfa-v2-experiment/lang/"
 chmod 0755 "$d/init" "$d/bin/fic-session"
 cp "$build/tests/mfa_system_daemon" "$d/admin"
 cp "$out"/{dual,legacy} "$d/"
@@ -37,7 +43,7 @@ for so in /usr/lib/"$multiarch"/libnss_files.so.2; do
     test ! -f "$so" || cp -L --parents "$so" "$d/"
 done
 {
-    ldd "$d/admin" "$d/usr/bin/login" "$d/usr/sbin/"* "$d/usr/bin/python3" "$d$path/"*.so
+    ldd "$d/admin" "$d/usr/bin/"* "$d/usr/sbin/"* "$d$path/"*.so
     find "$d/usr/lib" -name '*.so' -exec ldd {} +
 } | awk '/=> \/|^[[:space:]]*\/.*ld-linux/ {print ($2 == "=>" ? $3 : $1)}' | sort -u |
 while read -r lib; do cp -L --parents "$lib" "$d/"; done

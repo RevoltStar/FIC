@@ -4369,6 +4369,9 @@ if(FIC_MFA_SYSTEM_TESTS)
        OR NOT CMAKE_LIBRARY_ARCHITECTURE OR NOT FIC_ACCESS_PAM_LIBRARY)
         message(FATAL_ERROR "System login MFA v2 requires Debian 13, PAM, liboath and libfido2")
     endif()
+    if(NOT TARGET mfa_provisioning)
+        add_subdirectory(${CMAKE_SOURCE_DIR}/fic-common/mfa-v2 mfa-system-provisioning)
+    endif()
     get_target_property(system_core mfa_admin_tests SOURCES)
     list(FILTER system_core EXCLUDE REGEX "(MfaAdminDaemon|Administration|AdminAudit)\\.cpp$")
     add_library(mfa_system_core STATIC ${system_core}
@@ -4381,10 +4384,19 @@ if(FIC_MFA_SYSTEM_TESTS)
     target_link_libraries(mfa_system_core PUBLIC fic-core fic-policy fic-platform
         fic-pam-nopasswdlogin-test-support OpenSSL::Crypto Threads::Threads
         PkgConfig::FIC_TEST_OATH PkgConfig::FIC_TEST_FIDO)
-    add_library(pam_fic_factor MODULE ${admin_v2}/pam_fic_factor.cpp)
+    add_library(pam_fic_factor MODULE ${admin_v2}/pam_fic_factor.cpp
+        ${admin_v2}/LoginEnrollment.cpp ${admin_v2}/LoginEligibility.cpp)
     set_target_properties(pam_fic_factor PROPERTIES PREFIX "" CXX_VISIBILITY_PRESET hidden)
     target_include_directories(pam_fic_factor PRIVATE ${FIC_ACCESS_PAM_INCLUDE_DIR})
-    target_link_libraries(pam_fic_factor PRIVATE mfa_system_core ${FIC_ACCESS_PAM_LIBRARY})
+    target_link_libraries(pam_fic_factor PRIVATE mfa_system_core mfa_provisioning ${FIC_ACCESS_PAM_LIBRARY})
+    add_executable(mfa_login_eligibility_tests fic/modules/identity_access/pam/MfaPamEnrollmentTests.cpp
+        ${admin_v2}/LoginEligibility.cpp)
+    target_include_directories(mfa_login_eligibility_tests PRIVATE
+        ${CMAKE_SOURCE_DIR}/fic/src ${admin_v2} ${FIC_ACCESS_PAM_INCLUDE_DIR})
+    target_link_libraries(mfa_login_eligibility_tests PRIVATE fic-core OpenSSL::Crypto ${FIC_ACCESS_PAM_LIBRARY})
+    add_dependencies(mfa_login_eligibility_tests pam_fic_factor)
+    add_test(NAME mfa_login_eligibility_tests COMMAND mfa_login_eligibility_tests)
+    add_test(NAME mfa_pam_enrollment_tests COMMAND mfa_login_eligibility_tests $<TARGET_FILE:pam_fic_factor>)
     # The stage 6 fault-injection fixture stays independent of real System PAM.
     add_executable(mfa_system_daemon fic/modules/identity_access/pam/MfaAdminDaemon.cpp
         ${admin_v2}/Administration.cpp ${CMAKE_SOURCE_DIR}/fic/src/daemon/AdminAudit.cpp)

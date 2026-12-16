@@ -1146,6 +1146,11 @@ Current OS boot_id: %2
 [prelogin:console][power]=Restart: reboot; shut down: poweroff
 
 [mfa2:help] = Experimental administration. Use a private terminal.
+[mfa2:login:token] = Enrollment Token:
+[mfa2:login:secret] = Setup key:
+[mfa2:login:confirm] = Enrollment confirmation code:
+[mfa2:login:create-key] = Insert your security key and touch it after entering the Enrollment Token.
+[mfa2:login:confirm-key] = Touch your new security key again to confirm enrollment.
 fic-cli-v2 mfa status | list [USER] | enable | disable
 fic-cli-v2 mfa profile TOTP|HOTP|FIDO [--digits 6|8 --algorithm SHA1|SHA256|SHA512 --period 30|60 --window 0|1 --lookahead N --limit N --interval SEC]
 fic-cli-v2 mfa create|add-key|revoke|retire-orphan USER

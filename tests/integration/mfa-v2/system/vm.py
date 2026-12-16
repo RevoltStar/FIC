@@ -18,6 +18,12 @@ def require(condition, label):
         raise RuntimeError(label)
 
 
+def make_credentials():
+    global password, password_hash
+    password = secrets.token_urlsafe(16)
+    password_hash = sp.check_output(["openssl","passwd","-6","-stdin"],input=(password+"\n").encode()).decode().strip()
+
+
 class Guest:
     def __init__(self, bus, terminal):
         self.bus = bus
@@ -40,15 +46,21 @@ class Guest:
         return reply
 
     def expect(self, suffix):
-        end = time.monotonic()+20
-        while suffix not in self.pending:
+        return self.expect_one(suffix)[0]
+
+    def expect_one(self, *suffixes):
+        end = time.monotonic()+30
+        while True:
+            matches = [(self.pending.find(suffix), suffix) for suffix in suffixes if suffix in self.pending]
+            if matches:
+                _, suffix = min(matches)
+                prefix, self.pending = self.pending.split(suffix,1)
+                return prefix, suffix
             self.terminal.settimeout(max(.1,end-time.monotonic()))
             chunk = self.terminal.recv(4096)
             require(bool(chunk), "serial tty closed")
             self.pending += chunk
             require(time.monotonic()<end and len(self.pending)<65536,"login prompt timeout")
-        prefix, self.pending = self.pending.split(suffix,1)
-        return prefix
 
     def login(self, *, user="alice", password_ok=True, answer=None, fido=False, success=False,
               before_answer=None):
@@ -136,10 +148,10 @@ class Guest:
 
 
 @contextlib.contextmanager
-def boot(directory, disk, *, renumber=False):
+def boot(directory, disk, *, renumber=False, enrollment=False, vt=False):
     with contextlib.ExitStack() as stack:
         servers = []
-        for name in ("tty","rpc"):
+        for name in ("tty","rpc","parallel") if enrollment else ("tty","rpc"):
             server = stack.enter_context(socket.socket(socket.AF_UNIX))
             path = directory / name
             path.unlink(missing_ok=True)
@@ -153,6 +165,12 @@ def boot(directory, disk, *, renumber=False):
                    "-append","console=ttyS0 quiet panic=1",
                    "-drive",f"file={disk},if=virtio,cache=none,format=raw",
                    "-serial","stdio","-serial",f"unix:{directory}/tty","-serial",f"unix:{directory}/rpc"]
+        if enrollment:
+            command += ["-serial", f"unix:{directory}/parallel",
+                        "-qmp", f"unix:{directory}/qmp,server=on,wait=off"]
+            (directory/"qmp").unlink(missing_ok=True)
+        if vt:
+            command[command.index("-append") + 1] += " vga=0x317"
         if renumber:
             dummy = directory / "dummy.raw"
             with dummy.open("wb") as image:
@@ -167,7 +185,12 @@ def boot(directory, disk, *, renumber=False):
                 tty = stack.enter_context(servers[0].accept()[0])
                 bus = stack.enter_context(servers[1].accept()[0])
                 bus.settimeout(60)
+                if enrollment:
+                    parallel = stack.enter_context(servers[2].accept()[0])
                 guest = Guest(bus,tty)
+                if enrollment:
+                    guest.parallel = parallel
+                    guest.console = directory/"console"
                 yield guest
                 bus.sendall(b'{"action":"reboot"}\n')
                 require(host.wait(timeout=20)==0,"VM orderly reboot")
@@ -297,8 +320,7 @@ def run(directory, disk, which):
 
 
 if __name__=="__main__":
-    password = secrets.token_urlsafe(16)
-    password_hash = sp.check_output(["openssl","passwd","-6","-stdin"],input=(password+"\n").encode()).decode().strip()
+    make_credentials()
     for which in sys.argv[1:] or ("otp","dual","legacy","retry"):
         with tempfile.TemporaryDirectory(dir="/tmp",prefix="fic81-") as tmp:
             directory = Path(tmp)

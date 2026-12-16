@@ -1,23 +1,33 @@
 # HANDOFF
 
-## MFA v2 — этап 8.1
+## MFA v2 — локальная самостоятельная регистрация
 
-* База `2aaa9497`. В экспериментальной Debian 13 сборке
+* main, база 8.2 `44500fdb`. В экспериментальной Debian 13 сборке
   `FIC_MFA_SYSTEM_TESTS=ON` System daemon публикует и снимает только
   `login` под MutationJournal. PAM worker использует общий Store,
   OTP/FIDO и короткую authority lease. Applied означает System-only.
-* QEMU Debian 13, настоящий login с UID и loginuid 1001 для TOTP,
-  HOTP, CTAP2 и CTAP1/U2F. Проверены отказ без точного authority,
-  retry после сбоя публикации, restart, reboot, reapply, восстановление
-  login и новое поколение. Прошли 17 целевых CTest.
-  [Контракт и приёмка](mfa-v2/system-pam-stage8.md).
 * 8.1.1 проверен в Debian 13 QEMU с одним ext4-диском как vda, затем
   как vdb. Исходный witness дал RecoveryRequired, исправление сохранило
   готовую активацию и retry подготовки после сбоя rename. При изменении
   PAM-файла CAS продолжает проверять текущий device.
-* 8.2 и 8.3 остаются открытыми. Account probe предыдущей работы
-  показал, что блокировка пароля может дать PAM_SUCCESS в account-группе.
-  Production MFA v2 не опубликована. Этап 9 не начат.
+* Незарегистрированный субъект с текущим Grant проходит проверку
+  локального аккаунта до запроса токена. Enrollment Flow
+  публикует Confirmed в той же PAM-транзакции. Штатный account/session
+  остаётся у login. Перед публикацией worker повторяет проверки
+  eligibility и authority под lease.
+  [Контракт и нативная матрица](mfa-v2/pam-self-enrollment.md).
+* Штатная и экспериментальная Debian 13 сборки прошли. В обоих
+  install staging экспериментальных исполняемых файлов нет.
+  Целевой JUnit подтвердил 18 непривилегированных и 8 root-тестов
+  без SKIP. В полном root CTest 271 PASS, 5 SKIP и 6 отказов окружения.
+  MutationJournal прошёл непривилегированно, пять SSSD evidence checks
+  прошли в основном checkout с историей Git.
+* Debian 13.8 QEMU прошёл E01–E30 и повтор приёмки 8.1. Для TOTP,
+  HOTP и SHA512 URI ZBar декодировал пиксели Linux VT. Оба
+  недостаточных размера оставили работоспособную ручную настройку.
+* A6 и мобильная часть A7 остаются открытыми. Этап 8.3
+  охватывает faillock, sudo, su, polkit и SSSD. SSH, графические
+  маршруты и Grace B в эту приёмку не входят.
 
 ## MFA v2 — этап 7
 

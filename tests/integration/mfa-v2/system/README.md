@@ -1,8 +1,9 @@
 # Нативный Debian 13 login для System MFA v2
 
 Используйте одноразовый Debian 13 amd64 builder с cmake, зависимостями FIC,
-liboath-dev, libfido2-dev, busybox-static, linux-image-amd64, usbip, cpio,
-kmod и Python 3. Стенд использует реальное Debian-ядро, PAM-модули и
+liboath-dev, libfido2-dev, libqrencode-dev, busybox-static, linux-image-amd64,
+usbip, cpio, kmod и Python 3. Для Linux VT нужны также kbd и
+console-setup-linux в builder и zbarimg на машине запуска. Стенд использует реальное Debian-ядро, PAM-модули и
 util-linux login. QEMU TCG не требует KVM. VM запускается без сетевого
 адаптера, с отдельным диском ext4 и двумя приватными serial-каналами.
 Пакеты FIC на хост не устанавливаются.
@@ -27,8 +28,8 @@ bash tests/integration/mfa-v2/system/pack.sh "$output" "$PWD/build-system" "$ker
 python3 /path/to/FIC/tests/integration/mfa-v2/system/vm.py
 ```
 
-Можно выбрать один сценарий позиционным аргументом `otp`, `dual` или
-`legacy`. Скрипт хранит секреты испытаний в памяти. На время каждого
+Можно выбрать сценарий позиционным аргументом `otp`, `dual`, `legacy`
+или `retry`. Скрипт хранит секреты испытаний в памяти. На время каждого
 сценария создаётся отдельный диск. Для TOTP он используется повторно
 после штатной перезагрузки. Скрипт не меняет PAM на хосте и не включает
 сетевой доступ. Root-управление остаётся доступным через отдельный
@@ -39,4 +40,36 @@ serial RPC, пока пользовательский login занимает tty
 Изменение исходного login и возврат его байтов выполняются System daemon
 под MutationJournal. Положительная проверка требует запуска
 непривилегированного shell после успешного PAM session и сверяет UID и
-loginuid. Вывод pamtester в этом стенде не используется.
+loginuid. `retry` вызывает сбой rename после записи witness, а после
+перезагрузки подаёт тот же диск как `vdb` и доказывает повтор публикации
+с прежним поколением.
+
+## Самостоятельная регистрация
+
+Из того же выходного каталога запустите оба сценария.
+
+```sh
+python3 -B /path/to/FIC/tests/integration/mfa-v2/system/enrollment.py
+python3 -B /path/to/FIC/tests/integration/mfa-v2/system/vt.py
+```
+
+`enrollment.py` покрывает TOTP, HOTP, CTAP2 и CTAP1 и отказы на настоящих
+Linux serial tty. В госте один пользователь служит административной
+bootstrap-регистрацией, второй предъявляет Grant, выданный настоящим
+административным IPC. Оба пути проверяют реальный session shell. Поздний
+отказ воспроизводит штатный `pam_limits` с `maxlogins 0` только для второго
+пользователя. Стек PAM сохраняет поддерживаемую форму.
+
+`vt.py` использует Linux `/dev/tty1` с framebuffer-консолью и
+Unicode-шрифтом Debian. QMP передаёт скан-коды виртуальной клавиатуры.
+ZBar независимо декодирует пиксели VGA для TOTP, HOTP и SHA512. Сценарии
+недостаточной ширины и высоты уменьшают размеры, сообщаемые реальным
+драйвером VT через TIOCGWINSZ, и проверяют ручную настройку, отсутствие
+QR и действительный session shell. Снимок нужен только на время
+декодирования и удаляется в том же вызове. Скрипты печатают результаты,
+а не токены или коды. Образ и диск не входят в репозиторий.
+
+Сценарии проверяют Audit, MutationJournal, boot/syslog-консоль и
+argv/environment во время локального диалога. В стенде нет production
+journald и debug logger. Отдельная физическая проверка мобильного
+сканирования и аппаратного FIDO остаётся открытой.

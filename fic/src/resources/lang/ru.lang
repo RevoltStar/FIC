@@ -1275,3 +1275,8 @@ fic-cli-v2 mfa token issue USER [--ttl SEC] [--uses N] | token status USER | tok
 [mfa2:SystemIntent] = Не удалось записать намерение активации
 [mfa2:Ownership] = Владение не подтверждено
 [mfa2:ReleasePreflight] = Проверка перед снятием защиты не пройдена
+[mfa2:login:token] = Токен регистрации:
+[mfa2:login:secret] = Ключ настройки:
+[mfa2:login:confirm] = Код подтверждения регистрации:
+[mfa2:login:create-key] = Подключите ключ безопасности и коснитесь его после ввода токена регистрации.
+[mfa2:login:confirm-key] = Снова коснитесь нового ключа безопасности для подтверждения регистрации.
