@@ -25,7 +25,7 @@ std::string digest(const std::string&);
 struct State {
     ProfileChangeFacts facts;
     MfaProfile profile;
-    std::string rp, fingerprint, appliedGraph;
+    std::string rp, fingerprint, appliedGraph, appliedSshGraph;
     Id generation{};
     bool available() const;
     Json describe() const;

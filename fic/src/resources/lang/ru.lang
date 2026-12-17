@@ -1277,6 +1277,8 @@ fic-cli-v2 mfa token issue USER [--ttl SEC] [--uses N] | token status USER | tok
 [mfa2:ReleasePreflight] = Проверка перед снятием защиты не пройдена
 [mfa2:login:token] = Токен регистрации:
 [mfa2:login:secret] = Ключ настройки:
+[mfa2:login:ssh-terminal] = Нужен приватный терминал UTF-8 с тёмным текстом на светлом фоне, не менее 160 столбцов и 80 строк.
+[mfa2:login:ssh-ready] = Готовы к регистрации по SSH (yes/no):
 [mfa2:login:confirm] = Код подтверждения регистрации:
 [mfa2:login:create-key] = Подключите ключ безопасности и коснитесь его после ввода токена регистрации.
 [mfa2:login:confirm-key] = Снова коснитесь нового ключа безопасности для подтверждения регистрации.

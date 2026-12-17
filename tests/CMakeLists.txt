@@ -3422,6 +3422,14 @@ target_link_libraries(schema_contract_tests PRIVATE
 )
 add_test(NAME schema_contract_tests COMMAND schema_contract_tests)
 
+# These fixtures use assert for both initialization and verification. Keep
+# those assertions active in test binaries built with MinSizeRel or Release.
+foreach(assertion_test IN ITEMS device_tree_revision_tests device_tree_snapshot_tests
+        device_category_policy_tests device_policy_compiler_tests device_lifecycle_tests
+        calc_hash_command_tests schema_contract_tests)
+    target_compile_options(${assertion_test} PRIVATE "$<$<COMPILE_LANG_AND_ID:CXX,GNU,Clang>:-UNDEBUG>")
+endforeach()
+
 # Test labels are the authoritative selection contract for local hooks and CI.
 # Keep root-only and environment-facing tests out of the fast developer loop.
 set(FIC_STATIC_TESTS
@@ -3916,6 +3924,8 @@ if(Python3_Interpreter_FOUND)
 endif()
 
 add_executable(sssd_transaction_tests fic/service/SssdTransactionTests.cpp
+    ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PamMfaActivationState.cpp
+    ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PamUnlockGraceDecision.cpp
     ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/sssd/SssdConfiguration.cpp
     ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/shared/configuration/PreparedFileChange.cpp
     ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/composite/ConfigurationTransaction.cpp
@@ -3961,6 +3971,8 @@ target_link_libraries(fic-pam-nopasswdlogin-test-support PUBLIC fic-core fic-pol
 # RollbackDispatcher's production SSSD route uses the same coordinator as
 # policies. Compile its test support once, without Docker/native side effects.
 add_library(fic-sssd-integration-test-support STATIC
+    ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PamMfaActivationState.cpp
+    ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PamUnlockGraceDecision.cpp
     ${CMAKE_SOURCE_DIR}/fic/src/service/sssd/SssdTransactionCoordinator.cpp
     ${CMAKE_SOURCE_DIR}/fic/src/service/sssd/SssdVerifiedActivationAdapter.cpp
     ${CMAKE_SOURCE_DIR}/fic/src/service/sssd/SssdRuntimeProof.cpp
@@ -4376,6 +4388,10 @@ if(FIC_MFA_CLIENT_TESTS)
 endif()
 
 option(FIC_MFA_SYSTEM_TESTS "Build the unpublished Debian 13 System login MFA v2 experiment" OFF)
+option(FIC_MFA_SSH_TESTS "Include the unpublished Debian 13 SSH MFA v2 experiment" OFF)
+if(FIC_MFA_SSH_TESTS AND NOT FIC_MFA_SYSTEM_TESTS)
+    message(FATAL_ERROR "Experimental SSH v2 requires FIC_MFA_SYSTEM_TESTS")
+endif()
 if(FIC_MFA_SYSTEM_TESTS)
     if(NOT FIC_TARGET_PLATFORM STREQUAL "debian-13" OR NOT TARGET mfa_admin_tests
        OR NOT CMAKE_LIBRARY_ARCHITECTURE OR NOT FIC_ACCESS_PAM_LIBRARY)
@@ -4398,9 +4414,44 @@ if(FIC_MFA_SYSTEM_TESTS)
     target_link_libraries(mfa_system_core PUBLIC fic-core fic-policy fic-platform
         fic-pam-nopasswdlogin-test-support OpenSSL::Crypto Threads::Threads
         PkgConfig::FIC_TEST_OATH PkgConfig::FIC_TEST_FIDO)
+    if(FIC_MFA_SSH_TESTS)
+        target_compile_definitions(mfa_system_core PUBLIC FIC_MFA_SSH_TESTS)
+        target_sources(mfa_system_core PRIVATE ${admin_v2}/SshIdentityScope.cpp
+            ${FIC_SSH_VERIFIED_SOURCES} ${FIC_VERIFIED_CONFIG_SOURCES}
+            ${CMAKE_SOURCE_DIR}/fic/src/modules/net/ssh/SshMfaPolicy.cpp
+            ${CMAKE_SOURCE_DIR}/fic/src/modules/net/ssh/SshConfigFile.cpp
+            ${CMAKE_SOURCE_DIR}/fic/src/modules/net/ssh/SshConfigTransaction.cpp)
+        target_link_libraries(mfa_system_core PUBLIC PkgConfig::FIC_VERIFIED_CONFIG_NATIVE_SYSTEMD ${CMAKE_DL_LIBS})
+        add_executable(mfa_ssh_identity_probe integration/pam-mfa-d13/SshIdentityProbe.cpp)
+        target_link_libraries(mfa_ssh_identity_probe PRIVATE mfa_system_core)
+        add_executable(mfa_ssh_mixed_fixture_trust integration/mfa-v2/system/ssh-mixed/Trust.cpp)
+        target_link_libraries(mfa_ssh_mixed_fixture_trust PRIVATE fic-core)
+        target_link_libraries(fic-pam-c2-wiring-driver PRIVATE fic-sssd-integration-test-support)
+    endif()
     target_link_libraries(fic-pam-c2-wiring-driver PRIVATE mfa_system_core)
+    add_library(pam_fic_ssh_stage_v2 MODULE ${CMAKE_SOURCE_DIR}/fic/src/pam-modules/pam_fic_ssh_stage.c)
+    set_target_properties(pam_fic_ssh_stage_v2 PROPERTIES PREFIX "" C_VISIBILITY_PRESET hidden)
+    target_compile_definitions(pam_fic_ssh_stage_v2 PRIVATE FIC_EXPERIMENTAL_SSH_MFA_V2)
+    target_include_directories(pam_fic_ssh_stage_v2 PRIVATE ${FIC_ACCESS_PAM_INCLUDE_DIR})
+    target_link_libraries(pam_fic_ssh_stage_v2 PRIVATE ${FIC_ACCESS_PAM_LIBRARY})
+    add_library(pam_fic_ssh_handoff_probe MODULE integration/pam-mfa-d13/SshPrimaryHandoffProbe.c)
+    set_target_properties(pam_fic_ssh_handoff_probe PROPERTIES PREFIX "" C_VISIBILITY_PRESET hidden)
+    target_include_directories(pam_fic_ssh_handoff_probe PRIVATE
+        ${CMAKE_SOURCE_DIR}/fic/src ${FIC_ACCESS_PAM_INCLUDE_DIR})
+    target_link_libraries(pam_fic_ssh_handoff_probe PRIVATE ${FIC_ACCESS_PAM_LIBRARY})
+    add_executable(d13_mfa_ssh_primary_handoff_tests integration/pam-mfa-d13/SshPrimaryHandoffTests.cpp)
+    target_include_directories(d13_mfa_ssh_primary_handoff_tests PRIVATE ${FIC_ACCESS_PAM_INCLUDE_DIR})
+    target_link_libraries(d13_mfa_ssh_primary_handoff_tests PRIVATE ${FIC_ACCESS_PAM_LIBRARY})
+    add_dependencies(d13_mfa_ssh_primary_handoff_tests pam_fic_ssh_stage_v2 pam_fic_ssh_handoff_probe)
+    add_test(NAME d13_mfa_ssh_primary_handoff_tests COMMAND d13_mfa_ssh_primary_handoff_tests
+        $<TARGET_FILE:pam_fic_ssh_stage_v2> $<TARGET_FILE:pam_fic_ssh_handoff_probe>)
+    set_tests_properties(d13_mfa_ssh_primary_handoff_tests PROPERTIES LABELS unit)
     add_library(pam_fic_factor MODULE ${admin_v2}/pam_fic_factor.cpp
         ${admin_v2}/LoginEnrollment.cpp ${admin_v2}/LoginEligibility.cpp)
+    if(FIC_MFA_SSH_TESTS)
+        target_sources(pam_fic_factor PRIVATE ${admin_v2}/SshEnrollmentEligibility.cpp
+            ${CMAKE_SOURCE_DIR}/fic/src/incident/IncidentResponseMode.cpp)
+    endif()
     set_target_properties(pam_fic_factor PROPERTIES PREFIX "" CXX_VISIBILITY_PRESET hidden)
     target_include_directories(pam_fic_factor PRIVATE ${FIC_ACCESS_PAM_INCLUDE_DIR})
     target_link_libraries(pam_fic_factor PRIVATE mfa_system_core mfa_provisioning ${FIC_ACCESS_PAM_LIBRARY})

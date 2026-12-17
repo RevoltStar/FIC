@@ -1177,6 +1177,14 @@ bool SssdConfiguration::tryGetEffectiveValue(
         error = "invalid SSSD lookup";
         return false;
     }
+    EffectiveValues values;
+    if (!readEffectiveValues(values,error)) return false;
+    const auto found = values.find({section,option});
+    value = found == values.end() ? std::nullopt : std::optional<std::string>(found->second);
+    return true;
+}
+
+bool SssdConfiguration::readEffectiveValues(EffectiveValues& values, std::string& error) const {
     ConfigurationFileSnapshot mainSnapshot;
     if (!readSecureConfigurationFile(
             options_.mainFile, options_.mainDirectory, mainSnapshot, error)) {
@@ -1186,12 +1194,12 @@ bool SssdConfiguration::tryGetEffectiveValue(
     if (!parseConfiguration(mainSnapshot.content, mainParsed, error)) {
         return false;
     }
-    value.reset();
-    for (const auto& assignment : mainParsed.assignments) {
-        if (assignment.section == section && assignment.option == option) {
-            value = assignment.value;
-        }
-    }
+    EffectiveValues effective;
+    const auto append = [&](const ParsedConfiguration& parsed) {
+        for (const auto& assignment : parsed.assignments)
+            effective[{assignment.section,assignment.option}] = assignment.value;
+    };
+    append(mainParsed);
 
     std::vector<std::filesystem::path> snippets;
     if (!listSnippetFiles(options_, snippets, error)) {
@@ -1205,12 +1213,9 @@ bool SssdConfiguration::tryGetEffectiveValue(
                           error)) {
             return false;
         }
-        for (const auto& assignment : parsed.assignments) {
-            if (assignment.section == section && assignment.option == option) {
-                value = assignment.value;
-            }
-        }
+        append(parsed);
     }
+    values = std::move(effective);
     return true;
 }
 

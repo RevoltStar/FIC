@@ -2,6 +2,7 @@
 
 #include "SystemLoginTopology.h"
 #include "rollback/MutationJournal.h"
+#include "modules/identity_access/pam/PamMfaActivationState.h"
 
 namespace fic::identity::pam::mfa_v2::admin {
 
@@ -9,7 +10,7 @@ namespace fic::identity::pam::mfa_v2::admin {
 class SystemLogin {
 public:
     static const PolicyRef policy;
-    static constexpr const char* stateDirectory = "/var/lib/fic-mfa-v2-system";
+    static constexpr const char* stateDirectory = experimentalSystemMfaStateDirectory;
 
     static bool preflight();
     static bool enabled(const std::filesystem::path& root, std::uint64_t id);

@@ -1148,6 +1148,8 @@ Current OS boot_id: %2
 [mfa2:help] = Experimental administration. Use a private terminal.
 [mfa2:login:token] = Enrollment Token:
 [mfa2:login:secret] = Setup key:
+[mfa2:login:ssh-terminal] = Use a private UTF-8 terminal with dark text on a light background, at least 160 columns by 80 rows.
+[mfa2:login:ssh-ready] = Ready for SSH enrollment (yes/no):
 [mfa2:login:confirm] = Enrollment confirmation code:
 [mfa2:login:create-key] = Insert your security key and touch it after entering the Enrollment Token.
 [mfa2:login:confirm-key] = Touch your new security key again to confirm enrollment.

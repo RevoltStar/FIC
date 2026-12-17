@@ -125,3 +125,42 @@ python3 /path/to/FIC/tests/integration/mfa-v2/system/managed.py neutral required
 python3 /path/to/FIC/tests/integration/mfa-v2/system/faillock.py --managed preauth-required notify authsucc
 python3 /path/to/FIC/tests/integration/mfa-v2/system/faillock.py --managed --fido authsucc
 ```
+
+## Экспериментальный SSH-маршрут
+
+Изолированный initramfs-стенд выше проверяет System PAM, но не
+подменяет нативный SSH/systemd lifecycle. Для опциональной сборки и
+реально проверенных сценариев см. [этап 9](../../../../docs/mfa-v2/ssh-mfa-stage9.md).
+SSH-публикация и self-enrollment проверяются только в полной одноразовой
+Debian 13 VM с отдельной консолью и без SSH/PAM-операций на хосте.
+
+### Mixed SSH на Debian 13
+
+`ssh-mixed/run.sh` выполняет оба primary через настоящий OpenSSH,
+проверяет локальную MFA и доменное делегирование, декодирует QR в памяти
+и проверяет совместное снятие политики. LDAP работает на loopback.
+Диск одноразовый, QEMU запускается без сетевой карты и монтирований хоста.
+
+```sh
+podman build -t localhost/fic-stage9-guest:mixed-ldb -f ssh-mixed/Containerfile ssh-mixed
+bash ssh-mixed/run.sh /abs/debian13-build HOTP /tmp/fic-ssh-hotp.log
+bash ssh-mixed/run.sh /abs/debian13-build TOTP /tmp/fic-ssh-totp.log
+bash ssh-mixed/run.sh /abs/debian13-build REBOOT /tmp/fic-ssh-reboot.log
+bash ssh-mixed/run.sh /abs/debian13-build OPERATIONS /tmp/fic-ssh-operations.log
+bash ssh-mixed/run.sh /abs/debian13-build RECOVERY /tmp/fic-ssh-recovery.log
+FIC_SSH_MIXED_FAILLOCK=preauth_requisite \
+    bash ssh-mixed/run.sh /abs/debian13-build OPERATIONS /tmp/fic-ssh-managed.log
+```
+
+Собираемые из CMake opt-in цели: `mfa_system_daemon`, `pam_fic_factor`,
+`pam_fic_ssh_stage_v2`, `pam_fic_ssh_stage`, `pam_fic_access`,
+`mfa_ssh_identity_probe`, `mfa_ssh_mixed_fixture_trust`. Для сборки нужны
+`FIC_TARGET_PLATFORM=debian-13`, `FIC_MFA_SYSTEM_TESTS=ON` и
+`FIC_MFA_SSH_TESTS=ON`. `FIC_SSH_MIXED_TMPDIR` задаёт файловую систему
+для временного диска и гостевого дерева, по умолчанию `/dev/shm`.
+Для managed-прогона дополнительно соберите `fic-pam-c2-wiring-driver`.
+`FIC_SSH_MIXED_FAILLOCK` принимает также `preauth_required`. Для режима
+`FIDO` укажите образ с ядром Debian, поддерживающим VHCI, через
+`FIC_SSH_MIXED_GUEST_IMAGE` и бинарник виртуального CTAP2 из стенда
+[`fido`](../fido/) через `FIC_SSH_MIXED_VIRTUAL_FIDO`. Укажите новый
+обычный файл для гостевого лога. Секреты стенда создаются заново в госте.

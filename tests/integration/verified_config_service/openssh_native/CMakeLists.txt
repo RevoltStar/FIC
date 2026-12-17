@@ -40,6 +40,8 @@ list(APPEND ssh_driver_sources ${FIC_SSH_APPLY_ROLLBACK_SOURCES}
 # These dependencies are not exercised or provisioned by the SSH fixture.
 list(APPEND ssh_driver_sources
     ${FIC_ROOT}/fic/src/service/sssd/SssdTransactionCoordinator.cpp
+    ${FIC_ROOT}/fic/src/modules/identity_access/pam/PamMfaActivationState.cpp
+    ${FIC_ROOT}/fic/src/modules/identity_access/pam/PamUnlockGraceDecision.cpp
     ${FIC_ROOT}/fic/src/service/sssd/SssdVerifiedActivationAdapter.cpp
     ${FIC_ROOT}/fic/src/service/sssd/SssdRuntimeProof.cpp
     ${FIC_ROOT}/fic/src/service/sssd/SssdDomainScope.cpp

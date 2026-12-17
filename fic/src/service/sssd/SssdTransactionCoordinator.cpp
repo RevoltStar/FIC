@@ -1,6 +1,7 @@
 #include "service/sssd/SssdTransactionCoordinator.h"
 #include "rollback/SssdJournalPayload.h"
 #include "modules/identity_access/sssd/SssdConfiguration.h"
+#include "modules/identity_access/pam/PamMfaActivationState.h"
 #include "service/sssd/SssdRuntimeProof.h"
 #include "service/sssd/SssdApplyIntent.h"
 #include "service/sssd/SssdReleaseReceipt.h"
@@ -22,6 +23,33 @@ constexpr const char* relative="conf.d/zzzz-fic.conf";
 std::timed_mutex resourceMutex;
 std::string sha(const std::string& bytes){return fic::core::ContentDigest::sha256Hex(bytes);}
 [[noreturn]] void refuse(const std::string& why){throw std::runtime_error("SSSD transaction: "+why);}
+
+std::unique_ptr<identity::pam::MfaActivationContextLease> allowPasswordCacheChange() {
+    namespace pam = identity::pam;
+    const std::filesystem::path root(pam::experimentalSystemMfaStateDirectory);
+    struct stat state{};
+    if (::lstat(root.c_str(),&state) != 0) {
+        if (errno == ENOENT) return {};
+        refuse("experimental MFA state cannot be inspected");
+    }
+    // Do not add a lock file to a fresh directory while opt-in provisioning
+    // is establishing its journal. A cache writer can retry once it exists.
+    if (::lstat((root/"journal").c_str(),&state) != 0 || !S_ISREG(state.st_mode))
+        refuse("experimental MFA journal is not available");
+    auto paths = pam::MfaActivationPaths::production();
+    paths.file = root/"authority";
+    std::string error;
+    auto lease = std::make_unique<pam::MfaActivationContextLease>(paths,true,error);
+    if (!lease->held()) refuse(error);
+    r::MutationJournal journal(root/"journal");
+    if (!journal.validatePersistentStateReadOnly(error)) refuse("experimental MFA journal unproven: "+error);
+    for (const auto& owner : journal.records()) {
+        const auto* ssh = std::get_if<r::UndoReleaseSshMfa>(&owner.undo.payload);
+        if (owner.isActive() && ssh && ssh->experimentalGeneration && ssh->sssd)
+            refuse("release experimental mixed SSH MFA before enabling SSSD password caching");
+    }
+    return lease;
+}
 std::chrono::milliseconds remaining(Deadline end) {
     const auto ms=std::chrono::duration_cast<std::chrono::milliseconds>(end-std::chrono::steady_clock::now());
     if(ms.count()<=0||ms>std::chrono::minutes(5))refuse("deadline expired/outside bounded contract");
@@ -288,6 +316,8 @@ SssdTransactionResult perform(r::MutationJournal& journal,const SssdTransactionR
         checkpoint("locked");
         if(request.productionIntent)request.productionIntent->verify(request);
         journalProof(journal);
+        auto mfaLease = request.parameter == SssdManagedParameter::CacheCredentials
+            ? allowPasswordCacheChange() : nullptr;
         // Gate precedes service inspection: even an inactive service cannot
         // hide another policy's unresolved intent.
         for(const auto& rec:journal.records())if(rec.isActive()&&rec.undo.backend==r::MutationBackend::Sssd) {
@@ -346,6 +376,8 @@ SssdTransactionResult perform(r::MutationJournal& journal,const SssdTransactionR
         t.sequence=owned.sequence+1;t.previous=prior;t.target=out.required;t.targetScope=detail_i4::scopeIdentity(scope);
         t.inputFingerprint=inputFingerprint(input);t.before=before?witness(*before):r::SssdImageWitness{};t.targetSha256=sha(candidate);
         if(request.productionIntent)request.productionIntent->verify(request);
+        if (request.parameter == SssdManagedParameter::CacheCredentials && !mfaLease)
+            mfaLease = allowPasswordCacheChange();
         checkpoint("before-prepared");out.status=SssdTransactionStatus::JournalFailed;
         if(!journal.beginSssdTransaction(request.policy,t,out.mutation,out.diagnostic)) {
             out.unresolved=!journal.usable();return out;

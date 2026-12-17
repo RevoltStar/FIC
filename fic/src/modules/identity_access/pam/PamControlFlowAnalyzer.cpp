@@ -90,6 +90,8 @@ struct Evidence {
     bool unixPrimaryTokenSourceReached = false;
     bool mfaForwardedToken = false;
     bool mfaSelectorReached = false;
+    bool mfaSshPrimaryAdmission = false;
+    bool mfaSshDomainAdmission = false;
     bool mfaPreauthFailed = false;
     bool providerReached = false;
     bool providerSucceeded = false;
@@ -179,6 +181,9 @@ struct ExecutionBudget {
     bool unlockPasswordOnly = false;
     bool systemMfaV2 = false;
     SshMfaStage sshStage = SshMfaStage::None;
+    SshPamFactor sshFactor = SshPamFactor::GoogleTotp;
+    IdentitySubject sshIdentity = IdentitySubject::Unknown;
+    bool sshMixed = false;
     // Debian 13 system-wide MFA: the selector outcome is a verified catalog
     // fact, not a client-controlled one.
     const std::string* mfaServiceSelector = nullptr;
@@ -809,6 +814,8 @@ bool sameState(const ExecutionState& left, const ExecutionState& right) {
         a.unixPrimaryTokenSourceReached == b.unixPrimaryTokenSourceReached &&
         a.mfaForwardedToken == b.mfaForwardedToken &&
         a.mfaSelectorReached == b.mfaSelectorReached &&
+        a.mfaSshPrimaryAdmission == b.mfaSshPrimaryAdmission &&
+        a.mfaSshDomainAdmission == b.mfaSshDomainAdmission &&
         a.providerReached == b.providerReached &&
         a.providerSucceeded == b.providerSucceeded &&
         a.mfaPreauthFailed == b.mfaPreauthFailed &&
@@ -957,7 +964,9 @@ bool executeStack(const std::vector<PamStackEntry>& entries,
             }
             const auto& rule = entry.rule;
             const bool selector = budget.sshStage != SshMfaStage::None &&
-                rule.source == *budget.mfaFactorSource && rule.module == "pam_fic_ssh_stage.so";
+                rule.source == *budget.mfaFactorSource && rule.module ==
+                    (budget.sshFactor == SshPamFactor::ExperimentalV2
+                         ? "pam_fic_ssh_stage_v2.so" : "pam_fic_ssh_stage.so");
             const bool primary = budget.mfaPrimarySource &&
                 (rule.module == "pam_unix.so" || rule.module == "pam_sss.so");
             const auto module = moduleBaseName(rule);
@@ -980,15 +989,39 @@ bool executeStack(const std::vector<PamStackEntry>& entries,
                 error = "System MFA v2 factor reachable without admitted local primary evidence";
                 return false;
             }
-            const bool factor = systemV2Factor ||
+            const bool sshV2Factor = budget.sshFactor == SshPamFactor::ExperimentalV2 &&
+                budget.sshStage != SshMfaStage::None && rule.source == *budget.mfaFactorSource &&
+                rule.module == "pam_fic_factor.so" &&
+                rule.arguments == std::vector<std::string>{"ssh"};
+            const bool sshV2Primary = budget.sshFactor == SshPamFactor::ExperimentalV2 &&
+                budget.sshStage != SshMfaStage::None && rule.source == *budget.mfaFactorSource &&
+                rule.module == "pam_fic_factor.so" &&
+                rule.arguments == std::vector<std::string>{budget.sshMixed ? "ssh-primary-mixed" : "ssh-primary"};
+            const bool sshV2Domain = budget.sshFactor == SshPamFactor::ExperimentalV2 &&
+                budget.sshMixed && budget.sshStage != SshMfaStage::None &&
+                rule.source == *budget.mfaFactorSource && rule.module == "pam_fic_factor.so" &&
+                rule.arguments == std::vector<std::string>{"ssh-domain"};
+            if (budget.sshMixed && budget.sshStage == SshMfaStage::Password && primary &&
+                (!incoming.evidence.mfaSshPrimaryAdmission ||
+                 (module == "pam_unix.so" && budget.sshIdentity != IdentitySubject::Local) ||
+                 (module == "pam_sss.so" && budget.sshIdentity != IdentitySubject::NonLocal))) {
+                error = "SSH mixed primary can reach the wrong provider";
+                return false;
+            }
+            if (sshV2Primary && budget.sshStage != SshMfaStage::Password) {
+                error = "SSH primary admission is outside the password stage";
+                return false;
+            }
+            const bool factor = systemV2Factor || sshV2Factor ||
                 (!budget.systemMfaV2 && budget.mfaFactorSource && rule.source == *budget.mfaFactorSource &&
-                 (rule.module == "pam_google_authenticator.so" ||
+                 ((rule.module == "pam_google_authenticator.so" &&
+                   budget.sshFactor == SshPamFactor::GoogleTotp) ||
                   (budget.mfaForm == PamMfaForm::SystemTwoBranch &&
                    rule.module == unlock::module && !budget.unlockPasswordOnly)));
             const bool mfaPreauth = budget.sshStage != SshMfaStage::None &&
                 rule.module == "pam_faillock.so" && hasArgument(rule, "preauth");
             const bool authfail = rule.module == "pam_faillock.so" && hasArgument(rule, "authfail");
-            if ((budget.sshStage == SshMfaStage::Password && factor) ||
+            if ((budget.sshStage == SshMfaStage::Password && (factor || sshV2Domain)) ||
                 (budget.sshStage == SshMfaStage::Totp && (primary || authfail))) {
                 error = "incorrect module reached for the declared SSH PAM stage";
                 return false;
@@ -996,7 +1029,20 @@ bool executeStack(const std::vector<PamStackEntry>& entries,
             auto results = selector
                 ? std::vector<std::string>{budget.sshStage == SshMfaStage::Password ? "success" :
                     budget.sshStage == SshMfaStage::Totp ? "auth_err" : "service_err"}
-                : moduleOutcomes(rule, service, platformConfig);
+                : (sshV2Factor || sshV2Primary || sshV2Domain)
+                    ? std::vector<std::string>{"auth_err", "conv_err", "service_err"}
+                    : moduleOutcomes(rule, service, platformConfig);
+            if (sshV2Primary && budget.sshMixed && budget.sshIdentity == IdentitySubject::NonLocal)
+                results.push_back("ignore");
+            if ((sshV2Primary && (!budget.sshMixed || budget.sshIdentity == IdentitySubject::Local)) ||
+                (sshV2Factor && (!budget.sshMixed || budget.sshIdentity == IdentitySubject::Local)) ||
+                (sshV2Domain && budget.sshIdentity == IdentitySubject::NonLocal))
+                results.push_back("success");
+            if (budget.sshMixed && budget.sshIdentity != IdentitySubject::Local &&
+                budget.sshStage == SshMfaStage::Password && (mfaPreauth || authfail)) {
+                error = "SSH mixed nonlocal subject can reach local password accounting";
+                return false;
+            }
             if (budget.mfaForm == PamMfaForm::SystemTwoBranch &&
                 budget.mfaServiceSelector != nullptr && !budget.systemMfaV2 &&
                 moduleBaseName(rule) == "pam_succeed_if.so" &&
@@ -1065,6 +1111,9 @@ bool executeStack(const std::vector<PamStackEntry>& entries,
                 }
                 state.evidence.mfaFactorReached |= factor;
                 if (selector) state.evidence.mfaSelectorReached = true;
+                if (sshV2Primary && (result == "success" ||
+                    (budget.sshMixed && result == "ignore"))) state.evidence.mfaSshPrimaryAdmission = true;
+                if (sshV2Domain && result == "success") state.evidence.mfaSshDomainAdmission = true;
                 if (mfaPreauth && result != "success") state.evidence.mfaPreauthFailed = true;
                 if (budget.mfaPrimarySource && result == "success") {
                     if (rule.module == "pam_unix.so" &&
@@ -1112,8 +1161,8 @@ bool executeStack(const std::vector<PamStackEntry>& entries,
                                budget.mfaForm == PamMfaForm::SystemTwoBranch ||
                                budget.sshStage != SshMfaStage::None,
                                budget.localPasswordHistory, scopedFaillockSkip, systemV2Factor);
-                if (budget.systemMfaV2 && module == "pam_unix.so" &&
-                    result != "auth_err" && result != "success")
+                if ((budget.systemMfaV2 || budget.sshFactor == SshPamFactor::ExperimentalV2) &&
+                    module == "pam_unix.so" && result != "auth_err" && result != "success")
                     state.evidence.primaryProviderUnavailable = true;
                 const auto found = control.actions.find(result);
                 const ControlAction action = found == control.actions.end()
@@ -2167,7 +2216,12 @@ bool proveMfaAuthenticationPaths(
     const std::filesystem::path& primarySource,
     const std::filesystem::path& factorSource,
     bool hasSssdPasswordRoute, std::string& error, PamMfaForm form,
-    bool requireSshPreauth) {
+    bool requireSshPreauth, SshPamFactor sshFactor) {
+    if (sshFactor == SshPamFactor::ExperimentalV2 &&
+        form != PamMfaForm::SshStagedAuthentication) {
+        error = "experimental SSH MFA v2 requires the staged graph";
+        return false;
+    }
     const auto proveSubject = [&](IdentitySubject subject, bool blank, SshMfaStage stage) {
         ExecutionState initial;
         initial.subject = subject;
@@ -2177,6 +2231,9 @@ bool proveMfaAuthenticationPaths(
         budget.mfaFactorSource = &factorSource;
         budget.mfaForm = form;
         budget.sshStage = stage;
+        budget.sshFactor = sshFactor;
+        budget.sshMixed = sshFactor == SshPamFactor::ExperimentalV2 && hasSssdPasswordRoute;
+        budget.sshIdentity = subject;
         std::vector<ExecutionState> states;
         if (!executeStack(stack.entries, initial, PamProviderKind::PamFaillock,
                           stack.service, platformConfig, states, error, budget)) return false;
@@ -2198,16 +2255,19 @@ bool proveMfaAuthenticationPaths(
                                                                : e.mfaFactorAfterPrimary);
                 break;
             case SshMfaStage::Password:
-                verified = e.mfaSelectorReached && e.mfaPrimaryVerified;
+                verified = e.mfaSelectorReached && e.mfaPrimaryVerified &&
+                    (sshFactor != SshPamFactor::ExperimentalV2 || e.mfaSshPrimaryAdmission);
                 break;
             case SshMfaStage::Totp:
                 verified = e.mfaSelectorReached &&
-                    (domainContinuation ? !e.mfaFactorReached : e.mfaFactorVerified);
+                    (domainContinuation ? (!e.mfaFactorReached &&
+                       (!budget.sshMixed || e.mfaSshDomainAdmission)) : e.mfaFactorVerified);
                 break;
             case SshMfaStage::Invalid:
                 break;
             }
             if (requireSshPreauth && !domainContinuation &&
+                !(budget.sshMixed && subject == IdentitySubject::NonLocal) &&
                 ((!e.preauthSucceeded && !e.scopedPreauthSkipped) || e.mfaPreauthFailed)) {
                 error = "SSH MFA success without successful faillock preauth";
                 return false;
@@ -2219,7 +2279,8 @@ bool proveMfaAuthenticationPaths(
             }
             successfulPath = true;
         }
-        if (!blank && stage != SshMfaStage::Invalid && !successfulPath) {
+        if (!blank && stage != SshMfaStage::Invalid && !successfulPath &&
+            !(budget.sshMixed && subject == IdentitySubject::Unknown)) {
             error = "no successful path for the declared MFA PAM route";
             return false;
         }
@@ -2230,6 +2291,8 @@ bool proveMfaAuthenticationPaths(
     return proveSubject(IdentitySubject::Local, false, primaryStage) &&
            proveSubject(IdentitySubject::Local, true, primaryStage) &&
            (!hasSssdPasswordRoute || proveSubject(IdentitySubject::NonLocal, false, primaryStage)) &&
+           (sshFactor != SshPamFactor::ExperimentalV2 || !hasSssdPasswordRoute ||
+            proveSubject(IdentitySubject::Unknown, false, primaryStage)) &&
            (form != PamMfaForm::SshStagedAuthentication ||
             (proveSubject(IdentitySubject::Local, false, SshMfaStage::Totp) &&
              (!hasSssdPasswordRoute ||

@@ -96,6 +96,8 @@ struct MfaActivationPaths {
     static MfaActivationPaths production();
 };
 
+inline constexpr char experimentalSystemMfaStateDirectory[] = "/var/lib/fic-mfa-v2-system";
+
 // Short context lease: final trust writers hold SHARED while rechecking applied
 // context and writing G1 state; authoritative publishers hold EXCLUSIVE. Never
 // held while waiting for credentials. Acquisition is nonblocking/fail-closed.

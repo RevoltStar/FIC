@@ -136,6 +136,8 @@ enum class PamMfaForm {
     SystemTwoBranch
 };
 
+enum class SshPamFactor { GoogleTotp, ExperimentalV2 };
+
 bool proveMfaAuthenticationPaths(
     const PamEffectiveStack& stack,
     const fic::platform::PamPlatformConfig& platformConfig,
@@ -143,7 +145,7 @@ bool proveMfaAuthenticationPaths(
     const std::filesystem::path& factorSource,
     bool hasSssdPasswordRoute, std::string& error,
     PamMfaForm form = PamMfaForm::InteractiveTwoPrompt,
-    bool requireSshPreauth = false);
+    bool requireSshPreauth = false, SshPamFactor sshFactor = SshPamFactor::GoogleTotp);
 
 // Symbolic proof for the Debian 13 system-wide two-branch MFA topology.
 // Both factor branches share the caller-admitted service selector. The

@@ -160,7 +160,7 @@ jobs:
           test "$(id -u)" -eq 0
           getent group fic >/dev/null || groupadd --system fic
           runuser -u fic-ci -- ctest --test-dir build-ci --no-tests=error --output-on-failure \
-            -R '^(mfa_(admin|client|fido|flow|login_eligibility|otp|pam_enrollment|pam_privilege_context)_tests|pam_capability_activation_policy_tests)$' --output-junit factors.xml
+            -R '^(d13_mfa_(ssh_primary_handoff|ssh_stage|topology)_tests|mfa_(admin|client|fido|flow|login_eligibility|otp|pam_enrollment|pam_privilege_context)_tests|pam_capability_activation_policy_tests|ssh_verified_activation_tests)$' --output-junit factors.xml
           ctest --test-dir build-ci --no-tests=error --output-on-failure \
             -R '^mfa_(admin|client|fido|flow|otp|qr|subject|system_login_topology|system_managed_topology)_storage_tests$' --output-junit storage.xml
           # CTest can return success for a partial selection or a skipped test.
@@ -168,7 +168,7 @@ jobs:
           import xml.etree.ElementTree as ET
 
           for report, required in [
-              ("factors.xml", ["mfa_admin_tests", "mfa_client_tests", "mfa_fido_tests", "mfa_flow_tests", "mfa_login_eligibility_tests", "mfa_otp_tests", "mfa_pam_enrollment_tests", "mfa_pam_privilege_context_tests", "pam_capability_activation_policy_tests"]),
+              ("factors.xml", ["d13_mfa_ssh_primary_handoff_tests", "d13_mfa_ssh_stage_tests", "d13_mfa_topology_tests", "mfa_admin_tests", "mfa_client_tests", "mfa_fido_tests", "mfa_flow_tests", "mfa_login_eligibility_tests", "mfa_otp_tests", "mfa_pam_enrollment_tests", "mfa_pam_privilege_context_tests", "pam_capability_activation_policy_tests", "ssh_verified_activation_tests"]),
               ("storage.xml", ["mfa_admin_storage_tests", "mfa_client_storage_tests", "mfa_fido_storage_tests", "mfa_flow_storage_tests", "mfa_otp_storage_tests", "mfa_qr_storage_tests", "mfa_subject_storage_tests", "mfa_system_login_topology_storage_tests", "mfa_system_managed_topology_storage_tests"]),
           ]:
               cases = ET.parse("build-ci/" + report).findall("testcase")
@@ -176,6 +176,52 @@ jobs:
                               if case.get("status") == "run" and case.find("skipped") is None)
               if passed != required:
                   raise SystemExit(f"{report}: required {required}, ran {passed}")
+          PYTHON
+
+      - name: Require opt-in SSH MFA v2 build and contract tests
+        if: matrix.platform == 'debian-13'
+        run: |
+          runuser -u fic-ci -- bash -euo pipefail -c '
+            cd "$1"
+            cmake -S . -B build-ssh-mfa-v2 -DCMAKE_BUILD_TYPE=MinSizeRel \
+              -DFIC_TARGET_PLATFORM=debian-13 -DFIC_MFA_SYSTEM_TESTS=ON -DFIC_MFA_SSH_TESTS=ON
+            cmake --build build-ssh-mfa-v2 --parallel 2 --target mfa_system_daemon pam_fic_factor \
+              d13_mfa_probe d13_mfa_ssh_stage_tests d13_mfa_ssh_primary_handoff_tests \
+              ssh_verified_activation_tests mutation_journal_tests sssd_transaction_tests \
+              mfa_ssh_identity_probe mfa_ssh_mixed_fixture_trust
+            ctest --test-dir build-ssh-mfa-v2 --no-tests=error --output-on-failure \
+              -R "^(d13_mfa_topology_tests|d13_mfa_ssh_stage_tests|d13_mfa_ssh_primary_handoff_tests|mutation_journal_tests|ssh_verified_activation_tests|sssd_transaction_tests)$" \
+              --output-junit stage9-contract.xml
+          ' bash "$GITHUB_WORKSPACE"
+          python3 - <<'PYTHON'
+          import xml.etree.ElementTree as ET
+
+          required = ["d13_mfa_ssh_primary_handoff_tests", "d13_mfa_ssh_stage_tests",
+                      "d13_mfa_topology_tests", "mutation_journal_tests", "ssh_verified_activation_tests",
+                      "sssd_transaction_tests"]
+          cases = ET.parse("build-ssh-mfa-v2/stage9-contract.xml").findall("testcase")
+          passed = sorted(case.get("name") for case in cases
+                          if case.get("status") == "run" and case.find("skipped") is None
+                          and case.find("failure") is None)
+          if passed != required:
+              raise SystemExit(f"stage9 contract: required {required}, ran {passed}")
+          PYTHON
+
+      - name: Keep experimental SSH MFA v2 out of production install rules
+        if: matrix.platform == 'debian-13'
+        run: |
+          python3 - <<'PYTHON'
+          from pathlib import Path
+          import re
+
+          forbidden = r"(?:pam_fic_factor\.so|pam_fic_ssh_stage_v2\.so|mfa_system_daemon|mfa_ssh_identity_probe|mfa_ssh_mixed_fixture_trust)"
+          for tree in (Path("build-ci"), Path("build-ssh-mfa-v2")):
+              rules = "\n".join(p.read_text() for p in tree.rglob("cmake_install.cmake"))
+              install_calls = "\n".join(re.findall(r"file\(INSTALL[^)]*\)", rules))
+              if not re.search(r'["/]pam_fic_ssh_stage\.so"', install_calls):
+                  raise SystemExit(f"{tree}: missing production SSH PAM module")
+              if re.search(rf'["/]{forbidden}"', install_calls):
+                  raise SystemExit(f"{tree}: experimental SSH MFA v2 enters production install rules")
           PYTHON
 
   compiler-warnings:

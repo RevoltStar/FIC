@@ -33,6 +33,9 @@
 #include "Authority.h"
 #include "SystemLogin.h"
 #endif
+#ifdef FIC_MFA_SSH_TESTS
+#include "service/sssd/SssdTransactionCoordinator.h"
+#endif
 
 #include <fic/core/config/ModuleConfigFileHandler.h>
 #include <fic/core/fs/AtomicFileWriter.h>
@@ -220,6 +223,22 @@ int main(int argc, char** argv) {
         fic::rollback::DaemonMutationJournal::instance().setOverridePath(
             journalPath);
     }
+
+#ifdef FIC_MFA_SSH_TESTS
+    if (command == "sssd-cache-guard") {
+        using namespace fic::service::sssd;
+        auto* journal = fic::rollback::DaemonMutationJournal::instance().tryGet(hashError);
+        if (!journal) return 2;
+        const auto parameter = SssdManagedParameter::CacheCredentials;
+        const auto result = SssdTransactionCoordinator(*journal).execute({SssdTransactionOperation::Apply,
+            detail_i4::policyIdentity(parameter),parameter,true,
+            std::chrono::steady_clock::now()+std::chrono::seconds(30)});
+        std::cout << result.diagnostic << '\n';
+        return result.status == SssdTransactionStatus::Refused && !result.prepared &&
+            result.diagnostic == "SSSD transaction: release experimental mixed SSH MFA before enabling SSSD password caching"
+            ? 0 : 1;
+    }
+#endif
 
     if (command == "bootstrap") {
         // Package bootstrap of the canonical neutral managed slots (same

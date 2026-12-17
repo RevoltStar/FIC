@@ -146,6 +146,7 @@ struct SshMfaPamFile {
 };
 struct UndoReleaseSshMfa {
     SshMfaPhase phase = SshMfaPhase::PreparingEnable;
+    std::uint64_t experimentalGeneration = 0;
     bool sssd = false;
     std::string faillock;
     SshMfaPamFile service;

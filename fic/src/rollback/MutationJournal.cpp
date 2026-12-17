@@ -549,6 +549,9 @@ bool validSshMfaRecord(const MutationRecord& record, const UndoReleaseSshMfa& mf
     case SshMfaPhase::Applied:
         stageValid = record.status == MutationStatus::Applied && pamDurable && sshDurable &&
             runtimeVerified && present("mfa_reference") && sha(mfa.runtimeFacts.at("mfa_reference"));
+        if (mfa.experimentalGeneration && mfa.sssd)
+            stageValid = stageValid && present("mixed_identity_profile") &&
+                sha(mfa.runtimeFacts.at("mixed_identity_profile"));
         break;
     case SshMfaPhase::PreparingRelease:
         stageValid = record.status == MutationStatus::Prepared && pamDurable && mfa.runtimeFacts.empty();
@@ -954,6 +957,7 @@ json serializeUndoAction(const UndoAction& action) {
     } else if (const auto* mfa = std::get_if<UndoReleaseSshMfa>(&action.payload)) {
         value["phase"] = sshMfaPhases[static_cast<std::size_t>(mfa->phase)];
         value["sssd"] = mfa->sssd;
+        if (mfa->experimentalGeneration) value["experimental_generation"] = mfa->experimentalGeneration;
         value["faillock"] = mfa->faillock;
         value["service"] = serializeSshMfaPamFile(mfa->service);
         value["auth_slot"] = serializeSshMfaPamFile(mfa->authSlot);
@@ -1992,6 +1996,12 @@ bool deserializeUndoAction(const json& value, UndoAction& action, std::string& e
                 throw std::runtime_error("invalid SSH MFA phase or primary provider");
             mfa.phase = static_cast<SshMfaPhase>(stage - std::begin(sshMfaPhases));
             mfa.sssd = value.at("sssd");
+            if (value.contains("experimental_generation")) {
+                const auto& generation = value.at("experimental_generation");
+                if (!generation.is_number_unsigned() || generation == 0)
+                    throw std::runtime_error("invalid experimental SSH MFA generation");
+                mfa.experimentalGeneration = generation.get<std::uint64_t>();
+            }
             mfa.faillock = value.at("faillock");
             mfa.service = deserializeSshMfaPamFile(value.at("service"));
             mfa.authSlot = deserializeSshMfaPamFile(value.at("auth_slot"));
@@ -5085,6 +5095,25 @@ bool MutationJournal::commitSshMfaEnable(MutationId id, const std::map<std::stri
     mfa->runtimeFacts = runtimeFacts;
     record->status = MutationStatus::Applied;
     return persistRecordChange(previous, error);
+}
+
+bool MutationJournal::refreshExperimentalSshMfa(MutationId id, std::uint64_t generation,
+    const std::map<std::string,std::string>& runtimeFacts, std::string& error) {
+    auto* record = find(id);
+    auto* mfa = mfaPayload(record);
+    if (!usable() || !generation || !mfa || mfa->experimentalGeneration != generation ||
+        mfa->phase != SshMfaPhase::Applied || !proveCurrentSshMfaAuthority(error)) {
+        if (error.empty()) error = "experimental SSH MFA ownership is unproven";
+        return false;
+    }
+    if (mfa->sssd && (runtimeFacts.count("mixed_identity_profile") != 1 ||
+        runtimeFacts.at("mixed_identity_profile") != mfa->runtimeFacts.at("mixed_identity_profile"))) {
+        error = "experimental mixed SSH MFA profile changed; release required";
+        return false;
+    }
+    const auto previous = *record;
+    mfa->runtimeFacts = runtimeFacts;
+    return persistRecordChange(previous,error);
 }
 
 bool MutationJournal::beginSshMfaRelease(MutationId id, const std::string& beforeSha,

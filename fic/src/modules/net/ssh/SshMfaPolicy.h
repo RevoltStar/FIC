@@ -47,4 +47,22 @@ SshRollbackResult releaseSshMfa(fic::rollback::MutationJournal&, const SshMfaRel
 bool acknowledgeSshMfaDisable(
     fic::rollback::MutationJournal&, const fic::rollback::MutationRecord&, std::string&);
 
+// Experimental callers hold the joint authority lease across the transaction.
+// The callback proves the same durable desired-state bytes/generation at every fence.
+struct ExperimentalSshMfaIntent {
+    std::uint64_t systemGeneration = 0;
+    std::function<bool(std::string&)> proveDesired;
+    bool previewOnly = false;
+    std::function<std::string()> admitMixedIdentity;
+};
+struct ExperimentalSshMfaProof {
+    fic::service::ssh::SshMfaReference reference;
+    fic::rollback::UndoReleaseSshMfa owner;
+};
+bool applyExperimentalSshMfa(fic::rollback::MutationJournal&, const ExperimentalSshMfaIntent&, std::string&);
+std::optional<ExperimentalSshMfaProof> experimentalSshMfaReference(
+    fic::rollback::MutationJournal&, std::uint64_t, std::string&);
+SshRollbackResult releaseExperimentalSshMfa(fic::rollback::MutationJournal&, const ExperimentalSshMfaIntent&);
+bool acknowledgeExperimentalSshMfaDisable(fic::rollback::MutationJournal&, const ExperimentalSshMfaIntent&, std::string&);
+
 } // namespace fic::ssh

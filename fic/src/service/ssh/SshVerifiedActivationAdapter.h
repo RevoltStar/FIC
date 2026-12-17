@@ -2,6 +2,7 @@
 #include "service/VerifiedConfigServiceActivator.h"
 #include "service/ssh/SshVerifiedInputClosure.h"
 #include "platform/PlatformProfile.h"
+#include "modules/identity_access/pam/PamControlFlowAnalyzer.h"
 #include <memory>
 #include <fic/core/fs/AtomicFileWriter.h>
 namespace fic::service::detail {struct SshUnitReferences;}
@@ -38,8 +39,9 @@ struct SshVerifiedActivationRequest {
     struct MfaRequirement {
         bool sssd=false;
         std::optional<fic::platform::PamFaillockStrategy> faillock;
+        fic::identity::pam::SshPamFactor factor = fic::identity::pam::SshPamFactor::GoogleTotp;
         bool operator==(const MfaRequirement& other) const {
-            return sssd == other.sssd && faillock == other.faillock;
+            return sssd == other.sssd && faillock == other.faillock && factor == other.factor;
         }
         bool operator!=(const MfaRequirement& other) const { return !(*this == other); }
     };
@@ -101,6 +103,10 @@ public:
         const SshVerifiedActivationRequest& after,const std::map<std::string,AtomicTargetState>& installed);
     static void prepareRuntimeProbe(const SshVerifiedActivationRequest&);
     static SshVerifiedActivationResult activate(const SshVerifiedActivationRequest&);
+    // Recheck the current launch and pinned inputs without changing sshd.
+    // Requires an already successful activation receipt; not an activation.
+    static std::string recheckExperimentalMfaReceipt(const SshVerifiedActivationRequest&,
+        const std::map<std::string,std::string>& receipt, std::string& error);
     static SshConfigurationValidationResult validateReleasePlan(
         const SshVerifiedActivationRequest&,const SshReleaseAdmission&,const std::string& plannedMain);
     static SshConfigurationValidationResult validateMfaPlan(

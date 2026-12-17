@@ -60,7 +60,8 @@ struct PamSshMfaCandidate {
 // files for first publication. Existing targets are a conflict.
 bool buildDebian13SshMfaCandidate(const fic::platform::PlatformProfile& platform,
     bool sssd, std::optional<fic::platform::PamFaillockStrategy> faillock,
-    PamSshMfaCandidate& candidate, std::string& error);
+    PamSshMfaCandidate& candidate, std::string& error,
+    SshPamFactor sshFactor = SshPamFactor::GoogleTotp);
 
 // Text only. The caller owns publication and must establish provenance.
 bool buildDebian13MfaTopology(const std::vector<PamMfaFactor>& factors,
@@ -68,7 +69,8 @@ bool buildDebian13MfaTopology(const std::vector<PamMfaFactor>& factors,
 
 bool buildDebian13MfaTopology(PamMfaForm form, bool hasSssdPasswordRoute,
                              PamMfaTopology& topology, std::string& error,
-                             bool sshFaillock = false);
+                             bool sshFaillock = false,
+                             SshPamFactor sshFactor = SshPamFactor::GoogleTotp);
 
 // StructuralEffective proof of a declared Debian 13 PAM service at the
 // configuration snapshot. Candidate substitutes the canonical neutral slot
@@ -91,7 +93,8 @@ bool verifyDebian13SshMfaInputs(const fic::platform::PlatformProfile& platform, 
                                std::optional<fic::platform::PamFaillockStrategy> faillock,
                                const std::map<std::string, std::string>& inputs,
                                std::string& error,
-                               const PamSshMfaCandidate* candidate = nullptr);
+                               const PamSshMfaCandidate* candidate = nullptr,
+                               SshPamFactor sshFactor = SshPamFactor::GoogleTotp);
 
 } // namespace fic::identity::pam
 #endif

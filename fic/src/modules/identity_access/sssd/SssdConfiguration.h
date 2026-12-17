@@ -7,6 +7,7 @@
 
 #include <filesystem>
 #include <functional>
+#include <map>
 #include <optional>
 #include <string>
 #include <vector>
@@ -104,7 +105,10 @@ struct SssdManagedSnippetObservation {
 
 class SssdConfiguration {
 public:
+    using EffectiveValues = std::map<std::pair<std::string,std::string>,std::string>;
     explicit SssdConfiguration(SssdConfigurationOptions options);
+
+    bool readEffectiveValues(EffectiveValues& values, std::string& error) const;
 
     bool tryGetEffectiveValue(
         const std::string& section,

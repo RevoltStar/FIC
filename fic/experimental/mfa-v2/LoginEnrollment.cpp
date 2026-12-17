@@ -2,6 +2,9 @@
 
 #include "LoginEligibility.h"
 #include "Provisioning.h"
+#ifdef FIC_MFA_SSH_TESTS
+#include "SshEnrollmentEligibility.h"
+#endif
 
 #include <fic/core/config/MultilineConfigFileHandler.h>
 #include <openssl/crypto.h>
@@ -72,6 +75,13 @@ public:
         }
         return result == PAM_SUCCESS;
     }
+    bool readiness(const char* key) {
+        const auto text = message(key);
+        Answer answer;
+        return !text.empty() && text.size() < messageLimit &&
+            pam_prompt(handle_,PAM_PROMPT_ECHO_ON,&answer.data,"%s ",text.c_str()) == PAM_SUCCESS &&
+            answer.data && std::strcmp(answer.data,"yes") == 0;
+    }
     bool prompt(const char* key, Answer& answer) {
         const auto text = message(key);
         return !text.empty() && text.size() < messageLimit &&
@@ -141,8 +151,57 @@ std::optional<std::vector<std::string>> qrRows(const otp::Provisioning& provisio
     }
 }
 
+constexpr unsigned sshColumns = 160;
+constexpr unsigned sshRows = 80;
+
+std::optional<std::vector<std::string>> sshQrRows(const otp::Provisioning& provisioning) {
+    try {
+        otp::Matrix matrix(provisioning.uri);
+        auto rows = otp::terminalQrRows(matrix,sshColumns-2,sshRows,messageLimit-2);
+        OPENSSL_cleanse(matrix.modules.data(),matrix.modules.size());
+        return rows;
+    } catch (const std::runtime_error&) {
+        return {};
+    }
+}
+
+bool sendSshQr(Conversation& conversation, std::vector<std::string>& rows) {
+    // OpenSSH displays PAM_TEXT_INFO as text. Strip the local renderer's
+    // ANSI settings; the readiness contract specifies dark-on-light UTF-8.
+    constexpr std::string_view prefix = "\033[30;107m", suffix = "\033[0m";
+    bool complete = true;
+    std::string chunk;
+    chunk.reserve(messageLimit);
+    for (auto& row : rows) {
+        const std::string_view full(row);
+        if (full.substr(0,prefix.size()) != prefix ||
+            full.size() <= prefix.size()+suffix.size() ||
+            full.substr(full.size()-suffix.size()) != suffix) complete = false;
+        if (complete) {
+            const auto body = full.substr(prefix.size(),full.size()-prefix.size()-suffix.size());
+            if (!chunk.empty() && chunk.size()+3+body.size() >= messageLimit) {
+                complete = conversation.info(chunk);
+                OPENSSL_cleanse(chunk.data(),chunk.size());
+                chunk.clear();
+            }
+            if (complete) {
+                if (!chunk.empty()) chunk += '\n';
+                // The SSH client trims leading/trailing whitespace on a
+                // prompt. Frame the rows so all-blank quiet rows survive.
+                chunk += '|';
+                chunk.append(body);
+                chunk += '|';
+            }
+        }
+        OPENSSL_cleanse(row.data(),row.size());
+    }
+    if (complete && !chunk.empty()) complete = conversation.info(chunk);
+    OPENSSL_cleanse(chunk.data(),chunk.size());
+    return complete;
+}
+
 EnrollmentResult waitForOtp(Conversation& conversation, MfaEnrollmentFlow& flow,
-                            const admin::State& state, const Subject& subject) {
+                            const admin::State& state, const Subject& subject, bool ssh = false) {
     const auto secret = flow.secret();
     if (secret.empty()) return EnrollmentResult::Unauthorized;
     const auto spec = state.profile.provisioning();
@@ -153,9 +212,14 @@ EnrollmentResult waitForOtp(Conversation& conversation, MfaEnrollmentFlow& flow,
     const std::string issuer = "FIC-" + state.rp;
     otp::Provisioning provisioning(secret, issuer, subject.name, algorithm(digest), digits, period);
     const ClearProvisioning clear{provisioning};
-    const bool vt = nativeVt();
-    auto rows = qrRows(provisioning, vt);
-    if (rows) {
+    const bool vt = !ssh && nativeVt();
+    auto rows = ssh ? sshQrRows(provisioning) : qrRows(provisioning,vt);
+    if (ssh) {
+        // OpenSSH prefixes the first line of the combined prompt. Keep
+        // that prefix on a heading so the entire QR grid stays aligned.
+        if (!rows || !conversation.info("FIC QR:") || !sendSshQr(conversation,*rows))
+            return EnrollmentResult::Cancelled;
+    } else if (rows) {
         bool complete = conversation.info(clearScreen);
         for (auto& row : *rows) {
             if (complete) complete = conversation.info(row);
@@ -224,3 +288,62 @@ int enrollSystemLogin(pam_handle_t* handle, admin::Authority& authority, const a
 }
 
 }
+
+#ifdef FIC_MFA_SSH_TESTS
+namespace fic::identity::pam::mfa_v2 {
+int enrollSsh(pam_handle_t* handle, admin::Authority& authority, const admin::State& initial,
+              const MfaSubjectStore& store, const Snapshot& snapshot, const PinVerification& pin,
+              const std::function<bool()>& live, Route primary) {
+    const auto* grant = std::get_if<Grant>(&snapshot.record.data.state);
+    const auto now = std::time(nullptr);
+    if (!grant || !grant->remaining || grant->activation != initial.generation || now < 0 ||
+        static_cast<std::uint64_t>(now) < grant->issued || static_cast<std::uint64_t>(now) >= grant->expires ||
+        (primary != Route::SshPassword && primary != Route::SshPublicKey) ||
+        capabilities(initial.profile).localDevice || initial.appliedSshGraph.empty())
+        return PAM_AUTH_ERR;
+    const auto& subject = snapshot.record.subject;
+    const auto evidence = [&] {
+        if (!live()) return EnrollmentAuthority{};
+        const auto current = authority.read();
+        if (current.facts.lifecycle != Lifecycle::Applied ||
+            current.generation != initial.generation || current.fingerprint != initial.fingerprint ||
+            current.appliedGraph != initial.appliedGraph ||
+            current.appliedSshGraph != initial.appliedSshGraph ||
+            !eligibleSshEnrollment(subject))
+            return EnrollmentAuthority{};
+        return EnrollmentAuthority{subject,current.profile,current.facts.lifecycle,current.generation,
+                                   Primary{primary,true,true,true}};
+    };
+    {
+        const auto lease = pin();
+        if (!lease || evidence().lifecycle != Lifecycle::Applied) return PAM_AUTH_ERR;
+    }
+    Conversation conversation(handle);
+    if (!conversation.load()) return PAM_CONV_ERR;
+    const auto spec = initial.profile.provisioning();
+    const auto* totp = std::get_if<TotpProvisioning>(&spec);
+    const auto kind = totp ? totp->algorithm : Digest::Sha1;
+    const auto seedBytes = kind == Digest::Sha512 ? 64 : kind == Digest::Sha256 ? 32 : 20;
+    // Calculate fit without an issued secret. Client geometry is not known
+    // before authentication; confirmation is only a conversation precondition.
+    const otp::Provisioning sample(std::string(seedBytes,'\0'),"FIC-"+initial.rp,subject.name,
+        algorithm(kind),totp ? totp->digits : std::get<HotpProvisioning>(spec).digits,
+        totp ? std::optional<unsigned>(totp->periodSeconds) : std::nullopt);
+    if (!sshQrRows(sample) || !conversation.info(conversation.message("ssh-terminal")) ||
+        !conversation.readiness("ssh-ready"))
+        return PAM_CONV_ERR;
+    MfaEnrollmentFlow flow(store,{authority.barrier,evidence,pin},initial.rp);
+    {
+        Answer token;
+        if (!conversation.prompt("token",token) || !*token.data) return PAM_CONV_ERR;
+        // The SSH server's existing LoginGraceTime remains an independent,
+        // stricter bound when it expires first. Pending data is process-local.
+        if (flow.begin(token.data,std::chrono::seconds(60)) != EnrollmentResult::Started)
+            return PAM_AUTH_ERR;
+    }
+    const auto result = waitForOtp(conversation,flow,initial,subject,true);
+    if (result == EnrollmentResult::Cancelled) return PAM_CONV_ERR;
+    return result == EnrollmentResult::Verified ? PAM_SUCCESS : PAM_AUTH_ERR;
+}
+}
+#endif

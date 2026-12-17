@@ -7,14 +7,15 @@ using namespace fic::identity::pam;
 
 namespace {
 
-bool proveRenderedGraph(PamMfaForm form, bool sssd, const std::string& body, bool faillock = false) {
+bool proveRenderedGraph(PamMfaForm form, bool sssd, const std::string& body, bool faillock = false,
+                        SshPamFactor factor = SshPamFactor::GoogleTotp) {
     PamEffectiveStack stack;
     stack.service = mfaSshService;
     std::vector<PamRule> rules;
     std::string error;
     if (!PamConfiguration::parseRulesContent("slot", body, rules, error)) return false;
     for (auto& rule : rules) stack.entries.push_back({std::move(rule), {}});
-    return proveMfaAuthenticationPaths(stack, {}, "slot", "slot", sssd, error, form, faillock);
+    return proveMfaAuthenticationPaths(stack, {}, "slot", "slot", sssd, error, form, faillock, factor);
 }
 
 bool replaceOnce(std::string& body, const std::string& from, const std::string& to) {
@@ -90,6 +91,46 @@ bool selfTest() {
         if (!replaceOnce(fallthrough, preauth, "required pam_faillock.so preauth local_users_only") ||
             !replaceOnce(fallthrough, "auth requisite pam_deny.so", "auth optional pam_deny.so") ||
             proveRenderedGraph(form, sssd, fallthrough, true)) return false;
+    }
+    constexpr auto staged = PamMfaForm::SshStagedAuthentication;
+    constexpr auto experimental = SshPamFactor::ExperimentalV2;
+    if (buildDebian13MfaTopology(PamMfaForm::SingleInputForwardPass, false, rendered, error, false, experimental))
+        return false;
+    for (bool lockout : {false, true}) {
+        if (!buildDebian13MfaTopology(staged, false, rendered, error, lockout, experimental)) return false;
+        auto graph = rendered.requiredSlot;
+        if (lockout && !replaceOnce(graph, "auth include fic-faillock-authfail\n",
+                                    "auth [default=die] pam_faillock.so authfail local_users_only\n"))
+            return false;
+        if (graph.find("pam_google_authenticator") != std::string::npos ||
+            !proveRenderedGraph(staged, false, graph, lockout, experimental) ||
+            proveRenderedGraph(staged, false, graph, lockout)) return false;
+        for (const auto& [expected, mutated] : std::vector<std::pair<std::string,std::string>>{
+                 {"pam_fic_factor.so ssh", "pam_permit.so"},
+                 {"pam_fic_factor.so ssh-primary", "pam_permit.so"},
+                 {"pam_fic_factor.so ssh", "pam_fic_factor.so"},
+                 {"pam_fic_ssh_stage_v2.so", "pam_fic_ssh_stage.so"}}) {
+            auto changed = graph;
+            if (!replaceOnce(changed, expected, mutated) ||
+                proveRenderedGraph(staged, false, changed, lockout, experimental)) return false;
+        }
+    }
+    for (bool lockout : {false, true}) {
+        if (!buildDebian13MfaTopology(staged, true, rendered, error, lockout, experimental)) return false;
+        auto graph = rendered.requiredSlot;
+        if (lockout && !replaceOnce(graph, "auth include fic-faillock-authfail\n",
+                                    "auth [default=die] pam_faillock.so authfail local_users_only\n"))
+            return false;
+        if (!proveRenderedGraph(staged, true, graph, lockout, experimental)) return false;
+        for (const auto& [expected, mutated] : std::vector<std::pair<std::string,std::string>>{
+                 {"pam_fic_factor.so ssh-domain", "pam_permit.so"},
+                 {"[success=done default=die] pam_sss.so", "[success=done default=ignore] pam_unix.so"},
+                 {lockout ? "[success=ok ignore=4 default=die]" : "[success=ok ignore=1 default=die]",
+                  "[success=ok ignore=ok default=die]"}}) {
+            auto changed = graph;
+            if (!replaceOnce(changed, expected, mutated) ||
+                proveRenderedGraph(staged, true, changed, lockout, experimental)) return false;
+        }
     }
     return true;
 }

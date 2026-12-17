@@ -1,0 +1,10 @@
+FROM docker.io/library/debian:13
+RUN printf '#!/bin/sh\nexit 101\n' >/usr/sbin/policy-rc.d && chmod 0755 /usr/sbin/policy-rc.d \
+ && mkdir -p /etc/initramfs-tools/conf.d && printf 'RESUME=none\n' >/etc/initramfs-tools/conf.d/resume \
+ && apt-get update \
+ && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+      linux-image-cloud-amd64 systemd-sysv dbus openssh-server openssh-client \
+      python3-pexpect libfido2-1 liboath0t64 libqrencode4 libstdc++6 libsqlite3-0 \
+      binutils libpam-google-authenticator iproute2 zbar-tools \
+      sssd-ldap libnss-sss libpam-sss slapd ldap-utils ldb-tools \
+ && rm -rf /var/lib/apt/lists/* /etc/ssh/ssh_host_*_key /etc/ssh/ssh_host_*_key.pub

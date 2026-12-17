@@ -11,6 +11,8 @@ add_executable(sssd_i4_probe Driver.cpp StagedWriteCrash.cpp
  ${I4_ROOT}/fic/src/modules/identity_access/shared/configuration/PreparedFileChange.cpp
  ${I4_ROOT}/fic/src/modules/identity_access/composite/ConfigurationTransaction.cpp
  ${I4_ROOT}/fic/src/service/sssd/SssdTransactionCoordinator.cpp
+ ${I4_ROOT}/fic/src/modules/identity_access/pam/PamMfaActivationState.cpp
+ ${I4_ROOT}/fic/src/modules/identity_access/pam/PamUnlockGraceDecision.cpp
  ${I4_ROOT}/fic/src/rollback/MutationJournal.cpp
  ${I4_ROOT}/fic/src/modules/dac/sudo/SudoersDisabledWrapper.cpp
  ${I4_ROOT}/fic/src/service/sssd/SssdVerifiedActivationAdapter.cpp

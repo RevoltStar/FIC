@@ -1,4 +1,5 @@
 #include "modules/identity_access/pam/PamMfaCoordinator.h"
+#include "modules/identity_access/pam/PamMfaSshDiscovery.h"
 #include "modules/identity_access/IdentityAccessPolicy.h"
 #include "modules/identity_access/pam/PamMfaActivationState.h"
 #include "modules/identity_access/pam/PamProviderManagedLock.h"
@@ -35,38 +36,6 @@ using Result = MfaLifecycleResult;
 const PolicyRef pamOwner{"IDENTITY_ACCESS", "PAM", systemMfaPolicy};
 const PolicyRef sshOwner{"NET", "SshEdit", sshMfaPolicy};
 
-bool needsSsh(const fic::platform::PlatformProfile& platform, MutationJournal& journal) {
-    std::string error;
-    if (!journal.proveCurrentSshMfaAuthority(error)) throw std::runtime_error(error);
-    std::filesystem::path query;
-    fic::platform::PlatformExecutableResolver resolver(platform.executables);
-    if (!resolver.resolve(fic::platform::ExecutableId::PackageQuery, query, error))
-        throw std::runtime_error(error);
-    ProcessOptions options;
-    options.clearEnvironment = true;
-    options.environment = {{"LC_ALL","C"}, {"PATH","/usr/sbin:/usr/bin:/sbin:/bin"}};
-    const auto inventory = ProcessExecutor::execute(query.string(),
-        {"--show","--showformat=${binary:Package}\t${db:Status-Status}\n"}, options);
-    if (!inventory.success() || !inventory.standardError.empty())
-        throw std::runtime_error("Cannot prove SSH package state");
-    bool artifacts = false, configuration = false;
-    for (const char* path : {"/usr/sbin/sshd", "/usr/bin/sshd", "/etc/ssh/sshd_config",
-                             "/usr/lib/systemd/system/ssh.service", "/etc/systemd/system/ssh.service",
-                             "/etc/pam.d/sshd", "/etc/pam.d/fic-sshd-mfa", "/etc/pam.d/fic-mfa-ssh-auth"}) {
-        struct stat st {};
-        if (::lstat(path, &st) == 0) {
-            // Debian retains the PAM conffile and the ucf-managed main file on remove.
-            const std::string name(path);
-            if ((name == "/etc/pam.d/sshd" || name == "/etc/ssh/sshd_config") &&
-                S_ISREG(st.st_mode) && st.st_uid == 0 && !(st.st_mode & 0022) && st.st_nlink == 1)
-                configuration = true;
-            else
-                artifacts = true;
-        }
-        else if (errno != ENOENT) throw std::runtime_error("SSH installation inspection failed");
-    }
-    return sshRequired(inventory.standardOutput, artifacts, !journal.activeRecords(sshOwner).empty(), configuration);
-}
 
 struct Locks {
     std::unique_lock<std::mutex> identity{IdentityAccessPolicy::configurationMutex()};
@@ -114,7 +83,7 @@ Result applyMfa(const fic::platform::PlatformProfile& platform,
         MfaLifecycleOperations operations;
         operations.checkAuthority = [&](auto& detail) { return fic::ssh::mfaConfigurationMatches(configuration, detail); };
         if (admission && !admission(error)) throw std::runtime_error(error);
-        const bool ssh = needsSsh(platform, journal);
+        const bool ssh = proveSshPresence(platform, journal);
         operations.sshPresent = ssh;
         operations.existingSystemOwner = !journal.activeRecords(pamOwner).empty();
         operations.ensureSsh = [&](auto& detail) {
@@ -133,7 +102,7 @@ Result applyMfa(const fic::platform::PlatformProfile& platform,
         operations.ensurePam=nativeStep("pam",operations.ensurePam);
         operations.verifySsh=nativeStep("final-ssh",operations.verifySsh);
         auto result = runMfaEnable(operations);
-        if (result.ok && needsSsh(platform, journal) != ssh)
+        if (result.ok && proveSshPresence(platform, journal) != ssh)
             throw std::runtime_error("SSH installation changed during MFA apply; reapply required");
         if (result.ok) result.detail = ssh ? "Applied: System PAM and SSH" : "Applied: System PAM (SSH absent)";
         return result;
@@ -159,7 +128,7 @@ Result applyMfaUnlockGracePeriod(const fic::platform::PlatformProfile& platform,
         if (!fic::ssh::proveSshMfaPrepareUninstall(journal, error))
             throw std::runtime_error(error);
         std::optional<AtomicTargetState> identity = configuration.identity;
-        if (needsSsh(platform, journal) && !fic::ssh::requiredMfaForOperation(journal, configuration.netPath,
+        if (proveSshPresence(platform, journal) && !fic::ssh::requiredMfaForOperation(journal, configuration.netPath,
                                               configuration.net, &identity))
             throw std::runtime_error("Grace apply requires existing SSH MFA ownership");
         if (!fic::ssh::mfaConfigurationMatches(configuration, error) ||
@@ -188,10 +157,10 @@ Result disableMfa(const fic::platform::PlatformProfile& platform,
         MfaLifecycleOperations operations;
         operations.checkAuthority = [&](auto& detail) { return fic::ssh::mfaConfigurationMatches(configuration, detail); };
         // An existing owner always follows the normal release contract.
-        const bool skip = journal.activeRecords(sshOwner).empty() && !needsSsh(platform, journal);
+        const bool skip = journal.activeRecords(sshOwner).empty() && !proveSshPresence(platform, journal);
         operations.prepareRelease = [&](auto& detail) {
             if (!provePamOwnership(platform, journal, detail)) return false;
-            if (skip) return !needsSsh(platform, journal);
+            if (skip) return !proveSshPresence(platform, journal);
             auto intent = releaseIntent(configuration); intent.previewOnly = true;
             const auto result = fic::ssh::releaseSshMfa(journal, intent);
             detail = result.message; return result.ok || result.nothingToDo;
@@ -224,13 +193,13 @@ Result disableMfa(const fic::platform::PlatformProfile& platform,
                 configuration.identityPath, configuration.identity, &detail);
         };
         operations.releaseSsh = [&](auto& detail) {
-            if (skip) return !needsSsh(platform, journal);
+            if (skip) return !proveSshPresence(platform, journal);
             const auto result = fic::ssh::releaseSshMfa(journal, releaseIntent(configuration));
             detail = result.message;
             return (result.ok || result.nothingToDo) && fic::ssh::proveSshMfaReleased(journal, detail);
         };
         operations.acknowledgeSsh = [&](auto& detail) {
-            if (skip) return !needsSsh(platform, journal);
+            if (skip) return !proveSshPresence(platform, journal);
             const auto records = journal.activeRecords(sshOwner);
             if (records.empty()) return fic::ssh::proveSshMfaReleased(journal, detail);
             return records.size() == 1 && fic::ssh::acknowledgeSshMfaDisable(journal, records.front(), detail);

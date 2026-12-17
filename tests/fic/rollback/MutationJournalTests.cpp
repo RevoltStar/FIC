@@ -3341,6 +3341,40 @@ void testSshMfaPublicationAndReleaseOrder() {
     require(!journal.prepareSshMfa(intent,id,error) && file.read()==unsupportedBefore && journal.records().empty(),
             "unsupported authsucc mutated SSH journal");
     intent.faillock="preauth_required";
+    if (!uninstall) {
+        TempFile mixedFile;
+        MutationJournal mixedJournal(mixedFile.path);
+        require(mixedJournal.initializeOrLoad(error),error);
+        auto mixedIntent = intent;
+        mixedIntent.sssd = true;
+        mixedIntent.experimentalGeneration = 42;
+        MutationId mixedId{};
+        require(mixedJournal.prepareSshMfa(mixedIntent,mixedId,error),error);
+        require(mixedJournal.noteSshMfaPamReceipt(mixedId,false,slot,false,error) &&
+                mixedJournal.noteSshMfaPamReceipt(mixedId,false,slot,true,error) &&
+                mixedJournal.noteSshMfaPamReceipt(mixedId,true,service,false,error) &&
+                mixedJournal.noteSshMfaPamReceipt(mixedId,true,service,true,error) &&
+                mixedJournal.noteSshMfaPublication(mixedId,installed,true,error),error);
+        std::map<std::string,std::string> mixedFacts{{"inputs","Proven"},{"semantics","Proven"},
+            {"persistent","Proven"},{"status","Success"},{"readiness","true"},{"unit","ssh.service"},
+            {"InvocationID",std::string(32,'a')},{"MainPID","42"},{"mfa_reference",std::string(64,'b')}};
+        const auto prepared = mixedFile.read();
+        require(!mixedJournal.commitSshMfaEnable(mixedId,mixedFacts,error) && mixedFile.read() == prepared,
+                "mixed SSH owner accepted publication without a scope proof");
+        mixedFacts["mixed_identity_profile"] = std::string(64,'c');
+        require(mixedJournal.commitSshMfaEnable(mixedId,mixedFacts,error),error);
+        MutationJournal mixedReload(mixedFile.path);
+        require(mixedReload.validatePersistentStateReadOnly(error) && mixedReload.records().size() == 1,error);
+        const auto& mixed = std::get<UndoReleaseSshMfa>(mixedReload.records().front().undo.payload);
+        require(mixed.sssd && mixed.experimentalGeneration == 42 && mixed.runtimeFacts == mixedFacts,
+                "experimental mixed SSH proof lost scope or generation on reload");
+        mixedFacts["mfa_reference"] = std::string(64,'d');
+        require(mixedReload.refreshExperimentalSshMfa(mixedId,42,mixedFacts,error),error);
+        const auto applied = mixedFile.read();
+        mixedFacts["mixed_identity_profile"] = std::string(64,'e');
+        require(!mixedReload.refreshExperimentalSshMfa(mixedId,42,mixedFacts,error) && mixedFile.read() == applied,
+                "SSH refresh adopted a different mixed identity profile");
+    }
     require(journal.prepareSshMfa(intent, id, error), error);
     using fic::identity::pam::checkMfaFaillockCompatibility;
     using fic::platform::PamFaillockStrategy;

@@ -169,7 +169,8 @@ void validateLaunch(const d::LaunchContract& launch, const detail::InputProfile&
         unsupported("SSH v1 requires canonical vendor service");
     validateManagerEnvironment(launch.at("launch.ManagerEnvironment"));
 }
-std::map<std::string,std::string> metadataIdentities(const detail::PersistentMetadata& state) {
+std::map<std::string,std::string> metadataIdentities(const detail::PersistentMetadata& state,
+                                                     bool experimentalMixedReceipt = false) {
     std::map<std::string,std::string> result;
     for(const auto& [path,root]:state.roots) {
         // Directory rename changes timestamps, not its identity/authority.
@@ -178,8 +179,19 @@ std::map<std::string,std::string> metadataIdentities(const detail::PersistentMet
         for(const auto& [name,st]:state.attributes.at(path)) {
             const auto file=name.empty()?path:(std::filesystem::path(path)/name).string();
             Json facts=Json::array({st.st_dev,st.st_ino,st.st_mode,st.st_uid,st.st_gid,st.st_nlink});
-            if(S_ISREG(st.st_mode))for(const auto value:{static_cast<long long>(st.st_size),static_cast<long long>(st.st_mtim.tv_sec),
-                static_cast<long long>(st.st_mtim.tv_nsec),static_cast<long long>(st.st_ctim.tv_sec),static_cast<long long>(st.st_ctim.tv_nsec)})facts.push_back(value);
+            if (S_ISREG(st.st_mode)) {
+                facts.push_back(st.st_size);
+                facts.push_back(st.st_mtim.tv_sec);
+                facts.push_back(st.st_mtim.tv_nsec);
+                // Stock Debian SSSD restarts chown/chmod these inputs even
+                // when ownership and mode already match. The mixed receipt
+                // still binds their inode, protected metadata and exact bytes.
+                const bool sssdInput = path == "/etc/sssd/sssd.conf" || path == "/etc/sssd/conf.d";
+                if (!experimentalMixedReceipt || !sssdInput) {
+                    facts.push_back(st.st_ctim.tv_sec);
+                    facts.push_back(st.st_ctim.tv_nsec);
+                }
+            }
             // Prefix separates a root descriptor identity from its entry facts.
             result["entry:"+file]=fic::core::ContentDigest::sha256Hex(facts.dump());
         }
@@ -307,14 +319,15 @@ void validateCaptured(const SshVerifiedActivationRequest& request, const Capture
                     return path.kind == ControlledPathKind::Directory && path.path == directory;
                 });
         };
-        if (!coversDirectory("/etc/security/fic-mfa"))
+        if (request.mfa->factor == fic::identity::pam::SshPamFactor::GoogleTotp &&
+            !coversDirectory("/etc/security/fic-mfa"))
             unsupported("SSH MFA requires a closed TOTP registration directory");
         if (request.mfa->sssd && !coversDirectory("/etc/sssd/conf.d") &&
             !coversDirectory("/etc/sssd"))
             unsupported("SSH MFA requires a closed SSSD drop-in directory");
         std::string error;
         if (!fic::identity::pam::verifyDebian13SshMfaInputs(fic::platform::makeBuildPlatformProfile(),
-                request.mfa->sssd, request.mfa->faillock, observed.bytes, error, candidate))
+                request.mfa->sssd, request.mfa->faillock, observed.bytes, error, candidate, request.mfa->factor))
             throw d::Failure(ActivationStatus::UnsupportedConfiguration, error);
     }
 }
@@ -333,6 +346,8 @@ std::string referenceIdentity(const SshVerifiedActivationRequest& request, const
         const auto& mfa = *request.mfa;
         paths.push_back(Json{{"mfa", true}, {"sssd", mfa.sssd},
             {"faillock", mfa.faillock ? static_cast<int>(*mfa.faillock) : -1}});
+        if (mfa.factor == fic::identity::pam::SshPamFactor::ExperimentalV2)
+            paths.back()["factor"] = "experimental-v2";
     }
     for(const auto& p:request.reference.paths) paths.push_back({p.path.string(),static_cast<int>(p.kind),p.sha256,p.manifest,p.directories,p.debianPamAliases,p.pamModuleMappings});
     auto boot=d::openAbsolute("/proc/sys/kernel/random/boot_id",O_RDONLY);
@@ -342,7 +357,9 @@ std::string referenceIdentity(const SshVerifiedActivationRequest& request, const
     auto binary=d::openAbsolute("/usr/sbin/sshd",O_RDONLY);
     const auto identity=d::identity(binary.get());std::uint64_t budget=16*1024*1024;
     const auto binaryTree=d::readTree(binary.get(),ControlledPathKind::File,budget);
-    return fic::core::ContentDigest::sha256Hex(Json({paths,metadataIdentities(observed),std::string(bytes,count),
+    const bool experimentalMixed = request.mfa && request.mfa->sssd &&
+        request.mfa->factor == fic::identity::pam::SshPamFactor::ExperimentalV2;
+    return fic::core::ContentDigest::sha256Hex(Json({paths,metadataIdentities(observed,experimentalMixed),std::string(bytes,count),
         Json::array({identity.mount,identity.inode,identity.device,identity.mode,identity.uid,identity.gid}),
         fic::core::ContentDigest::sha256Hex(binaryTree.files.at(""))}).dump());
 }
@@ -554,6 +571,13 @@ SshVerifiedActivationResult perform(const SshVerifiedActivationRequest& supplied
                 validateCaptured(request, current);
                 detail::requireStableMetadata(observed, current);
                 result.runtimeEvidence["mfa_reference"] = referenceIdentity(request, current);
+                if (request.mfa->factor == fic::identity::pam::SshPamFactor::ExperimentalV2) {
+                    const auto listeners = detail::listener::ownedListeners(
+                        static_cast<unsigned>(std::stoul(promotedPid)));
+                    if (listeners.empty()) unsupported("experimental SSH MFA listener set is empty");
+                    result.runtimeEvidence["mfa_listeners"] =
+                        fic::core::ContentDigest::sha256Hex(Json(listeners).dump());
+                }
             }
             if(receiptEligible) runtimeReceipt={receiptKey,combined(receiptState),provenPolicies};
         }
@@ -739,7 +763,8 @@ SshMfaReference SshVerifiedActivationAdapter::captureMfaPamSources(
     add(platform.pam.configDirectories.front(), Kind::Directory);
     for (const auto& root : pamModuleRoots(platform))
         add(root, Kind::Directory, true);
-    add("/etc/security/fic-mfa", Kind::Directory);
+    if (requirement.factor == fic::identity::pam::SshPamFactor::GoogleTotp)
+        add("/etc/security/fic-mfa", Kind::Directory);
     add("/etc/passwd", Kind::File);
     add("/etc/nsswitch.conf", Kind::File);
     if (requirement.faillock) add("/etc/security/faillock.conf", Kind::File);
@@ -954,7 +979,7 @@ static SshConfigurationValidationResult validateProjectedPlan(
                 PamSshMfaCandidate canonical;
                 std::string error;
                 if (!buildDebian13SshMfaCandidate(platform, planned.mfa->sssd, planned.mfa->faillock,
-                                                 canonical, error))
+                                                 canonical, error, planned.mfa->factor))
                     throw d::Failure(ActivationStatus::UnsupportedConfiguration, error);
                 if (canonical.service != pamCandidate->service || canonical.authSlot != pamCandidate->authSlot)
                     unsupported("PAM candidate differs from canonical SSH MFA rendering");
@@ -1103,6 +1128,54 @@ bool SshVerifiedActivationAdapter::sameInputGeneration(const SshVerifiedActivati
     }
     return true;
 }
+std::string SshVerifiedActivationAdapter::recheckExperimentalMfaReceipt(
+    const SshVerifiedActivationRequest& request, const std::map<std::string,std::string>& receipt,
+    std::string& error) {
+    try {
+        if (!request.mfa || request.mfa->factor != fic::identity::pam::SshPamFactor::ExperimentalV2 ||
+            receipt.at("unit") != request.reference.unit || receipt.at("status") != "Success" ||
+            receipt.at("readiness") != "true" || receipt.at("inputs") != "Proven" ||
+            receipt.at("semantics") != "Proven" || receipt.at("persistent") != "Proven")
+            unsupported("experimental SSH MFA receipt is not a successful activation");
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        d::SystemdActivation service(request.reference.unit,deadline,request.reference.paths,activationProfile());
+        const auto first = service.current();
+        service.confirm(first);
+        validateLaunch(first.properties);
+        const auto pid = first.at("MainPID");
+        if (pid != receipt.at("MainPID") || first.at("InvocationID") != receipt.at("InvocationID"))
+            unsupported("experimental SSH MFA launch changed; verified reapply required");
+        std::string detail;
+        if (!CommandHashStore::verifyHash("/usr/sbin/sshd",detail))
+            unsupported("SSH executable trust not proven");
+        struct stat running{}, installed{};
+        auto expectedBinary = d::openAbsolute("/usr/sbin/sshd",O_RDONLY);
+        if (::stat(("/proc/"+pid+"/exe").c_str(),&running) || ::fstat(expectedBinary.get(),&installed) ||
+            running.st_dev != installed.st_dev || running.st_ino != installed.st_ino)
+            unsupported("experimental SSH MFA listener executable changed");
+        const auto observed = capture(request.reference, false, true);
+        validateCaptured(request, observed);
+        const auto identity = referenceIdentity(request, observed);
+        const auto listeners = detail::listener::ownedListeners(static_cast<unsigned>(std::stoul(pid)));
+        if (identity != receipt.at("mfa_reference") || listeners.empty() ||
+            fic::core::ContentDigest::sha256Hex(Json(listeners).dump()) != receipt.at("mfa_listeners"))
+            unsupported("experimental SSH MFA inputs or listener changed; verified reapply required");
+        const auto last = service.current();
+        service.confirm(last);
+        validateLaunch(last.properties);
+        if (first.properties != last.properties || std::chrono::steady_clock::now() >= deadline)
+            unsupported("experimental SSH MFA runtime changed during proof");
+        error.clear();
+        // Combine the exact byte/metadata closure with its activation and
+        // live listener identities; a stale PAM handle cannot cross reapply.
+        return fic::core::ContentDigest::sha256Hex(Json::array(
+            {identity, pid, last.at("InvocationID"), receipt.at("mfa_listeners")}).dump());
+    } catch (const std::exception& failure) {
+        error = failure.what();
+        return {};
+    }
+}
+
 SshVerifiedActivationResult SshVerifiedActivationAdapter::activate(const SshVerifiedActivationRequest& r) {
     return perform(r
 #ifdef FIC_ACTIVATOR_TESTING

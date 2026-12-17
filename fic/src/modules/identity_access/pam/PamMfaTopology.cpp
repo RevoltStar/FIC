@@ -97,23 +97,25 @@ bool proveSssdPasswordConfiguration(std::string& error) {
     options.mainFile.exactMode = std::nullopt;
     options.mainFile.forbiddenMode = 07137;
     SssdConfiguration configuration(std::move(options));
-    std::optional<std::string> domain;
-    if (!configuration.tryGetEffectiveValue("sssd", "domains", domain, error))
-        return false;
+    SssdConfiguration::EffectiveValues values;
+    if (!configuration.readEffectiveValues(values,error)) return false;
+    const auto read = [&](const std::string& section,const char* key) -> std::optional<std::string> {
+        const auto found = values.find({section,key});
+        if (found == values.end()) return {};
+        return found->second;
+    };
+    const auto domain = read("sssd","domains");
     if (!domain || domain->empty() ||
         domain->find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-") !=
             std::string::npos)
         return reject(error, "MFA requires one explicitly configured SSSD LDAP domain");
     const std::string section = "domain/" + *domain;
     const auto equals = [&](const std::string& group, const char* key, const char* expected) {
-        std::optional<std::string> value;
-        if (!configuration.tryGetEffectiveValue(group, key, value, error)) return false;
-        return value.value_or("") == expected ||
+        return read(group,key).value_or("") == expected ||
                reject(error, "SSSD password route requires " + group + "/" + key + "=" + expected);
     };
     const auto hasLockedNssPassword = [&](const std::string& group) {
-        std::optional<std::string> value;
-        if (!configuration.tryGetEffectiveValue(group, "pwfield", value, error)) return false;
+        const auto value = read(group,"pwfield");
         // The remote LDAP default is "*". pam_unix must not consume a hash
         // from the SSSD passwd record or follow its field into shadow.
         return !value || *value == "*" ||
@@ -372,7 +374,11 @@ bool buildDebian13MfaTopology(const std::vector<PamMfaFactor>& factors,
 }
 
 bool buildDebian13MfaTopology(PamMfaForm form, bool hasSssdPasswordRoute,
-                             PamMfaTopology& topology, std::string& error, bool sshFaillock) {
+                             PamMfaTopology& topology, std::string& error, bool sshFaillock, SshPamFactor sshFactor) {
+    if (sshFactor == SshPamFactor::ExperimentalV2 &&
+        form != PamMfaForm::SshStagedAuthentication)
+        return reject(error, "experimental SSH MFA v2 requires the staged graph");
+
     topology = {};
     if (sshFaillock && form != PamMfaForm::SshStagedAuthentication)
         return reject(error, "faillock attachment requires the staged SSH topology");
@@ -391,13 +397,39 @@ bool buildDebian13MfaTopology(PamMfaForm form, bool hasSssdPasswordRoute,
         break;
     case PamMfaForm::SshStagedAuthentication: {
         topology.slotName = mfaSshAuthSlot;
+        if (sshFactor == SshPamFactor::ExperimentalV2 && hasSssdPasswordRoute) {
+            const char* localPreauth = sshFaillock
+                ? "auth [success=ok default=die] pam_faillock.so preauth local_users_only\n" : "";
+            topology.requiredSlot = std::string("auth [success=") + (sshFaillock ? "5" : "4") +
+                " auth_err=ignore ignore=ignore default=die] pam_fic_ssh_stage_v2.so\n";
+            topology.requiredSlot += mfaIdentityGuard;
+            topology.requiredSlot += std::string("auth [success=ignore perm_denied=") +
+                (sshFaillock ? "2" : "1") + " default=die] pam_localuser.so\n";
+            topology.requiredSlot += localPreauth;
+            topology.requiredSlot += "auth [success=done default=die] pam_fic_factor.so ssh\n"
+                "auth [success=done default=die] pam_fic_factor.so ssh-domain\n";
+            topology.requiredSlot += std::string("auth [success=ok ignore=") +
+                (sshFaillock ? "4" : "1") + " default=die] pam_fic_factor.so ssh-primary-mixed\n";
+            topology.requiredSlot += localPreauth;
+            topology.requiredSlot += sshFaillock
+                ? "auth [success=done auth_err=ignore default=die] pam_unix.so\n"
+                  "auth include fic-faillock-authfail\n"
+                  "auth requisite pam_deny.so\n"
+                : "auth [success=done default=die] pam_unix.so\n";
+            topology.requiredSlot += "auth [success=done default=die] pam_sss.so forward_pass\n";
+            topology.attachment = "auth substack " + topology.slotName + "\n";
+            error.clear();
+            return true;
+        }
         // The password stage skips the entire OTP branch, including its
         // terminal deny. Use the same faillock provider and configuration as
         // the owned preauth slot, with an SSH-only control that rejects IGNORE.
         const unsigned totpRules = (sshFaillock ? 4 : 2) +
                                    (hasSssdPasswordRoute ? 2 : 0);
         topology.requiredSlot = "auth [success=" + std::to_string(totpRules) +
-            " auth_err=ignore ignore=ignore default=die] pam_fic_ssh_stage.so\n";
+            " auth_err=ignore ignore=ignore default=die] " +
+            (sshFactor == SshPamFactor::ExperimentalV2
+                ? "pam_fic_ssh_stage_v2.so\n" : "pam_fic_ssh_stage.so\n");
         topology.requiredSlot += mfaIdentityGuard;
         if (hasSssdPasswordRoute) {
             topology.requiredSlot += std::string("auth [success=ignore perm_denied=") +
@@ -405,7 +437,9 @@ bool buildDebian13MfaTopology(PamMfaForm form, bool hasSssdPasswordRoute,
         }
         if (sshFaillock)
             topology.requiredSlot += "auth [success=ok default=die] pam_faillock.so preauth local_users_only\n";
-        topology.requiredSlot += std::string("auth [success=done default=die] ") + mfaGoogleOptions + "\n";
+        topology.requiredSlot += std::string("auth [success=done default=die] ") +
+            (sshFactor == SshPamFactor::ExperimentalV2 ? "pam_fic_factor.so ssh" : mfaGoogleOptions) +
+            "\n";
         if (hasSssdPasswordRoute)
             topology.requiredSlot += "auth [success=done default=die] pam_permit.so\n";
         if (sshFaillock)
@@ -418,8 +452,12 @@ bool buildDebian13MfaTopology(PamMfaForm form, bool hasSssdPasswordRoute,
     }
     topology.attachment = "auth substack " + topology.slotName + "\n";
     if (form != PamMfaForm::InteractiveTwoPrompt) {
+        if (sshFactor == SshPamFactor::ExperimentalV2)
+            topology.requiredSlot += "auth [success=ok default=die] pam_fic_factor.so ssh-primary\n";
         const int afterUnix = 1 + static_cast<int>(hasSssdPasswordRoute) + static_cast<int>(sshFaillock);
-        topology.requiredSlot += "auth [success=" + std::to_string(afterUnix) + " default=ignore] ";
+        topology.requiredSlot += "auth [success=" + std::to_string(afterUnix) +
+            (sshFaillock && sshFactor == SshPamFactor::ExperimentalV2
+                ? " auth_err=ignore default=die] " : " default=ignore] ");
         topology.requiredSlot += "pam_unix.so";
         if (form == PamMfaForm::SingleInputForwardPass)
             topology.requiredSlot += " use_first_pass";
@@ -509,7 +547,8 @@ static bool verifyDedicatedMfa(const fic::platform::PlatformProfile& platform,
                       const std::string& service, PamMfaProofTarget target,
                       PamMfaForm form, bool hasSssdPasswordRoute, std::string& error,
                       std::optional<fic::platform::PamFaillockStrategy> sshFaillock,
-                      const PamSshMfaCandidate* projected) {
+                      const PamSshMfaCandidate* projected,
+                      SshPamFactor sshFactor = SshPamFactor::GoogleTotp) {
     if (sshFaillock && form != PamMfaForm::SshStagedAuthentication)
         return reject(error, "faillock attachment requires staged SSH");
     if (form == PamMfaForm::InteractiveTwoPrompt)
@@ -520,7 +559,7 @@ static bool verifyDedicatedMfa(const fic::platform::PlatformProfile& platform,
         service != (ssh ? mfaSshService : "xrdp-sesman"))
         return reject(error, "unsupported dedicated Debian 13 MFA PAM service");
     PamMfaTopology topology;
-    if (!buildDebian13MfaTopology(form, hasSssdPasswordRoute, topology, error, sshFaillock.has_value())) return false;
+    if (!buildDebian13MfaTopology(form, hasSssdPasswordRoute, topology, error, sshFaillock.has_value(), sshFactor)) return false;
     const auto directory = pam.configDirectories.front();
     const auto serviceFile = directory / service;
     const auto slot = directory / topology.slotName;
@@ -566,10 +605,10 @@ static bool verifyDedicatedMfa(const fic::platform::PlatformProfile& platform,
         children.clear();
         for (auto& rule : rules) children.push_back({std::move(rule), {}});
     }
-    return provePasswordIdentities(hasSssdPasswordRoute, error) &&
-           proveTotpStore(error) &&
+    return provePasswordIdentities(hasSssdPasswordRoute, error, sshFactor == SshPamFactor::ExperimentalV2) &&
+           (sshFactor != SshPamFactor::GoogleTotp || proveTotpStore(error)) &&
            proveMfaAuthenticationPaths(stack, pam, slot, slot, hasSssdPasswordRoute, error, form,
-                                       sshFaillock.has_value());
+                                       sshFaillock.has_value(), sshFactor);
 }
 
 bool verifyDebian13Mfa(const fic::platform::PlatformProfile& platform,
@@ -593,7 +632,7 @@ bool proveDebian13MfaPrerequisites(const fic::platform::PlatformProfile& platfor
 
 bool buildDebian13SshMfaCandidate(const fic::platform::PlatformProfile& platform,
     bool sssd, std::optional<fic::platform::PamFaillockStrategy> faillock,
-    PamSshMfaCandidate& candidate, std::string& error) {
+    PamSshMfaCandidate& candidate, std::string& error, SshPamFactor sshFactor) {
     candidate = {};
     const auto& pam = platform.pam;
     if (platform.id != "debian-13" || pam.configDirectories.empty())
@@ -608,7 +647,7 @@ bool buildDebian13SshMfaCandidate(const fic::platform::PlatformProfile& platform
         return reject(error, "installed sshd PAM service untrusted");
     PamMfaTopology topology;
     if (!buildDebian13MfaTopology(PamMfaForm::SshStagedAuthentication, sssd, topology,
-                                  error, faillock.has_value())) return false;
+                                  error, faillock.has_value(), sshFactor)) return false;
     std::istringstream lines(source.content);
     std::string service, line;
     bool replaced = false;
@@ -629,7 +668,7 @@ bool buildDebian13SshMfaCandidate(const fic::platform::PlatformProfile& platform
 bool verifyDebian13SshMfaInputs(const fic::platform::PlatformProfile& platform, bool sssd,
                                std::optional<fic::platform::PamFaillockStrategy> faillock,
                                const std::map<std::string, std::string>& inputs, std::string& error,
-                               const PamSshMfaCandidate* candidate) {
+                               const PamSshMfaCandidate* candidate, SshPamFactor sshFactor) {
     const auto& pam = platform.pam;
     const auto covered = [&](const fs::path& path) {
         return inputs.count(path.string()) != 0 ||
@@ -646,10 +685,14 @@ bool verifyDebian13SshMfaInputs(const fic::platform::PlatformProfile& platform, 
             if (it->path().extension() == ".conf" && !covered(it->path())) return false;
         if (ec) return reject(error, "cannot establish SSSD drop-in coverage");
     }
-    std::error_code ec;
-    for (fs::directory_iterator it(store, ec), end; !ec && it != end; it.increment(ec))
-        if (!covered(it->path())) return false;
-    if (ec) return reject(error, "cannot establish SSH MFA registration coverage");
+    if (sshFactor == SshPamFactor::GoogleTotp) {
+        std::error_code ec;
+        for (fs::directory_iterator it(store, ec), end; !ec && it != end; it.increment(ec))
+            if (!covered(it->path())) return false;
+        if (ec) return reject(error, "cannot establish SSH MFA registration coverage");
+    }
+    // V2 registrations are mutable durable state, checked by the factor
+    // worker on every attempt; they are not configuration snapshot bytes.
 
     PamConfiguration config(pam);
     if (candidate) {
@@ -722,7 +765,7 @@ bool verifyDebian13SshMfaInputs(const fic::platform::PlatformProfile& platform, 
     }
     using fic::incident::PamIncidentAccessGateVerifier;
     return verifyDedicatedMfa(platform, mfaSshService, PamMfaProofTarget::Installed,
-                              PamMfaForm::SshStagedAuthentication, sssd, error, faillock, candidate) &&
+                              PamMfaForm::SshStagedAuthentication, sssd, error, faillock, candidate, sshFactor) &&
            (candidate ? PamIncidentAccessGateVerifier::proveProjectedSshMfaService(pam, candidate->service, error)
                       : PamIncidentAccessGateVerifier::proveRequiredService(pam, mfaSshService, error));
 }
