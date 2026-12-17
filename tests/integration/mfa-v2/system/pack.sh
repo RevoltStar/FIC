@@ -118,7 +118,16 @@ done
     find "$d/usr/lib" -name '*.so' -exec ldd {} +
     if [[ -d "$d/usr/libexec/sudo" ]]; then ldd "$d/usr/libexec/sudo/"*.so; fi
     if [[ -d "$d/usr/lib/polkit-1" ]]; then ldd "$d/usr/lib/polkit-1/"*; fi
-    if [[ -d "$d/usr/libexec/sssd" ]]; then ldd "$d/usr/libexec/sssd/"*; fi
+    if [[ -d "$d/usr/libexec/sssd" ]]; then
+        sssd_elf=()
+        for helper in "$d/usr/libexec/sssd/"*; do
+            [[ -f "$helper" ]] || continue
+            if cmp -s <(printf '\177ELF') <(head -c 4 "$helper"); then
+                sssd_elf+=("$helper")
+            fi
+        done
+        ldd "${sssd_elf[@]}"
+    fi
 } | awk '/=> \/|^[[:space:]]*\/.*ld-linux/ {print ($2 == "=>" ? $3 : $1)}' | sort -u |
 while read -r lib; do cp -L --parents "$lib" "$d/"; done
 for m in virtio_pci virtio_blk ext4 vhci_hcd hid_generic usbhid; do

@@ -1,6 +1,6 @@
 #!/bin/bash
 set -euo pipefail
-[[ $# == 3 ]] || { echo "usage: $0 DEBIAN13_BUILD HOTP|TOTP|FIDO|REBOOT|OPERATIONS|RECOVERY GUEST_LOG" >&2; exit 2; }
+[[ $# == 3 ]] || { echo "usage: $0 DEBIAN13_BUILD HOTP|TOTP|FIDO|REBOOT|OPERATIONS|RECOVERY|SSSD_POLICY GUEST_LOG" >&2; exit 2; }
 here=$(dirname -- "$(realpath -- "$0")")
 source=$(realpath -- "$here/../../../../..")
 build=$(realpath -- "$1")
@@ -8,7 +8,7 @@ factor=$2
 faillock=${FIC_SSH_MIXED_FAILLOCK:-none}
 output=$(realpath -m -- "$3")
 case "$factor" in
-    HOTP|TOTP|FIDO|REBOOT|OPERATIONS|RECOVERY) ;;
+    HOTP|TOTP|FIDO|REBOOT|OPERATIONS|RECOVERY|SSSD_POLICY) ;;
     *) exit 2 ;;
 esac
 [[ "$faillock" == none || "$faillock" == preauth_required || "$faillock" == preauth_requisite ]]
@@ -44,7 +44,7 @@ install -m 0644 "$runner" "$a/runner.py"
 install -m 0644 "$here/stock_fixture.py" "$here/enrollment.py" "$a/"
 install -m 0644 "$source/fic/src/resources/config/GLOBAL.conf" "$a/GLOBAL.conf"
 install -m 0644 "$source/tests/integration/sssd-research/ldap_fixture.py" "$a/ldap_fixture.py"
-if [[ "$faillock" != none ]]; then
+if [[ "$faillock" != none || "$factor" == SSSD_POLICY ]]; then
     install -D -m 0755 "$build/tests/fic-pam-c2-wiring-driver" "$r/usr/local/sbin/fic-test-pam-writer"
     install -D -m 0644 "$build/fic/generated/scripts/config/IDENTITY_ACCESS.conf" "$r/opt/fic/config/IDENTITY_ACCESS.conf"
     install -m 0644 "$source/fic/src/resources/config/AUDIT.conf" "$r/opt/fic/config/AUDIT.conf"
@@ -74,6 +74,9 @@ TimeoutStartSec=630
 [Install]
 WantedBy=multi-user.target
 UNIT
+if [[ "$factor" == SSSD_POLICY ]]; then
+    sed -i 's/TimeoutStartSec=630/TimeoutStartSec=1230/' "$r/etc/systemd/system/fic-stage9-native.service"
+fi
 ln -s ../fic-stage9-native.service "$r/etc/systemd/system/multi-user.target.wants/fic-stage9-native.service"
 printf 'FIC_LAB_HOST_BOOT=%s\nFIC_LAB_TOKEN=%s\nFIC_LAB_QEMU=1\nFIC_MIXED_FACTOR=%s\nFIC_SSH_MIXED_FAILLOCK=%s\n' \
     "$hostboot" "$token" "$factor" "$faillock" >"$a/fixture.env"
@@ -124,7 +127,9 @@ if [[ "$factor" == FIDO ]]; then
             -chardev "socket,id=two,path=$d/serial.sock,server=off"
             -serial chardev:one -serial chardev:two)
 fi
-timeout --kill-after=5 660 qemu-system-x86_64 -accel tcg -smp 2 -m 1024 -nic none \
+guest_timeout=660
+[[ "$factor" != SSSD_POLICY ]] || guest_timeout=1260
+timeout --kill-after=5 "$guest_timeout" qemu-system-x86_64 -accel tcg -smp 2 -m 1024 -nic none \
  -display none -monitor none -serial stdio -snapshot "${serial[@]}" \
  -kernel "$d/kernel" -initrd "$d/initrd" \
  -drive "file=$d/disk.raw,format=raw,if=virtio" \

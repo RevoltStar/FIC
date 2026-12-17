@@ -38,6 +38,9 @@ void scopeTests(){
         if(std::string(p)=="ad"||std::string(p)=="ipa")check(domainScope(ref).data().domains.at("a").dynamicPossible,"trust discovery risk");
     }
     check(status(input(base+"subdomains_provider=ldap\n"))==SemanticStatus::UnknownSemantics,"dynamic scope");
+    check(status(input(base+"subdomains_provider=none\n"))==SemanticStatus::Validated,"explicitly disabled subdomains");
+    check(status(input(base+"subdomains_provider=none\nsubdomain_inherit=ignore_group_members\n"))==
+          SemanticStatus::UnknownSemantics,"other subdomain settings still require proof");
     check(status(input(base+"[domain/a/child]\nid_provider=ldap\n"))!=SemanticStatus::Validated,"trusted subdomain not invented");
     check(status(input(base+"auth_provider=krb5\n"))==SemanticStatus::UnsupportedProvider,"non-password provider mapping");
     for(const auto& addition:{"enabled=yes\n","CACHE_CREDENTIALS=true\n","[PAM]\noffline_credentials_expiration=5\n"})check(status(input(base+addition))!=SemanticStatus::Validated,"unknown syntax/default cannot be compliant");

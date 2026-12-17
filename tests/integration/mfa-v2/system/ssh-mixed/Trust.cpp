@@ -29,7 +29,11 @@ int main() {
     const auto& paths = fic::core::FicRuntimePaths::get();
     fs::create_directories(paths.commandHashFile.parent_path());
     fs::create_directories(paths.lockDebugLogFile.parent_path());
-    const std::vector<std::string> executables{"/usr/bin/systemctl","/usr/sbin/sshd","/usr/sbin/pam-auth-update", "/usr/bin/ldbsearch"};
+    std::vector<std::string> executables{"/usr/bin/systemctl","/usr/sbin/sshd","/usr/sbin/pam-auth-update", "/usr/bin/ldbsearch"};
+    const auto* scenario = std::getenv("FIC_MIXED_FACTOR");
+    if (scenario && std::string(scenario) == "SSSD_POLICY")
+        for (const auto* path : {"/usr/bin/dpkg-query", "/usr/sbin/sssd", "/usr/bin/dbus-send"})
+            executables.emplace_back(path);
     if (!CommandHashStore::saveHashes(executables,error)) {
         std::cerr << error << '\n';
         return 4;

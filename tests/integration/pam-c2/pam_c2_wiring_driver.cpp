@@ -225,6 +225,35 @@ int main(int argc, char** argv) {
     }
 
 #ifdef FIC_MFA_SSH_TESTS
+    if (command == "sssd-expiration") {
+        using namespace fic::service::sssd;
+        if (argc != 5) return 2;
+        const std::string kind = argv[2], action = argv[3];
+        if (kind != "offline" && kind != "account" && kind != "cache") return 2;
+        const auto parameter = kind == "offline" ? SssdManagedParameter::OfflineCredentialsExpiration :
+            kind == "account" ? SssdManagedParameter::AccountCacheExpiration : SssdManagedParameter::CacheCredentials;
+        auto* journal = fic::rollback::DaemonMutationJournal::instance().tryGet(hashError);
+        if (!journal) return 2;
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(70);
+        const auto policy = detail_i4::policyIdentity(parameter);
+        SssdTransactionCoordinator coordinator(*journal);
+        if (action == "release") {
+            const auto result = coordinator.release({policy, parameter,
+                fic::rollback::SssdReleaseIntent::ReleaseOnly, deadline});
+            std::cout << "prepared=" << result.prepared << " released=" << result.physicalReleased
+                      << " finalized=" << result.finalized << ' ' << result.diagnostic << '\n';
+            return result.success() ? 0 : 1;
+        }
+        if (action != "apply" && action != "refresh") return 2;
+        const SemanticValue value = kind == "cache" ? SemanticValue(true) :
+            SemanticValue(Days{static_cast<std::uint32_t>(std::stoul(argv[4]))});
+        const auto operation = action == "apply" ? SssdTransactionOperation::Apply : SssdTransactionOperation::Refresh;
+        const auto result = coordinator.execute({operation, policy, parameter, value, deadline});
+        std::cout << "prepared=" << result.prepared << " installed=" << result.installed
+                  << " finalized=" << result.finalized << ' ' << result.diagnostic << '\n';
+        return result.success() ? 0 : 1;
+    }
+
     if (command == "sssd-cache-guard") {
         using namespace fic::service::sssd;
         auto* journal = fic::rollback::DaemonMutationJournal::instance().tryGet(hashError);

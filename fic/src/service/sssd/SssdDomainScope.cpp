@@ -98,7 +98,10 @@ DomainScopeReference scopeProjection(const SssdInputReference& input,const IniPr
         else if(d.idProvider=="ipa")d.provider=ProviderClass::Ipa;
         if(d.provider==ProviderClass::Ad||d.provider==ProviderClass::Ipa)d.dynamicPossible=d.trustedPossible=true;
         for(const auto& [key,value]:p.at(sec)){
-            if(key.rfind("subdomain",0)==0||key=="ad_enabled_domains"||key=="ipa_server_mode"||key=="domain_type"||key=="inherit_from")d.dynamicPossible=d.trustedPossible=true;
+            const bool disablesSubdomains = key == "subdomains_provider" && value.value == "none";
+            const bool dynamicSettings = (key.rfind("subdomain",0)==0 && !disablesSubdomains) ||
+                key=="ad_enabled_domains" || key=="ipa_server_mode" || key=="domain_type" || key=="inherit_from";
+            if (dynamicSettings) d.dynamicPossible=d.trustedPossible=true;
             if(key.find("provider")!=key.npos&&key!="id_provider"&&key!="auth_provider"&&value.value!="ldap"&&value.value!="permit"&&value.value!="none"){
                 d.issues.push_back({SemanticStatus::UnknownSemantics,sec,key,"additional provider mapping outside reviewed LDAP password profile"});
             }

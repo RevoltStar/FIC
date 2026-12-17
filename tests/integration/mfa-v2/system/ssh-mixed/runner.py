@@ -118,7 +118,7 @@ ldap_opt_timeout = 2
     key.chmod(0o600)
     for target in (home,folder,key):
         os.chown(target,160001,160001)
-    stock.run("/usr/sbin/pam-auth-update","--package","--disable","pwquality","--enable","sss")
+    stock.run("/usr/sbin/pam-auth-update","--package","--disable","pwquality","systemd","--enable","sss")
     for path in ("common-auth","common-account","common-password","common-session"):
         print(f"MIXED canonical {path}:",flush=True)
         print("\n".join(row for row in (Path("/etc/pam.d")/path).read_text().splitlines()
@@ -167,9 +167,83 @@ def policy_writer(*args,guard=True):
         env["FIC_MFA_SYSTEM_POLICY_GUARD"]="1"
     result=sp.run(["/usr/local/sbin/fic-test-pam-writer",*args],env=env,stdin=sp.DEVNULL,
                   capture_output=True,text=True,timeout=120)
-    diagnostic=result.stdout if args[0]=="sssd-cache-guard" else result.stderr
+    diagnostic=result.stdout if args[0].startswith("sssd-") else result.stderr
     stock.demand(result.returncode==0,f"{args[0]} exit={result.returncode}: {diagnostic.strip()[-500:]}")
     return result.stdout
+
+
+def sssd_operation(kind, action, days=0):
+    started=time.monotonic()
+    result=policy_writer("sssd-expiration",kind,action,str(days))
+    stock.demand("finalized=1" in result,f"SSSD {kind} {action} has no finalized receipt")
+    print(f"MIXED SSSD_POLICY {kind} {action} finalized PASS",flush=True)
+    # Stock Debian allows five starts per 50 seconds. Separate consecutive
+    # writer requests without changing the unit or resetting its counters.
+    time.sleep(max(0,13-(time.monotonic()-started)))
+
+
+def verify_sssd_without_mfa():
+    nss=Path("/etc/nsswitch.conf")
+    mixed=nss.read_bytes()
+    files=mixed.replace(b"files sss",b"files")
+    stock.demand(files!=mixed,"fixture needs a mixed starting NSS profile")
+    stock.run("/usr/sbin/pam-auth-update","--package","--disable","sss")
+    nss.write_bytes(files)
+    try:
+        for kind,days in (("offline",8),("account",15),("cache",0)):
+            sssd_operation(kind,"apply",days)
+        for kind in ("cache","account","offline"):
+            sssd_operation(kind,"release")
+        stock.demand(not Path("/etc/sssd/conf.d/zzzz-fic.conf").exists(),
+                     "files-only SSSD release did not restore original snippet inventory")
+    finally:
+        nss.write_bytes(mixed)
+        stock.run("/usr/sbin/pam-auth-update","--package","--enable","sss")
+    print("MIXED SSSD_POLICY FILES_ONLY_WITHOUT_AUTHORITY PASS",flush=True)
+
+
+def verify_sssd_writers(password,domain,remote,known,seeds,generation):
+    source=Path("/etc/sssd/conf.d/zzzz-fic.conf")
+    journal=Path("/opt/fic/db/mutation-journal.json")
+    def protected_bytes():
+        return tuple(path.read_bytes() if path.exists() else None for path in
+                     (journal,source,Path("/etc/sssd/sssd.conf")))
+    before=protected_bytes()
+    policy_writer("sssd-cache-guard")
+    stock.demand(before==protected_bytes(),
+                 "incompatible password cache changed durable resources")
+    for kind,action,days in (("offline","apply",8),("account","apply",15),("offline","refresh",9),
+                             ("account","refresh",16),("account","release",0),("offline","release",0)):
+        predecessor=source.read_bytes() if source.exists() else None
+        sssd_operation(kind,action,days)
+        current=source.read_bytes() if source.exists() else None
+        stock.demand(predecessor!=current,"SSSD transaction did not change the protected source")
+        status=stock.admin("status")
+        stock.demand(status["lifecycle"]=="RecoveryRequired" and status["generation"]==generation,
+                     f"SSSD {kind} {action} did not invalidate the old SSH proof")
+        if (kind,action)==("account","apply"):
+            login("fickey","publickey",password["fickey"],known,success=False)
+            stock.admin("enable")
+            reapplied=stock.admin("status")
+            stock.demand(reapplied["lifecycle"]=="Applied" and reapplied["generation"]==generation,
+                         "compatible SSSD apply could not reprove SSH authority")
+    login("fickey","publickey",password["fickey"],known,success=False)
+    stock.admin("enable")
+    status=stock.admin("status")
+    stock.demand(status["lifecycle"]=="Applied" and status["generation"]==generation,
+                 "SSSD compatible mutation changed experimental generation")
+    login("fickey","publickey",password["fickey"],known,stock.otp(seeds["fickey"],2))
+    login("ficpw","password",password["ficpw"],known,stock.otp(seeds["ficpw"],2))
+    login(domain,"password",remote,known)
+    login(domain,"publickey",remote,known)
+    stock.admin("disable")
+    stock.demand(stock.admin("status")["lifecycle"]=="Released","joint release after SSSD reapply")
+    sssd_operation("cache","apply")
+    stock.demand(b"cache_credentials = true" in source.read_bytes(),"released profile did not enable password cache")
+    sssd_operation("cache","release")
+    stock.demand(not source.exists(),"SSSD release did not restore original snippet inventory")
+    print("MIXED SSSD_POLICY REAPPLY_RELEASE PASS",flush=True)
+
 
 def login(user, method, password, known, code=None, success=True):
     expected_uid=pwd.getpwnam(user).pw_uid if success else None
@@ -210,9 +284,15 @@ def login(user, method, password, known, code=None, success=True):
 def main():
     stock.guard()
     scenario=os.environ["FIC_MIXED_FACTOR"]
+    if scenario == "SSSD_POLICY":
+        # Match the existing I3–I5 fixture: publication requires non-shared
+        # parents in the guest's own systemd mount namespace.
+        stock.run("mount","--bind","/etc","/etc")
+        stock.run("mount","--make-private","/etc")
+        stock.run("mount","--make-private","/run")
     if scenario == "REBOOT" and (REBOOT/"state.json").exists():
         return resume_after_reboot()
-    factor="HOTP" if scenario in ("REBOOT","OPERATIONS","RECOVERY") else scenario
+    factor="HOTP" if scenario in ("REBOOT","OPERATIONS","RECOVERY","SSSD_POLICY") else scenario
     stock.run("/usr/local/libexec/fic-stage9-fixture-trust")
     stock.start_real_ssh()
     password=stock.install_fixture(("ficpw","fickey","enrollpw","enrollkey","enrolllocked"))
@@ -230,6 +310,8 @@ def main():
     known.write_bytes(b"127.0.0.1 "+b" ".join(hostkey)+b"\n")
     daemon="/usr/local/sbin/fic-stage9-admin"
     baseline=ssh_files() if scenario=="REBOOT" else {}
+    if scenario=="SSSD_POLICY":
+        verify_sssd_without_mfa()
     stock.run(daemon,"init",str(stock.ADMIN_ROOT))
     process=sp.Popen([daemon,"serve",str(stock.ADMIN_ROOT)],stdout=sp.DEVNULL)
     def code(seed,step):
@@ -266,6 +348,9 @@ def main():
             until(lambda: int(time.time())//30 > initial_step,"next TOTP time step")
         for user,method in pairs:
             login(user,method,password[user],known,code(seeds[user],1))
+        if scenario=="SSSD_POLICY":
+            verify_sssd_writers(password,domain,remote,known,seeds,applied["generation"])
+            return
         if factor == "HOTP":
             login("ficpw","password","fixture-wrong",known,success=False)
             login("fickey","publickey",password["fickey"],known,code(seeds["fickey"],1),success=False)

@@ -2,7 +2,7 @@
 
 ## MFA v2 — эксперимент SSH, этап 9
 
-* База `main` / `fa76d455`. [Реализация, нативные результаты и границы
+* Follow-up к `main` / `b33228bd`. [Реализация, нативные результаты и границы
   приёмки](mfa-v2/ssh-mfa-stage9.md). Экспериментальный SSH использует
   отдельный флаг `FIC_MFA_SSH_TESTS`.
 * Mixed `files sss` ENABLE допускает один POSIX LDAP-домен с
@@ -28,15 +28,22 @@
   экспериментальном mixed SSH owner. Для изменения профиля требуется
   совместный release и новый ENABLE. Нативно прошли обе поддерживаемые
   стратегии managed faillock, локальный tally и numeric reapply.
-* Полная opt-in сборка, штатная сборка и обе установки в disposable
-  DESTDIR прошли. Итоговый локальный CTest дал 260 PASS / 11 SKIP
-  без root, отдельная root-выборка 12 PASS / 2 SKIP. Повтор 11
-  пропусков дал 7 PASS / 1 FAIL / 3 SKIP. Отказ связан с проверкой
-  privileged writers в rootless Debian 13. Его отдельный повтор в QEMU
-  завершился на проверке неизвестного canonical writer. Выборка
-  этапа 9 прошла 6/6 с финальным receipt.
-* Физический QR/FIDO, удалённый GitHub Actions и полный повтор нативной
-  матрицы System PAM остаются открыты. Этап 10 не начат.
+* Follow-up подтвердил apply/refresh/release обеих SSSD expiration
+  политик. Изменение drop-in переводит joint authority в RecoveryRequired.
+  Штатный reapply сохраняет generation. Самостоятельные writers прошли
+  в files-only, password cache прошёл apply/release после снятия mixed.
+  Нативный writer I3 требует SSSD `2.10.1-2+b1` на Debian 13.
+* Все семь jobs GitHub Actions CI #447 для `b33228bd` прошли. Follow-up
+  повторил 14 целевых CTest без пропусков и 32 нативных сценария
+  System PAM, включая E01–E30, CTAP1/CTAP2, privilege routes и SSSD с
+  кэшем и без него. Package writer census нестабилен также на базе
+  `fa76d455`. Диагностика показала консервативный отказ при проверке
+  постороннего `udev-worker`.
+* Нативные замеры mixed SSH разделяют System/SSH proof и время StoreLock.
+  Медиана удержания составила 19 мс для OTP и около 7,1 с для расходования
+  Grant и подтверждения фактора. Измерения сделаны в QEMU TCG.
+* Доступная программная приёмка завершена. Физические QR/FIDO и CI
+  follow-up остаются внешними проверками. Этап 10 не начат.
 
 ## MFA v2 — System PAM 8.3.1
 

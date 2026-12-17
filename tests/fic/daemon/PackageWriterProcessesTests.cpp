@@ -73,7 +73,8 @@ int main(int argc,char** argv) {
             ::execl((root/"fic").c_str(),"spoofed-harmless-name",fd.c_str(),nullptr);::_exit(6);}
         struct ReapUnknown {pid_t child;~ReapUnknown(){if(child>0){::kill(child,SIGKILL);::waitpid(child,nullptr,0);}}} reapUnknown{unknown};
         ::close(readyPipe[1]);char signal;require(::read(readyPipe[0],&signal,1)==1&&signal=='R',"unknown writer readiness failed");::close(readyPipe[0]);
-        require(!prove()&&error.find("writer remains")!=std::string::npos,"unknown canonical writer ignored: "+error);
+        const bool unknownWriterRefused = !prove() && error.find("writer remains") != std::string::npos;
+        require(unknownWriterRefused, "unknown canonical writer ignored: " + error);
         int unknownStatus=0;require(::waitpid(unknown,&unknownStatus,WNOHANG)==0,"proof killed unknown process");
         require(::kill(unknown,SIGKILL)==0&&::waitpid(unknown,&unknownStatus,0)==unknown,"unknown cleanup");reapUnknown.child=-1;
         require(prove(),error);
@@ -90,7 +91,8 @@ int main(int argc,char** argv) {
             struct ScriptCleanup {pid_t pid;~ScriptCleanup(){if(pid>0){::kill(pid,SIGKILL);::waitpid(pid,nullptr,0);}}} cleanup{child};
             ::close(input[0]);::close(ready[1]);char signal;
             require(::read(ready[0],&signal,1)==1&&signal=='R',"manual script readiness");::close(ready[0]);
-            require(!prove()&&error.find("writer remains")!=std::string::npos,"interpreter-based manual writer missed: "+error);
+            const bool scriptWriterRefused = !prove() && error.find("writer remains") != std::string::npos;
+            require(scriptWriterRefused, "interpreter-based manual writer missed: " + error);
             int status=0;require(::waitpid(child,&status,WNOHANG)==0,"proof terminated manual script");
             ::close(input[1]);require(::waitpid(child,&status,0)==child,"manual script cleanup");cleanup.pid=-1;
             fs::remove(script);require(prove(),error);

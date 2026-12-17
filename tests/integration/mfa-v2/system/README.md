@@ -11,7 +11,8 @@ util-linux login. QEMU TCG не требует KVM. VM запускается б
 В Debian 13 builder из корня исходников выполните:
 
 ```sh
-cmake -S . -B build-system -DFIC_TARGET_PLATFORM=debian-13 -DFIC_MFA_SYSTEM_TESTS=ON
+cmake -S . -B build-system -DFIC_TARGET_PLATFORM=debian-13 \
+    -DFIC_MFA_SYSTEM_TESTS=ON -DFIC_MFA_SSH_TESTS=OFF
 cmake --build build-system -j4 --target mfa_system_daemon pam_fic_factor
 ```
 
@@ -128,8 +129,9 @@ python3 /path/to/FIC/tests/integration/mfa-v2/system/faillock.py --managed --fid
 
 ## Экспериментальный SSH-маршрут
 
-Изолированный initramfs-стенд выше проверяет System PAM, но не
-подменяет нативный SSH/systemd lifecycle. Для опциональной сборки и
+Изолированный initramfs-стенд выше использует System-only сборку.
+Совместная сборка проверяет пакетный inventory SSH, поэтому для неё
+используется полный Debian 13 systemd-гость. Для опциональной сборки и
 реально проверенных сценариев см. [этап 9](../../../../docs/mfa-v2/ssh-mfa-stage9.md).
 SSH-публикация и self-enrollment проверяются только в полной одноразовой
 Debian 13 VM с отдельной консолью и без SSH/PAM-операций на хосте.
@@ -164,3 +166,14 @@ FIC_SSH_MIXED_FAILLOCK=preauth_requisite \
 `FIC_SSH_MIXED_GUEST_IMAGE` и бинарник виртуального CTAP2 из стенда
 [`fido`](../fido/) через `FIC_SSH_MIXED_VIRTUAL_FIDO`. Укажите новый
 обычный файл для гостевого лога. Секреты стенда создаются заново в госте.
+
+Для SSSD writer-прогона используйте `fic-pam-c2-wiring-driver` и образ
+с проверенной I3 ревизией `sssd-common` и `sssd-ldap` **2.10.1-2+b1**.
+В испытании пакеты взяты из подписанного Debian snapshot от 2025-06-15.
+Проверка I3 версии на `2.10.1-2+deb13u1` отказывает до Prepared.
+Сценарий готовит private mounts в госте так же, как стенды I3–I5.
+
+```sh
+FIC_SSH_MIXED_GUEST_IMAGE=localhost/your-debian13-reviewed-sssd \
+    bash ssh-mixed/run.sh /abs/debian13-build SSSD_POLICY /tmp/fic-ssh-sssd-policy.log
+```
