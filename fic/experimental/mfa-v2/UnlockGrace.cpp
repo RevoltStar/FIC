@@ -1,6 +1,7 @@
 #include "UnlockGrace.h"
 
 #include <fic/core/fs/RootControlledDirectory.h>
+#include <fic/core/runtime/FicRuntimePaths.h>
 #include <cerrno>
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -10,7 +11,7 @@ namespace fic::identity::pam::mfa_v2 {
 
 UnlockGraceStore experimentalUnlockGraceStore() {
     auto paths = UnlockGraceStorePaths::production();
-    paths.directory = "/run/fic/mfa-v2-unlock-grace";
+    paths.directory = fic::core::FicProductPaths::production().runtimeDir / "mfa-v2-unlock-grace";
     return UnlockGraceStore(std::move(paths));
 }
 

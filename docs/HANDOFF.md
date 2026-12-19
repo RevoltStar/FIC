@@ -3,6 +3,10 @@
 ## MFA v2 — этап 10, итоговое состояние
 
 * База `main` — `b2691adc543f6df6c1dec5949df74ae4244bec3f`.
+* Follow-up CI #449. Экспериментальные private PAM envelope и Grace
+  используют `FicProductPaths::production().runtimeDir`. Сборка четырёх
+  opt-in целей и 7/7 целевых CTest, включая `path_layout_static_checks`,
+  прошли в Debian 13.
 * System proof допускает штатный Debian 13 `pam_systemd` в конце
   `common-session`. Новый модуль входит в digest. Изменение нужно для
   System activation на стенде со штатным графическим стеком.

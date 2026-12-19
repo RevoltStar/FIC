@@ -13,6 +13,8 @@
 #include "pam-modules/UnlockPamTransaction.h"
 #include "pam-modules/UnlockTotp.h"
 
+#include <fic/core/runtime/FicRuntimePaths.h>
+
 #include <atomic>
 #include <cstdlib>
 #include <cstring>
@@ -87,13 +89,14 @@ struct PrivateEnvelope {
     int descriptor = -1;
 
     bool write(uid_t uid, const std::string& service, const std::string& body) {
+        const auto runtimeDir = fic::core::FicProductPaths::production().runtimeDir;
         std::string error;
-        const int trusted = fic::core::openRootControlledDirectory("/run/fic",error);
+        const int trusted = fic::core::openRootControlledDirectory(runtimeDir,error);
         if (trusted < 0) return false;
         const auto name = "mfa-v2-unlock-" + std::to_string(uid);
         const int made = ::mkdirat(trusted,name.c_str(),0700);
         const int saved = errno;
-        directory = std::filesystem::path("/run/fic") / name;
+        directory = runtimeDir / name;
         if (made == 0 || saved == EEXIST)
             descriptor = ::openat(trusted,name.c_str(),O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
         close(trusted);
