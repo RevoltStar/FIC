@@ -57,9 +57,12 @@ def input_keys(keys):
             os.write(fd, struct.pack('llHHi', 0, 0, 1, key, value))
             os.write(fd, struct.pack('llHHi', 0, 0, 0, 0, 0))
         for key in keys:
-            emit(key, 1)
+            chord = key if isinstance(key, tuple) else (key,)
+            for code in chord:
+                emit(code, 1)
             time.sleep(.025)
-            emit(key, 0)
+            for code in reversed(chord):
+                emit(code, 0)
             time.sleep(.025)
         time.sleep(.25)
     finally:
@@ -71,6 +74,10 @@ def type_text(text):
     mapping.update(zip('qwertyuiop', range(16, 26)))
     mapping.update(zip('asdfghjkl', range(30, 39)))
     mapping.update(zip('zxcvbnm', range(44, 51)))
+    mapping.update({key.upper(): (42,code) for key,code in tuple(mapping.items()) if key.isalpha()})
+    mapping['@'] = (42, 3)
+    mapping['-'] = 12
+    mapping['_'] = (42, 12)
     input_keys([mapping[c] for c in text])
 
 def x11_environment():

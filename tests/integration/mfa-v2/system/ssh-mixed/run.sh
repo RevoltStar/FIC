@@ -6,12 +6,14 @@ source=$(realpath -- "$here/../../../../..")
 build=$(realpath -- "$1")
 factor=$2
 faillock=${FIC_SSH_MIXED_FAILLOCK:-none}
+systemd_session=${FIC_SSH_MIXED_PAM_SYSTEMD:-0}
 output=$(realpath -m -- "$3")
 case "$factor" in
     HOTP|TOTP|FIDO|REBOOT|OPERATIONS|RECOVERY|SSSD_POLICY) ;;
     *) exit 2 ;;
 esac
 [[ "$faillock" == none || "$faillock" == preauth_required || "$faillock" == preauth_requisite ]]
+[[ "$systemd_session" == 0 || "$systemd_session" == 1 ]]
 base=$(mktemp -d "${FIC_SSH_MIXED_TMPDIR:-/dev/shm}/fic-stage9-mixed.XXXXXXXX")
 image=${FIC_SSH_MIXED_GUEST_IMAGE:-localhost/fic-stage9-guest:mixed-ldb}
 runner="$here/runner.py"
@@ -24,10 +26,11 @@ podman create --name "$tag" --pull=never --network=none "$image" true >/dev/null
 hostboot=$(cat /proc/sys/kernel/random/boot_id)
 token=$(cat /proc/sys/kernel/random/uuid)
 podman export "$tag" >"$d/rootfs.tar"
-podman unshare bash -s "$d" "$build" "$runner" "$hostboot" "$token" "$build/tests/mfa_ssh_mixed_fixture_trust" "$factor" "$source" "$here" "${FIC_SSH_MIXED_VIRTUAL_FIDO:-}" "$faillock" <<'ROOTFS'
+podman unshare bash -s "$d" "$build" "$runner" "$hostboot" "$token" "$build/tests/mfa_ssh_mixed_fixture_trust" "$factor" "$source" "$here" "${FIC_SSH_MIXED_VIRTUAL_FIDO:-}" "$faillock" "$systemd_session" <<'ROOTFS'
 set -euo pipefail
 d=$1 build=$2 runner=$3 hostboot=$4 token=$5 trust=$6 factor=$7 source=$8 here=$9
 faillock=${11}
+systemd_session=${12}
 mkdir "$d/rootfs"
 tar -xf "$d/rootfs.tar" -C "$d/rootfs" >/dev/null
 r=$d/rootfs
@@ -78,8 +81,8 @@ if [[ "$factor" == SSSD_POLICY ]]; then
     sed -i 's/TimeoutStartSec=630/TimeoutStartSec=1230/' "$r/etc/systemd/system/fic-stage9-native.service"
 fi
 ln -s ../fic-stage9-native.service "$r/etc/systemd/system/multi-user.target.wants/fic-stage9-native.service"
-printf 'FIC_LAB_HOST_BOOT=%s\nFIC_LAB_TOKEN=%s\nFIC_LAB_QEMU=1\nFIC_MIXED_FACTOR=%s\nFIC_SSH_MIXED_FAILLOCK=%s\n' \
-    "$hostboot" "$token" "$factor" "$faillock" >"$a/fixture.env"
+printf 'FIC_LAB_HOST_BOOT=%s\nFIC_LAB_TOKEN=%s\nFIC_LAB_QEMU=1\nFIC_MIXED_FACTOR=%s\nFIC_SSH_MIXED_FAILLOCK=%s\nFIC_SSH_MIXED_PAM_SYSTEMD=%s\n' \
+    "$hostboot" "$token" "$factor" "$faillock" "$systemd_session" >"$a/fixture.env"
 chmod 0600 "$a/fixture.env"
 cat >"$r/usr/local/sbin/fic-stage9-native-qemu" <<'GUEST'
 #!/bin/bash

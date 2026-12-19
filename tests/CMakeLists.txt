@@ -2490,6 +2490,7 @@ add_test(NAME pam_capability_activation_policy_tests
 # the password/full decision. No PAM topology, no policy registration.
 add_executable(pam_unlock_grace_state_tests
     fic/modules/identity_access/pam/PamUnlockGraceStateTests.cpp
+    ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PamUnlockGraceDecision.cpp
     ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PamUnlockGraceState.cpp
     ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PamUnlockSessionBinding.cpp
 )
@@ -4169,8 +4170,10 @@ if(FIC_TARGET_PLATFORM STREQUAL "debian-13")
     add_test(NAME d13_root_dm_module_tests COMMAND d13_root_dm_module_tests
         $<TARGET_FILE:pam_fic_mfa_session>)
     set_tests_properties(d13_root_dm_module_tests PROPERTIES LABELS unit)
-    add_executable(d13_unlock_totp_module_tests integration/pam-mfa-d13/UnlockTotpModuleTests.cpp)
-    target_include_directories(d13_unlock_totp_module_tests PRIVATE "${FIC_ACCESS_PAM_INCLUDE_DIR}")
+    add_executable(d13_unlock_totp_module_tests integration/pam-mfa-d13/UnlockTotpModuleTests.cpp
+        ${CMAKE_SOURCE_DIR}/fic/src/pam-modules/UnlockPamTransaction.cpp)
+    target_include_directories(d13_unlock_totp_module_tests PRIVATE
+        "${FIC_ACCESS_PAM_INCLUDE_DIR}" ${CMAKE_SOURCE_DIR}/fic/src)
     target_link_libraries(d13_unlock_totp_module_tests PRIVATE "${FIC_ACCESS_PAM_LIBRARY}" "${CMAKE_DL_LIBS}")
     add_dependencies(d13_unlock_totp_module_tests pam_fic_unlock_totp)
     add_test(NAME d13_unlock_totp_module_tests COMMAND d13_unlock_totp_module_tests
@@ -4389,8 +4392,20 @@ endif()
 
 option(FIC_MFA_SYSTEM_TESTS "Build the unpublished Debian 13 System login MFA v2 experiment" OFF)
 option(FIC_MFA_SSH_TESTS "Include the unpublished Debian 13 SSH MFA v2 experiment" OFF)
+option(FIC_MFA_DM_TESTS "Include the unpublished Debian 13 graphical MFA v2 experiment" OFF)
+option(FIC_MFA_UNLOCK_TESTS "Include the unpublished Debian 13 privileged MFA v2 unlock experiment" OFF)
+option(FIC_MFA_VNC_TESTS "Include the unpublished Debian 13 managed TigerVNC MFA v2 experiment" OFF)
 if(FIC_MFA_SSH_TESTS AND NOT FIC_MFA_SYSTEM_TESTS)
     message(FATAL_ERROR "Experimental SSH v2 requires FIC_MFA_SYSTEM_TESTS")
+endif()
+if(FIC_MFA_DM_TESTS AND NOT FIC_MFA_SYSTEM_TESTS)
+    message(FATAL_ERROR "Experimental graphical MFA v2 requires FIC_MFA_SYSTEM_TESTS")
+endif()
+if(FIC_MFA_UNLOCK_TESTS AND NOT FIC_MFA_DM_TESTS)
+    message(FATAL_ERROR "Experimental unlock v2 requires FIC_MFA_DM_TESTS")
+endif()
+if(FIC_MFA_VNC_TESTS AND NOT FIC_MFA_UNLOCK_TESTS)
+    message(FATAL_ERROR "Experimental TigerVNC v2 requires FIC_MFA_UNLOCK_TESTS")
 endif()
 if(FIC_MFA_SYSTEM_TESTS)
     if(NOT FIC_TARGET_PLATFORM STREQUAL "debian-13" OR NOT TARGET mfa_admin_tests
@@ -4414,6 +4429,14 @@ if(FIC_MFA_SYSTEM_TESTS)
     target_link_libraries(mfa_system_core PUBLIC fic-core fic-policy fic-platform
         fic-pam-nopasswdlogin-test-support OpenSSL::Crypto Threads::Threads
         PkgConfig::FIC_TEST_OATH PkgConfig::FIC_TEST_FIDO)
+    if(FIC_MFA_DM_TESTS)
+        target_compile_definitions(mfa_system_core PUBLIC FIC_MFA_DM_TESTS)
+        target_sources(mfa_system_core PRIVATE
+            ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PamRootDmLifecycle.cpp
+            ${CMAKE_SOURCE_DIR}/fic/src/modules/oss/display_manager/DisplayManagerConfigTransaction.cpp
+            ${CMAKE_SOURCE_DIR}/fic/src/modules/oss/display_manager/DisplayManagerInventory.cpp)
+        target_link_libraries(mfa_system_core PUBLIC PkgConfig::FIC_DM_GLIB PkgConfig::FIC_TEST_LIBSYSTEMD Qt${QT_VERSION_MAJOR}::Core)
+    endif()
     if(FIC_MFA_SSH_TESTS)
         target_compile_definitions(mfa_system_core PUBLIC FIC_MFA_SSH_TESTS)
         target_sources(mfa_system_core PRIVATE ${admin_v2}/SshIdentityScope.cpp
@@ -4427,6 +4450,28 @@ if(FIC_MFA_SYSTEM_TESTS)
         add_executable(mfa_ssh_mixed_fixture_trust integration/mfa-v2/system/ssh-mixed/Trust.cpp)
         target_link_libraries(mfa_ssh_mixed_fixture_trust PRIVATE fic-core)
         target_link_libraries(fic-pam-c2-wiring-driver PRIVATE fic-sssd-integration-test-support)
+    endif()
+    if(FIC_MFA_UNLOCK_TESTS)
+        target_compile_definitions(mfa_system_core PUBLIC FIC_MFA_UNLOCK_TESTS)
+        target_sources(mfa_system_core PRIVATE ${admin_v2}/UnlockGrace.cpp
+            ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PamUnlockGraceState.cpp
+            ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PamUnlockSessionBinding.cpp)
+        set(unlock_src ${CMAKE_SOURCE_DIR}/fic/src/pam-modules)
+        set(unlock_transport ${unlock_src}/UnlockBridgeProtocol.cpp ${unlock_src}/UnlockBridgeTransport.cpp)
+        add_executable(fic-unlock-mfa-v2 ${unlock_src}/UnlockTotpHelper.cpp
+            ${unlock_src}/UnlockPamTransaction.cpp ${admin_v2}/UnlockTransaction.cpp ${unlock_transport})
+        target_compile_definitions(fic-unlock-mfa-v2 PRIVATE FIC_UNLOCK_EXPERIMENT)
+        target_link_libraries(fic-unlock-mfa-v2 PRIVATE mfa_system_core ${FIC_ACCESS_PAM_LIBRARY})
+        add_library(pam_fic_unlock_v2 MODULE ${unlock_src}/pam_fic_unlock_totp.cpp ${unlock_transport})
+        set_target_properties(pam_fic_unlock_v2 PROPERTIES PREFIX "" CXX_VISIBILITY_PRESET hidden)
+        target_compile_definitions(pam_fic_unlock_v2 PRIVATE FIC_UNLOCK_EXPERIMENT)
+        target_include_directories(pam_fic_unlock_v2 PRIVATE ${CMAKE_SOURCE_DIR}/fic/src)
+        target_link_libraries(pam_fic_unlock_v2 PRIVATE fic-core ${FIC_ACCESS_PAM_LIBRARY})
+        if(FIC_MFA_VNC_TESTS)
+            target_compile_definitions(mfa_system_core PUBLIC FIC_MFA_VNC_TESTS)
+            target_sources(mfa_system_core PRIVATE ${admin_v2}/ManagedVnc.cpp)
+            target_compile_definitions(pam_fic_unlock_v2 PRIVATE FIC_MFA_VNC_TESTS)
+        endif()
     endif()
     target_link_libraries(fic-pam-c2-wiring-driver PRIVATE mfa_system_core)
     add_library(pam_fic_ssh_stage_v2 MODULE ${CMAKE_SOURCE_DIR}/fic/src/pam-modules/pam_fic_ssh_stage.c)
@@ -4454,6 +4499,7 @@ if(FIC_MFA_SYSTEM_TESTS)
     endif()
     set_target_properties(pam_fic_factor PROPERTIES PREFIX "" CXX_VISIBILITY_PRESET hidden)
     target_include_directories(pam_fic_factor PRIVATE ${FIC_ACCESS_PAM_INCLUDE_DIR})
+    target_compile_definitions(pam_fic_factor PRIVATE FIC_SYSTEM_MULTIARCH="${CMAKE_LIBRARY_ARCHITECTURE}")
     target_link_libraries(pam_fic_factor PRIVATE mfa_system_core mfa_provisioning ${FIC_ACCESS_PAM_LIBRARY})
     add_executable(mfa_login_eligibility_tests fic/modules/identity_access/pam/MfaPamEnrollmentTests.cpp
         ${admin_v2}/LoginEligibility.cpp)

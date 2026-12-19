@@ -9,11 +9,13 @@ class DisplayManagerConfigTransaction {
 public:
     using Run = SystemDisplayManagerInventory::Run;
     DisplayManagerConfigTransaction(const fic::platform::PlatformExecutableResolver&,
-        fic::platform::DisplayManagerPlatformConfig);
+        fic::platform::DisplayManagerPlatformConfig, std::string lockPath = {});
     DisplayManagerConfigTransaction(Run, fic::platform::DisplayManagerPlatformConfig, std::string lockPath);
     bool preflight(const std::string& manager, bool enforce, fic::rollback::MutationJournal&, std::string& error) const;
     bool reconcile(const std::string& manager, bool enforce, fic::rollback::MutationJournal&, std::string& error) const;
     bool verifyAutologinDisabled(const std::string&, fic::rollback::MutationJournal&, std::string&) const;
+    bool provePasswordRoute(const std::string& manager, fic::rollback::MutationJournal&,
+                            std::string& digest, std::string& error) const;
     bool verifyApplied(const std::string&, fic::rollback::MutationJournal&, std::string& error) const;
     bool verifyReleased(const std::string&, fic::rollback::MutationJournal&, std::string& error) const;
     bool releaseAll(fic::rollback::MutationJournal&, std::string& error, bool preview = false) const;
@@ -21,7 +23,10 @@ public:
 private:
     struct Plan;
     bool plan(const std::string&, bool, fic::rollback::MutationJournal&, Plan&, std::string&) const;
-    bool verify(const Plan&, const std::string& mainContent, bool disabled, std::string&, bool currentState = false) const;
+    bool verify(const Plan&, const std::string& mainContent, bool disabled, std::string&,
+                bool currentState = false, std::string* routeDigest = nullptr) const;
+    bool verifyAutologinDisabled(const std::string&, fic::rollback::MutationJournal&, std::string&,
+                                std::string* routeDigest) const;
     bool runPlan(Plan&, fic::rollback::MutationJournal&, std::string&) const;
     bool proveInputs(const Plan&, std::string&) const;
     Run run_;

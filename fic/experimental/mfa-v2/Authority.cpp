@@ -332,7 +332,7 @@ bool Authority::applyPamPolicyChange(SystemPamPolicyChange operation,
         }
 #endif
         published(MfaActivationStore(activation).publishApplied(before.generation,
-            digest(before.fingerprint + graph + sshGraph),0));
+            digest(before.fingerprint + graph + sshGraph),std::nullopt));
     }
     const auto current = read();
     require(current.facts.lifecycle == Lifecycle::Applied &&
@@ -449,6 +449,9 @@ State Authority::inspect(MutationJournal& journal) const {
                 state.appliedGraph = graph;
                 state.appliedSshGraph = sshGraph;
                 facts.lifecycle = Lifecycle::Applied;
+#ifdef FIC_MFA_UNLOCK_TESTS
+                state.appliedUnlock = current.state;
+#endif
             } else facts.lifecycle = Lifecycle::RecoveryRequired;
         }
         return state;
@@ -475,6 +478,17 @@ State Authority::read() const {
     MutationJournal journal(root/"journal");
     return inspect(journal);
 }
+
+#ifdef FIC_MFA_UNLOCK_TESTS
+void Authority::setUnlockGrace(std::int64_t minutes) {
+    std::unique_lock guard(barrier);
+    auto writer = lease(true);
+    require(bool(writer),"Busy");
+    const auto state = read();
+    require(state.appliedUnlock.has_value(),"UnlockGraceRequiresAppliedAuthority");
+    published(MfaActivationStore(activation).noteGracePeriod(minutes));
+}
+#endif
 
 void Authority::change(const MfaProfile& next) {
     std::unique_lock guard(barrier);
@@ -708,7 +722,7 @@ void Authority::transitionSystem(bool enable, MutationJournal& journal) {
         graph = SystemLogin::graph(root,id);
         require(!graph.empty(),"SystemTopology");
     }
-    published(publication.publishApplied(id,digest(state.fingerprint + graph + sshGraph),0));
+    published(publication.publishApplied(id,digest(state.fingerprint + graph + sshGraph),std::nullopt));
     require(journal.setStatus(id,MutationStatus::Applied,error),"Journal");
     require(inspect(journal).facts.lifecycle == Lifecycle::Applied,"RecoveryRequired");
 }

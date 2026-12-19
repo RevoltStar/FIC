@@ -11,7 +11,7 @@ namespace fic::identity::pam::mfa_v2 {
 // Internal evidence only. No constructor from IPC/PAM request data. The
 // source must serialize changes with publication and never prompt or call IPC.
 struct Administrator { bool authorized{}; };
-enum class Route { Unsupported, LoginPassword, SshPassword, SshPublicKey };
+enum class Route { Unsupported, LoginPassword, SshPassword, SshPublicKey, LightDmPassword, GdmPassword };
 struct Primary {
     Route route{};
     bool authenticated{}, eligible{}, enrollmentAllowed{};

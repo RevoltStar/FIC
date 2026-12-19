@@ -17,6 +17,7 @@ log.txt
 res.log
 .qtcreator/
 *.py
+!/tests/integration/mfa-v2/system/lightdm/guest.py
 !packaging/lib/gui-runtime-manifest.py
 !packaging/lib/corresponding-source.py
 !tests/integration/package-lifecycle/*.py

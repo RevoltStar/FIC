@@ -1,5 +1,6 @@
 #include "modules/oss/display_manager/DisplayManagerConfigTransaction.h"
 #include <fic/core/fs/AtomicFileWriter.h>
+#include <fic/core/integrity/ContentDigest.h>
 #include <fic/core/process/ExclusivePidLock.h>
 #include <fic/core/runtime/FicRuntimePaths.h>
 #include <glib.h>
@@ -102,7 +103,8 @@ std::string sddmUser(const std::string& text) {
     }
     return user;
 }
-bool gdmFlags(const std::string& text, std::map<std::string,bool>& flags, std::string& error) {
+bool gdmFlags(const std::string& text, std::map<std::string,bool>& flags, std::string& error,
+              bool includeXdmcp) {
     if(text.empty()) return true;
     GKeyFile* key=g_key_file_new(); GError* failure=nullptr;
     if(!g_key_file_load_from_data(key,text.data(),text.size(),G_KEY_FILE_NONE,&failure)) {
@@ -116,6 +118,15 @@ bool gdmFlags(const std::string& text, std::map<std::string,bool>& flags, std::s
         const bool enabled=g_key_file_get_boolean(key,"daemon",name,&failure);
         if(failure) {error="GDM invalid enabling flag";g_error_free(failure);g_key_file_free(key);return false;}
         flags[name]=enabled;
+    }
+    if (includeXdmcp && g_key_file_has_key(key,"xdmcp","Enable",nullptr)) {
+        flags["XdmcpEnable"]=g_key_file_get_boolean(key,"xdmcp","Enable",&failure);
+        if (failure) {
+            error="GDM invalid XDMCP flag";
+            g_error_free(failure);
+            g_key_file_free(key);
+            return false;
+        }
     }
     g_key_file_free(key); return true;
 }
@@ -131,14 +142,16 @@ struct DisplayManagerConfigTransaction::Plan {
     std::string target;
 };
 DisplayManagerConfigTransaction::DisplayManagerConfigTransaction(
-    const fic::platform::PlatformExecutableResolver& executables, fic::platform::DisplayManagerPlatformConfig config)
+    const fic::platform::PlatformExecutableResolver& executables, fic::platform::DisplayManagerPlatformConfig config,
+    std::string lockPath)
     : DisplayManagerConfigTransaction([&executables](ExecutableId id,const std::vector<std::string>& args){
         std::filesystem::path path;std::string error;
         if(!executables.resolve(id,path,error)) {ProcessResult r;r.error=error;return r;}
         ProcessOptions options;options.clearEnvironment=true;
         options.environment={{"LC_ALL","C"},{"PATH","/usr/sbin:/usr/bin:/sbin:/bin"}};
         return ProcessExecutor::execute(path.string(),args,options);
-    },std::move(config),fic::core::FicRuntimePaths::isInitialized() ? (fic::core::FicRuntimePaths::get().runtimeDir / "display-manager-config.lock").string() : std::string()) {}
+    },std::move(config),!lockPath.empty() ? std::move(lockPath) :
+        fic::core::FicRuntimePaths::isInitialized() ? (fic::core::FicRuntimePaths::get().runtimeDir / "display-manager-config.lock").string() : std::string()) {}
 DisplayManagerConfigTransaction::DisplayManagerConfigTransaction(Run run,
     fic::platform::DisplayManagerPlatformConfig config,std::string lockPath)
     :run_(std::move(run)),config_(std::move(config)),lockPath_(std::move(lockPath)) {}
@@ -151,7 +164,17 @@ std::string DisplayManagerConfigTransaction::block(const MutationRecord& record)
     return p.separator+"# FIC-DM BEGIN "+std::to_string(record.id)+" "+p.manager+"\n"+body+
         "# FIC-DM END "+std::to_string(record.id)+" "+p.manager+"\n";
 }
-bool DisplayManagerConfigTransaction::verify(const Plan& p,const std::string& content,bool disabled,std::string& error,bool currentState) const {
+bool DisplayManagerConfigTransaction::verify(const Plan& p,const std::string& content,bool disabled,
+    std::string& error,bool currentState,std::string* routeDigest) const {
+    const auto fingerprint = [&](std::string material) {
+        const auto append = [&](const File& file) {
+            material += fic::core::ContentDigest::sha256Hex(file.path.string()) +
+                fic::core::ContentDigest::sha256Hex(file.state.content);
+        };
+        append(p.main);
+        for (const auto& file : p.inputs) append(file);
+        *routeDigest = fic::core::ContentDigest::sha256Hex(material);
+    };
     if(p.manager=="SDDM") {
         const auto args = config_.packageManagerKind == fic::platform::PackageManagerKind::Dpkg
             ? std::vector<std::string>{"--show", "--showformat=${db:Status-Status} ${Version}\n", "sddm"}
@@ -168,14 +191,29 @@ bool DisplayManagerConfigTransaction::verify(const Plan& p,const std::string& co
         // Main file is last in the supported native source contract; no
         // drop-in ordering assumption is needed for its explicit empty User.
         if(disabled && sddmUser(content)!="") {error="SDDM effective Autologin/User is not empty";return false;}
+        if (routeDigest) fingerprint(nativeVersion);
         return true;
     }
     if(p.manager=="GDM") {
         const auto version=run_(ExecutableId::Gdm,{"--version"});
         if(!version.success()) {error="GDM native version query failed";return false;}
         std::map<std::string,bool> flags;
-        if(!gdmFlags(content,flags,error) || (p.runtime.exists && !gdmFlags(p.runtime.state.content,flags,error))) return false;
+        if(!gdmFlags(content,flags,error,routeDigest)) return false;
+        if (routeDigest && (flags["AutomaticLoginEnable"] || flags["TimedLoginEnable"] || flags["XdmcpEnable"])) {
+            error="GDM persistent configuration enables an alternative route";
+            return false;
+        }
+        if(p.runtime.exists && !gdmFlags(p.runtime.state.content,flags,error,routeDigest)) return false;
         if(disabled && (flags["AutomaticLoginEnable"] || flags["TimedLoginEnable"])) {error="GDM runtime/primary enabling flag defeats autologin prohibition";return false;}
+        if (routeDigest) {
+            if (trim(version.standardOutput) != "GDM 48.0" || flags["XdmcpEnable"]) {
+                error="unsupported GDM password route version or remote display configuration";
+                return false;
+            }
+            // Runtime display detection may change unrelated keys on start.
+            // A successful proof always means the same three flags are false.
+            fingerprint(version.standardOutput);
+        }
         return true;
     }
     QTemporaryFile temporary(QDir::tempPath()+"/fic-dm-inspect-XXXXXX");
@@ -193,20 +231,50 @@ bool DisplayManagerConfigTransaction::verify(const Plan& p,const std::string& co
     if(!native.success()) {error="LightDM native --show-config failed: "+native.error+native.standardError;return false;}
     // show-config prefixes each assignment with its source letter(s).
     std::istringstream in(native.standardOutput+"\n"+native.standardError);std::string line,group;
-    std::map<std::string,std::map<std::string,std::string>> seats;
+    std::map<std::string,std::map<std::string,std::string>> settings;
     while(std::getline(in,line)) {
         line=trim(line);auto bracket=line.find('[');
         if(bracket!=std::string::npos && line.back()==']') {group=line.substr(bracket+1,line.size()-bracket-2);continue;}
         auto equal=line.find('=');if(equal==std::string::npos) continue;
         auto key=trim(line.substr(0,equal)); auto space=key.find_last_of(" \t");if(space!=std::string::npos) key=key.substr(space+1);
-        if(group=="SeatDefaults" || group.compare(0,5,"Seat:")==0) seats[group][key]=trim(line.substr(equal+1));
+        settings[group][key]=trim(line.substr(equal+1));
     }
-    if(seats.empty()) {error="LightDM native seat inventory is empty/unclassifiable";return false;}
-    if(disabled) for(const auto& [seat,values]:seats) {
+    bool hasSeat = false;
+    for(const auto& [seat,values]:settings) {
+        if (seat != "SeatDefaults" && seat.compare(0,5,"Seat:") != 0) continue;
+        hasSeat = true;
         auto user=values.find("autologin-user"),guest=values.find("autologin-guest");
-        if((user!=values.end() && !user->second.empty()) || (guest!=values.end() && guest->second!="false")) {
+        if(disabled && ((user!=values.end() && !user->second.empty()) || (guest!=values.end() && guest->second!="false"))) {
             error="LightDM native autologin remains enabled for "+seat;return false;
         }
+    }
+    if(!hasSeat) {error="LightDM native seat inventory is empty/unclassifiable";return false;}
+    if (routeDigest) {
+        const auto admitted = [](const auto& values, const char* key, const char* expected) {
+            const auto item = values.find(key);
+            return item == values.end() || item->second == expected;
+        };
+        const auto& defaults = settings["Seat:*"];
+        if (!defaults.count("allow-guest") || defaults.at("allow-guest") != "false" ||
+            !admitted(settings["LightDM"], "greeter-user", "lightdm") ||
+            !admitted(settings["XDMCPServer"], "enabled", "false") ||
+            !admitted(settings["VNCServer"], "enabled", "false")) {
+            error = "LightDM guest or remote seats are not proven disabled";
+            return false;
+        }
+        for (const auto& [seat, values] : settings) {
+            if (seat != "SeatDefaults" && seat.compare(0,5,"Seat:") != 0) continue;
+            if ((seat != "Seat:*" && seat != "Seat:seat0") ||
+                !admitted(values, "type", "local") ||
+                !admitted(values, "allow-guest", "false") ||
+                !admitted(values, "pam-service", "lightdm") ||
+                !admitted(values, "pam-autologin-service", "lightdm-autologin") ||
+                !admitted(values, "pam-greeter-service", "lightdm-greeter")) {
+                error = "unsupported LightDM authentication route for " + seat;
+                return false;
+            }
+        }
+        fingerprint(native.standardOutput + "\n" + native.standardError);
     }
     return true;
 }
@@ -403,6 +471,25 @@ bool DisplayManagerConfigTransaction::reconcile(const std::string& manager,bool 
 }
 bool DisplayManagerConfigTransaction::verifyAutologinDisabled(
     const std::string& manager, MutationJournal& journal, std::string& error) const {
+    return verifyAutologinDisabled(manager,journal,error,nullptr);
+}
+
+bool DisplayManagerConfigTransaction::provePasswordRoute(
+    const std::string& manager, MutationJournal& journal, std::string& digest, std::string& error) const {
+    digest.clear();
+    if (manager != "LIGHTDM" && manager != "SDDM" && manager != "GDM") {
+        error = "unsupported display manager password route";
+        return false;
+    }
+    std::string proven;
+    if (!verifyAutologinDisabled(manager,journal,error,&proven) || proven.empty()) return false;
+    digest = std::move(proven);
+    return true;
+}
+
+bool DisplayManagerConfigTransaction::verifyAutologinDisabled(
+    const std::string& manager, MutationJournal& journal, std::string& error,
+    std::string* routeDigest) const {
     ExclusivePidLock lock(lockPath_,"",false);
     if (!lock.tryAcquire()) { error="DM config lock unavailable"; return false; }
     Plan p;
@@ -417,7 +504,7 @@ bool DisplayManagerConfigTransaction::verifyAutologinDisabled(
     if (manager=="SDDM")
         for (const auto& file:p.inputs) effective+=file.state.content+"\n";
     effective+=p.main.state.content;
-    return verify(p,effective,true,error,true) && proof(p.main,error) && proveInputs(p,error);
+    return verify(p,effective,true,error,true,routeDigest) && proof(p.main,error) && proveInputs(p,error);
 }
 
 bool DisplayManagerConfigTransaction::verifyApplied(const std::string& manager,MutationJournal& journal,std::string& error) const {

@@ -250,19 +250,21 @@ std::optional<LoginBaseline> baseline(PamEffectiveStack shared, const Path& dire
     return {};
 }
 
-std::string factorRules(const LoginBaseline& input) {
-    if (!input.strategy && !input.sssd && !input.guard) return loginFactorRules();
+std::string factorRules(const LoginBaseline& input, bool combinedInput = false) {
+    if (!input.strategy && !input.sssd && !input.guard && !combinedInput) return loginFactorRules();
     // Even the required baseline needs a strict preauth gate before
     // prompting or accepting a Grant. An account-phase reset is too late
     // to enforce eligibility and must remain after successful auth.
     std::string local;
+    if (input.strategy) local += "auth [success=ok default=die] pam_faillock.so preauth local_users_only\n";
+    if (combinedInput) local += "auth [success=ok default=die] pam_fic_factor.so collect-combined\n";
+    const std::string unixOptions = combinedInput ? " use_first_pass\n" : "\n";
     if (input.strategy) {
-        local += "auth [success=ok default=die] pam_faillock.so preauth local_users_only\n"
-                 "auth [success=2 auth_err=ignore default=die] pam_unix.so\n";
+        local += "auth [success=2 auth_err=ignore default=die] pam_unix.so" + unixOptions;
         local += authfail;
         local += "auth requisite pam_deny.so\n";
     } else {
-        local += "auth [success=ok default=die] pam_unix.so\n";
+        local += "auth [success=ok default=die] pam_unix.so" + unixOptions;
     }
     if (input.guard) local += emptyPasswordGuardRules;
     local += "auth [success=ok default=die] pam_fic_factor.so\n";
@@ -400,15 +402,7 @@ bool matchPassword(const PamEffectiveStack& stack, const Path& directory,
     return analyzePasswordFlow(stack,platform,{!initial,history,history,initial},analysis,error) &&
         analysis.violations.empty();
 }
-} // namespace
-
-const char* loginFactorRules() {
-    return "auth [success=ignore default=die] pam_localuser.so\n"
-           "auth [success=ok default=die] pam_unix.so\n"
-           "auth [success=ok default=die] pam_fic_factor.so\n";
-}
-
-std::optional<std::string> projectSystemLoginAuth(const fic::platform::PlatformProfile& platform) {
+std::optional<LoginBaseline> readLoginBaseline(const fic::platform::PlatformProfile& platform) {
     if (platform.pam.configDirectories.empty()) return {};
     const auto& directory = platform.pam.configDirectories.front();
     const auto source = directory / "common-auth";
@@ -423,18 +417,59 @@ std::optional<std::string> projectSystemLoginAuth(const fic::platform::PlatformP
     if (!guard || !managed) return {};
     if (!config.projectService("common-auth", *bytes, error) ||
         !config.buildEffectiveStack("common-auth", PamManagementGroup::Auth, shared, error)) return {};
-    const auto stock = baseline(std::move(shared), directory, *guard, *managed);
-    return stock ? std::optional(factorRules(*stock)) : std::nullopt;
+    return baseline(std::move(shared), directory, *guard, *managed);
+}
+} // namespace
+
+const char* loginFactorRules() {
+    return "auth [success=ignore default=die] pam_localuser.so\n"
+           "auth [success=ok default=die] pam_unix.so\n"
+           "auth [success=ok default=die] pam_fic_factor.so\n";
+}
+
+std::optional<std::string> projectSystemLoginAuth(const fic::platform::PlatformProfile& platform,
+                                                 bool combinedInput) {
+    const auto stock = readLoginBaseline(platform);
+    return stock ? std::optional(factorRules(*stock,combinedInput)) : std::nullopt;
+}
+
+std::optional<LockerPrimaryRules> projectLockerPrimary(const fic::platform::PlatformProfile& platform) {
+    const auto stock = readLoginBaseline(platform);
+    if (!stock || stock->strategy == Strategy::Authsucc) return {};
+    LockerPrimaryRules rules;
+    rules.local = "auth [success=ignore default=die] pam_localuser.so\n";
+    if (stock->strategy) {
+        rules.local += "auth [success=ok default=die] pam_faillock.so preauth local_users_only\n"
+                       "auth [success=2 auth_err=ignore default=die] pam_unix.so\n";
+        rules.local += authfail;
+        rules.local += authEnd;
+    } else {
+        rules.local += "auth [success=ok default=die] pam_unix.so\n";
+    }
+    if (stock->sssd) {
+        rules.domain = "auth [perm_denied=ignore default=die] pam_localuser.so\n"
+                       "auth [success=ok default=die] pam_sss.so forward_pass\n";
+    }
+    return rules;
 }
 
 std::string proveSystemPrivilegeAuth(const fic::platform::PlatformProfile& platform,
                                      const std::string& service, const std::string& candidate,
                                      std::string& error) {
-    error = "unsupported privilege service";
+    error = "unsupported System PAM service";
     if (platform.pam.configDirectories.empty() || platform.pam.moduleDirectories.size() != 1) return {};
     const bool su = service == "su";
     const bool polkit = service == "polkit-1";
-    if (!su && !polkit && service != "sudo" && service != "sudo-i") return {};
+    const bool lightdm = service == "lightdm";
+    const bool sddm = service == "sddm";
+#ifdef FIC_MFA_DM_TESTS
+    const bool xrdp = service == "xrdp-sesman";
+    const bool gdm = service == "gdm-password";
+#else
+    constexpr bool xrdp = false;
+    constexpr bool gdm = false;
+#endif
+    if (!su && !polkit && !lightdm && !sddm && !gdm && !xrdp && service != "sudo" && service != "sudo-i") return {};
     const auto& directory = platform.pam.configDirectories.front();
     const auto path = directory / service;
     PamConfiguration config(platform.pam);
@@ -474,20 +509,79 @@ std::string proveSystemPrivilegeAuth(const fic::platform::PlatformProfile& platf
         "session required pam_env.so readenv=1\n"
         "session required pam_env.so readenv=1 envfile=/etc/default/locale\n"
         "session optional pam_mail.so nopen\n" : "";
-    const std::string rules = factorRules(*stock);
-    const std::string expected = polkit ?
+    const bool combined = sddm || xrdp;
+    const std::string rules = factorRules(*stock,combined);
+    constexpr char nologinRule[] = "auth requisite pam_nologin.so\n";
+    constexpr char rootRule[] = "auth requisite pam_succeed_if.so user != root quiet_success\n";
+    constexpr char keyringRule[] = "-auth optional pam_gnome_keyring.so\n";
+    constexpr char xrdpEnvironment[] =
+        "auth requisite pam_env.so readenv=1\n"
+        "auth requisite pam_env.so readenv=1 envfile=/etc/default/locale\n";
+    const std::string auth = sddm ?
+        std::string(nologinRule) + rootRule + rules + keyringRule + "-auth optional pam_kwallet5.so\n" :
+        gdm ? std::string(nologinRule) + rootRule + rules + "auth optional pam_gnome_keyring.so\n" :
+        lightdm ?
+        "auth requisite pam_nologin.so\n" + rules + "-auth optional pam_gnome_keyring.so\n" :
+        xrdp ? xrdpEnvironment + rules + keyringRule + "-auth optional pam_kwallet5.so\n" :
+        std::string(su ? "auth sufficient pam_rootok.so\n" : "") + rules;
+    std::string expected = sddm ?
+        auth + "@include common-account\n"
+        "session [success=ok ignore=ignore module_unknown=ignore default=bad] pam_selinux.so close\n"
+        "session optional pam_keyinit.so force revoke\n"
+        "session required pam_limits.so\n"
+        "session required pam_loginuid.so\n"
+        "@include common-session\n"
+        "session [success=ok ignore=ignore module_unknown=ignore default=bad] pam_selinux.so open\n"
+        "-session optional pam_gnome_keyring.so auto_start\n"
+        "-session optional pam_kwallet5.so auto_start\n"
+        "@include common-password\n"
+        "session required pam_env.so\n"
+        "session required pam_env.so envfile=/etc/default/locale user_readenv=1\n" :
+        gdm ?
+        auth + "@include common-account\n"
+        "session [success=ok ignore=ignore module_unknown=ignore default=bad] pam_selinux.so close\n"
+        "session required pam_loginuid.so\n"
+        "session [success=ok ignore=ignore module_unknown=ignore default=bad] pam_selinux.so open\n"
+        "session optional pam_keyinit.so force revoke\n"
+        "session required pam_limits.so\n"
+        "session required pam_env.so readenv=1\n"
+        "session required pam_env.so readenv=1 envfile=/etc/default/locale\n"
+        "@include common-session\n"
+        "session optional pam_gnome_keyring.so auto_start\n"
+        "@include common-password\n" :
+        lightdm ?
+        "auth requisite pam_nologin.so\n"
+        "session required pam_env.so readenv=1\n"
+        "session required pam_env.so readenv=1 envfile=/etc/default/locale\n" +
+        rules + "-auth optional pam_gnome_keyring.so\n"
+        "@include common-account\n"
+        "session [success=ok ignore=ignore module_unknown=ignore default=bad] pam_selinux.so close\n"
+        "session required pam_limits.so\n"
+        "session required pam_loginuid.so\n"
+        "@include common-session\n"
+        "session [success=ok ignore=ignore module_unknown=ignore default=bad] pam_selinux.so open\n"
+        "-session optional pam_gnome_keyring.so auto_start\n"
+        "@include common-password\n" :
+        xrdp ?
+        auth + "@include common-account\n@include common-password\n@include common-session\n"
+        "-session optional pam_gnome_keyring.so auto_start\n"
+        "-session optional pam_kwallet5.so auto_start\n" :
+        polkit ?
         rules + "@include common-account\n@include common-password\n"
                 "session required pam_env.so readenv=1 user_readenv=0\n"
                 "session required pam_env.so readenv=1 envfile=/etc/default/locale user_readenv=0\n"
                 "@include common-session-noninteractive\n" :
         leading + "session required pam_limits.so\n" + rules +
         "@include common-account\n@include " + session + "\n";
+#ifdef FIC_MFA_UNLOCK_TESTS
+    if (lightdm || sddm || gdm) expected += "session optional pam_fic_factor.so unlock-session\n";
+#endif
     if (!sameService(path, candidate, expected)) {
-        error = "unsupported privilege service template";
+        error = "unsupported System PAM service template";
         return {};
     }
     if (!project(session) ||
-        (polkit && !project("common-password")) ||
+        ((polkit || lightdm || sddm || gdm || xrdp) && !project("common-password")) ||
         !config.projectService(service, candidate, error)) return {};
     if (su) {
         error = "unproven su-l service or pam_rootok module";
@@ -509,17 +603,34 @@ std::string proveSystemPrivilegeAuth(const fic::platform::PlatformProfile& platf
     }
     for (const auto& client : su ? std::vector<std::string>{"su", "su-l"} :
                                   std::vector<std::string>{service}) {
-        PamEffectiveStack auth, account;
-        if (!config.buildEffectiveStack(client, PamManagementGroup::Auth, auth, error) ||
+        PamEffectiveStack effectiveAuth, account;
+        if (!config.buildEffectiveStack(client, PamManagementGroup::Auth, effectiveAuth, error) ||
             !config.buildEffectiveStack(client, PamManagementGroup::Account, account, error)) return {};
-        if (!match(auth, directory, {{service.c_str(),
-                std::string(su ? "auth sufficient pam_rootok.so\n" : "") + rules}})) {
-            error = "unsupported effective privilege auth stack";
+        if (!match(effectiveAuth, directory, {{service.c_str(), auth}})) {
+            error = "unsupported effective System PAM auth stack";
             return {};
         }
         if (!matchAccount(account,directory,*stock,*managed) ||
-            !proveSystemMfaV2AuthenticationPaths(auth, platform.pam, path, stock->sssd, error, stock->strategy) ||
+            !proveSystemMfaV2AuthenticationPaths(effectiveAuth, platform.pam, path, stock->sssd, error, stock->strategy, combined) ||
             (stock->resetsInAccount() && !proveAccountLockoutReachability(account, platform.pam, error))) return {};
+    }
+    if (lightdm || sddm || gdm || xrdp) {
+        std::error_code ec;
+        const auto modules = std::filesystem::canonical(platform.pam.moduleDirectories.front(), ec);
+        if (ec) return {};
+        for (const auto* name : {"pam_nologin.so","pam_succeed_if.so","pam_gnome_keyring.so","pam_kwallet5.so","pam_env.so"}) {
+            const std::string_view module(name);
+            if ((!sddm && !gdm && module == "pam_succeed_if.so") ||
+                (!combined && module == "pam_kwallet5.so") ||
+                (!gdm && !xrdp && module == "pam_env.so") || (xrdp && module == "pam_nologin.so")) continue;
+            const auto path = modules/name;
+            const bool optional = module == "pam_gnome_keyring.so" || module == "pam_kwallet5.so";
+            if (optional && std::filesystem::symlink_status(path,ec).type() == std::filesystem::file_type::not_found)
+                continue;
+            const auto bytes = trustedBytes(path,16 * 1024 * 1024);
+            if (!bytes) return {};
+            material += fic::core::ContentDigest::sha256Hex(*bytes);
+        }
     }
     return fic::core::ContentDigest::sha256Hex(service + candidate + material);
 }
@@ -610,7 +721,7 @@ std::optional<SystemLoginTopology> verifySystemLoginTopology(
     }
     if (!matchAccount(account,directory,stock,*managed))
         return fail("unsupported effective login account stack");
-    if (!match(session, directory, {
+    Rules loginSession{
             {"login", "session [success=ok ignore=ignore module_unknown=ignore default=bad] pam_selinux.so close\n"
                       "session required pam_loginuid.so\n"
                       "session optional pam_motd.so motd=/run/motd.dynamic\n"
@@ -626,7 +737,15 @@ std::optional<SystemLoginTopology> verifySystemLoginTopology(
                                "session required pam_permit.so\n"
                                "session optional pam_umask.so\n"
                                "session required pam_unix.so\n" +
-                               std::string(stock.sssd ? "session optional pam_sss.so\n" : "")}}))
+                               std::string(stock.sssd ? "session optional pam_sss.so\n" : "")}};
+    // Debian's libpam-systemd appends this session hook via pam-auth-update.
+    // Keep the session envelope closed and bind the module bytes below.
+    bool sessionMatches = match(session, directory, loginSession);
+    if (!sessionMatches) {
+        loginSession.back().second += "session optional pam_systemd.so\n";
+        sessionMatches = match(session, directory, loginSession);
+    }
+    if (!sessionMatches)
         return fail("unsupported effective login session stack");
     if (!matchPassword(password,directory,platform.pam,*passwordPolicies,stock.sssd,inputs,error))
         return fail("unsupported effective login password stack");

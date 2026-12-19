@@ -143,6 +143,7 @@ if(FIC_TARGET_PLATFORM STREQUAL "debian-13")
     add_dependencies(fic pam_fic_mfa_session)
     add_executable(fic-unlock-totp
         src/pam-modules/UnlockTotpHelper.cpp
+        src/pam-modules/UnlockPamTransaction.cpp
         src/pam-modules/UnlockBridgeMode.cpp
         src/pam-modules/UnlockBridgeProtocol.cpp
         src/pam-modules/UnlockBridgeTransport.cpp

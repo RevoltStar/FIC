@@ -1,0 +1,42 @@
+BEGIN { printf("TRACE_READY\n"); }
+uprobe:/usr/lib/x86_64-linux-gnu/libpam.so.0:pam_authenticate { @pam[tid] = nsecs; }
+uretprobe:/usr/lib/x86_64-linux-gnu/libpam.so.0:pam_authenticate /@pam[tid]/ {
+  printf("TRACE pam_auth %s %d %d %llu %llu\n",comm,pid,retval,nsecs/1000000,(nsecs-@pam[tid])/1000);
+  delete(@pam[tid]);
+}
+uprobe:/usr/lib/x86_64-linux-gnu/security/pam_fic_factor.so:_ZNK3fic8identity3pam6mfa_v25admin9Authority4readEv,
+uprobe:/usr/local/libexec/fic-unlock-mfa-v2:_ZNK3fic8identity3pam6mfa_v25admin9Authority4readEv {
+  @authority[tid] = nsecs;
+}
+uretprobe:/usr/lib/x86_64-linux-gnu/security/pam_fic_factor.so:_ZNK3fic8identity3pam6mfa_v25admin9Authority4readEv,
+uretprobe:/usr/local/libexec/fic-unlock-mfa-v2:_ZNK3fic8identity3pam6mfa_v25admin9Authority4readEv /@authority[tid]/ {
+  printf("TRACE authority %s %d 0 %llu %llu\n",comm,pid,nsecs/1000000,(nsecs-@authority[tid])/1000);
+  delete(@authority[tid]);
+}
+tracepoint:syscalls:sys_enter_openat /str(args.filename)=="store.lock"/ { @store_open[tid] = 1; }
+tracepoint:syscalls:sys_exit_openat /@store_open[tid]/ {
+  if (args.ret >= 0) { @store_fd[pid,args.ret] = 1; }
+  delete(@store_open[tid]);
+}
+tracepoint:syscalls:sys_enter_flock /@store_fd[pid,(int64)args.fd] && args.cmd==6/ {
+  @flock_active[tid] = 1;
+  @flock_fd[tid] = (int64)args.fd;
+  if (!@store_wait[pid,(int64)args.fd]) { @store_wait[pid,(int64)args.fd] = nsecs; }
+}
+tracepoint:syscalls:sys_exit_flock /@flock_active[tid]/ {
+  $fd = @flock_fd[tid];
+  if (args.ret==0 && @store_wait[pid,$fd] && !@store_hold[pid,$fd]) {
+    @store_hold[pid,$fd] = nsecs;
+    printf("TRACE store_wait %s %d 0 %llu %llu\n",comm,pid,nsecs/1000000,(nsecs-@store_wait[pid,$fd])/1000);
+  }
+  delete(@flock_active[tid]); delete(@flock_fd[tid]);
+}
+tracepoint:syscalls:sys_enter_close /@store_fd[pid,(int64)args.fd]/ {
+  $fd = (int64)args.fd;
+  if (@store_hold[pid,$fd]) {
+    printf("TRACE store_hold %s %d 0 %llu %llu\n",comm,pid,nsecs/1000000,(nsecs-@store_hold[pid,$fd])/1000);
+  }
+  delete(@store_wait[pid,$fd]); delete(@store_hold[pid,$fd]); delete(@store_fd[pid,$fd]);
+}
+END { clear(@pam); clear(@authority); clear(@store_open); clear(@store_fd); clear(@store_wait);
+      clear(@store_hold); clear(@flock_active); clear(@flock_fd); }

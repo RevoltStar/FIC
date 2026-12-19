@@ -12,10 +12,13 @@ constexpr Entry entries[] = {
     {BridgeControl::ModeQuery, "v2 mode"},
     {BridgeControl::ModePassword, "v2 mode password"},
     {BridgeControl::ModeFull, "v2 mode full"},
+    {BridgeControl::ModeDevice, "v2 mode device"},
     {BridgeControl::StyleSingle, "v2 style single"},
     {BridgeControl::StyleInteractive, "v2 style interactive"},
     {BridgeControl::PromptPassword, "v2 prompt password"},
     {BridgeControl::PromptCombined, "v2 prompt combined"},
+    {BridgeControl::PromptCombined7, "v2 prompt combined 7"},
+    {BridgeControl::PromptCombined8, "v2 prompt combined 8"},
     {BridgeControl::PromptOtp, "v2 prompt otp"},
     {BridgeControl::ResultOk, "v2 result ok"},
     {BridgeControl::ResultDomain, "v2 result domain"},
@@ -46,6 +49,15 @@ bool validBridgeAnswer(std::string_view answer) {
         if (character == '\0' || character == '\n' || character == '\r') return false;
     }
     return true;
+}
+
+std::size_t combinedDigits(BridgeControl control) {
+    switch (control) {
+    case BridgeControl::PromptCombined: return 6;
+    case BridgeControl::PromptCombined7: return 7;
+    case BridgeControl::PromptCombined8: return 8;
+    default: return 0;
+    }
 }
 
 } // namespace fic::identity::pam::unlock

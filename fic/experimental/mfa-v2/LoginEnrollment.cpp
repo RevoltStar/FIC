@@ -18,6 +18,7 @@
 #include <linux/kd.h>
 #include <sys/ioctl.h>
 #include <sys/stat.h>
+#include <syslog.h>
 #include <unistd.h>
 
 namespace fic::identity::pam::mfa_v2 {
@@ -250,22 +251,27 @@ EnrollmentResult waitForOtp(Conversation& conversation, MfaEnrollmentFlow& flow,
 
 int enrollSystemLogin(pam_handle_t* handle, admin::Authority& authority, const admin::State& initial,
                       const MfaSubjectStore& store, const Snapshot& snapshot, const PinVerification& pin,
-                      const std::function<bool()>& liveLogin) {
+                      const std::function<bool()>& liveLogin, Route route) {
     const auto* grant = std::get_if<Grant>(&snapshot.record.data.state);
     const auto now = std::time(nullptr);
+    const bool fido = capabilities(initial.profile).localDevice;
+    const auto privateInput = [route,fido] {
+        return route == Route::LoginPassword ? privateConversation() :
+            (route == Route::LightDmPassword || route == Route::GdmPassword) && fido;
+    };
     if (!grant || !grant->remaining || grant->activation != initial.generation || now < 0 ||
         static_cast<std::uint64_t>(now) < grant->issued || static_cast<std::uint64_t>(now) >= grant->expires ||
-        !privateConversation()) return PAM_AUTH_ERR;
+        !privateInput()) return PAM_AUTH_ERR;
     const auto& subject = snapshot.record.subject;
     const auto evidence = [&] {
-        if (!liveLogin() || !privateConversation()) return EnrollmentAuthority{};
+        if (!liveLogin() || !privateInput()) return EnrollmentAuthority{};
         const auto current = authority.read();
         if (current.facts.lifecycle != Lifecycle::Applied ||
             current.generation != initial.generation || current.fingerprint != initial.fingerprint ||
             current.appliedGraph != initial.appliedGraph || !eligibleLoginAccount(subject))
             return EnrollmentAuthority{};
         return EnrollmentAuthority{subject, current.profile, current.facts.lifecycle, current.generation,
-                                   Primary{Route::LoginPassword, true, true, true}};
+                                   Primary{route, true, true, true}};
     };
     {
         auto lease = pin();
@@ -274,12 +280,15 @@ int enrollSystemLogin(pam_handle_t* handle, admin::Authority& authority, const a
     MfaEnrollmentFlow flow(store, {authority.barrier, evidence, pin}, initial.rp);
     Conversation conversation(handle);
     if (!conversation.load()) return PAM_CONV_ERR;
-    const bool fido = capabilities(initial.profile).localDevice;
     if (fido && !conversation.info(conversation.message("create-key"))) return PAM_CONV_ERR;
     {
         Answer token;
         if (!conversation.prompt("token", token) || !*token.data) return PAM_CONV_ERR;
-        if (flow.begin(token.data) != EnrollmentResult::Started) return PAM_AUTH_ERR;
+        const auto result = flow.begin(token.data);
+        if (result != EnrollmentResult::Started) {
+            syslog(LOG_NOTICE, "FIC System MFA v2 enrollment start declined (%d)", static_cast<int>(result));
+            return PAM_AUTH_ERR;
+        }
     }
     if (fido && !conversation.info(conversation.message("confirm-key"))) return PAM_CONV_ERR;
     const auto result = fido ? flow.confirm() : waitForOtp(conversation, flow, initial, subject);

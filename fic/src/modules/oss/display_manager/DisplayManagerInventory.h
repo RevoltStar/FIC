@@ -23,6 +23,7 @@ enum class DisplayManagerInventoryMode {
     InstalledAndRuntime,
     SelectedAndRunning
 };
+enum class DisplayManagerUnitFileSource { Filesystem, SystemManager };
 class DisplayManagerInventory {
 public:
     virtual ~DisplayManagerInventory() = default;
@@ -33,8 +34,10 @@ class SystemDisplayManagerInventory final : public DisplayManagerInventory {
 public:
     using Run = std::function<ProcessResult(fic::platform::ExecutableId, const std::vector<std::string>&)>;
     SystemDisplayManagerInventory(const fic::platform::PlatformExecutableResolver& executables,
-        fic::platform::DisplayManagerPlatformConfig config);
-    SystemDisplayManagerInventory(Run run, fic::platform::DisplayManagerPlatformConfig config);
+        fic::platform::DisplayManagerPlatformConfig config,
+        DisplayManagerUnitFileSource source = DisplayManagerUnitFileSource::Filesystem);
+    SystemDisplayManagerInventory(Run run, fic::platform::DisplayManagerPlatformConfig config,
+        DisplayManagerUnitFileSource source = DisplayManagerUnitFileSource::Filesystem);
     bool inspect(DisplayManagerSnapshot&, std::string&,
         DisplayManagerInventoryMode = DisplayManagerInventoryMode::InstalledAndRuntime) const override;
     static std::string canonicalName(const std::string& identity);
@@ -43,5 +46,6 @@ private:
     std::function<bool(const std::string&, std::string&)> executableProof_;
     std::function<bool(const std::string&, const std::string&)> unitExecutableProof_;
     fic::platform::DisplayManagerPlatformConfig config_;
+    DisplayManagerUnitFileSource unitFileSource_;
 };
 #endif

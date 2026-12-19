@@ -1,5 +1,141 @@
 # HANDOFF
 
+## MFA v2 — этап 10, итоговое состояние
+
+* База `main` — `b2691adc543f6df6c1dec5949df74ae4244bec3f`.
+* System proof допускает штатный Debian 13 `pam_systemd` в конце
+  `common-session`. Новый модуль входит в digest. Изменение нужно для
+  System activation на стенде со штатным графическим стеком.
+* Debian 13 QEMU подтвердил штатный парольный LightDM/XFCE и регрессию
+  System/SSH HOTP с включённым `pam_systemd`, включая reapply, restart и
+  release. Целевые CTest 25/25, ASan/UBSan 3/3, проверен DESTDIR.
+* С `FIC_MFA_DM_TESTS=ON` LightDM публикуется через прежний System owner.
+  Нативно прошли HOTP, TOTP и виртуальные CTAP2/U2F, отрицательные
+  попытки и отозванная во время диалога authority. HOTP подтвердил
+  сохранение generation после restart daemon и reboot, DISABLE и
+  новый ENABLE с прежней регистрацией. Целевые регрессии System/DM/enrollment 6/6.
+* SDDM использует разделение единого поля ввода перед primary и проверку
+  фактора после primary. Нативно прошли ENABLE, отказ неверного кода,
+  сеанс XFCE с HOTP, TOTP и виртуальными CTAP2/U2F и парольный вход
+  после DISABLE. На dummy display тест переключился на уже созданный
+  VT через logind. SDDM отказал владельцу неиспользованного HOTP Grant
+  и сохранил Grant. Штатный TTY завершил регистрацию, новый HOTP
+  открыл сеанс SDDM, DISABLE восстановил парольный вход.
+* Для GDM/GNOME принята граница MFA v1, общая с KDE/XFCE. FIC
+  защищает штатные PAM-маршруты. Контроль процессов с UID владельца
+  собственного сеанса и административных операций DE/logind вне
+  контракта. Экспериментальная публикация `gdm-password` использует
+  прежний System owner. Proof проверяет PAM-граф, worker, отсутствие
+  autologin, timed login и XDMCP, а также защищённые настройки dconf
+  greeter и locker с включённым паролем и выключенными альтернативами.
+  Debian 13 QEMU/KVM прошла HOTP в Wayland и Xorg, TOTP и
+  виртуальный CTAP2 в Wayland. Проверены login/unlock, FULL refresh,
+  PASSWORD без продления и DISABLE. Гостевой locker использует
+  `dbus-user-session`. GDM сохраняет HOTP Grant, штатная TTY
+  регистрация открыла следующий графический сеанс GDM. Mixed SSSD
+  прошёл доменный login/unlock на выделенном GDM-стенде без XFCE locker.
+  Неверный доменный пароль и недоступный LDAP оставили locker закрытым.
+  Обе managed faillock strategies подтвердили первичный tally и retry.
+  Для `preauth_required` достигнут порог, worker отказал, а
+  `faillock --reset` и правильный HOTP разблокировали исходный сеанс.
+  Restart daemon и GDM сохранил generation, повтор HOTP отклонён,
+  свежий HOTP открыл новый графический сеанс. Реальный reboot сохранил
+  generation без старого Grace trust. После побайтного DISABLE прошёл
+  парольный GDM-вход. Новый ENABLE выдал новый generation и принял
+  прежнюю регистрацию.
+* LightDM и SDDM подтвердили доменный SSSD login и отказы неверного
+  пароля и недоступного LDAP в отдельных гостях без XFCE locker.
+  SDDM использовал штатный Breeze и ввод имени через Other….
+  Для LightDM и SDDM с `preauth_requisite`
+  нативно подтверждены отказ неверного фактора без изменения tally,
+  однократный инкремент за неверный пароль и сброс после верной MFA.
+  В анализаторе SDDM отказ сбора объединённого ввода теперь учитывается
+  отдельно от ошибки primary, проверка обязательного `authfail` сохранена.
+* Нативно проверены HOTP fallback LightDM через TTY и CTAP2
+  self-enrollment через greeter. Флаг `FIC_MFA_UNLOCK_TESTS=ON`
+  связывает частный PAM envelope KDE/XFCE с той же System authority,
+  SubjectStore и kernel/logind session binding. XFCE с HOTP прошёл
+  реальную разблокировку и отказы при неверном пароле и коде. TOTP
+  также прошёл штатное разблокирование после DISABLE. XFCE с
+  виртуальным CTAP2 разблокировал сеанс, отключение ключа оставило
+  locker закрытым. Совместная сборка System/SSH/DM/unlock и целевые
+  production bridge и PAM регрессии прошли. KDE Plasma X11/Wayland
+  прошёл HOTP и отрицательные попытки, DISABLE удалил override и
+  вернул парольное разблокирование.
+  Экспериментальный Grace использует ту же applied
+  activation generation/revision и штатный `UnlockGraceStore`.
+  XFCE нативно подтвердил trust после входа LightDM, PASSWORD без
+  продления, замену HOTP, истечение, FULL refresh, DISABLE и штатную
+  очистку после завершения сеанса. KDE X11 и Wayland подтвердили
+  доверие от входа LightDM и SDDM, PASSWORD без продления, FULL refresh
+  и logout. Последний набор целевых регрессий прошёл 11/11.
+* XRDP опубликован через прежний System owner для внутреннего Xorg.
+  FreeRDP подтвердил HOTP/TOTP, отказы без регистрации, при неверном primary и коде,
+  replay и reconnect в тот же сеанс с новым фактором. DISABLE
+  восстановил PAM-файл и штатный парольный вход. При глобальном
+  FIDO локальный RDP отклонён с подключённым виртуальным CTAP2,
+  после DISABLE прошёл парольный вход. XRDP с реальным SSSD подтвердил
+  доменный пароль и отказ неверного пароля на стенде без XFCE locker.
+* С `FIC_MFA_VNC_TESTS=ON` штатный TigerVNC viewer открыл framebuffer
+  с HOTP/TOTP для владельца и другой зарегистрированной identity.
+  Неверный пароль, неверный фактор и replay отклонены, DISABLE вернул
+  исходный PAM и парольный вход владельца. Глобальный FIDO отклонён
+  при подключённом CTAP2. Root helper доказывает
+  привязку к managed unit и отдельный `PlainUsers` subject. Без опции
+  managed VNC блокирует admission System MFA.
+* Совместный нативный `LOCK_JOINT_VNC` завершился с кодом 0.
+  System/SSH/LightDM/XFCE/Grace/XRDP/TigerVNC использовали одну
+  регистрацию HOTP и одну generation. XRDP отклонил код из SSH,
+  TigerVNC отклонил код из XRDP и открыл настоящий framebuffer со
+  свежим кодом для отдельного UID. Trust XFCE сохранился. DISABLE
+  вернул штатный unlock, все шесть исходных PAM-файлов и освободил
+  SSH owner.
+* `LOCK_JOINT_VNC_PARTIAL` подтвердил реальный отказ записи TigerVNC PAM,
+  восстановление с прежним generation, отказ release, повторный DISABLE
+  и вход с той же регистрацией после нового ENABLE.
+* Mixed privileged unlock использует раздельные private PAM primary
+  projections и прежнюю System authority. Нативно XFCE с
+  `preauth_requisite` и KDE X11 с `preauth_required` подтвердили
+  FULL, Grace PASSWORD, учёт неверного primary, отсутствие инкремента
+  за неверный HOTP, lockout/reset, domain unlock, отказ недоступного
+  LDAP и release. KDE с `pam_sss` требует точного административного
+  fail-closed `kde-smartcard`; FIC не владеет этим override.
+  KDE X11 также прошёл CTAP2 FULL, PASSWORD с отсоединённым ключом,
+  отказ FULL без ключа и свежий парольный unlock после DISABLE.
+  На KDE X11 с TOTP подтверждены отказ неверного пароля и кода, FULL
+  и штатный парольный unlock после DISABLE.
+  XFCE прошёл CTAP1 FULL, отказ при отключении ключа и парольный
+  unlock после DISABLE. Отмена парольного prompt и скачок гостевых
+  часов на час сохранили Grace trust в отдельном XFCE-прогоне.
+  Истечение внутри парольного запроса сохранило блокировку, свежий FULL
+  вернул сеанс. Два реальных ACPI deep цикла подтвердили PASSWORD
+  внутри окна и FULL после истечения во сне. Во втором цикле
+  CLOCK_BOOTTIME и CLOCK_MONOTONIC оказались по разные стороны границы.
+* GDM подтвердил прямой CTAP2 self-enrollment, сохраняющий Grant после
+  Escape до передачи Enrollment Token, и последующий вход.
+  CTAP1 прошёл login/unlock после исправления TCP framing/EOF у
+  USB/IP эмулятора. Проверка FIDO в продукте для этого не менялась.
+* Собраны раздельные native замеры PAM, authority и StoreLock для login,
+  FULL/PASSWORD, XRDP, TigerVNC и графического enrollment. В Debian 13
+  прошли opt-in CTest 16/16 и root storage 10/10 с проверкой состава
+  JUnit, production MFA v1 5/5, ASan/UBSan 3/3, штатная сборка
+  и DESTDIR. Ubuntu 26.04: сборка с warnings и три целевых теста в
+  контейнере прошли.
+* Финальные регрессии Debian 13 — 6/6 с точным составом JUnit.
+  Пользовательская отмена после отправки запроса в SDDM Maui и Breeze — N/A
+  по интерфейсу штатного greeter. В Debian Maui штатная остановка службы
+  завершила ожидающий FIDO worker, а свежий вход и DISABLE прошли.
+* Изоляция Grace двух сеансов одного UID подтверждена исходниками,
+  детерминированными тестами и прежней нативной матрицей MFA v1.
+  Нативный прогон MFA v2 ограничен стендом. GDM/LightDM остановился на
+  запуске второго DM, а SDDM с `ReuseSession=false` сохранил старый
+  greeter в logind даже после адресного `terminate-session`.
+* Внешняя приёмка физического FIDO/QR и многоплатформенная CI остаются
+  отдельными проверками. Превышение двухсекундного бюджета ожидания
+  конкурирующего StoreLock при длительном удержании во время enrollment
+  зафиксировано как отдельное исследование производительности.
+  [Состояние этапа 10](mfa-v2/graphical-routes-stage10.md)
+
 ## MFA v2 — эксперимент SSH, этап 9
 
 * Follow-up к `main` / `b33228bd`. [Реализация, нативные результаты и границы
@@ -42,8 +178,8 @@
 * Нативные замеры mixed SSH разделяют System/SSH proof и время StoreLock.
   Медиана удержания составила 19 мс для OTP и около 7,1 с для расходования
   Grant и подтверждения фактора. Измерения сделаны в QEMU TCG.
-* Доступная программная приёмка завершена. Физические QR/FIDO и CI
-  follow-up остаются внешними проверками. Этап 10 не начат.
+* Доступная программная приёмка этапа 9 завершена. Физические QR/FIDO
+  и CI follow-up остаются внешними проверками.
 
 ## MFA v2 — System PAM 8.3.1
 

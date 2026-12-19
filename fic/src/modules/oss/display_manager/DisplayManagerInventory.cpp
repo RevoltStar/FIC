@@ -2,6 +2,12 @@
 #include <fic/core/fs/AtomicFileWriter.h>
 #include <algorithm>
 #include <sstream>
+#ifdef FIC_MFA_DM_TESTS
+#include <cerrno>
+#include <cstring>
+#include <memory>
+#include <systemd/sd-bus.h>
+#endif
 
 using fic::platform::ExecutableId;
 namespace {
@@ -19,8 +25,11 @@ constexpr const char* kUnitProperties =
 using UnitProperties = std::map<std::string, std::string>;
 
 bool parseUnitBatch(const std::string& output, const std::vector<std::string>& requested,
-                    std::map<std::string, UnitProperties>& results, std::string& error) {
+                    std::map<std::string, UnitProperties>& results, std::string& error,
+                    bool& aliasesChanged) {
     results.clear();
+    error.clear();
+    aliasesChanged = false;
     const auto fail = [&](const std::string& detail) {
         error = "invalid systemctl show batch: " + detail;
         return false;
@@ -44,8 +53,22 @@ bool parseUnitBatch(const std::string& output, const std::vector<std::string>& r
         bool matched = false;
         for (const auto& unit : requested) matched = matched || names.count(unit);
         if (!matched) return fail("unsolicited unit");
+        block["Names"].clear();
+        for (const auto& alias : names) {
+            if (!block["Names"].empty()) block["Names"] += ' ';
+            block["Names"] += alias;
+        }
         const auto [found, inserted] = identities.emplace(block.at("Id"), block);
-        if (!inserted && found->second != block) return fail("conflicting duplicate Id");
+        if (!inserted && found->second != block) {
+            std::string fields;
+            for (const auto& [key,value] : block) {
+                const auto existing = found->second.find(key);
+                if (existing == found->second.end() || existing->second != value) fields += " " + key;
+            }
+            if (found->second.count("ExecStart") && !block.count("ExecStart")) fields += " ExecStart";
+            aliasesChanged = fields == " Names";
+            return fail("conflicting duplicate Id " + block.at("Id") + ", properties:" + fields);
+        }
         block.clear();
         return true;
     };
@@ -97,17 +120,75 @@ bool uninstantiatedServiceTemplate(const std::string& unit) {
     });
 }
 bool active(const std::string& s) { return s == "active" || s == "activating" || s == "reloading"; }
+
+#ifdef FIC_MFA_DM_TESTS
+ProcessResult listManagerUnitFiles() {
+    ProcessResult result;
+    const auto failure = [&](int status) {
+        result.timedOut = status == -ETIMEDOUT;
+        result.error = std::strerror(-status);
+        result.exitCode = 1;
+        return result;
+    };
+    sd_bus* connection = nullptr;
+    int status = sd_bus_new(&connection);
+    std::unique_ptr<sd_bus, decltype(&sd_bus_unref)> bus(connection, sd_bus_unref);
+    if (status < 0) return failure(status);
+    if ((status = sd_bus_set_address(bus.get(), "unix:path=/run/dbus/system_bus_socket")) < 0 ||
+        (status = sd_bus_set_bus_client(bus.get(), 1)) < 0 ||
+        (status = sd_bus_set_method_call_timeout(bus.get(), 5000000)) < 0 ||
+        (status = sd_bus_start(bus.get())) < 0) {
+        return failure(status);
+    }
+    result.started = true;
+    sd_bus_message* reply = nullptr;
+    status = sd_bus_call_method(bus.get(), "org.freedesktop.systemd1",
+        "/org/freedesktop/systemd1", "org.freedesktop.systemd1.Manager",
+        "ListUnitFiles", nullptr, &reply, nullptr);
+    std::unique_ptr<sd_bus_message, decltype(&sd_bus_message_unref)> response(reply, sd_bus_message_unref);
+    if (status < 0) return failure(status);
+    status = sd_bus_message_enter_container(response.get(), 'a', "(ss)");
+    if (status <= 0) return failure(status == 0 ? -EBADMSG : status);
+
+    const char* path = nullptr;
+    const char* state = nullptr;
+    std::size_t entries = 0;
+    while ((status = sd_bus_message_read(response.get(), "(ss)", &path, &state)) > 0) {
+        const auto unitPath = std::filesystem::path(path).filename();
+        if (unitPath.extension() != ".service") continue;
+        const auto name = unitPath.string();
+        if (++entries > 2048 || name.size() > 256 ||
+            name.find_first_of(" \t\r\n") != std::string::npos ||
+            std::string_view(state).find_first_of(" \t\r\n") != std::string_view::npos) {
+            return failure(-EBADMSG);
+        }
+        result.standardOutput += name + " " + state + "\n";
+    }
+    if (status < 0 || (status = sd_bus_message_exit_container(response.get())) < 0)
+        return failure(status);
+    result.exitCode = 0;
+    return result;
+}
+#endif
 }
 SystemDisplayManagerInventory::SystemDisplayManagerInventory(
     const fic::platform::PlatformExecutableResolver& executables,
-    fic::platform::DisplayManagerPlatformConfig config)
-    : SystemDisplayManagerInventory([&executables](ExecutableId id, const std::vector<std::string>& args) {
+    fic::platform::DisplayManagerPlatformConfig config, DisplayManagerUnitFileSource source)
+    : SystemDisplayManagerInventory([&executables, source](ExecutableId id, const std::vector<std::string>& args) {
+#ifdef FIC_MFA_DM_TESTS
+        if (source == DisplayManagerUnitFileSource::SystemManager && id == ExecutableId::Systemctl &&
+            !args.empty() && args.front() == "list-unit-files") {
+            return listManagerUnitFiles();
+        }
+#else
+        (void)source;
+#endif
         std::filesystem::path path; std::string error;
         if (!executables.resolve(id, path, error)) { ProcessResult r; r.error = error; return r; }
         ProcessOptions options; options.clearEnvironment = true;
         options.environment = {{"LC_ALL", "C"}, {"PATH", "/usr/sbin:/usr/bin:/sbin:/bin"}};
         return ProcessExecutor::execute(path.string(), args, options);
-    }, std::move(config)) {
+    }, std::move(config),source) {
     executableProof_ = [&executables](const std::string& manager,std::string& error) {
         std::filesystem::path path;
         const auto id = manager=="SDDM"?ExecutableId::Sddm:manager=="GDM"?ExecutableId::Gdm:ExecutableId::LightDm;
@@ -121,7 +202,8 @@ SystemDisplayManagerInventory::SystemDisplayManagerInventory(
     };
 }
 SystemDisplayManagerInventory::SystemDisplayManagerInventory(Run run,
-    fic::platform::DisplayManagerPlatformConfig config) : run_(std::move(run)), config_(std::move(config)) {}
+    fic::platform::DisplayManagerPlatformConfig config, DisplayManagerUnitFileSource source)
+    : run_(std::move(run)), config_(std::move(config)), unitFileSource_(source) {}
 std::string SystemDisplayManagerInventory::canonicalName(const std::string& identity) {
     auto name = std::filesystem::path(identity).filename().string();
     if (name == "sddm" || name == "sddm.service" || name == "SDDM") return "SDDM";
@@ -135,7 +217,13 @@ bool SystemDisplayManagerInventory::inspect(DisplayManagerSnapshot& result, std:
     for (const auto* name : {"SDDM", "GDM", "LIGHTDM"}) result.managers[name] = {};
     const auto query = [&](ExecutableId id, const std::vector<std::string>& args, std::string& output) {
         const auto r = run_(id, args);
-        if (!r.success()) { error = "DM inventory command failed: " + r.error + r.standardError; return false; }
+        if (!r.success()) {
+            error = std::string("DM inventory ") + fic::platform::executableIdName(id) +
+                (args.empty() ? "" : " " + args.front()) +
+                (r.timedOut ? " timed out" : " failed (exit " + std::to_string(r.exitCode) + ")") +
+                ": " + r.error + r.standardError;
+            return false;
+        }
         output = r.standardOutput; return true;
     };
     std::string output;
@@ -159,7 +247,10 @@ bool SystemDisplayManagerInventory::inspect(DisplayManagerSnapshot& result, std:
     // complete unit-file enumeration and each loaded unit Names property.
     std::set<std::string> units;
     // Unit inventory needs its own command output after package enumeration.
-    if (!query(ExecutableId::Systemctl, {"--root=/", "list-unit-files", "--type=service", "--no-legend", "--no-pager"}, output)) return false;
+    std::vector<std::string> unitFiles{"list-unit-files", "--type=service", "--no-legend", "--no-pager"};
+    if (unitFileSource_ == DisplayManagerUnitFileSource::Filesystem)
+        unitFiles.insert(unitFiles.begin(),"--root=/");
+    if (!query(ExecutableId::Systemctl, unitFiles, output)) return false;
     std::istringstream files(output);
     while (std::getline(files,line)) {
         std::istringstream row(line); std::string unit, state; row >> unit >> state;
@@ -189,7 +280,14 @@ bool SystemDisplayManagerInventory::inspect(DisplayManagerSnapshot& result, std:
         args.insert(args.end(), {"--no-pager", kUnitProperties});
         if (!query(ExecutableId::Systemctl, args, output)) return false;
         std::map<std::string, UnitProperties> replies;
-        if (!parseUnitBatch(output, batch, replies, error)) return false;
+        bool aliasesChanged = false;
+        if (!parseUnitBatch(output,batch,replies,error,aliasesChanged)) {
+            // Loading an alias during live enumeration can extend Names for
+            // later responses. Admit only a new complete, consistent read.
+            if (!aliasesChanged || unitFileSource_ != DisplayManagerUnitFileSource::SystemManager ||
+                !query(ExecutableId::Systemctl,args,output) ||
+                !parseUnitBatch(output,batch,replies,error,aliasesChanged)) return false;
+        }
         for (const auto& unit : batch) {
             const auto& p = replies.at(unit);
             if (p.at("LoadState") == "not-found") continue;

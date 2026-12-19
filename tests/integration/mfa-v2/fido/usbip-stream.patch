@@ -1,0 +1,17 @@
+--- a/usbip/usbip_server.go
++++ b/usbip/usbip_server.go
+@@ -3,0 +4,2 @@
++	"encoding/binary"
++	"io"
+@@ -95,0 +98 @@
++			return
+@@ -103,0 +107,4 @@
++		var header usbipMessageHeader
++		if err := binary.Read(conn.conn, binary.BigEndian, &header); err != nil {
++			return
++		}
+@@ -105 +111,0 @@
+-			header := util.ReadBE[usbipMessageHeader](conn.conn)
+@@ -125 +131 @@
+-		_, err := conn.conn.Read(transferBuffer)
++		_, err := io.ReadFull(conn.conn, transferBuffer)

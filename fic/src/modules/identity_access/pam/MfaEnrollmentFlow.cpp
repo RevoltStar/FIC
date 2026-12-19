@@ -126,7 +126,9 @@ bool MfaEnrollmentFlow::authorized(bool admin) const {
            a->authenticated && a->eligible && a->enrollmentAllowed &&
            b->authenticated && b->eligible && b->enrollmentAllowed && a->route == b->route &&
            (b->route == Route::LoginPassword || b->route == Route::SshPassword ||
-            b->route == Route::SshPublicKey);
+            b->route == Route::SshPublicKey ||
+            ((b->route == Route::LightDmPassword || b->route == Route::GdmPassword) &&
+             capabilities(now.profile).localDevice));
 }
 
 EnrollmentResult MfaEnrollmentFlow::failure(S status) {

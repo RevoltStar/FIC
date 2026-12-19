@@ -60,7 +60,7 @@ def start_ldap(conf):
     return server
 
 
-def setup_domain(ldap):
+def setup_domain(ldap, provision_ssh_key=True):
     (ldap/"db").mkdir(parents=True,mode=0o700)
     ldap.chmod(0o700)
     password=secrets.token_hex(24)
@@ -111,14 +111,25 @@ ldap_opt_timeout = 2
     domain="research@lab"
     stock.demand(pwd.getpwnam(domain).pw_uid==160001,"canonical domain NSS pair")
     home=Path("/home/research")
-    folder=home/".ssh"
-    folder.mkdir(parents=True,mode=0o700)
-    key=folder/"authorized_keys"
-    key.write_bytes((stock.D/"id.pub").read_bytes())
-    key.chmod(0o600)
-    for target in (home,folder,key):
-        os.chown(target,160001,160001)
-    stock.run("/usr/sbin/pam-auth-update","--package","--disable","pwquality","systemd","--enable","sss")
+    home.mkdir(mode=0o700,exist_ok=True)
+    os.chown(home,160001,160001)
+    if provision_ssh_key:
+        folder=home/".ssh"
+        folder.mkdir(mode=0o700)
+        key=folder/"authorized_keys"
+        key.write_bytes((stock.D/"id.pub").read_bytes())
+        key.chmod(0o600)
+        for target in (folder,key):
+            os.chown(target,160001,160001)
+    with_systemd = os.environ.get("FIC_SSH_MIXED_PAM_SYSTEMD") == "1"
+    enabled = ["sss", "systemd"] if with_systemd else ["sss"]
+    disabled = ["pwquality"] if with_systemd else ["pwquality", "systemd"]
+    stock.run("/usr/sbin/pam-auth-update","--package","--disable",*disabled,"--enable",*enabled)
+    if with_systemd:
+        session = Path("/etc/pam.d/common-session").read_text().splitlines()
+        rules = [row.split() for row in session if row.strip() and not row.lstrip().startswith("#")]
+        stock.demand(rules and rules[-1] == ["session", "optional", "pam_systemd.so"],
+                     "pam-auth-update did not enable the stock pam_systemd session hook")
     for path in ("common-auth","common-account","common-password","common-session"):
         print(f"MIXED canonical {path}:",flush=True)
         print("\n".join(row for row in (Path("/etc/pam.d")/path).read_text().splitlines()

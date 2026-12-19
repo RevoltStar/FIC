@@ -27,6 +27,9 @@ struct State {
     MfaProfile profile;
     std::string rp, fingerprint, appliedGraph, appliedSshGraph;
     Id generation{};
+#ifdef FIC_MFA_UNLOCK_TESTS
+    std::optional<MfaActivationState> appliedUnlock;
+#endif
     bool available() const;
     Json describe() const;
     bool confirmed(const InventoryEntry&) const;
@@ -60,6 +63,9 @@ public:
     State read() const;
     void change(const MfaProfile&);
     void transition(bool enable);
+#ifdef FIC_MFA_UNLOCK_TESTS
+    void setUnlockGrace(std::int64_t minutes);
+#endif
     std::shared_ptr<void> lease(bool exclusive) const;
     MfaEnrollmentFlow::Source source(const State&, Subject, std::function<bool()> live);
 private:

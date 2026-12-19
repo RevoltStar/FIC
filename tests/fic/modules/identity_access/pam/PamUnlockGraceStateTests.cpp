@@ -4,6 +4,7 @@
 // These are unit/contract tests of an internal component. A stored record is
 // NOT proof of MFA (see PamUnlockGraceState.h); nothing here authenticates.
 #include "modules/identity_access/pam/PamUnlockGraceState.h"
+#include "modules/identity_access/pam/PamUnlockGraceDecision.h"
 
 #include <fic/core/runtime/FicPathDefaults.h>
 
@@ -565,6 +566,63 @@ void testRemoveSemantics(const std::filesystem::path& root) {
             "remove deleted an unprovable body");
 }
 
+void testSameUidSessionIsolation(const std::filesystem::path& root) {
+    const auto directory = root / "same-uid";
+    std::filesystem::create_directory(directory);
+    ::chmod(directory.c_str(), 0700);
+    UnlockGraceStore store(fixturePaths(directory));
+    const auto first = identity(1000, "20", 50);
+    const auto second = identity(1000, "21", 70);
+    const auto reusedSid = identity(1000, "20", 90);
+    constexpr std::uint64_t generation = 7;
+    constexpr std::uint64_t secondNs = 1'000'000'000;
+    auto decide = [&](const UnlockSessionIdentity& session, unsigned nowSeconds) {
+        const auto trust = store.read(session, generation);
+        UnlockGraceFacts facts;
+        facts.mfaEnabled = facts.existingSessionUnlock = facts.sessionBound = true;
+        facts.gracePeriodMinutes = 1;
+        facts.activationGeneration = generation;
+        facts.trustStatus = trust.status;
+        facts.nowNanoseconds = nowSeconds * secondNs;
+        if (trust.record) {
+            facts.trustGeneration = trust.record->activationGeneration;
+            facts.lastFullMfaNanoseconds = trust.record->lastFullMfaNanoseconds;
+        }
+        return decideUnlockAuthentication(facts).mode;
+    };
+    require(store.write(record(first, generation, 20 * secondNs)).status ==
+                UnlockGraceWriteStatus::Written &&
+            store.write(record(second, generation, 30 * secondNs)).status ==
+                UnlockGraceWriteStatus::Written,
+            "same-UID sessions could not establish independent trust");
+    require(decide(first, 85) == UnlockAuthenticationMode::FullMfa &&
+            decide(second, 85) == UnlockAuthenticationMode::PasswordOnly &&
+            decide(reusedSid, 85) == UnlockAuthenticationMode::FullMfa,
+            "PASSWORD did not use the exact session and incarnation");
+    require(store.write(record(first, generation, 85 * secondNs)).status ==
+                UnlockGraceWriteStatus::Written,
+            "first session did not refresh its own trust");
+    const auto secondTrust = store.read(second, generation);
+    require(decide(first, 91) == UnlockAuthenticationMode::PasswordOnly &&
+            decide(second, 91) == UnlockAuthenticationMode::FullMfa && secondTrust.record &&
+            secondTrust.record->lastFullMfaNanoseconds == 30 * secondNs,
+            "refreshing the first session extended the second session");
+
+    std::string error;
+    require(store.remove(second, error) &&
+            decide(first, 92) == UnlockAuthenticationMode::PasswordOnly &&
+            store.read(second, generation).status == UnlockGraceReadStatus::Absent,
+            "logout removed the other session's live trust");
+    require(store.remove(first, error) &&
+            decide(reusedSid, 92) == UnlockAuthenticationMode::FullMfa,
+            "a newly created incarnation inherited trust after logout");
+    require(store.write(record(reusedSid, generation, 93 * secondNs)).status ==
+                UnlockGraceWriteStatus::Written &&
+            !store.remove(first, error) &&
+            decide(reusedSid, 94) == UnlockAuthenticationMode::PasswordOnly,
+            "late cleanup of the old incarnation removed the new session's trust");
+}
+
 void testConcurrentCompletionOrdering(const std::filesystem::path& root) {
     const auto directory = root / "concurrent";
     std::filesystem::create_directory(directory);
@@ -644,6 +702,7 @@ int main() {
         testDirectoryMetadataContract(root);
         testRootWriterWithUserGroup(root);
         testRemoveSemantics(root);
+        testSameUidSessionIsolation(root);
         testConcurrentCompletionOrdering(root);
     } catch (const std::exception& failure) {
         std::cerr << "PamUnlockGraceStateTests failed: " << failure.what()

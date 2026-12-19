@@ -23,6 +23,7 @@ git clone https://github.com/bulwarkid/virtual-fido "$out/vf"
 cd "$out/vf"
 git checkout --detach 512d8a3fef0e073171a7ef3261f300e8a5e48694
 export CGO_ENABLED=0
+git apply --unidiff-zero "$i/usbip-stream.patch"
 go test ./ctap ./u2f ./ctap_hid ./usb
 sed -i 's/data := crypto.Open(server.client.SealingEncryptionKey(), box)/data, err := crypto.Decrypt(server.client.SealingEncryptionKey(), box.Data, box.IV); if err != nil {return nil, err}/' u2f/u2f.go
 go build -o "$out/dual" "$i/virtual.go"
@@ -31,7 +32,12 @@ sed -i 's/":3240"/":3241"/' usbip/usbip_server.go
 go build -o "$out/legacy" "$i/virtual.go"
 ```
 
-Первая правка локальной копии эмулятора возвращает ошибку расшифровки
+Патч транспорта читает USB/IP payload целиком из TCP-потока и возвращает
+эмулятор в приём новых соединений после закрытия импорта. Одиночный
+`Read` допускал короткое чтение и сдвиг границы следующего кадра, а EOF
+мог оставлять эмулятор в цикле чтения завершённого соединения.
+
+Правка U2F в локальной копии эмулятора возвращает ошибку расшифровки
 чужого handle вместо panic. Для второго бинарника отключается объявление
 CBOR и меняется порт. Алгоритмы и подписи остаются у эмулятора.
 `virtual.go` даёт каждому тестовому устройству собственный случайный ключ

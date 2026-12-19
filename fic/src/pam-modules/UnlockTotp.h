@@ -66,7 +66,11 @@ inline std::optional<std::string> callerName(uid_t uid) {
     }
 }
 inline std::filesystem::path helperPath() {
+#ifdef FIC_UNLOCK_EXPERIMENT
+    return "/usr/local/libexec/fic-unlock-mfa-v2";
+#else
     return std::filesystem::path(fic::core::path_defaults::UNLOCK_TOTP_BINDIR) / service;
+#endif
 }
 inline std::filesystem::path serviceDirectory() {
     return std::filesystem::path(fic::core::path_defaults::SHARE_DIR) / "unlock-pam";

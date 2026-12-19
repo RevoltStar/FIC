@@ -1,12 +1,28 @@
 #include "SystemLogin.h"
+#ifdef FIC_MFA_VNC_TESTS
+#include "ManagedVnc.h"
+#endif
 
 #include <fic/core/fs/RootControlledDirectory.h>
 #include <fic/core/fs/SecureStateFile.h>
+#include <fic/core/integrity/ContentDigest.h>
 #include <algorithm>
 #include <array>
+#include <cctype>
+#include <map>
 #include <nlohmann/json.hpp>
+#include <sstream>
 #include <syslog.h>
+#include <tuple>
 #include <unistd.h>
+
+#ifdef FIC_MFA_DM_TESTS
+#include "modules/identity_access/pam/PamConfiguration.h"
+#include "modules/identity_access/pam/PamNopasswdloginPackageProof.h"
+#include "modules/oss/display_manager/DisplayManagerConfigTransaction.h"
+#include <fic/core/process/ProcessExecutor.h>
+#include <fic/core/runtime/FicRuntimePaths.h>
+#endif
 
 namespace fic::identity::pam::mfa_v2::admin {
 namespace {
@@ -17,7 +33,15 @@ using fic::core::SecureStateReadStatus;
 const Path login = "/etc/pam.d/login";
 const Path nss = "/etc/nsswitch.conf";
 const Path vendorPolkit = "/usr/lib/pam.d/polkit-1";
-const std::array<std::string_view, 5> routes{"login", "su", "sudo", "sudo-i", "polkit-1"};
+constexpr std::array<std::string_view,12> routes{
+    "login", "su", "sudo", "sudo-i", "polkit-1", "lightdm", "sddm", "gdm-password",
+    "xfce4-screensaver", "kde", "xrdp-sesman", "tigervnc"
+};
+const Path vendorKde = "/usr/lib/pam.d/kde";
+#ifdef FIC_MFA_DM_TESTS
+bool managedTigerVncAbsent();
+std::string gdmConfigurationGraph();
+#endif
 
 Path serviceFile(const std::string& service) {
     return login.parent_path() / service;
@@ -31,6 +55,20 @@ std::vector<std::string> installedRoutes() {
         result.emplace_back("sudo-i");
     }
     if (std::filesystem::exists("/usr/libexec/polkit-agent-helper-1")) result.emplace_back("polkit-1");
+#ifdef FIC_MFA_DM_TESTS
+    if (std::filesystem::exists("/usr/sbin/lightdm")) result.emplace_back("lightdm");
+    if (std::filesystem::exists("/usr/bin/sddm")) result.emplace_back("sddm");
+    if (std::filesystem::exists("/usr/sbin/gdm3")) result.emplace_back("gdm-password");
+    if (std::filesystem::exists("/usr/sbin/xrdp") || std::filesystem::exists("/usr/sbin/xrdp-sesman"))
+        result.emplace_back("xrdp-sesman");
+#endif
+#ifdef FIC_MFA_UNLOCK_TESTS
+    if (std::filesystem::exists("/usr/bin/xfce4-screensaver")) result.emplace_back("xfce4-screensaver");
+    if (std::filesystem::exists(vendorKde)) result.emplace_back("kde");
+#endif
+#ifdef FIC_MFA_VNC_TESTS
+    if (!managedTigerVncAbsent()) result.emplace_back("tigervnc");
+#endif
     return result;
 }
 
@@ -40,6 +78,76 @@ fic::platform::PlatformProfile platform() {
     profile.pam.moduleDirectories = {"/usr/lib/" FIC_SYSTEM_MULTIARCH "/security"};
     return profile;
 }
+
+#ifdef FIC_MFA_DM_TESTS
+std::optional<std::string> displayManagerGraph(
+    const std::vector<std::string>& services, bool beforePublish, std::string& error) {
+    const auto profile = platform();
+    const fic::platform::PlatformExecutableResolver executables(profile.executables);
+    // Native SDDM workers exhausted the deadline during systemctl's offline
+    // filesystem walk. Ask the live system manager for the same inventory.
+    const SystemDisplayManagerInventory inventory(executables,profile.displayManager,
+        DisplayManagerUnitFileSource::SystemManager);
+    DisplayManagerSnapshot snapshot;
+    if (!inventory.inspect(snapshot,error) || !snapshot.complete) return {};
+    if (!snapshot.unknownSelectedOrRunning.empty()) {
+        error = "unproven active or selected display manager";
+        return {};
+    }
+    const std::map<std::string,std::string> routes{
+        {"LIGHTDM","lightdm"},{"SDDM","sddm"},{"GDM","gdm-password"}
+    };
+    std::vector<std::string> managers;
+    for (const auto& [manager, state] : snapshot.managers) {
+        if (!state.installed && !state.selected && !state.running) continue;
+        const auto route = routes.find(manager);
+        if (route == routes.end() || !state.configurationSupported || !state.installed ||
+            !std::count(services.begin(),services.end(),route->second) || (beforePublish && state.running)) {
+            error = "unsupported, uncovered or already running display manager: " + manager;
+            return {};
+        }
+        managers.push_back(manager);
+    }
+    for (const auto& [manager, service] : routes) {
+        if (bool(std::count(services.begin(),services.end(),service)) != snapshot.managers.at(manager).installed) {
+            error = manager + " package and PAM scope disagree";
+            return {};
+        }
+    }
+    if (managers.empty()) return std::string{};
+
+    const auto product = fic::core::FicProductPaths::production();
+    const auto lock = product.runtimeDir/"display-manager-config.lock";
+    const int parent = fic::core::openRootControlledDirectory(lock.parent_path(),error);
+    if (parent < 0) return {};
+    close(parent);
+    rollback::MutationJournal journal(product.mutationJournalFile);
+    const auto missing = [](const Path& path) {
+        std::error_code ec;
+        return std::filesystem::symlink_status(path,ec).type() == std::filesystem::file_type::not_found;
+    };
+    const bool virgin = missing(product.mutationJournalFile) && missing(journal.witnessPath());
+    if (!(virgin ? journal.load(error) : journal.validatePersistentStateReadOnly(error))) return {};
+    const DisplayManagerConfigTransaction transaction(executables,profile.displayManager,lock.string());
+    PamNopasswdloginTransaction passwordLogin(productionNopasswdloginOptions(profile.pam),journal);
+    if (!passwordLogin.verifyDisabled(error)) return {};
+    std::string graph;
+    for (const auto& manager : managers) {
+        std::string digest;
+        if (!transaction.provePasswordRoute(manager,journal,digest,error)) return {};
+        graph += digest;
+        if (manager == "GDM") {
+            const auto configuration = gdmConfigurationGraph();
+            if (configuration.empty()) {
+                error = "GDM password-only greeter and locker settings are unproven";
+                return {};
+            }
+            graph += configuration;
+        }
+    }
+    return graph;
+}
+#endif
 
 fic::core::SecureStateReadResult readFile(const Path& path, bool secret = false) {
     std::string detail;
@@ -53,6 +161,183 @@ fic::core::SecureStateReadResult readFile(const Path& path, bool secret = false)
     return fic::core::readSecureFileBounded(path, expectation, 65536);
 }
 
+#ifdef FIC_MFA_DM_TESTS
+std::string gdmConfigurationGraph() {
+    const Path profiles = "/etc/dconf/profile";
+    const auto greeter = readFile(profiles/"gdm");
+    const auto debianGreeter = readFile(profiles/"Debian-gdm");
+    const auto user = readFile(profiles/"user");
+    constexpr std::string_view profile = "user-db:user\nsystem-db:local\n";
+    if (greeter.status != SecureStateReadStatus::Proven || greeter.content != profile ||
+        debianGreeter.status != SecureStateReadStatus::Proven || debianGreeter.content != profile ||
+        user.status != SecureStateReadStatus::Proven || user.content != profile) return {};
+
+    std::string material = greeter.content + debianGreeter.content + user.content;
+    const auto unit = readFile("/usr/lib/systemd/system/gdm.service");
+    // Debian 13 gdm3 48.0-2. The unit names the only environment file
+    // consumed before launching the stock greeter.
+    constexpr char packagedUnit[] = "fd99a9bfde5a9034c4048abbe653375f120399a64baa246864117462c1cf8bdb";
+    if (unit.status != SecureStateReadStatus::Proven ||
+        fic::core::ContentDigest::sha256Hex(unit.content) != packagedUnit) return {};
+    material += packagedUnit;
+    Path locale("/etc/default/locale");
+    std::error_code ec;
+    const auto localeType = std::filesystem::symlink_status(locale,ec).type();
+    if (localeType == std::filesystem::file_type::symlink) {
+        if (std::filesystem::read_symlink(locale,ec) != "../locale.conf" || ec) return {};
+        locale = "/etc/locale.conf";
+    }
+    const auto localeFile = readFile(locale);
+    if (localeFile.status != SecureStateReadStatus::Proven &&
+        localeFile.status != SecureStateReadStatus::Missing) return {};
+    std::istringstream localeLines(localeFile.content);
+    for (std::string line; std::getline(localeLines,line);) {
+        const auto start = line.find_first_not_of(" \t");
+        if (start == line.npos || line[start] == '#') continue;
+        const auto equals = line.find('=',start);
+        if (equals == line.npos) return {};
+        const auto key = line.substr(start,equals-start);
+        if (key != "LANG" && key != "LANGUAGE" &&
+            (key.rfind("LC_",0) != 0 || key.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZ_") != key.npos))
+            return {};
+        auto value = line.substr(equals+1);
+        if (value.size() >= 2 && (value.front() == '\'' || value.front() == '"') && value.back() == value.front())
+            value = value.substr(1,value.size()-2);
+        if (value.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.:@") !=
+            value.npos) return {};
+    }
+    material += fic::core::ContentDigest::sha256Hex(localeFile.content);
+    const auto witness = [&](const Path& path, mode_t mode) {
+        std::string detail;
+        const int parent = fic::core::openRootControlledDirectory(path.parent_path(),detail);
+        if (parent < 0) return false;
+        close(parent);
+        fic::core::SecureStateFileExpectation expectation;
+        expectation.owner = expectation.group = 0;
+        expectation.exactMode = mode;
+        expectation.requireSingleLink = true;
+        const auto input = fic::core::readSecureFileBounded(path,expectation,16 * 1024 * 1024);
+        if (input.status != SecureStateReadStatus::Proven) return false;
+        material += fic::core::ContentDigest::sha256Hex(input.content);
+        return true;
+    };
+    if (!witness("/etc/dconf/db/local",0644) ||
+        !witness("/usr/share/glib-2.0/schemas/gschemas.compiled",0644) ||
+        !witness("/usr/bin/systemctl",0755) ||
+        !witness("/usr/bin/gsettings",0755) ||
+        !witness("/usr/libexec/gdm-session-worker",0755) ||
+        !witness("/usr/share/gdm/generate-config",0755) ||
+        !witness("/usr/sbin/gdm3",0755) || !witness("/usr/bin/gnome-shell",0755)) return {};
+
+    ProcessOptions options;
+    options.clearEnvironment = true;
+    options.maxOutputBytes = 1024;
+    options.environment = {{"LC_ALL","C"}};
+    const auto loaded = ProcessExecutor::execute("/usr/bin/systemctl",
+        {"show","--all","--no-pager","--property=FragmentPath,DropInPaths","gdm.service"},options);
+    constexpr std::string_view fragment = "FragmentPath=/usr/lib/systemd/system/gdm.service\n";
+    constexpr std::string_view noDropins = "DropInPaths=\n";
+    if (!loaded.success() || (loaded.standardOutput != std::string(fragment) + std::string(noDropins) &&
+        loaded.standardOutput != std::string(noDropins) + std::string(fragment))) return {};
+    constexpr char schema[] = "org.gnome.login-screen";
+    for (const auto* name : {"gdm","user"}) {
+        options.environment = {{"LC_ALL","C"},{"HOME","/nonexistent"},{"GSETTINGS_BACKEND","dconf"},
+            {"DCONF_PROFILE",(profiles/name).string()}};
+        for (const auto& [key,expected] : std::array<std::pair<const char*,const char*>,3>{{
+                {"enable-password-authentication","true\n"},
+                {"enable-fingerprint-authentication","false\n"},
+                {"enable-smartcard-authentication","false\n"}}}) {
+            const auto value = ProcessExecutor::execute("/usr/bin/gsettings",{"get",schema,key},options);
+            const auto writable = ProcessExecutor::execute("/usr/bin/gsettings",{"writable",schema,key},options);
+            if (!value.success() || value.standardOutput != expected ||
+                !writable.success() || writable.standardOutput != "false\n") return {};
+        }
+    }
+    return fic::core::ContentDigest::sha256Hex(material);
+}
+
+bool managedTigerVncAbsent() {
+    std::error_code error;
+    const auto launcher = std::filesystem::symlink_status("/usr/sbin/tigervncsession",error);
+    if (launcher.type() == std::filesystem::file_type::not_found) return true;
+    if (launcher.type() != std::filesystem::file_type::regular) return false;
+    const auto owners = readFile("/etc/tigervnc/vncserver.users");
+    if (owners.status != SecureStateReadStatus::Proven) return false;
+    std::istringstream lines(owners.content);
+    for (std::string line; std::getline(lines,line);) {
+        const auto start = line.find_first_not_of(" \t\r");
+        if (start != line.npos && line[start] != '#') return false;
+    }
+    return true;
+}
+
+std::string xrdpConfigurationGraph() {
+    const auto config = readFile("/etc/xrdp/xrdp.ini");
+    const auto sesman = readFile("/etc/xrdp/sesman.ini");
+    const auto defaults = readFile("/etc/default/xrdp");
+    if (config.status != SecureStateReadStatus::Proven || sesman.status != SecureStateReadStatus::Proven ||
+        defaults.status != SecureStateReadStatus::Proven) return {};
+    std::error_code ec;
+    if (std::filesystem::symlink_status("/etc/sysconfig/xrdp",ec).type() != std::filesystem::file_type::not_found)
+        return {};
+    std::istringstream environment(defaults.content);
+    for (std::string line; std::getline(environment,line);) {
+        if (line.empty() || line.front() == '#') continue;
+        if (line != "SESMAN_START=yes" && line != "SESMAN_OPTIONS=" && line != "XRDP_OPTIONS=") return {};
+    }
+    std::istringstream lines(config.content);
+    std::map<std::string,std::map<std::string,std::string>> sections;
+    std::string section;
+    for (std::string line; std::getline(lines,line);) {
+        const auto start = line.find_first_not_of(" \t\r");
+        if (start == line.npos || line[start] == '#' || line[start] == ';') continue;
+        if (start != 0 || line.back() == '\r') return {};
+        if (line.front() == '[' && line.back() == ']') {
+            section = line.substr(1,line.size()-2);
+            if (section != "Globals" && section != "Logging" && section != "LoggingPerLogger" &&
+                section != "Channels" && section != "Xorg") return {};
+            if (!sections.try_emplace(section).second) return {};
+            continue;
+        }
+        const auto equal = line.find('=');
+        if (section.empty() || equal == line.npos || equal == 0) return {};
+        auto key = line.substr(0,equal);
+        if (!std::all_of(key.begin(),key.end(),[](unsigned char c) {
+                return std::isalnum(c) || c == '_';
+            })) return {};
+        std::transform(key.begin(),key.end(),key.begin(),[](unsigned char c) { return std::tolower(c); });
+        if (!sections.at(section).emplace(key,line.substr(equal+1)).second) return {};
+    }
+    const auto& global = sections["Globals"];
+    const auto set = [&](std::string_view key, std::string_view value) {
+        const auto found = global.find(std::string(key));
+        return found != global.end() && found->second == value;
+    };
+    const std::map<std::string,std::string> xorg{{"name","Xorg"},{"lib","libxup.so"},
+        {"username","ask"},{"password","ask"},{"port","-1"},{"code","20"}};
+    if (!set("autorun","Xorg") || !set("require_credentials","true") || sections["Xorg"] != xorg) return {};
+
+    std::string graph = config.content + '\0' + sesman.content + '\0' + defaults.content;
+    for (const auto* binary : {"/usr/sbin/xrdp","/usr/sbin/xrdp-sesman",
+             "/usr/lib/" FIC_SYSTEM_MULTIARCH "/xrdp/xrdp-sesexec",
+             "/usr/lib/" FIC_SYSTEM_MULTIARCH "/xrdp/libxup.so"}) {
+        std::string error;
+        const Path path(binary);
+        const int parent = fic::core::openRootControlledDirectory(path.parent_path(),error);
+        if (parent < 0) return {};
+        close(parent);
+        fic::core::SecureStateFileExpectation expectation;
+        expectation.owner = expectation.group = 0;
+        expectation.exactMode = path.extension() == ".so" ? 0644 : 0755;
+        expectation.requireSingleLink = true;
+        const auto object = fic::core::readSecureFileBounded(path,expectation,4*1024*1024);
+        if (object.status != SecureStateReadStatus::Proven) return {};
+        graph += fic::core::ContentDigest::sha256Hex(object.content);
+    }
+    return fic::core::ContentDigest::sha256Hex(graph);
+}
+#endif
+
 std::optional<std::string> project(const std::string& source, std::string_view rules) {
     // Preserve every byte outside the single canonical common-auth include.
     // The topology verifier separately admits the effective stock common-auth.
@@ -65,14 +350,183 @@ std::optional<std::string> project(const std::string& source, std::string_view r
     return candidate;
 }
 
-std::optional<std::string> project(const std::string& source) {
-    const auto rules = projectSystemLoginAuth(platform());
-    return rules ? project(source, *rules) : std::nullopt;
+#ifdef FIC_MFA_UNLOCK_TESTS
+constexpr std::string_view xfceBaseline =
+    "auth include common-auth\nauth optional pam_gnome_keyring.so\n";
+constexpr std::string_view xfceProjected =
+    "auth [success=ok default=die] pam_fic_unlock_v2.so transaction\n"
+    "auth optional pam_gnome_keyring.so\n";
+
+// Debian trixie libkscreenlocker6 6.3.5-1. Bind the projection to the
+// packaged predecessor and admit only unavailable alternative providers.
+constexpr std::string_view kdeBaselineHash =
+    "31443948fe5c2c0c1a9670578925bdd6e19a7678066a6d468089af10c0714353";
+
+bool kdeAlternativesUnavailable() {
+    const auto absent = [](const Path& path) {
+        std::error_code error;
+        return std::filesystem::symlink_status(path,error).type() == std::filesystem::file_type::not_found;
+    };
+    for (const auto& [service, module, hash] :
+         std::array<std::tuple<const char*,const char*,const char*>,2>{{
+        {"kde-fingerprint", "pam_fprintd.so", "a7e7b0d00197dc8920d9841968675e851661443701cdeb86bc10bb657db64b3e"},
+        {"kde-smartcard", "pam_sss.so", "a82b6eac82c3d89a6a3343c5179e6dda5f874a05d2db50e71ca5ec0ebe6fc32f"}
+    }}) {
+        const auto vendor = readFile(vendorKde.parent_path()/service);
+        if (vendor.status != SecureStateReadStatus::Proven ||
+            fic::core::ContentDigest::sha256Hex(vendor.content) != hash) return false;
+        const auto override = readFile(serviceFile(service));
+        // A deployment may explicitly deny the stock smartcard route while
+        // keeping pam_sss available for password authentication. This file
+        // remains outside System MFA ownership.
+        if (std::string_view(service) == "kde-smartcard" && override.status == SecureStateReadStatus::Proven &&
+            override.content == "auth requisite pam_deny.so\n") continue;
+        if (override.status != SecureStateReadStatus::Missing ||
+            !absent(Path("/usr/lib/" FIC_SYSTEM_MULTIARCH "/security")/module)) return false;
+    }
+    return true;
+}
+
+std::optional<std::string> projectKde(const std::string& source) {
+    if (fic::core::ContentDigest::sha256Hex(source) != kdeBaselineHash) return {};
+    constexpr std::string_view auth =
+        "auth    requisite       pam_nologin.so\n"
+        "auth\trequired\tpam_succeed_if.so user != root quiet_success\n"
+        "@include common-auth\n";
+    const auto offset = source.find(auth);
+    if (offset == source.npos) return {};
+    auto projected = source;
+    projected.replace(offset,auth.size(),
+        "auth [success=ok default=die] pam_fic_unlock_v2.so transaction forward_pass\n");
+    return projected;
+}
+
+std::string lockerResources() {
+    std::string material;
+    for (const auto& [path, mode] : std::array<std::pair<Path, mode_t>,2>{{
+        {"/usr/local/libexec/fic-unlock-mfa-v2",04755},
+        {"/usr/lib/" FIC_SYSTEM_MULTIARCH "/security/pam_fic_unlock_v2.so",0644}
+    }}) {
+        std::string error;
+        const int parent = fic::core::openRootControlledDirectory(path.parent_path(),error);
+        if (parent < 0) return {};
+        close(parent);
+        fic::core::SecureStateFileExpectation expectation;
+        expectation.owner = expectation.group = 0;
+        expectation.exactMode = mode;
+        expectation.requireSingleLink = true;
+        const auto read = fic::core::readSecureFileBounded(path,expectation,32 * 1024 * 1024);
+        if (read.status != SecureStateReadStatus::Proven) return {};
+        material += fic::core::ContentDigest::sha256Hex(read.content);
+    }
+    return material;
+}
+#endif
+
+std::optional<std::string> projectService(const std::string& source, const std::string& service) {
+#ifdef FIC_MFA_UNLOCK_TESTS
+    if (service == "xfce4-screensaver")
+        return source == xfceBaseline ? std::optional(std::string(xfceProjected)) : std::nullopt;
+    if (service == "kde") return projectKde(source);
+#endif
+#ifdef FIC_MFA_VNC_TESTS
+    if (service == "tigervnc") {
+        if (source != "#%PAM-1.0\n\n@include common-auth\n@include common-account\n@include common-session\n")
+            return {};
+        return "#%PAM-1.0\n\nauth requisite pam_fic_unlock_v2.so transaction forward_pass\n"
+               "account requisite pam_fic_unlock_v2.so transaction\n@include common-session\n";
+    }
+#endif
+    const bool singleInput = service == "sddm" || service == "xrdp-sesman";
+    const auto rules = projectSystemLoginAuth(platform(),singleInput);
+    auto candidate = rules ? project(source,*rules) : std::nullopt;
+#ifdef FIC_MFA_DM_TESTS
+    if ((service == "sddm" || service == "gdm-password" || service == "xrdp-sesman") && candidate) {
+        std::vector<PamRule> entries;
+        std::string error;
+        if (!PamConfiguration::parseRulesContent(serviceFile(service),*candidate,entries,error)) return {};
+        std::size_t changed = 0;
+        for (const auto& entry : entries) {
+            if (entry.group != PamManagementGroup::Auth || entry.control != "required" ||
+                entry.line != entry.endLine) continue;
+            const bool guard = service != "xrdp-sesman" && entry.module == "pam_succeed_if.so" &&
+                entry.arguments == std::vector<std::string>{"user","!=","root","quiet_success"};
+            const bool environment = service == "xrdp-sesman" && entry.module == "pam_env.so" &&
+                (entry.arguments == std::vector<std::string>{"readenv=1"} ||
+                 entry.arguments == std::vector<std::string>{"readenv=1","envfile=/etc/default/locale"});
+            if (!guard && !environment) continue;
+            std::size_t offset = 0;
+            for (std::size_t line = 1; line < entry.line; ++line) offset = candidate->find('\n',offset) + 1;
+            const auto control = candidate->find("required",offset);
+            if (control >= candidate->find('\n',offset)) return {};
+            // A failed guard must stop before combined credentials are collected.
+            candidate->replace(control,sizeof("required") - 1,"requisite");
+            ++changed;
+        }
+        if (changed != (service == "xrdp-sesman" ? 2U : 1U)) return {};
+    }
+#endif
+#ifdef FIC_MFA_UNLOCK_TESTS
+    if (candidate && (service == "lightdm" || service == "sddm" || service == "gdm-password"))
+        candidate->append("\nsession optional pam_fic_factor.so unlock-session\n");
+#endif
+    return candidate;
 }
 
 std::string prove(const std::string& service, const std::string& candidate, std::string& detail,
                   const std::string* earlierFaillockConfig = nullptr) {
-    if (service != "login") return proveSystemPrivilegeAuth(platform(), service, candidate, detail);
+#ifdef FIC_MFA_VNC_TESTS
+    if (service == "tigervnc") {
+        const auto projection = projectSystemLoginAuth(platform());
+        const auto configuration = readManagedVncConfiguration();
+        const auto resources = lockerResources();
+        if (!configuration || resources.empty() || !projection || *projection != loginFactorRules()) {
+            detail = "managed TigerVNC requires proved TLSPlain loopback configuration and files-only primary";
+            return {};
+        }
+        return fic::core::ContentDigest::sha256Hex(candidate + configuration->digest + resources);
+    }
+#endif
+#ifdef FIC_MFA_UNLOCK_TESTS
+    if (service == "xfce4-screensaver" || service == "kde") {
+        const auto projection = projectLockerPrimary(platform());
+        const auto vendor = service == "kde" ? readFile(vendorKde) : fic::core::SecureStateReadResult{};
+        const auto kde = service == "kde" && vendor.status == SecureStateReadStatus::Proven
+            ? projectKde(vendor.content) : std::nullopt;
+        const bool matching = service == "kde"
+            ? kde && *kde == candidate && kdeAlternativesUnavailable()
+            : candidate == xfceProjected;
+        if (!matching || !projection) {
+            detail = "unsupported private locker envelope or alternative provider";
+            return {};
+        }
+        auto resources = lockerResources();
+        if (service == "kde" && !resources.empty()) {
+            for (const auto* module : {"pam_nologin.so","pam_succeed_if.so"}) {
+                const auto read = readFile(Path("/usr/lib/" FIC_SYSTEM_MULTIARCH "/security")/module);
+                if (read.status != SecureStateReadStatus::Proven) return {};
+                resources += fic::core::ContentDigest::sha256Hex(read.content);
+            }
+        }
+        if (resources.empty()) return {};
+        return fic::core::ContentDigest::sha256Hex(
+            resources + projection->local + '\0' + projection->domain.value_or(""));
+    }
+#endif
+    if (service != "login") {
+        auto graph = proveSystemPrivilegeAuth(platform(),service,candidate,detail);
+#ifdef FIC_MFA_DM_TESTS
+        if (service == "xrdp-sesman" && !graph.empty()) {
+            const auto configuration = xrdpConfigurationGraph();
+            if (configuration.empty()) {
+                detail = "XRDP requires the managed internal Xorg backend and credential-based login";
+                return {};
+            }
+            graph += configuration;
+        }
+#endif
+        return graph;
+    }
     auto topology = verifySystemLoginTopology(platform(), nss, detail, &candidate, earlierFaillockConfig);
     return topology && topology->loginOnly ? topology->digest : std::string{};
 }
@@ -153,8 +607,9 @@ bool activateService(const Path& root, std::uint64_t id, const std::string& serv
     const auto target = serviceFile(service);
     const auto receipt = witness(root,id,service);
     const auto current = readFile(target);
-    const bool create = current.status == SecureStateReadStatus::Missing && service == "polkit-1";
-    const auto original = create ? readFile(vendorPolkit) : current;
+    const bool create = current.status == SecureStateReadStatus::Missing &&
+        (service == "polkit-1" || service == "kde");
+    const auto original = create ? readFile(service == "kde" ? vendorKde : vendorPolkit) : current;
     if (original.status != SecureStateReadStatus::Proven) return false;
     const auto prior = loadWitness(receipt);
     std::string detail;
@@ -163,7 +618,7 @@ bool activateService(const Path& root, std::uint64_t id, const std::string& serv
             !prove(service,current.content,detail).empty() &&
             AtomicFileWriter::ensureTargetDurableIfCurrentState(target,current.targetState);
     }
-    const auto candidate = project(original.content);
+    const auto candidate = projectService(original.content,service);
     const auto source = create ? 0 : persistentInode(current.targetState);
     if (!candidate || prove(service,*candidate,detail).empty()) return false;
     if (prior && (prior->at("original") != original.content || publishedBytes(*prior) != candidate ||
@@ -192,13 +647,19 @@ bool deactivateService(const Path& root, std::uint64_t id, const std::string& se
     const auto receipt = readFile(path,true);
     const auto current = readFile(target);
     const auto prior = loadWitness(path);
-    const bool created = service == "polkit-1" && prior && prior->at("source") == 0;
-    if (service == "polkit-1" && current.status == SecureStateReadStatus::Missing &&
+    const bool mayCreate = service == "polkit-1" || service == "kde";
+    const bool created = mayCreate && prior && prior->at("source") == 0;
+    if (mayCreate && current.status == SecureStateReadStatus::Missing &&
         (created || receipt.status == SecureStateReadStatus::Missing))
         return AtomicFileWriter::ensureTargetAbsentDurableIfCurrentState(target);
     if (current.status != SecureStateReadStatus::Proven) return false;
-    if (receipt.status == SecureStateReadStatus::Missing)
+    if (receipt.status == SecureStateReadStatus::Missing) {
+#ifdef FIC_MFA_UNLOCK_TESTS
+        if (service == "xfce4-screensaver") return current.content == xfceBaseline;
+        if (service == "kde") return projectKde(current.content).has_value();
+#endif
         return project(current.content, loginFactorRules()).has_value();
+    }
     if (!prior) return false;
     const auto before = prior->at("original").get<std::string>();
     if (!created && current.content == before)
@@ -231,13 +692,41 @@ bool SystemLogin::owns(const rollback::MutationRecord& owner) {
         undo->activationIdentifiers == std::vector<std::string>{"fic-mfa-v2-login"};
 }
 
-bool SystemLogin::preflight() {
-    for (const auto& service : installedRoutes()) {
+namespace {
+bool preflightRoutes(const std::vector<std::string>& services) {
+#ifdef FIC_MFA_DM_TESTS
+#ifdef FIC_MFA_VNC_TESTS
+    if (std::count(services.begin(),services.end(),"tigervnc")) {
+        const auto configuration = readManagedVncConfiguration();
+        if (!configuration) return false;
+        std::error_code error;
+        const auto pidFile = "/run/tigervncsession-" + configuration->display + ".pid";
+        if (std::filesystem::symlink_status(pidFile,error).type() != std::filesystem::file_type::not_found)
+            return false;
+    }
+#else
+    if (!managedTigerVncAbsent()) {
+        syslog(LOG_NOTICE,"FIC System MFA v2 preflight: managed TigerVNC authentication is unproven");
+        return false;
+    }
+#endif
+    std::string managerError;
+    if (!displayManagerGraph(services,true,managerError)) {
+        syslog(LOG_NOTICE, "FIC Display Manager MFA v2 preflight: %s", managerError.c_str());
+        return false;
+    }
+    if (std::count(services.begin(),services.end(),"xrdp-sesman")) {
+        std::error_code error;
+        const auto socket = std::filesystem::symlink_status("/run/xrdp/sockdir/sesman.socket",error);
+        if (socket.type() != std::filesystem::file_type::not_found) return false;
+    }
+#endif
+    for (const auto& service : services) {
         auto current = readFile(serviceFile(service));
-        if (current.status == SecureStateReadStatus::Missing && service == "polkit-1")
-            current = readFile(vendorPolkit);
+        if (current.status == SecureStateReadStatus::Missing && (service == "polkit-1" || service == "kde"))
+            current = readFile(service == "kde" ? vendorKde : vendorPolkit);
         if (current.status != SecureStateReadStatus::Proven) return false;
-        const auto candidate = project(current.content);
+        const auto candidate = projectService(current.content,service);
         std::string detail = "missing canonical common-auth include or unsupported baseline";
         if (!candidate || prove(service,*candidate,detail).empty()) {
             syslog(LOG_NOTICE, "FIC System MFA v2 preflight %s: %s", service.c_str(), detail.c_str());
@@ -245,6 +734,16 @@ bool SystemLogin::preflight() {
         }
     }
     return true;
+}
+}
+
+bool SystemLogin::preflight() {
+    try {
+        return preflightRoutes(installedRoutes());
+    } catch (const std::exception& failure) {
+        syslog(LOG_NOTICE,"FIC System MFA v2 preflight: %s",failure.what());
+        return false;
+    }
 }
 
 std::optional<SystemLoginTopology> SystemLogin::currentLogin() {
@@ -256,6 +755,34 @@ std::string SystemLogin::graph(const Path& root, std::uint64_t id, const std::st
     const auto services = scope(root,id);
     if (!services) return {};
     std::string graph;
+#ifdef FIC_MFA_UNLOCK_TESTS
+    const auto installed = installedRoutes();
+    for (const auto* service : {"xfce4-screensaver","kde"})
+        if (std::count(services->begin(),services->end(),service) !=
+            std::count(installed.begin(),installed.end(),service)) return {};
+#endif
+#ifdef FIC_MFA_DM_TESTS
+#ifdef FIC_MFA_VNC_TESTS
+    if (bool(std::count(services->begin(),services->end(),"tigervnc")) == managedTigerVncAbsent()) return {};
+#else
+    if (!managedTigerVncAbsent()) return {};
+#endif
+    const auto installedXrdp = std::filesystem::exists("/usr/sbin/xrdp") ||
+        std::filesystem::exists("/usr/sbin/xrdp-sesman");
+    if (bool(std::count(services->begin(),services->end(),"xrdp-sesman")) != installedXrdp) return {};
+    std::string managerError;
+    const auto managers = displayManagerGraph(*services,false,managerError);
+    if (!managers) {
+        syslog(LOG_NOTICE, "FIC Display Manager MFA v2 graph: %s", managerError.c_str());
+        return {};
+    }
+    graph = *managers;
+#else
+    if (std::count(services->begin(),services->end(),"lightdm") ||
+        std::count(services->begin(),services->end(),"sddm") ||
+        std::count(services->begin(),services->end(),"gdm-password") ||
+        std::count(services->begin(),services->end(),"xrdp-sesman")) return {};
+#endif
     for (const auto& service : *services) {
         const auto target = serviceFile(service);
         const auto previous = loadWitness(witness(root,id,service));
@@ -280,10 +807,20 @@ bool SystemLogin::activate(const Path& root, std::uint64_t id) {
     const auto plan = scopeFile(root,id);
     if (readFile(plan,true).status == SecureStateReadStatus::Missing &&
         readFile(witness(root,id,"login"),true).status == SecureStateReadStatus::Missing) {
-        if (!preflight() || !saveWitness(plan,installedRoutes())) return false;
+        const auto services = installedRoutes();
+        if (!preflightRoutes(services) || !saveWitness(plan,services)) return false;
     }
     const auto services = scope(root,id);
     if (!services) return false;
+#ifndef FIC_MFA_VNC_TESTS
+    if (std::count(services->begin(),services->end(),"tigervnc")) return false;
+#endif
+#ifndef FIC_MFA_DM_TESTS
+    if (std::count(services->begin(),services->end(),"lightdm") ||
+        std::count(services->begin(),services->end(),"sddm") ||
+        std::count(services->begin(),services->end(),"gdm-password") ||
+        std::count(services->begin(),services->end(),"xrdp-sesman")) return false;
+#endif
     for (const auto& service : *services)
         if (!activateService(root,id,service)) return false;
     return enabled(root,id);
@@ -301,4 +838,30 @@ bool SystemLogin::covers(const Path& root, std::uint64_t id, const std::string& 
     const auto services = scope(root,id);
     return services && std::count(services->begin(), services->end(), service == "su-l" ? "su" : service);
 }
+#ifdef FIC_MFA_UNLOCK_TESTS
+std::optional<std::string> SystemLogin::unlockEnvelope(
+    const Path& root, std::uint64_t id, const std::string& service, bool domain) {
+    if (!covers(root,id,service)) return {};
+    const bool managedVnc = service == "tigervnc";
+#ifndef FIC_MFA_VNC_TESTS
+    if (managedVnc) return {};
+#endif
+    if (!managedVnc && service != "xfce4-screensaver" && service != "kde") return {};
+    const auto previous = loadWitness(witness(root,id,service));
+    if (!previous) return {};
+    const auto projected = projectService(previous->at("original").get<std::string>(),service);
+    if (!projected || publishedBytes(*previous) != projected) return {};
+    if (managedVnc) {
+        if (domain) return {};
+        return "auth include /etc/pam.d/common-auth\naccount include /etc/pam.d/common-account\n";
+    }
+    const auto primary = projectLockerPrimary(platform());
+    if (!primary || (domain && !primary->domain)) return {};
+    const auto& rules = domain ? *primary->domain : primary->local;
+    if (service == "kde")
+        return "auth requisite pam_nologin.so\n"
+               "auth requisite pam_succeed_if.so user != root quiet_success\n" + rules;
+    return rules;
+}
+#endif
 } // namespace fic::identity::pam::mfa_v2::admin

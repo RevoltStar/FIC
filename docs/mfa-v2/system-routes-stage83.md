@@ -33,6 +33,12 @@ service, PAM_USER, primary и graph proof. Для sudo PAM_USER означает
 account eligibility. Lease повторно проверяет профиль, поколение, граф и
 identity перед принятием результата.
 
+В Debian 13 установка `libpam-systemd` через `pam-auth-update` может
+добавить `session optional pam_systemd.so` в конец `common-session`.
+System proof допускает эту штатную строку и включает байты модуля в
+digest наряду с остальными входами. Другие control flags, аргументы и
+позиции строки выходят за пределы проверенной формы.
+
 ## Faillock и NSS
 
 | Стратегия | Поведение |

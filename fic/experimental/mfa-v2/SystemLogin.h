@@ -21,6 +21,10 @@ public:
     static bool deactivate(const std::filesystem::path& root, std::uint64_t id);
     static bool covers(const std::filesystem::path& root, std::uint64_t id, const std::string& service);
     static bool owns(const rollback::MutationRecord&);
+#ifdef FIC_MFA_UNLOCK_TESTS
+    static std::optional<std::string> unlockEnvelope(
+        const std::filesystem::path& root, std::uint64_t id, const std::string& service, bool domain);
+#endif
 };
 
 } // namespace fic::identity::pam::mfa_v2::admin

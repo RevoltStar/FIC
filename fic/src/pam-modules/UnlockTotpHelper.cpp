@@ -3,6 +3,7 @@
 #include "pam-modules/UnlockBridgeProtocol.h"
 #include "pam-modules/UnlockBridgeTransport.h"
 #include "pam-modules/UnlockPamContext.h"
+#include "pam-modules/UnlockPamTransaction.h"
 #include "modules/identity_access/pam/PamMfaCredential.h"
 #include "modules/identity_access/pam/PamMfaActivationState.h"
 #include "modules/identity_access/pam/PamUnlockGraceState.h"
@@ -25,6 +26,9 @@
 #include <sys/syscall.h>
 #include <type_traits>
 
+#ifdef FIC_UNLOCK_EXPERIMENT
+namespace fic::identity::pam::mfa_v2 { int runUnlockTransaction(bool managedVnc); }
+#else
 namespace {
 namespace bridge = fic::identity::pam::unlock;
 namespace pam = fic::identity::pam;
@@ -246,38 +250,14 @@ int runEnvelope(const std::string &confdir, const std::string &service, const st
     conversation.channel = &channel;
     conversation.single = single;
     pam_conv conv{transactionalConversation, &conversation};
-    pam_handle_t* handle = nullptr;
-    int status = pam_start_confdir(service.c_str(), user.c_str(), &conv,
-                                  confdir.c_str(), &handle);
-    if (status != PAM_SUCCESS || !handle) return PAM_AUTH_ERR;
-    status = pam_authenticate(handle, PAM_DISALLOW_NULL_AUTHTOK);
-    const void *actual = nullptr;
-    if (status == PAM_SUCCESS) {
-        bool sameUid = false;
-        if (pam_get_item(handle, PAM_USER, &actual) == PAM_SUCCESS && actual) {
-            std::vector<char> buffer(16384);
-            passwd entry{};
-            passwd *found = nullptr;
-            int error;
-            do {
-                error = ::getpwnam_r(static_cast<const char *>(actual), &entry, buffer.data(),
-                                     buffer.size(), &found);
-                if (error != ERANGE || buffer.size() >= 4U * 1024U * 1024U)
-                    break;
-                buffer.resize(buffer.size() * 2);
-            } while (true);
-            sameUid = error == 0 && found && found->pw_uid == subject;
-        }
-        if (!sameUid)
-            status = PAM_AUTH_ERR;
-    }
-    receipt = conversation.context.otpReceipt && conversation.otpAnswered && conversation.lane >= 0;
-    domainReceipt = conversation.context.domainReceipt &&
-                    !conversation.context.otpStage && !conversation.otpAnswered &&
-                    conversation.havePassword;
-    const int end = pam_end(handle, status);
-    if (end != PAM_SUCCESS) return PAM_AUTH_ERR;
-    return status == PAM_SUCCESS ? PAM_SUCCESS : PAM_AUTH_ERR;
+    return bridge::authenticateUnlockEnvelope(confdir, service, user, subject, conv,
+        [&](pam_handle_t*) {
+            receipt = conversation.context.otpReceipt && conversation.otpAnswered && conversation.lane >= 0;
+            domainReceipt = conversation.context.domainReceipt &&
+                            !conversation.context.otpStage && !conversation.otpAnswered &&
+                            conversation.havePassword;
+            return true;
+        });
 }
 
 int authenticate() {
@@ -366,9 +346,16 @@ int authenticate() {
 }
 
 } // namespace
+#endif
 
-int main(int argc, char**) {
-    if (argc != 1 || ::geteuid() != 0 || ::getuid() == 0) return 1;
+int main(int argc, char** argv) {
+#ifdef FIC_MFA_VNC_TESTS
+    const bool managedVnc = argc == 2 && std::strcmp(argv[1],"managed-vnc") == 0;
+#else
+    (void)argv;
+    constexpr bool managedVnc = false;
+#endif
+    if ((argc != 1 && !managedVnc) || ::geteuid() != 0 || ::getuid() == 0) return 1;
     // Keep real UID for subject binding and kernel per-user process limits.
     // No command execution, user environment, inherited descriptors or dumps.
     const rlimit noCore{0, 0};
@@ -381,6 +368,12 @@ int main(int argc, char**) {
     ::sigemptyset(&empty);
     if (::signal(SIGALRM, SIG_DFL) == SIG_ERR ||
         ::sigprocmask(SIG_SETMASK, &empty, nullptr) != 0) return 1;
-    ::alarm(bridge::timeoutSeconds);
-    try { return authenticate(); } catch (...) { return 1; }
+    ::alarm(fic::identity::pam::unlock::timeoutSeconds);
+    try {
+#ifdef FIC_UNLOCK_EXPERIMENT
+        return fic::identity::pam::mfa_v2::runUnlockTransaction(managedVnc);
+#else
+        return authenticate();
+#endif
+    } catch (...) { return 1; }
 }

@@ -88,14 +88,16 @@ bool UnlockBridgeChannel::eof() {
     return n == 0;
 }
 bool runUnlockBridgeClient(UnlockBridgeChannel &channel, bool single,
-                           const UnlockBridgePrompt &prompt) {
+                           const UnlockBridgePrompt &prompt, bool experimental) {
     if (!channel.control(BridgeControl::ModeQuery))
         return false;
     BridgeControl mode;
     if (!channel.readControl(mode) ||
-        (mode != BridgeControl::ModeFull && mode != BridgeControl::ModePassword))
+        (mode != BridgeControl::ModeFull && mode != BridgeControl::ModePassword &&
+         !(experimental && mode == BridgeControl::ModeDevice)))
         return false;
     const bool only = mode == BridgeControl::ModePassword;
+    const bool device = mode == BridgeControl::ModeDevice;
     if (!channel.control(single ? BridgeControl::StyleSingle : BridgeControl::StyleInteractive))
         return false;
     bool password = false, otp = false;
@@ -108,9 +110,9 @@ bool runUnlockBridgeClient(UnlockBridgeChannel &channel, bool single,
         if (control == BridgeControl::ResultDomain)
             return password && !otp && channel.eof();
         if (control == BridgeControl::ResultOk)
-            return password && (only || otp) && channel.eof();
-        if (control == BridgeControl::PromptCombined) {
-            if (!single || only || password || otp)
+            return password && (only || device || otp) && channel.eof();
+        if (const auto digits = combinedDigits(control)) {
+            if (!single || only || device || password || otp || (!experimental && digits != 6))
                 return false;
             password = otp = true;
         } else if (control == BridgeControl::PromptPassword) {
@@ -118,7 +120,7 @@ bool runUnlockBridgeClient(UnlockBridgeChannel &channel, bool single,
                 return false;
             password = true;
         } else if (control == BridgeControl::PromptOtp) {
-            if (single || only || !password || otp)
+            if (single || only || device || !password || otp)
                 return false;
             otp = true;
         } else
@@ -133,8 +135,13 @@ bool runUnlockBridgeClient(UnlockBridgeChannel &channel, bool single,
 }
 bool runUnlockBridgeServer(UnlockBridgeChannel &channel, bool passwordOnly,
                            const std::function<BridgeControl(bool)> &operation) {
+    return runUnlockBridgeServer(channel,
+        passwordOnly ? BridgeControl::ModePassword : BridgeControl::ModeFull, operation);
+}
+bool runUnlockBridgeServer(UnlockBridgeChannel &channel, BridgeControl mode,
+                           const std::function<BridgeControl(bool single)> &operation) {
     // ModeQuery has already been consumed by the fixed helper request dispatcher.
-    if (!channel.control(passwordOnly ? BridgeControl::ModePassword : BridgeControl::ModeFull))
+    if (!channel.control(mode))
         return false;
     BridgeControl style;
     if (!channel.readControl(style) ||

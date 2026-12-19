@@ -1184,14 +1184,15 @@ void testSystemMfaV2AuthenticationPaths() {
     using namespace fic::identity::pam;
     using Strategy = fic::platform::PamFaillockStrategy;
     const auto check = [](const std::string& rules, bool expected, bool sssd = false,
-                          std::optional<Strategy> strategy = {}) {
+                          std::optional<Strategy> strategy = {}, bool combinedInput = false) {
         PamEffectiveStack stack;
-        stack.service = "login";
+        stack.service = combinedInput ? "sddm" : "login";
         std::vector<PamRule> parsed;
         std::string error;
         require(PamConfiguration::parseRulesContent("common-auth", rules, parsed, error), error);
         for (auto& rule : parsed) stack.entries.push_back({std::move(rule), {}});
-        const bool proved = proveSystemMfaV2AuthenticationPaths(stack, {}, "common-auth", sssd, error, strategy);
+        const bool proved = proveSystemMfaV2AuthenticationPaths(
+            stack, {}, "common-auth", sssd, error, strategy, combinedInput);
         require(proved == expected, "unexpected System MFA v2 graph verdict: " + error + "\n" + rules);
     };
 
@@ -1228,6 +1229,17 @@ void testSystemMfaV2AuthenticationPaths() {
     const std::string preauth = "auth [success=ok default=die] pam_faillock.so preauth\n";
     const std::string authsucc = "auth required pam_faillock.so authsucc\n";
     check(local + preauth + passwordRoutes + factor, true, false, Strategy::PreauthRequisite);
+    const std::string collect = "auth [success=ok default=die] pam_fic_factor.so collect-combined\n";
+    const std::string combinedPasswordRoutes =
+        "auth [success=2 auth_err=ignore default=die] pam_unix.so use_first_pass\n"
+        "auth [default=die] pam_faillock.so authfail\n"
+        "auth requisite pam_deny.so\n";
+    check(local + preauth + collect + combinedPasswordRoutes + factor,
+          true, false, Strategy::PreauthRequisite, true);
+    check(local + preauth + collect +
+          "auth [success=1 auth_err=ignore default=die] pam_unix.so use_first_pass\n"
+          "auth requisite pam_deny.so\n" + factor,
+          false, false, Strategy::PreauthRequisite, true);
     check(local + passwordRoutes + factor + authsucc, true, false, Strategy::Authsucc);
     check(local + passwordRoutes + authsucc + factor, false, false, Strategy::Authsucc);
     check(local + "auth required pam_faillock.so preauth\n" + passwordRoutes + factor,
@@ -1731,6 +1743,23 @@ void testSystemLoginTopology(bool managedOnly = false) {
     const auto original = proof();
     require(original.has_value(), error);
 
+    writeFile(pam / "common-session", session + "session optional pam_systemd.so\n");
+    require(!proof(), "missing pam_systemd module admitted");
+    writeFile(modules / "pam_systemd.so", "isolated systemd module-byte fixture");
+    const auto withSystemd = proof();
+    require(withSystemd && withSystemd->digest != original->digest, error);
+    writeFile(modules / "pam_systemd.so", "updated systemd module-byte fixture");
+    const auto updatedSystemd = proof();
+    require(updatedSystemd && updatedSystemd->digest != withSystemd->digest,
+            "pam_systemd module bytes missing from digest");
+    writeFile(pam / "common-session", session + "session required pam_systemd.so\n");
+    require(!proof(), "non-stock pam_systemd control admitted");
+    writeFile(pam / "common-session", "session optional pam_systemd.so\n" + session);
+    require(!proof(), "non-stock pam_systemd placement admitted");
+    writeFile(pam / "common-session", session + "session optional pam_systemd.so class=greeter\n");
+    require(!proof(), "non-stock pam_systemd arguments admitted");
+    writeFile(pam / "common-session", session);
+
     writeFile(modules / "pam_fic_factor.so", "modified module bytes");
     const auto modified = proof();
     require(modified && modified->digest != original->digest, "module bytes missing from digest");
@@ -1776,6 +1805,15 @@ void testSystemLoginTopology(bool managedOnly = false) {
         writeFile(pam / "common-account", (accountReset ? reset : "") + account);
         const auto rules = fic::identity::pam::mfa_v2::projectSystemLoginAuth(platform);
         require(rules.has_value(), "recognized Debian faillock baseline");
+        const auto locker = fic::identity::pam::mfa_v2::projectLockerPrimary(platform);
+        require(locker.has_value() == accountReset, "authsucc must stay out of auth-only locker");
+        if (locker) {
+            require(!locker->domain && locker->local ==
+                    "auth [success=ignore default=die] pam_localuser.so\n"
+                    "auth [success=ok default=die] pam_faillock.so preauth local_users_only\n"
+                    "auth [success=2 auth_err=ignore default=die] pam_unix.so\n" + failure + suffix,
+                    "locker preauth must count only failed primary and omit tally reset");
+        }
         auto candidate = login;
         const std::string include = "@include common-auth\n";
         candidate.replace(candidate.find(include), include.size(), *rules);
@@ -1818,6 +1856,52 @@ void testSystemLoginTopology(bool managedOnly = false) {
     writeFile(pam / "su-l", "auth sufficient pam_permit.so\n" + std::string(alias));
     require(proveSystemPrivilegeAuth(platform, "su", su, error).empty(), "su-l bypass admitted");
 
+    const auto lightdm =
+        "auth requisite pam_nologin.so\n"
+        "session required pam_env.so readenv=1\n"
+        "session required pam_env.so readenv=1 envfile=/etc/default/locale\n" +
+        *rules + "-auth optional pam_gnome_keyring.so\n" + suffixAccount +
+        "session [success=ok ignore=ignore module_unknown=ignore default=bad] pam_selinux.so close\n"
+        "session required pam_limits.so\n"
+        "session required pam_loginuid.so\n"
+        "@include common-session\n"
+        "session [success=ok ignore=ignore module_unknown=ignore default=bad] pam_selinux.so open\n"
+        "-session optional pam_gnome_keyring.so auto_start\n"
+        "@include common-password\n";
+    const auto withoutKeyring = proveSystemPrivilegeAuth(platform, "lightdm", lightdm, error);
+    require(!withoutKeyring.empty(), error);
+    writeFile(modules / "pam_gnome_keyring.so", "isolated keyring module fixture");
+    const auto withKeyring = proveSystemPrivilegeAuth(platform, "lightdm", lightdm, error);
+    require(!withKeyring.empty() && withKeyring != withoutKeyring,
+            "LightDM optional module missing from proof");
+    require(proveSystemPrivilegeAuth(platform, "lightdm",
+            "auth sufficient pam_permit.so\n" + lightdm, error).empty(),
+            "LightDM admits added authentication bypass");
+
+    const auto combined = projectSystemLoginAuth(platform,true);
+    require(combined.has_value(), "SDDM combined baseline");
+    writeFile(modules / "pam_succeed_if.so", "isolated conditional module fixture");
+    const std::string sddm =
+        "auth requisite pam_nologin.so\n"
+        "auth requisite pam_succeed_if.so user != root quiet_success\n" + *combined +
+        "-auth optional pam_gnome_keyring.so\n-auth optional pam_kwallet5.so\n" + suffixAccount +
+        "session [success=ok ignore=ignore module_unknown=ignore default=bad] pam_selinux.so close\n"
+        "session optional pam_keyinit.so force revoke\n"
+        "session required pam_limits.so\n"
+        "session required pam_loginuid.so\n"
+        "@include common-session\n"
+        "session [success=ok ignore=ignore module_unknown=ignore default=bad] pam_selinux.so open\n"
+        "-session optional pam_gnome_keyring.so auto_start\n"
+        "-session optional pam_kwallet5.so auto_start\n"
+        "@include common-password\n"
+        "session required pam_env.so\n"
+        "session required pam_env.so envfile=/etc/default/locale user_readenv=1\n";
+    require(!proveSystemPrivilegeAuth(platform,"sddm",sddm,error).empty(), error);
+    auto withoutCollection = sddm;
+    withoutCollection.replace(withoutCollection.find(*combined),combined->size(),*rules);
+    require(proveSystemPrivilegeAuth(platform,"sddm",withoutCollection,error).empty(),
+            "SDDM accepts an unbound password and OTP");
+
     writeFile(nss, "passwd: files sss\nshadow: files sss\n");
     writeFile(pam / "common-auth",
               "auth [success=2 default=ignore] pam_unix.so nullok\n"
@@ -1832,6 +1916,14 @@ void testSystemLoginTopology(bool managedOnly = false) {
     writeFile(modules / "pam_sss.so", "isolated module-byte fixture");
     const auto mixed = projectSystemLoginAuth(platform);
     require(mixed.has_value(), "mixed Debian baseline");
+    const auto locker = fic::identity::pam::mfa_v2::projectLockerPrimary(platform);
+    require(locker && locker->local ==
+            "auth [success=ignore default=die] pam_localuser.so\n"
+            "auth [success=ok default=die] pam_unix.so\n" &&
+            locker->domain ==
+            "auth [perm_denied=ignore default=die] pam_localuser.so\n"
+            "auth [success=ok default=die] pam_sss.so forward_pass\n",
+            "mixed locker lanes require disjoint PAM identities and one primary");
     auto candidate = login;
     const std::string include = "@include common-auth\n";
     candidate.replace(candidate.find(include), include.size(), *mixed);

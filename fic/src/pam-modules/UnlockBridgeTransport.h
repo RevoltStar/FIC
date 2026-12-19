@@ -28,12 +28,15 @@ class UnlockBridgeChannel {
 
 using UnlockBridgePrompt = std::function<bool(BridgeControl, std::string &)>;
 // Actual adapter exchange. Child exit is a separate mandatory acceptance gate.
-bool runUnlockBridgeClient(UnlockBridgeChannel &, bool single, const UnlockBridgePrompt &);
+bool runUnlockBridgeClient(UnlockBridgeChannel &, bool single, const UnlockBridgePrompt &,
+                           bool experimental = false);
 // Actual helper exchange: authenticateAndComplete returns only after mandatory
 // completion. Optional cache write failure is handled inside that operation.
 bool runUnlockBridgeServer(UnlockBridgeChannel &, bool passwordOnly,
                            const std::function<BridgeControl(bool single)> &authenticateAndComplete);
 // Bounded wait; cancellation/transport failure cannot leave a PAM child behind.
+bool runUnlockBridgeServer(UnlockBridgeChannel &, BridgeControl mode,
+                           const std::function<BridgeControl(bool single)> &authenticateAndComplete);
 bool finishUnlockBridgeChild(pid_t child, bool protocolSuccess,
                              std::chrono::milliseconds timeout = std::chrono::seconds(2));
 } // namespace fic::identity::pam::unlock

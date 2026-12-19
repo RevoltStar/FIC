@@ -345,7 +345,8 @@ void authority() {
     f.issue();
     auto token = f.token.value();
     for (auto p : {Primary{Route::Unsupported,true,true,true},Primary{Route::SshPassword,false,true,true},
-                   Primary{Route::LoginPassword,true,false,true},Primary{Route::SshPublicKey,true,true,false}}) {
+                   Primary{Route::LoginPassword,true,false,true},Primary{Route::SshPublicKey,true,true,false},
+                   Primary{Route::LightDmPassword,true,true,true},Primary{Route::GdmPassword,true,true,true}}) {
         f.b.evidence = p;
         CHECK(f.user().begin(token) == R::Unauthorized);
     }

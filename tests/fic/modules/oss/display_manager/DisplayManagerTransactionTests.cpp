@@ -33,6 +33,7 @@ struct Fixture{
     std::shared_ptr<DisplayManagerConfigTransaction> backend;
     MutationJournal journal;
     bool failNative=false;
+    std::string gdmVersion="GDM 43.0\n";
     std::function<void()> inspectHook;
     Fixture(const std::string& label):root(fs::temp_directory_path()/("fic-dm-"+label+"-"+std::to_string(getpid()))),journal(root/"journal.json"){
         fs::remove_all(root);fs::create_directories(root);
@@ -46,7 +47,7 @@ struct Fixture{
         std::string error;require(journal.initializeOrLoad(error),error);
         backend=std::make_shared<DisplayManagerConfigTransaction>([this](ExecutableId id,const std::vector<std::string>&){
             ProcessResult r;r.started=true;r.exitCode=failNative?1:0;
-            r.standardOutput=id==ExecutableId::PackageQuery?"installed 0.20.0\n":id==ExecutableId::Gdm?"GDM 43.0\n":"[Seat:*]\nA autologin-user=\nA autologin-guest=false\n";
+            r.standardOutput=id==ExecutableId::PackageQuery?"installed 0.20.0\n":id==ExecutableId::Gdm?gdmVersion:"[Seat:*]\nA autologin-user=\nA autologin-guest=false\n";
             if(inspectHook){auto hook=std::move(inspectHook);inspectHook={};hook();}return r;
         },config,(root/"dm.lock").string());
     }
@@ -95,6 +96,65 @@ void alreadyDisabledStillOwned() {
         require(f.backend->reconcile(dm,false,f.journal,error),error);
         require(get(path)==original,"release changed already-disabled administrator state");
     }
+}
+
+void lightDmPasswordRoute() {
+    Fixture fixture("password-route");
+    put(fixture.config.lightDmConfigPath,"[Seat:*]\nallow-guest=false\n");
+    std::string config = "[Seat:*]\nA allow-guest=false\n";
+    auto backend = DisplayManagerConfigTransaction([&](ExecutableId id, const auto&) {
+        require(id == ExecutableId::LightDm, "unexpected route inspection executable");
+        ProcessResult result;
+        result.started = true;
+        result.exitCode = 0;
+        result.standardOutput = config + "\nSources:\nA " +
+            fixture.config.lightDmConfigPath.string() + "\n";
+        return result;
+    }, fixture.config, (fixture.root/"proof.lock").string());
+    std::string proof, error;
+    require(backend.provePasswordRoute("LIGHTDM",fixture.journal,proof,error) && !proof.empty(),error);
+    const auto first = proof;
+    put(fixture.config.lightDmConfigPath,"[Seat:*]\nallow-guest=false\n# edited\n");
+    require(backend.provePasswordRoute("LIGHTDM",fixture.journal,proof,error) && proof != first,
+            "LightDM config bytes missing from route proof");
+    for (const auto* extra : {"A pam-service=other\n", "A autologin-user=example\n",
+                              "[Seat:other]\nA allow-guest=true\n",
+                              "[XDMCPServer]\nA enabled=true\n",
+                              "[VNCServer]\nA enabled=true\n"}) {
+        config = "[Seat:*]\nA allow-guest=false\n" + std::string(extra);
+        require(!backend.provePasswordRoute("LIGHTDM",fixture.journal,proof,error),
+                "unsupported LightDM route admitted");
+    }
+    config = "[Seat:*]\nA pam-service=lightdm\n";
+    require(!backend.provePasswordRoute("LIGHTDM",fixture.journal,proof,error),
+            "unproven guest route admitted");
+}
+
+void gdmPasswordRoute() {
+    Fixture fixture("gdm-password-route");
+    const auto primary = fixture.config.gdmConfigCandidates.front();
+    const auto runtime = fixture.config.gdmRuntimeConfigPath;
+    put(primary,"[daemon]\nAutomaticLoginEnable=false\nTimedLoginEnable=false\n");
+    std::string digest, error;
+    require(!fixture.backend->provePasswordRoute("GDM",fixture.journal,digest,error),
+            "unverified GDM version admitted");
+    fixture.gdmVersion = "GDM 48.0\n";
+    require(fixture.backend->provePasswordRoute("GDM",fixture.journal,digest,error) && !digest.empty(),error);
+    const auto initial = digest;
+    put(runtime,"[daemon]\nWaylandEnable=false\n");
+    require(fixture.backend->provePasswordRoute("GDM",fixture.journal,digest,error) && digest == initial,
+            "runtime display detection changed the auth route witness");
+    for (const auto* setting : {"[daemon]\nAutomaticLoginEnable=true\n",
+                                "[daemon]\nTimedLoginEnable=true\n",
+                                "[xdmcp]\nEnable=true\n"}) {
+        put(runtime,setting);
+        require(!fixture.backend->provePasswordRoute("GDM",fixture.journal,digest,error),
+                "unsupported GDM runtime route admitted");
+    }
+    put(primary,"[daemon]\nAutomaticLoginEnable=true\n");
+    put(runtime,"[daemon]\nAutomaticLoginEnable=false\n");
+    require(!fixture.backend->provePasswordRoute("GDM",fixture.journal,digest,error),
+            "volatile autologin suppression hid a persistent alternative route");
 }
 
 void conflicts(){
@@ -417,11 +477,11 @@ void inventoryBatchProof() {
             "\nActiveState=inactive\nUnitFileState=disabled\n" +
             (state=="not-found" ? std::string{} : "ExecStart={ path=/usr/bin/true ; }\n");
     };
-    SystemDisplayManagerInventory inventory([&](ExecutableId id,const auto& args) {
+    const auto runner = [&](ExecutableId id,const auto& args) {
         ProcessResult result; result.started=true; result.exitCode=0;
         require(id!=ExecutableId::PackageQuery, "batch observation queried packages");
         if (id==ExecutableId::Loginctl || args.front()=="list-units") return result;
-        if (args.front()=="--root=/") {
+        if (args.front()=="--root=/" || args.front()=="list-unit-files") {
             for (const auto& name:names) result.standardOutput+=name+" disabled\n";
             return result;
         }
@@ -438,7 +498,8 @@ void inventoryBatchProof() {
             result.standardOutput+=reply(*it,*it)+"\n";
         if(alter) alter(result);
         return result;
-    }, f.config);
+    };
+    SystemDisplayManagerInventory inventory(runner,f.config);
     DisplayManagerSnapshot snapshot;
     const auto inspect = [&] {
         calls.clear();
@@ -502,6 +563,28 @@ void inventoryBatchProof() {
         require(inspect()&&snapshot.managers.at("SDDM").selected&&snapshot.managers.at("SDDM").running,
                 "canonical/aliases lost: "+error);
     }
+    alter=[&](ProcessResult& r){
+        auto reordered=shared;
+        const auto start=reordered.find("Names=");
+        reordered.replace(start,reordered.find('\n',start)-start,
+                          "Names=alias.service display-manager.service sddm.service");
+        r.standardOutput=shared+"\n"+reordered+"\n";
+    };
+    require(inspect(),"systemctl alias ordering changed unit identity: "+error);
+    SystemDisplayManagerInventory live(runner,f.config,DisplayManagerUnitFileSource::SystemManager);
+    auto unloadedAlias=shared;
+    unloadedAlias.erase(unloadedAlias.find(" alias.service"),sizeof(" alias.service")-1);
+    alter=[&](ProcessResult& r){
+        r.standardOutput=calls.size()==1 ? unloadedAlias+"\n"+shared+"\n" : shared+"\n";
+    };
+    calls.clear();
+    require(live.inspect(snapshot,error,DisplayManagerInventoryMode::SelectedAndRunning) &&
+            calls.size()==2 && snapshot.managers.at("SDDM").selected,
+            "live alias publication did not receive a consistent retry: "+error);
+    alter=[&](ProcessResult& r){r.standardOutput=unloadedAlias+"\n"+shared+"\n";};
+    calls.clear();
+    require(!live.inspect(snapshot,error,DisplayManagerInventoryMode::SelectedAndRunning) &&
+            calls.size()==2 && !snapshot.complete,"unsettled aliases were admitted");
     alter=[&](ProcessResult& r){r.standardOutput=shared+"\n"+
         reply("other.service","other.service alias.service")+"\n";};
     require(!inspect()&&!snapshot.complete,"ambiguous alias accepted");
@@ -513,13 +596,17 @@ void inventoryTemplateProof(){
     std::map<std::string,std::string> overrides;
     std::string refusedUnit;
     std::vector<std::string> shown;
+    bool fromManager = false;
     auto runner=[&](ExecutableId id,const std::vector<std::string>& args){
         ProcessResult r;r.started=true;r.exitCode=0;
         if(id==ExecutableId::PackageQuery){r.standardOutput=packages;return r;}
         if(id==ExecutableId::Loginctl)return r;
         require(id==ExecutableId::Systemctl,"unexpected inventory executable");
-        if(args.front()=="--root=/"){
-            require(args==std::vector<std::string>{"--root=/","list-unit-files","--type=service","--no-legend","--no-pager"},"client-side unit enumeration arguments changed");r.standardOutput=files;return r;}
+        if(args.front()=="--root=/" || args.front()=="list-unit-files"){
+            std::vector<std::string> expected{"list-unit-files","--type=service","--no-legend","--no-pager"};
+            if (!fromManager) expected.insert(expected.begin(),"--root=/");
+            require(args==expected,"unit enumeration source changed");
+            r.standardOutput=files;return r;}
         if(args.front()=="list-units"){r.standardOutput=loaded;return r;}
         require(args.front()=="show"&&args.size()==4&&args[2]=="--no-pager"&&
             args[3]=="--property=Id,Names,LoadState,ActiveState,Description,ExecStart,UnitFileState",
@@ -549,6 +636,13 @@ void inventoryTemplateProof(){
     require(snapshot.managers.at("SDDM").installed&&snapshot.managers.at("SDDM").selected&&
         snapshot.managers.at("LIGHTDM").installed&&!snapshot.managers.at("LIGHTDM").selected,
         "template filtering lost SDDM/LightDM inventory");
+    fromManager = true;
+    SystemDisplayManagerInventory live(batchFixture(runner),f.config,DisplayManagerUnitFileSource::SystemManager);
+    shown.clear();
+    require(live.inspect(snapshot,error) && snapshot.complete && saw("sddm.service") &&
+            saw("lightdm.service"), "system manager unit enumeration lost inventory");
+    noTemplates();
+    fromManager = false;
 
     // B: instances from either source, including union/deduplication.
     for(int source=0;source<3;++source){
@@ -727,6 +821,6 @@ int main(){try{
     require(type.validate("")&&type.postProcessingValue("")=="[]","empty typed scope invalid");
     require(type.postProcessingValue("sddm,GDM,lightdm")=="[\"GDM\",\"LIGHTDM\",\"SDDM\"]","canonical list invalid");
     require(!type.validate("SDDM,SDDM")&&!type.validate("GDM3")&&!type.validate("weird")&&!type.validate("SDDM,"),"invalid tokens accepted");
-    filesystemLifecycle();alreadyDisabledStillOwned();conflicts();durabilityAndCrash();actualProofAndReleaseRetry();journalGuards();inventoryProof();observationalInventoryProof();inventoryTemplateProof();inventoryBatchProof();inventoryLogindProof();scopeLifecycle();
+    filesystemLifecycle();alreadyDisabledStillOwned();lightDmPasswordRoute();gdmPasswordRoute();conflicts();durabilityAndCrash();actualProofAndReleaseRetry();journalGuards();inventoryProof();observationalInventoryProof();inventoryTemplateProof();inventoryBatchProof();inventoryLogindProof();scopeLifecycle();
     std::cout<<"PASS: DM transaction, ownership, native failure, crash recovery, scope and inventory contracts\n";return 0;
 }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}

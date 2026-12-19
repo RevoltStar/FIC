@@ -190,7 +190,11 @@ Json Administration::execute(const Peer& actor, const Json& j, Json& fields) {
     const auto op = j.at("operation").get<std::string>();
     static const std::set<std::string> allowed{"status","profile","enable","disable","list",
         "create","replace","add-key","revoke","confirm","cancel","poll","retire-orphan",
-        "token-issue","token-status","token-revoke","resolve","remove-key"};
+        "token-issue","token-status","token-revoke","resolve","remove-key"
+#ifdef FIC_MFA_UNLOCK_TESTS
+        ,"unlock-grace-period"
+#endif
+    };
     require(allowed.count(op));
     fields["operation"] = op;
     if (op == "confirm" || op == "cancel" || op == "poll") return resume(actor,j,fields);
@@ -200,6 +204,18 @@ Json Administration::execute(const Peer& actor, const Json& j, Json& fields) {
         if (op == "disable") invalidate();
         return success();
     }
+#ifdef FIC_MFA_UNLOCK_TESTS
+    if (op == "unlock-grace-period") {
+        schema(j,{"minutes"});
+        const auto& value = j.at("minutes");
+        require(value.is_number_integer() && (!value.is_number_unsigned() || value.get<Id>() <= 60));
+        const auto minutes = value.get<std::int64_t>();
+        require(minutes >= -1 && minutes <= 60);
+        auth.setUnlockGrace(minutes);
+        fields["minutes"] = minutes;
+        return success();
+    }
+#endif
     if (op == "profile") {
         schema(j,{"profile"});
         const auto profile = parseProfile(j.at("profile"));

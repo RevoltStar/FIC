@@ -8,6 +8,85 @@ util-linux login. QEMU TCG не требует KVM. VM запускается б
 адаптера, с отдельным диском ext4 и двумя приватными serial-каналами.
 Пакеты FIC на хост не устанавливаются.
 
+Для регрессии с Debian 13 `pam_systemd` и совместной System/SSH authority
+используйте режим `FIC_SSH_MIXED_PAM_SYSTEMD=1` у `ssh-mixed/run.sh`.
+Требования к гостевому образу и команда приведены в
+[отчёте этапа 10](../../../../docs/mfa-v2/graphical-routes-stage10.md).
+
+Штатные greeter LightDM и SDDM проверяет `lightdm/run.sh` в QEMU.
+Режимы обычного входа используют HOTP, TOTP, виртуальный CTAP2 или U2F.
+Автономные графические сценарии используют сборку с
+`FIC_MFA_SSH_TESTS=OFF`. Для совместных `LOCK_JOINT*` используйте
+сборку с SSH и образ, указанные ниже.
+Режим `HOTP_ENROLL` подтверждает регистрацию через TTY и последующий
+вход через LightDM или SDDM. Для SDDM задайте
+`FIC_GRAPHICAL_MANAGER=sddm` и используйте сборку System/DM без
+opt-in SSH. Для LightDM есть отдельные режимы FIDO и reboot.
+В `LIGHTDM_CANCEL` штатная кнопка Cancel прерывает открытый OTP prompt,
+после чего свежая попытка с тем же ещё не использованным HOTP создаёт сеанс.
+`SDDM_STOP` использует бинарник `dual` и образ цели `sddm`. Он проверяет
+остановку службы с ожидающим FIDO worker и свежий вход. `SDDM_SAME_UID`
+проверяет возможность создать второй сеанс через штатный greeter с
+`ReuseSession=false`. Граница нативной проверки описана в отчёте этапа 10.
+Режимы `LIGHTDM_FAILLOCK` и `SDDM_FAILLOCK` проверяют учёт неверного
+пароля, отсутствие инкремента за неверный второй фактор и сброс tally
+после успешной MFA с managed `preauth_requisite`.
+Для `SDDM_MIXED` используйте цель `sddm-mixed` из Containerfile и
+сборку с `FIC_MFA_DM_TESTS=ON`, `FIC_MFA_UNLOCK_TESTS=OFF` и
+`FIC_MFA_SSH_TESTS=OFF`. Штатная тема Breeze открывает ввод доменного
+имени кнопкой Other… на виртуальном дисплее 1280×800.
+Команды и подтверждённая матрица приведены в том же отчёте.
+
+Режимы `GDM_BOUNDARY` и `XRDP_BOUNDARY` используют цели `gdm` и
+`xrdp` того же Containerfile. Это проверки штатных серверов и их
+границ авторизации без публикации экспериментальной MFA на этих маршрутах.
+
+Для штатного графического GDM login, unlock и Grace используйте
+`FIC_GRAPHICAL_MANAGER=gdm` и сборку с `FIC_MFA_DM_TESTS=ON` и
+`FIC_MFA_UNLOCK_TESTS=ON`. Образ цели `gdm` включает пользовательский
+D-Bus и GNOME Xorg. Режимы `GDM_HOTP`, `GDM_XORG_HOTP`,
+`GDM_TOTP`, `GDM_FIDO` и `GDM_U2F` используют штатный greeter.
+`GDM_FIDO_ENROLL` проверяет отмену до передачи Enrollment Token, прямую
+регистрацию виртуального CTAP2 и новый вход с тем же ключом.
+`GDM_SAME_UID` диагностирует штатные сеансы GNOME и XFCE одного UID.
+Используйте образ цели `gdm` с `dbus-user-session` и бинарник `dual`.
+Сценарий оставляет первый сеанс GDM активным до запуска LightDM на
+отдельном X display. Текущая граница приёмки описана в отчёте этапа 10.
+`GDM_HOTP` дополнительно проверяет перезапуск daemon и greeter, запрет
+replay и новый вход с тем же generation. `GDM_HOTP_REBOOT` проверяет
+generation после reboot, DISABLE и повторный ENABLE с прежней регистрацией.
+`GDM_HOTP_ENROLL` сначала проверяет отказ greeter и сохранение Grant,
+затем завершает регистрацию в штатном `login` на TTY и проверяет
+графический вход с новым HOTP.
+Для виртуальных ключей задайте `FIC_LIGHTDM_VIRTUAL_FIDO` согласно
+[инструкции FIDO](../fido/README.md).
+
+Для privilege unlock и Grace B включите `FIC_MFA_UNLOCK_TESTS`.
+Сценарии `LOCK_GRACE`, `LOCK_KDE_GRACE` и `LOCK_KDE_WAYLAND_GRACE`
+используют реальные locker sessions XFCE и KDE. Режимы
+`LOCK_XFCE_FAILLOCK_REQUISITE` и `LOCK_KDE_FAILLOCK_REQUIRED` проверяют
+локальную MFA, доменный unlock и недоступность LDAP. Для mixed KDE
+используйте образ цели `kde-mixed-locker`. `LOCK_KDE_FIDO` использует
+виртуальный CTAP2 с целью `kde-locker`. На той же цели
+`LOCK_KDE_TOTP` проверяет TOTP с отдельными интервалами для входа и unlock.
+`LOCK_U2F` использует образ цели `fido` и бинарник `legacy` для XFCE.
+`LOCK_GRACE_CLOCK` проверяет отмену штатного XFCE prompt и сдвиг часов
+гостя вперёд на один час, а также отказ открытого PASSWORD-запроса при
+истечении окна. `LOCK_GRACE_SUSPEND` использует штатный RTC и ACPI deep
+одноразовой VM, раздельно измеряя CLOCK_BOOTTIME и CLOCK_MONOTONIC.
+Сценарии `XRDP_HOTP`
+и `VNC_HOTP` запускают штатные FreeRDP и TigerVNC viewer.
+`LOCK_JOINT_VNC` проверяет TTY, SSH, LightDM, XFCE, XRDP и управляемый
+TigerVNC с одной регистрацией HOTP. Используйте сборку с SSH, DM,
+unlock и VNC, образ цели `joint-vnc` и
+[команду совместного прогона](../../../../docs/mfa-v2/graphical-routes-stage10.md#совместная-нативная-проверка).
+
+Для временных измерений задайте `FIC_LIGHTDM_METRICS=1`. Используйте
+отдельный гостевой образ с полным Debian 13 ядром, `bpftrace` и сборку
+с `FIC_MFA_UNLOCK_TESTS=ON`. `auth-timing.bt` записывает время
+PAM, вызовов authority, ожидания и удержания StoreLock. Программа не
+выводит содержимое PAM prompts, аргументы процесса и данные факторов.
+
 В Debian 13 builder из корня исходников выполните:
 
 ```sh

@@ -22,7 +22,13 @@ std::optional<SystemLoginTopology> verifySystemLoginTopology(
 // Fixture profile retained for graph fixtures. System publication uses the
 // login-only projection to keep common-auth and all other services intact.
 const char* loginFactorRules();
-std::optional<std::string> projectSystemLoginAuth(const fic::platform::PlatformProfile&);
+std::optional<std::string> projectSystemLoginAuth(const fic::platform::PlatformProfile&,
+                                                bool combinedInput = false);
+struct LockerPrimaryRules {
+    std::string local;
+    std::optional<std::string> domain;
+};
+std::optional<LockerPrimaryRules> projectLockerPrimary(const fic::platform::PlatformProfile&);
 std::string proveSystemPrivilegeAuth(const fic::platform::PlatformProfile&,
                                      const std::string& service, const std::string& candidate, std::string& error);
 

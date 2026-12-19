@@ -1,6 +1,9 @@
 #include "Authority.h"
 #include "LoginEnrollment.h"
 #include "SystemLogin.h"
+#ifdef FIC_MFA_DM_TESTS
+#include "modules/identity_access/pam/PamRootDmLifecycle.h"
+#endif
 #ifdef FIC_MFA_SSH_TESTS
 #include "SshIdentityScope.h"
 #endif
@@ -22,6 +25,13 @@
 #include <memory>
 #include <string_view>
 #include <cstring>
+#include <type_traits>
+
+#ifdef FIC_MFA_UNLOCK_TESTS
+#include "UnlockGrace.h"
+#include "modules/identity_access/pam/PamUnlockGraceDecision.h"
+#include "modules/identity_access/pam/PamUnlockSessionBinding.h"
+#endif
 
 namespace {
 using namespace fic::identity::pam::mfa_v2;
@@ -79,22 +89,48 @@ bool privateLoginTerminal(pam_handle_t* handle) {
     return pamTty && (tty == pamTty || tty.substr(5) == pamTty);
 }
 
-bool trustedRoute(pam_handle_t* handle, const std::string& service) {
+bool trustedRoute(pam_handle_t* handle, const std::string& service, bool requirePassword = true) {
     const char* current = item(handle,PAM_SERVICE);
     const char* remote = item(handle,PAM_RHOST);
     const char* token = item(handle,PAM_AUTHTOK);
-    if (geteuid() != 0 || !current || service != current || (remote && *remote) || !token || !*token) return false;
+    const bool remoteRoute = service == "xrdp-sesman";
+    if (geteuid() != 0 || !current || service != current || remoteRoute != bool(remote && *remote) ||
+        (requirePassword && (!token || !*token))) return false;
     const char* binary = nullptr;
+    const char* directory = "/usr/bin";
     if (service == "login" && privateLoginTerminal(handle)) binary = "login";
     if (service == "sudo" || service == "sudo-i") binary = "sudo";
     if (service == "su" || service == "su-l") binary = "su";
-    if (service == "polkit-1") binary = "polkit-agent-helper-1";
+    if (service == "polkit-1") {
+        binary = "polkit-agent-helper-1";
+        directory = "/usr/lib/polkit-1";
+    }
+#ifdef FIC_MFA_DM_TESTS
+    if (service == "gdm-password") {
+        std::string error;
+        const auto* route = fic::identity::pam::rootDmRoute(service);
+        return route && fic::identity::pam::trustedRootDmProcess(*route,error);
+    }
+    if (service == "lightdm" && getuid() == 0) {
+        binary = "lightdm";
+        directory = "/usr/sbin";
+    }
+    if (service == "sddm" && getuid() == 0) {
+        binary = "sddm-helper";
+        directory = "/usr/lib/" FIC_SYSTEM_MULTIARCH "/sddm";
+    }
+    if (remoteRoute && getuid() == 0) {
+        const char* tty = item(handle,PAM_TTY);
+        if (!tty || service != tty) return false;
+        binary = "xrdp-sesexec";
+        directory = "/usr/lib/" FIC_SYSTEM_MULTIARCH "/xrdp";
+    }
+#endif
     if (!binary) return false;
 
     // Check the actual executable against the protected Debian binary.
     std::string error;
-    const int dir = fic::core::openRootControlledDirectory(
-        service == "polkit-1" ? "/usr/lib/polkit-1" : "/usr/bin",error);
+    const int dir = fic::core::openRootControlledDirectory(directory,error);
     if (dir < 0) return false;
     struct stat installed{}, running{};
     const bool valid = fstatat(dir,binary,&installed,AT_SYMLINK_NOFOLLOW) == 0 &&
@@ -106,6 +142,68 @@ bool trustedRoute(pam_handle_t* handle, const std::string& service) {
     return valid;
 }
 
+#ifdef FIC_MFA_UNLOCK_TESTS
+using namespace fic::identity::pam;
+constexpr char dmFullKey[] = "fic.system.v2.dm-full";
+
+struct DmFullAuthentication {
+    std::string service;
+    Subject subject;
+    MfaActivationState applied;
+    std::uint64_t full;
+    std::optional<UnlockSessionIdentity> session;
+    bool opened = false;
+    std::optional<UnlockSessionIdentity> reauthentication;
+};
+
+void removeDmTrust(DmFullAuthentication& full) {
+    if (!full.session || ::geteuid() != 0) return;
+    std::string error;
+    if (experimentalUnlockGraceStore().remove(*full.session,error)) full.session.reset();
+}
+
+void endDmFull(pam_handle_t*, void* data, int) {
+    std::unique_ptr<DmFullAuthentication> full(static_cast<DmFullAuthentication*>(data));
+    try { if (full) removeDmTrust(*full); } catch (...) {}
+}
+
+DmFullAuthentication* dmFull(pam_handle_t* handle) {
+    const void* data = nullptr;
+    if (pam_get_data(handle,dmFullKey,&data) != PAM_SUCCESS) return nullptr;
+    return const_cast<DmFullAuthentication*>(static_cast<const DmFullAuthentication*>(data));
+}
+
+bool unlockSessionArgument(int argc, const char** argv) {
+    return argc == 1 && argv && argv[0] && std::strcmp(argv[0],"unlock-session") == 0;
+}
+
+UnlockSessionBinding gdmSession(uid_t uid) {
+    auto source = makeSystemdUnlockSessionSource();
+    return resolveUnlockSessionBinding(*source,::getpid(),uid,UnlockSessionBindingScope::DirectOnly);
+}
+
+bool sameGdmSession(const UnlockSessionIdentity& initial) {
+    const auto current = gdmSession(initial.uid);
+    return current.status == UnlockSessionBindingStatus::Bound &&
+        current.identity.uid == initial.uid && current.identity.bootId == initial.bootId &&
+        current.identity.sessionId == initial.sessionId &&
+        current.identity.sessionIncarnation == initial.sessionIncarnation;
+}
+
+bool noGdmEnrollmentSession(uid_t uid) {
+    auto source = makeSystemdUnlockSessionSource();
+    std::vector<std::string> sessions;
+    std::string error;
+    return source->sessionsForUser(uid,sessions,error) != UnlockSessionLookup::Error && sessions.empty();
+}
+
+bool currentDmTrustAuthority(const State& state, const MfaActivationState& applied) {
+    return state.appliedUnlock && state.appliedUnlock->generation == applied.generation &&
+        state.appliedUnlock->revision == applied.revision &&
+        state.appliedUnlock->graphDigest == applied.graphDigest;
+}
+#endif
+
 struct Answer {
     char* data = nullptr;
     ~Answer() {
@@ -115,6 +213,76 @@ struct Answer {
         }
     }
 };
+
+#ifdef FIC_MFA_DM_TESTS
+constexpr char combinedKey[] = "fic.system.v2.combined";
+
+bool combinedService(std::string_view service) {
+    return service == "sddm" || service == "xrdp-sesman";
+}
+
+struct CombinedInput {
+    Subject subject;
+    std::uint64_t generation;
+    std::string fingerprint, graph, code;
+    ~CombinedInput() { OPENSSL_cleanse(code.data(), code.size()); }
+
+    bool matches(const Subject& current, const State& state) const {
+        return subject.name == current.name && subject.uid == current.uid &&
+            generation == state.generation && fingerprint == state.fingerprint &&
+            graph == state.appliedGraph;
+    }
+};
+
+void freeCombined(pam_handle_t*, void* data, int) {
+    delete static_cast<CombinedInput*>(data);
+}
+
+int collectCombined(pam_handle_t* handle) {
+    const auto* service = item(handle,PAM_SERVICE);
+    if (!service || !combinedService(service) || !trustedRoute(handle,service,false)) return PAM_AUTH_ERR;
+    const auto* user = item(handle,PAM_USER);
+    if (!user || !*user) return PAM_AUTH_ERR;
+    Authority authority;
+    const auto state = authority.read();
+    if (state.facts.lifecycle != Lifecycle::Applied || state.appliedGraph.empty() ||
+        !admin::SystemLogin::covers(authority.root,state.generation,service)) return PAM_AUTH_ERR;
+    const auto subject = MfaSubjectStore(authority.paths,state.profile).resolve(user);
+    if (!subject) return PAM_AUTH_ERR;
+    // A server-side authenticator does not prove presence at the RDP client.
+    if (std::strcmp(service,"xrdp-sesman") == 0 && capabilities(state.profile).localDevice)
+        return PAM_AUTH_ERR;
+    Answer answer;
+    if (pam_prompt(handle,PAM_PROMPT_ECHO_OFF,&answer.data,"Password: ") != PAM_SUCCESS ||
+        !answer.data || !*answer.data) return PAM_CONV_ERR;
+    auto input = std::make_unique<CombinedInput>(CombinedInput{
+        *subject, state.generation, state.fingerprint, state.appliedGraph, {}});
+    if (!capabilities(state.profile).localDevice) {
+        const auto parameters = state.profile.provisioning();
+        const auto digits = std::visit([](const auto& p) -> std::size_t {
+            using P = std::decay_t<decltype(p)>;
+            if constexpr (std::is_same_v<P,TotpProvisioning> || std::is_same_v<P,HotpProvisioning>)
+                return p.digits;
+            return 0;
+        }, parameters);
+        const auto length = std::strlen(answer.data);
+        if (!digits || length <= digits) return PAM_AUTH_ERR;
+        auto* code = answer.data + length - digits;
+        if (std::string_view(code,digits).find_first_not_of("0123456789") != std::string_view::npos)
+            return PAM_AUTH_ERR;
+        input->code.assign(code,digits);
+        OPENSSL_cleanse(code,digits);
+    }
+    if (pam_set_item(handle,PAM_AUTHTOK,answer.data) != PAM_SUCCESS ||
+        pam_set_data(handle,combinedKey,input.get(),freeCombined) != PAM_SUCCESS) return PAM_AUTH_ERR;
+    input.release();
+    return PAM_SUCCESS;
+}
+
+bool combinedArgument(int argc, const char** argv) {
+    return argc == 1 && argv && argv[0] && std::strcmp(argv[0],"collect-combined") == 0;
+}
+#endif
 
 #ifdef FIC_MFA_SSH_TESTS
 bool trustedSsh(pam_handle_t* handle) {
@@ -273,6 +441,11 @@ int authenticate(pam_handle_t* handle, const char*& phase) {
     if (!currentService) return PAM_AUTH_ERR;
     const std::string service(currentService);
     if (!trustedRoute(handle,service)) return PAM_AUTH_ERR;
+#ifdef FIC_MFA_UNLOCK_TESTS
+    const bool graphic = service == "lightdm" || service == "sddm" || service == "gdm-password";
+    if (graphic && dmFull(handle) && pam_set_data(handle,dmFullKey,nullptr,nullptr) != PAM_SUCCESS)
+        return PAM_AUTH_ERR;
+#endif
     const char* user = item(handle,PAM_USER);
     if (!user || !*user) return PAM_AUTH_ERR;
     const std::string name(user);
@@ -287,9 +460,33 @@ int authenticate(pam_handle_t* handle, const char*& phase) {
     if (!subject) return PAM_AUTH_ERR;
     const auto record = store.read(*subject);
     if (record.status != StoreStatus::Ready || !record.snapshot) return PAM_AUTH_ERR;
+#ifdef FIC_MFA_UNLOCK_TESTS
+    std::optional<UnlockSessionIdentity> reauthentication;
+    if (service == "gdm-password") {
+        const auto bound = gdmSession(subject->uid);
+        if (bound.status == UnlockSessionBindingStatus::Bound) reauthentication = bound.identity;
+        else pam_syslog(handle,LOG_DEBUG,"FIC GDM MFA v2 auth binding: %s",bound.detail.c_str());
+    }
+#endif
 
+    Answer answer;
+#ifdef FIC_MFA_DM_TESTS
+    const bool combined = combinedService(service);
+    if (combined) {
+        const void* data = nullptr;
+        if (pam_get_data(handle,combinedKey,&data) != PAM_SUCCESS || !data) return PAM_AUTH_ERR;
+        const auto& input = *static_cast<const CombinedInput*>(data);
+        const bool matches = input.matches(*subject,initial);
+        if (matches) answer.data = ::strdup(input.code.c_str());
+        if (pam_set_data(handle,combinedKey,nullptr,nullptr) != PAM_SUCCESS ||
+            !matches || !answer.data) return PAM_AUTH_ERR;
+    }
+#endif
     const auto liveLogin = [&] {
         if (!trustedRoute(handle,service)) return false;
+#ifdef FIC_MFA_UNLOCK_TESTS
+        if (reauthentication && !sameGdmSession(*reauthentication)) return false;
+#endif
         const char* currentUser = item(handle,PAM_USER);
         return currentUser && name == currentUser;
     };
@@ -307,30 +504,103 @@ int authenticate(pam_handle_t* handle, const char*& phase) {
         return lease;
     };
 
+    const auto finish = [&](int result) {
+#ifdef FIC_MFA_UNLOCK_TESTS
+        if (result != PAM_SUCCESS || !graphic || !initial.appliedUnlock) return result;
+        const auto lease = pin();
+        if (!lease) return PAM_AUTH_ERR;
+        const auto current = authority.read();
+        if (!current.appliedUnlock || current.appliedUnlock->revision != initial.appliedUnlock->revision)
+            return result;
+        std::string error;
+        const auto now = boottimeNanoseconds(error);
+        auto full = std::make_unique<DmFullAuthentication>(DmFullAuthentication{
+            service,*subject,*current.appliedUnlock,now.value_or(0),{},false,reauthentication});
+        if (pam_set_data(handle,dmFullKey,full.get(),endDmFull) == PAM_SUCCESS) full.release();
+#endif
+        return result;
+    };
+
     if (service == "login" && std::holds_alternative<Grant>(record.snapshot->record.data.state)) {
         phase = "enrollment";
         return enrollSystemLogin(handle,authority,initial,store,*record.snapshot,pin,liveLogin);
     }
+#ifdef FIC_MFA_DM_TESTS
+    if (service == "lightdm" && std::holds_alternative<Grant>(record.snapshot->record.data.state)) {
+        phase = "enrollment";
+        if (!capabilities(initial.profile).localDevice) {
+            pam_info(handle,"Complete MFA enrollment at a text console, then sign in again.");
+            return PAM_AUTH_ERR;
+        }
+        return finish(enrollSystemLogin(handle,authority,initial,store,*record.snapshot,pin,liveLogin,
+                                       Route::LightDmPassword));
+    }
+    if (service == "gdm-password" && std::holds_alternative<Grant>(record.snapshot->record.data.state)) {
+#ifdef FIC_MFA_UNLOCK_TESTS
+        if (capabilities(initial.profile).localDevice && !reauthentication && noGdmEnrollmentSession(subject->uid)) {
+            phase = "enrollment";
+            const auto initialLogin = [&] { return liveLogin() && noGdmEnrollmentSession(subject->uid); };
+            const PinVerification enrollmentPin = [&]() -> std::shared_ptr<void> {
+                if (!initialLogin()) return {};
+                auto lease = pin();
+                return lease && initialLogin() ? lease : nullptr;
+            };
+            return finish(enrollSystemLogin(handle,authority,initial,store,*record.snapshot,enrollmentPin,
+                                           initialLogin,Route::GdmPassword));
+        }
+#endif
+        pam_info(handle,"Complete MFA enrollment at a text console, then sign in again.");
+        return PAM_AUTH_ERR;
+    }
+#endif
     if (!std::holds_alternative<Confirmed>(record.snapshot->record.data.state)) return PAM_AUTH_ERR;
 
+#ifdef FIC_MFA_UNLOCK_TESTS
+    if (reauthentication && initial.appliedUnlock) {
+        const auto grace = experimentalUnlockGraceStore();
+        const auto facts = [&] { return unlockGraceFacts(grace,*reauthentication,*initial.appliedUnlock); };
+        const auto decision = decideUnlockAuthentication(facts());
+        if (decision.mode == UnlockAuthenticationMode::PasswordOnly) {
+            const auto lease = pin();
+            if (!lease || !currentDmTrustAuthority(authority.read(),*initial.appliedUnlock) ||
+                !recheckUnlockGrace(decision,facts()).applicable) return PAM_AUTH_ERR;
+            phase = "grace-password";
+            return PAM_SUCCESS;
+        }
+    }
+#endif
     phase = "factor";
     if (capabilities(initial.profile).localDevice) {
         if (pam_info(handle,"Touch your registered security key.") != PAM_SUCCESS) return PAM_CONV_ERR;
         std::atomic_uint64_t generation{initial.generation};
         MfaFido factor(store,*subject,initial.rp,generation);
-        return std::holds_alternative<Verified>(factor.verify(pin).completion) ? PAM_SUCCESS : PAM_AUTH_ERR;
+        const auto verified = factor.verify(pin);
+        if (service == "gdm-password" && !std::holds_alternative<Verified>(verified.completion))
+            pam_syslog(handle,LOG_DEBUG,"FIC GDM MFA v2 FIDO completion: reason=%d store=%d",
+                       static_cast<int>(verified.reason),static_cast<int>(verified.storage));
+        return finish(std::holds_alternative<Verified>(verified.completion) ? PAM_SUCCESS : PAM_AUTH_ERR);
     }
-    Answer answer;
+#ifdef FIC_MFA_DM_TESTS
+    if (combined) {
+        return finish(std::holds_alternative<Verified>(
+            MfaOtp(store).verify(*record.snapshot,answer.data,pin).completion) ? PAM_SUCCESS : PAM_AUTH_ERR);
+    }
+#endif
     if (pam_prompt(handle,PAM_PROMPT_ECHO_OFF,&answer.data,"Verification code: ") != PAM_SUCCESS ||
         !answer.data) return PAM_CONV_ERR;
-    return std::holds_alternative<Verified>(
-        MfaOtp(store).verify(*record.snapshot,answer.data,pin).completion) ? PAM_SUCCESS : PAM_AUTH_ERR;
+    return finish(std::holds_alternative<Verified>(
+        MfaOtp(store).verify(*record.snapshot,answer.data,pin).completion) ? PAM_SUCCESS : PAM_AUTH_ERR);
 }
 }
 
 extern "C" __attribute__((visibility("default")))
 int pam_sm_authenticate(pam_handle_t* handle, int, int argc, const char** argv) {
     if (!handle) return PAM_SERVICE_ERR;
+#ifdef FIC_MFA_DM_TESTS
+    if (combinedArgument(argc,argv)) {
+        try { return collectCombined(handle); } catch (...) { return PAM_AUTH_ERR; }
+    }
+#endif
     int result = PAM_AUTH_ERR;
     const char* phase = "route";
 #ifdef FIC_MFA_SSH_TESTS
@@ -360,7 +630,31 @@ int pam_sm_authenticate(pam_handle_t* handle, int, int argc, const char** argv) 
 }
 
 extern "C" __attribute__((visibility("default")))
-int pam_sm_setcred(pam_handle_t*, int, int argc, const char** argv) {
+int pam_sm_setcred(pam_handle_t* handle, int flags, int argc, const char** argv) {
+#ifdef FIC_MFA_UNLOCK_TESTS
+    if (handle && argc == 0 && (flags & PAM_REINITIALIZE_CRED)) {
+        try {
+            auto* full = dmFull(handle);
+            if (full && full->reauthentication && !full->opened) {
+                full->opened = true;
+                const char* user = item(handle,PAM_USER);
+                Authority authority;
+                const auto lease = authority.lease(false);
+                if (lease && user && full->subject.name == user && trustedRoute(handle,full->service,false) &&
+                    sameGdmSession(*full->reauthentication) && currentDmTrustAuthority(authority.read(),full->applied)) {
+                    const bool written = recordFullUnlock({*full->reauthentication,full->applied.generation,full->full});
+                    pam_syslog(handle,LOG_DEBUG,"FIC GDM MFA v2 trust refresh: %s",written ? "recorded" : "not recorded");
+                }
+            }
+        } catch (...) {}
+    }
+#else
+    (void)handle;
+    (void)flags;
+#endif
+#ifdef FIC_MFA_DM_TESTS
+    if (combinedArgument(argc,argv)) return PAM_SUCCESS;
+#endif
 #ifdef FIC_MFA_SSH_TESTS
     for (const char* name : {"ssh","ssh-primary","ssh-domain","ssh-primary-mixed"})
         if (sshArgument(argc,argv,name)) return PAM_SUCCESS;
@@ -369,3 +663,44 @@ int pam_sm_setcred(pam_handle_t*, int, int argc, const char** argv) {
 #endif
     return argc == 0 ? PAM_SUCCESS : PAM_SERVICE_ERR;
 }
+
+#ifdef FIC_MFA_UNLOCK_TESTS
+extern "C" __attribute__((visibility("default")))
+int pam_sm_open_session(pam_handle_t* handle, int, int argc, const char** argv) {
+    if (!handle || !unlockSessionArgument(argc,argv)) return PAM_SERVICE_ERR;
+    try {
+        auto* full = dmFull(handle);
+        if (!full || full->opened || full->reauthentication) return PAM_SUCCESS;
+        full->opened = true;
+        const char* user = item(handle,PAM_USER);
+        if (!user || full->subject.name != user || !trustedRoute(handle,full->service,false))
+            return PAM_SUCCESS;
+        Authority authority;
+        const auto lease = authority.lease(false);
+        if (!lease) return PAM_SUCCESS;
+        const auto state = authority.read();
+        if (!currentDmTrustAuthority(state,full->applied)) return PAM_SUCCESS;
+        auto source = makeSystemdUnlockSessionSource();
+        const auto bound = resolveUnlockSessionBinding(*source,::getpid(),full->subject.uid,
+                                                       UnlockSessionBindingScope::DirectOnly);
+        if (bound.status == UnlockSessionBindingStatus::Bound) {
+            full->session = bound.identity;
+            const bool written = recordFullUnlock({*full->session,full->applied.generation,full->full});
+            if (full->service == "gdm-password")
+                pam_syslog(handle,LOG_DEBUG,"FIC GDM MFA v2 initial trust: %s",written ? "recorded" : "not recorded");
+        } else if (full->service == "gdm-password") {
+            pam_syslog(handle,LOG_DEBUG,"FIC GDM MFA v2 session binding: %s",bound.detail.c_str());
+        }
+    } catch (...) {}
+    return PAM_SUCCESS;
+}
+
+extern "C" __attribute__((visibility("default")))
+int pam_sm_close_session(pam_handle_t* handle, int, int argc, const char** argv) {
+    if (!handle || !unlockSessionArgument(argc,argv)) return PAM_SERVICE_ERR;
+    try {
+        if (auto* full = dmFull(handle)) removeDmTrust(*full);
+    } catch (...) {}
+    return PAM_SUCCESS;
+}
+#endif

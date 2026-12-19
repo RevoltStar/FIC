@@ -1,0 +1,90 @@
+ARG STAGE9_GUI_BASE=localhost/fic-stage9-guest:mixed-complete
+ARG STAGE9_FIDO_KERNEL=localhost/fic-stage9-guest:mixed-fido
+
+FROM ${STAGE9_FIDO_KERNEL} AS kernel
+FROM ${STAGE9_GUI_BASE} AS lightdm
+RUN apt-get update -qq \
+ && apt-get install -y --no-install-recommends \
+    accountsservice dbus-x11 fonts-dejavu-core libpam-systemd libqt6core6t64 \
+    lightdm lightdm-gtk-greeter xauth xdotool xfce4-panel xfce4-screensaver \
+    xfce4-session xfwm4 xserver-xorg-core xserver-xorg-input-libinput \
+    xserver-xorg-video-dummy xserver-xorg-video-fbdev \
+ && rm -rf /var/lib/apt/lists/*
+
+FROM lightdm AS qr
+RUN apt-get update -qq \
+ && apt-get install -y --no-install-recommends netpbm qrencode x11-apps zbar-tools \
+ && rm -rf /var/lib/apt/lists/*
+
+FROM lightdm AS fido
+COPY --from=kernel /boot/ /boot/
+COPY --from=kernel /usr/lib/modules/ /usr/lib/modules/
+RUN find /boot -maxdepth 1 -type f -name '*-cloud-amd64' -delete \
+ && apt-get update -qq \
+ && apt-get install -y --no-install-recommends fido2-tools usbip \
+ && rm -rf /var/lib/apt/lists/*
+
+FROM fido AS sddm
+RUN apt-get update -qq \
+ && apt-get install -y --no-install-recommends sddm sddm-theme-debian-maui \
+ && apt-get purge -y lightdm lightdm-gtk-greeter \
+ && ln -sfn /usr/lib/systemd/system/sddm.service /etc/systemd/system/display-manager.service \
+ && rm -rf /var/lib/apt/lists/*
+
+FROM sddm AS sddm-mixed
+RUN apt-get update -qq \
+ && apt-get install -y --no-install-recommends sddm-theme-breeze \
+ && rm -rf /var/lib/apt/lists/*
+
+FROM fido AS gdm
+RUN apt-get update -qq \
+ && apt-get install -y --no-install-recommends dbus-user-session gdm3 gnome-session gnome-session-xsession gnome-shell \
+ && apt-get clean \
+ && rm -rf /var/lib/apt/lists/*
+
+FROM lightdm AS xrdp
+RUN apt-get update -qq \
+ && apt-get install -y --no-install-recommends xrdp xorgxrdp freerdp3-x11 xvfb \
+ && apt-get clean \
+ && rm -rf /var/lib/apt/lists/*
+
+FROM xrdp AS xrdp-fido
+COPY --from=kernel /boot/ /boot/
+COPY --from=kernel /usr/lib/modules/ /usr/lib/modules/
+RUN find /boot -maxdepth 1 -type f -name '*-cloud-amd64' -delete \
+ && apt-get update -qq \
+ && apt-get install -y --no-install-recommends usbip \
+ && apt-get clean \
+ && rm -rf /var/lib/apt/lists/*
+
+FROM xrdp-fido AS joint-vnc
+RUN apt-get update -qq \
+ && apt-get install -y --no-install-recommends e2fsprogs tigervnc-standalone-server tigervnc-viewer \
+ && apt-get clean \
+ && rm -rf /var/lib/apt/lists/*
+
+FROM lightdm AS tigervnc
+RUN apt-get update -qq \
+ && apt-get install -y --no-install-recommends tigervnc-standalone-server tigervnc-viewer xvfb \
+ && apt-get clean \
+ && rm -rf /var/lib/apt/lists/*
+
+FROM fido AS kde-locker
+RUN apt-get update -qq \
+ && apt-get install -y --no-install-recommends plasma-desktop plasma-workspace kwin-x11 \
+ && apt-get purge -y libpam-sss \
+ && rm -rf /var/lib/apt/lists/*
+
+FROM kde-locker AS kde-wayland
+RUN apt-get update -qq \
+ && apt-get install -y --no-install-recommends kwin-wayland sddm sddm-theme-debian-maui xwayland \
+ && apt-get purge -y lightdm lightdm-gtk-greeter libpam-sss \
+ && ln -sfn /usr/lib/systemd/system/sddm.service /etc/systemd/system/display-manager.service \
+ && apt-get clean \
+ && rm -rf /var/lib/apt/lists/*
+
+FROM kde-locker AS kde-mixed-locker
+RUN apt-get update -qq \
+ && apt-get install -y --no-install-recommends libpam-sss sssd-ldap sssd-tools \
+ && apt-get clean \
+ && rm -rf /var/lib/apt/lists/*

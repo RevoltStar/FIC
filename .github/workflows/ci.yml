@@ -162,14 +162,14 @@ jobs:
           runuser -u fic-ci -- ctest --test-dir build-ci --no-tests=error --output-on-failure \
             -R '^(d13_mfa_(ssh_primary_handoff|ssh_stage|topology)_tests|mfa_(admin|client|fido|flow|login_eligibility|otp|pam_enrollment|pam_privilege_context)_tests|pam_capability_activation_policy_tests|ssh_verified_activation_tests)$' --output-junit factors.xml
           ctest --test-dir build-ci --no-tests=error --output-on-failure \
-            -R '^mfa_(admin|client|fido|flow|otp|qr|subject|system_login_topology|system_managed_topology)_storage_tests$' --output-junit storage.xml
+            -R '^(display_manager_transaction_tests|mfa_(admin|client|fido|flow|otp|qr|subject|system_login_topology|system_managed_topology)_storage_tests)$' --output-junit storage.xml
           # CTest can return success for a partial selection or a skipped test.
           python3 - <<'PYTHON'
           import xml.etree.ElementTree as ET
 
           for report, required in [
               ("factors.xml", ["d13_mfa_ssh_primary_handoff_tests", "d13_mfa_ssh_stage_tests", "d13_mfa_topology_tests", "mfa_admin_tests", "mfa_client_tests", "mfa_fido_tests", "mfa_flow_tests", "mfa_login_eligibility_tests", "mfa_otp_tests", "mfa_pam_enrollment_tests", "mfa_pam_privilege_context_tests", "pam_capability_activation_policy_tests", "ssh_verified_activation_tests"]),
-              ("storage.xml", ["mfa_admin_storage_tests", "mfa_client_storage_tests", "mfa_fido_storage_tests", "mfa_flow_storage_tests", "mfa_otp_storage_tests", "mfa_qr_storage_tests", "mfa_subject_storage_tests", "mfa_system_login_topology_storage_tests", "mfa_system_managed_topology_storage_tests"]),
+              ("storage.xml", ["display_manager_transaction_tests", "mfa_admin_storage_tests", "mfa_client_storage_tests", "mfa_fido_storage_tests", "mfa_flow_storage_tests", "mfa_otp_storage_tests", "mfa_qr_storage_tests", "mfa_subject_storage_tests", "mfa_system_login_topology_storage_tests", "mfa_system_managed_topology_storage_tests"]),
           ]:
               cases = ET.parse("build-ci/" + report).findall("testcase")
               passed = sorted(case.get("name") for case in cases
@@ -178,26 +178,28 @@ jobs:
                   raise SystemExit(f"{report}: required {required}, ran {passed}")
           PYTHON
 
-      - name: Require opt-in SSH MFA v2 build and contract tests
+      - name: Require opt-in SSH and display manager MFA v2 build and contract tests
         if: matrix.platform == 'debian-13'
         run: |
           runuser -u fic-ci -- bash -euo pipefail -c '
             cd "$1"
             cmake -S . -B build-ssh-mfa-v2 -DCMAKE_BUILD_TYPE=MinSizeRel \
-              -DFIC_TARGET_PLATFORM=debian-13 -DFIC_MFA_SYSTEM_TESTS=ON -DFIC_MFA_SSH_TESTS=ON
+              -DFIC_TARGET_PLATFORM=debian-13 -DFIC_MFA_SYSTEM_TESTS=ON -DFIC_MFA_SSH_TESTS=ON \
+              -DFIC_MFA_DM_TESTS=ON -DFIC_MFA_UNLOCK_TESTS=ON -DFIC_MFA_VNC_TESTS=ON
             cmake --build build-ssh-mfa-v2 --parallel 2 --target mfa_system_daemon pam_fic_factor \
+              fic-unlock-mfa-v2 pam_fic_unlock_v2 \
               d13_mfa_probe d13_mfa_ssh_stage_tests d13_mfa_ssh_primary_handoff_tests \
               ssh_verified_activation_tests mutation_journal_tests sssd_transaction_tests \
-              mfa_ssh_identity_probe mfa_ssh_mixed_fixture_trust
+              mfa_ssh_identity_probe mfa_ssh_mixed_fixture_trust pam_control_flow_analyzer_tests
             ctest --test-dir build-ssh-mfa-v2 --no-tests=error --output-on-failure \
-              -R "^(d13_mfa_topology_tests|d13_mfa_ssh_stage_tests|d13_mfa_ssh_primary_handoff_tests|mutation_journal_tests|ssh_verified_activation_tests|sssd_transaction_tests)$" \
+              -R "^(d13_mfa_topology_tests|d13_mfa_ssh_stage_tests|d13_mfa_ssh_primary_handoff_tests|mutation_journal_tests|pam_control_flow_analyzer_tests|ssh_verified_activation_tests|sssd_transaction_tests)$" \
               --output-junit stage9-contract.xml
           ' bash "$GITHUB_WORKSPACE"
           python3 - <<'PYTHON'
           import xml.etree.ElementTree as ET
 
           required = ["d13_mfa_ssh_primary_handoff_tests", "d13_mfa_ssh_stage_tests",
-                      "d13_mfa_topology_tests", "mutation_journal_tests", "ssh_verified_activation_tests",
+                      "d13_mfa_topology_tests", "mutation_journal_tests", "pam_control_flow_analyzer_tests", "ssh_verified_activation_tests",
                       "sssd_transaction_tests"]
           cases = ET.parse("build-ssh-mfa-v2/stage9-contract.xml").findall("testcase")
           passed = sorted(case.get("name") for case in cases
@@ -214,7 +216,7 @@ jobs:
           from pathlib import Path
           import re
 
-          forbidden = r"(?:pam_fic_factor\.so|pam_fic_ssh_stage_v2\.so|mfa_system_daemon|mfa_ssh_identity_probe|mfa_ssh_mixed_fixture_trust)"
+          forbidden = r"(?:pam_fic_factor\.so|pam_fic_ssh_stage_v2\.so|pam_fic_unlock_v2\.so|fic-unlock-mfa-v2|mfa_system_daemon|mfa_ssh_identity_probe|mfa_ssh_mixed_fixture_trust)"
           for tree in (Path("build-ci"), Path("build-ssh-mfa-v2")):
               rules = "\n".join(p.read_text() for p in tree.rglob("cmake_install.cmake"))
               install_calls = "\n".join(re.findall(r"file\(INSTALL[^)]*\)", rules))

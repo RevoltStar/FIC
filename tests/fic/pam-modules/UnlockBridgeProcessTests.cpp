@@ -160,6 +160,42 @@ void framing() {
     require(!broken.control(BridgeControl::ResultOk), "broken transport succeeded");
     close(f[1]);
 }
+
+void experimentalExchange(BridgeControl mode, BridgeControl requestedPrompt, bool experimental) {
+    int pair[2];
+    require(socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, pair) == 0, "experimental socketpair");
+    const pid_t child = fork();
+    require(child >= 0, "experimental fork");
+    if (child == 0) {
+        close(pair[0]);
+        UnlockBridgeChannel channel(pair[1], pair[1], 300ms);
+        if (!channel.expect(BridgeControl::ModeQuery))
+            _exit(20);
+        const bool sent = runUnlockBridgeServer(channel, mode, [&](bool single) {
+            std::string answer;
+            if (!single || !channel.control(requestedPrompt) || !channel.read(answer, maxAnswerBytes) ||
+                answer != "test-answer")
+                return BridgeControl::ResultFail;
+            return BridgeControl::ResultOk;
+        });
+        close(pair[1]);
+        _exit(sent ? 0 : 21);
+    }
+    close(pair[1]);
+    UnlockBridgeChannel channel(pair[0], pair[0], 300ms);
+    std::vector<BridgeControl> prompts;
+    const bool protocol = runUnlockBridgeClient(channel, true,
+        [&](BridgeControl prompt, std::string& answer) {
+            prompts.push_back(prompt);
+            answer = "test-answer";
+            return true;
+        }, experimental);
+    close(pair[0]);
+    require(finishUnlockBridgeChild(child, protocol, 100ms) == experimental,
+            "experimental transport extension crossed its build boundary");
+    require(experimental ? prompts == std::vector{requestedPrompt} : prompts.empty(),
+            "experimental prompt reached the wrong conversation");
+}
 } // namespace
 int main() {
     try {
@@ -175,7 +211,12 @@ int main() {
                     ++count;
                 }
         framing();
-        std::cout << count << " production client/server process exchanges + framing PASS\n";
+        for (bool experimental : {false, true}) {
+            experimentalExchange(BridgeControl::ModeDevice, BridgeControl::PromptPassword, experimental);
+            experimentalExchange(BridgeControl::ModeFull, BridgeControl::PromptCombined7, experimental);
+            experimentalExchange(BridgeControl::ModeFull, BridgeControl::PromptCombined8, experimental);
+        }
+        std::cout << count << " production exchanges + framing and opt-in extensions PASS\n";
     } catch (const std::exception &e) {
         std::cerr << e.what() << '\n';
         return 1;

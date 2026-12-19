@@ -35,10 +35,13 @@ enum class BridgeControl {
     ModeQuery,
     ModePassword,
     ModeFull,
+    ModeDevice,
     StyleSingle,
     StyleInteractive,
     PromptPassword,
     PromptCombined,
+    PromptCombined7,
+    PromptCombined8,
     PromptOtp,
     ResultOk,
     ResultDomain,
@@ -54,5 +57,6 @@ bool parseBridgeControl(std::string_view frame, BridgeControl& control);
 
 // A user answer: non-empty, bounded, no NUL/CR/LF.
 bool validBridgeAnswer(std::string_view answer);
+std::size_t combinedDigits(BridgeControl control);
 
 } // namespace fic::identity::pam::unlock
