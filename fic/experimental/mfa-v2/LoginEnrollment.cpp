@@ -2,6 +2,7 @@
 
 #include "LoginEligibility.h"
 #include "Provisioning.h"
+#include "SystemLogin.h"
 #ifdef FIC_MFA_SSH_TESTS
 #include "SshEnrollmentEligibility.h"
 #endif
@@ -263,12 +264,16 @@ int enrollSystemLogin(pam_handle_t* handle, admin::Authority& authority, const a
         static_cast<std::uint64_t>(now) < grant->issued || static_cast<std::uint64_t>(now) >= grant->expires ||
         !privateInput()) return PAM_AUTH_ERR;
     const auto& subject = snapshot.record.subject;
+    const auto* service = route == Route::LoginPassword ? "login" :
+        route == Route::LightDmPassword ? "lightdm" : "gdm-password";
     const auto evidence = [&] {
         if (!liveLogin() || !privateInput()) return EnrollmentAuthority{};
         const auto current = authority.read();
         if (current.facts.lifecycle != Lifecycle::Applied ||
             current.generation != initial.generation || current.fingerprint != initial.fingerprint ||
-            current.appliedGraph != initial.appliedGraph || !eligibleLoginAccount(subject))
+            current.appliedGraph != initial.appliedGraph ||
+            !admin::SystemLogin::covers(authority.root, current.generation, service) ||
+            !eligibleLoginAccount(subject) || !liveLogin())
             return EnrollmentAuthority{};
         return EnrollmentAuthority{subject, current.profile, current.facts.lifecycle, current.generation,
                                    Primary{route, true, true, true}};
@@ -277,7 +282,10 @@ int enrollSystemLogin(pam_handle_t* handle, admin::Authority& authority, const a
         auto lease = pin();
         if (!lease || evidence().lifecycle != Lifecycle::Applied) return PAM_AUTH_ERR;
     }
-    MfaEnrollmentFlow flow(store, {authority.barrier, evidence, pin}, initial.rp);
+    // The publication gate acquires the lease, then calls evidence under it.
+    // Reprove the full route at each gate, including both sides of the receipt.
+    MfaEnrollmentFlow flow(store, {authority.barrier, evidence,
+        [&authority] { return authority.lease(false); }}, initial.rp);
     Conversation conversation(handle);
     if (!conversation.load()) return PAM_CONV_ERR;
     if (fido && !conversation.info(conversation.message("create-key"))) return PAM_CONV_ERR;
@@ -318,7 +326,7 @@ int enrollSsh(pam_handle_t* handle, admin::Authority& authority, const admin::St
             current.generation != initial.generation || current.fingerprint != initial.fingerprint ||
             current.appliedGraph != initial.appliedGraph ||
             current.appliedSshGraph != initial.appliedSshGraph ||
-            !eligibleSshEnrollment(subject))
+            !eligibleSshEnrollment(subject) || !live())
             return EnrollmentAuthority{};
         return EnrollmentAuthority{subject,current.profile,current.facts.lifecycle,current.generation,
                                    Primary{primary,true,true,true}};
@@ -341,7 +349,8 @@ int enrollSsh(pam_handle_t* handle, admin::Authority& authority, const admin::St
     if (!sshQrRows(sample) || !conversation.info(conversation.message("ssh-terminal")) ||
         !conversation.readiness("ssh-ready"))
         return PAM_CONV_ERR;
-    MfaEnrollmentFlow flow(store,{authority.barrier,evidence,pin},initial.rp);
+    MfaEnrollmentFlow flow(store, {authority.barrier, evidence,
+        [&authority] { return authority.lease(false); }}, initial.rp);
     {
         Answer token;
         if (!conversation.prompt("token",token) || !*token.data) return PAM_CONV_ERR;

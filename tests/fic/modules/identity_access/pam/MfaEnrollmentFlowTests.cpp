@@ -360,7 +360,12 @@ void authority() {
     for (int i = 0; i < 10; ++i) {
         Scenario s;
         s.issue();
-        auto flow = s.user();
+        std::weak_ptr<void> publicationLease;
+        Flow flow(s.store, {barrier, [&] { return s.b; }, [&] {
+            auto lease = std::make_shared<int>(0);
+            publicationLease = lease;
+            return lease;
+        }}, {}, now);
         CHECK(flow.begin(s.token.value()) == R::Started);
         auto answer = code(flow.secret(),seconds/30);
         if (!i) s.b.lifecycle = Lifecycle::Released;
@@ -373,12 +378,14 @@ void authority() {
         if (i == 7) CHECK(s.store.update(s.read(),s.read().record.data) == S::Updated);
         if (i >= 8) AtomicFileWriter::setPreInstallHookForTests([&](const auto& path) {
             if (path == s.proof) {
+                CHECK(!publicationLease.expired());
                 if (i == 8) ++s.b.activation;
                 else seconds = s.info.expires;
             }
         });
         auto result = flow.confirm(answer);
         AtomicFileWriter::setPreInstallHookForTests({});
+        CHECK(publicationLease.expired());
         if (i == 6 || i == 9) {
             CHECK(result == R::Expired && std::holds_alternative<Empty>(s.read().record.data.state));
         } else {
