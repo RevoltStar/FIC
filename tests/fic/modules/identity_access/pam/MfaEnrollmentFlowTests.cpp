@@ -1,5 +1,6 @@
 #include "modules/identity_access/pam/MfaEnrollmentGrant.h"
 #include "MfaSubjectTestSupport.h"
+#include <poll.h>
 #include <oath.h>
 #include <openssl/rand.h>
 #include <thread>
@@ -534,6 +535,53 @@ void races() {
     }
 }
 
+void independentEnrollment() {
+    Scenario fixture;
+    fixture.issue();
+    EnrollmentToken bobToken;
+    fixture.a.subject = bob;
+    CHECK(fixture.admin().issue(bobToken) == R::Ok);
+    fixture.a.subject = alice;
+
+    int entered[2], resume[2];
+    CHECK(pipe(entered) == 0 && pipe(resume) == 0);
+    const auto start = [&](const Subject& subject, const EnrollmentToken& token) {
+        const auto pid = fork();
+        CHECK(pid >= 0);
+        if (!pid) {
+            fixture.b.subject = subject;
+            bool first = true;
+            const auto receipt = fixture.paths.receipts/std::to_string(subject.uid);
+            AtomicFileWriter::setPreInstallHookForTests([&](const auto& path) {
+                if (!first || path != receipt) return;
+                first = false;
+                char marker = 'x';
+                CHECK(write(entered[1], &marker, 1) == 1);
+                pollfd gate{resume[0], POLLIN, 0};
+                CHECK(poll(&gate, 1, 5000) == 1 && read(resume[0], &marker, 1) == 1);
+            });
+            auto flow = fixture.user();
+            CHECK(flow.begin(token.value()) == R::Started);
+            CHECK(flow.confirm(code(flow.secret(),seconds/30)) == R::Verified);
+            _exit(0);
+        }
+        return pid;
+    };
+    const auto a = start(alice, fixture.token);
+    const auto b = start(bob, bobToken);
+    for (int i = 0; i < 2; ++i) {
+        char marker;
+        pollfd gate{entered[0], POLLIN, 0};
+        CHECK(poll(&gate, 1, 4000) == 1 && read(entered[0], &marker, 1) == 1);
+    }
+    CHECK(write(resume[1], "xx", 2) == 2);
+    waitFor(a);
+    waitFor(b);
+    for (const int fd : {entered[0], entered[1], resume[0], resume[1]}) close(fd);
+    CHECK(std::holds_alternative<Confirmed>(fixture.read().record.data.state));
+    CHECK(std::holds_alternative<Confirmed>(fixture.read(bob).record.data.state));
+}
+
 void locks() {
     Scenario f;
     f.issue();
@@ -672,6 +720,7 @@ int main(int argc, char** argv) {
     authority();
     bootstrap();
     parallel();
+    independentEnrollment();
     races();
     locks();
     faults();

@@ -38,33 +38,29 @@ bool privateDir(int fd) {
            (s.st_mode & 07777) == 0700;
 }
 
-// Each operation opens a distinct file description, even within one process.
-// The lock is provisioned once outside the store. Never create or unlink it here.
+// Independent open descriptions also serialize threads of the same process.
+// The global file is provisioned externally. UID files persist for the lifetime
+// of the private runtime directory and are never unlinked by a transaction.
 struct StoreLock {
-    Fd handle{-1};
+    Fd global{-1};
+    Fd subject{-1};
     Status status = Status::Unavailable;
 
     using Clock = std::chrono::steady_clock;
-    explicit StoreLock(const StorePaths& paths, Clock::time_point until = Clock::time_point::max()) {
+    explicit StoreLock(const StorePaths& paths, std::optional<std::uint32_t> uid = std::nullopt,
+                       Clock::time_point until = Clock::time_point::max()) {
+        const auto deadline = std::min(until, Clock::now() + std::chrono::seconds(2));
         std::string error;
         Fd dir(openRootControlledDirectory(paths.runtime, error));
         if (!privateDir(dir.fd)) return;
-        handle.fd = ::openat(dir.fd, "store.lock", O_RDWR | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
-        struct stat s{}, named{};
-        if (handle.fd < 0 || ::fstat(handle.fd, &s) || !S_ISREG(s.st_mode) ||
-            s.st_uid || s.st_gid || (s.st_mode & 07777) != 0600 || s.st_nlink != 1) return;
-        using namespace std::chrono;
-        const auto deadline = std::min(until, steady_clock::now() + seconds(2));
-        while (::flock(handle.fd, LOCK_EX | LOCK_NB) != 0) {
-            if (errno != EWOULDBLOCK && errno != EINTR) return;
-            if (steady_clock::now() >= deadline) {
-                status = Status::Busy;
-                return;
-            }
-            std::this_thread::sleep_for(milliseconds(2));
+        status = acquire(global, dir.fd, "store.lock", uid ? LOCK_SH : LOCK_EX, false, deadline);
+        if (status != Status::Ready) return;
+        if (uid) {
+            status = acquire(subject, dir.fd, "store-uid-" + std::to_string(*uid) + ".lock",
+                             LOCK_EX, true, deadline);
+            if (status != Status::Ready) return;
         }
-        if (::fstatat(dir.fd, "store.lock", &named, AT_SYMLINK_NOFOLLOW) ||
-            named.st_dev != s.st_dev || named.st_ino != s.st_ino || named.st_nlink != 1) return;
+        status = Status::Unavailable;
         Fd data(openRootControlledDirectory(paths.records, error));
         Fd proof(openRootControlledDirectory(paths.receipts, error));
         struct stat a{}, b{};
@@ -72,6 +68,41 @@ struct StoreLock {
             ::fstat(data.fd, &a) || ::fstat(proof.fd, &b) ||
             (a.st_dev == b.st_dev && a.st_ino == b.st_ino)) return;
         status = Status::Ready;
+    }
+
+private:
+    static Status acquire(Fd& handle, int dir, const std::string& name, int mode, bool create,
+                          Clock::time_point deadline) {
+        constexpr int flags = O_RDWR | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK;
+        if (create) {
+            handle.fd = ::openat(dir, name.c_str(), flags | O_CREAT | O_EXCL, 0600);
+            if (handle.fd >= 0) {
+                // Root DM can run with the effective GID of the target user.
+                // Set metadata only on the file created by this operation.
+                if (::fchown(handle.fd, 0, 0) != 0 || ::fchmod(handle.fd, 0600) != 0)
+                    return Status::Unavailable;
+            } else if (errno == EEXIST) {
+                handle.fd = ::openat(dir, name.c_str(), flags);
+            }
+        } else {
+            handle.fd = ::openat(dir, name.c_str(), flags);
+        }
+        const auto trusted = [](const struct stat& st) {
+            return S_ISREG(st.st_mode) && !st.st_uid && !st.st_gid &&
+                   (st.st_mode & 07777) == 0600 && st.st_nlink == 1;
+        };
+        struct stat opened{}, named{};
+        if (handle.fd < 0 || ::fstat(handle.fd, &opened) || !trusted(opened))
+            return Status::Unavailable;
+        for (;;) {
+            if (Clock::now() >= deadline) return Status::Busy;
+            if (::flock(handle.fd, mode | LOCK_NB) == 0) break;
+            if (errno != EWOULDBLOCK && errno != EINTR) return Status::Unavailable;
+            std::this_thread::sleep_until(std::min(deadline, Clock::now() + std::chrono::milliseconds(2)));
+        }
+        if (::fstatat(dir, name.c_str(), &named, AT_SYMLINK_NOFOLLOW) || !trusted(named) ||
+            named.st_dev != opened.st_dev || named.st_ino != opened.st_ino) return Status::Unavailable;
+        return Status::Ready;
     }
 };
 
@@ -313,7 +344,7 @@ StoreRead MfaSubjectStore::read(const Subject& subject) const {
 }
 
 StoreRead MfaSubjectStore::readUntil(const Subject& subject, Deadline until) const {
-    StoreLock lock(paths_, until);
+    StoreLock lock(paths_, subject.uid, until);
     if (lock.status != Status::Ready) return {lock.status, {}};
     const auto status = localIdentity(paths_.passwd, subject);
     if (status != Status::Ready) return {status, {}};
@@ -323,7 +354,7 @@ StoreRead MfaSubjectStore::readUntil(const Subject& subject, Deadline until) con
 }
 
 Status MfaSubjectStore::create(const Subject& subject, const SubjectData& data) const {
-    StoreLock lock(paths_);
+    StoreLock lock(paths_, subject.uid);
     if (lock.status != Status::Ready) return lock.status;
     auto status = localIdentity(paths_.passwd, subject);
     if (status != Status::Ready) return status;
@@ -342,7 +373,7 @@ Status MfaSubjectStore::create(const Subject& subject, const SubjectData& data) 
 Status MfaSubjectStore::grantOperation(const Subject& subject, bool retire,
         const std::function<bool(const Snapshot*, SubjectData&)>& prepare,
         const Gate& admit, Snapshot* committed) const {
-    StoreLock lock(paths_);
+    StoreLock lock(paths_, subject.uid);
     if (lock.status != Status::Ready) return lock.status;
     const auto identity = localIdentity(paths_.passwd, subject);
     if (identity != Status::Ready) return identity;
@@ -386,7 +417,7 @@ Status MfaSubjectStore::grantOperation(const Subject& subject, bool retire,
 
 Status MfaSubjectStore::applyOtp(const Subject& subject, const Snapshot* expected,
                                  const std::function<bool(SubjectRecord&)>& evaluate) const {
-    StoreLock lock(paths_);
+    StoreLock lock(paths_, subject.uid);
     if (lock.status != Status::Ready) return lock.status;
     Pair pair(paths_, subject.uid);
     const auto identity = localIdentity(paths_.passwd, subject);
@@ -410,7 +441,7 @@ Status MfaSubjectStore::applyOtp(const Subject& subject, const Snapshot* expecte
 // cancellation, deadline and the caller's current profile generation.
 Status MfaSubjectStore::finishFido(const Snapshot& expected, const SubjectData* next, Deadline until,
                                    const std::function<bool()>& admit) const {
-    StoreLock lock(paths_, until);
+    StoreLock lock(paths_, expected.record.subject.uid, until);
     if (lock.status != Status::Ready) return lock.status;
     Pair pair(paths_, expected.record.subject.uid);
     const auto status = reload(paths_, profile_, expected, pair);
@@ -424,7 +455,7 @@ Status MfaSubjectStore::finishFido(const Snapshot& expected, const SubjectData* 
 }
 
 Status MfaSubjectStore::update(const Snapshot& expected, const SubjectData& data) const {
-    StoreLock lock(paths_);
+    StoreLock lock(paths_, expected.record.subject.uid);
     if (lock.status != Status::Ready) return lock.status;
     Pair pair(paths_, expected.record.subject.uid);
     const auto status = reload(paths_, profile_, expected, pair);
@@ -436,7 +467,7 @@ Status MfaSubjectStore::update(const Snapshot& expected, const SubjectData& data
 }
 
 Status MfaSubjectStore::withdraw(const Snapshot& expected, const Subject* survivor) const {
-    StoreLock lock(paths_);
+    StoreLock lock(paths_, survivor ? std::nullopt : std::optional{expected.record.subject.uid});
     if (lock.status != Status::Ready) return lock.status;
     Pair pair(paths_, expected.record.subject.uid);
     const auto status = reload(paths_, profile_, expected, pair);
@@ -495,7 +526,7 @@ std::optional<std::vector<InventoryEntry>> MfaSubjectStore::inventory() const {
 static Status removePair(const Pair& pair);
 
 Status MfaSubjectStore::retireOrphan(const Snapshot& expected) const {
-    StoreLock lock(paths_);
+    StoreLock lock(paths_, expected.record.subject.uid);
     if (lock.status != Status::Ready) return lock.status;
     const auto& subject = expected.record.subject;
     Pair pair(paths_, subject.uid);
@@ -507,7 +538,7 @@ Status MfaSubjectStore::retireOrphan(const Snapshot& expected) const {
 }
 
 Status MfaSubjectStore::eraseEmpty(const Snapshot& expected) const {
-    StoreLock lock(paths_);
+    StoreLock lock(paths_, expected.record.subject.uid);
     if (lock.status != Status::Ready) return lock.status;
     Pair pair(paths_, expected.record.subject.uid);
     const auto status = reload(paths_, profile_, expected, pair);

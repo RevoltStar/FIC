@@ -1,5 +1,8 @@
 #include "MfaSubjectTestSupport.h"
 
+#include <future>
+#include <thread>
+
 namespace {
 SubjectData timeFactor(unsigned step = 1) {
     return {Confirmed{1, TotpRegistration{{}, std::string(20, 't'), step}}, {3}};
@@ -331,6 +334,54 @@ void processes() {
           std::holds_alternative<Confirmed>(f.read(bob).record.data.state));
 }
 
+void subjectConcurrency() {
+    using namespace std::chrono_literals;
+    Fixture f;
+    auto& store = f.store;
+    CHECK(store.create(alice, grant()) == S::Created);
+    CHECK(store.create(bob, grant()) == S::Created);
+    const auto a = f.read();
+    const auto b = f.read(bob);
+    std::promise<void> entered, release;
+    auto started = entered.get_future();
+    auto resume = release.get_future();
+    AtomicFileWriter::setPreInstallHookForTests([&](const auto& path) {
+        if (path == f.proof) {
+            entered.set_value();
+            resume.wait();
+        }
+    });
+    auto writer = std::async(std::launch::async, [&] { return store.update(a, grant(2)); });
+    CHECK(started.wait_for(2s) == std::future_status::ready);
+    CHECK(store.update(b, grant(1)) == S::Updated);
+    CHECK(store.read(alice).status == S::Busy);
+    CHECK(!store.inventory());
+    release.set_value();
+    CHECK(writer.get() == S::Updated);
+    AtomicFileWriter::setPreInstallHookForTests({});
+    const auto rows = store.inventory();
+    CHECK(rows && rows->size() == 2);
+    CHECK(std::get<Grant>((*rows)[0].proven->record.data.state).remaining == 2);
+    CHECK(std::get<Grant>((*rows)[1].proven->record.data.state).remaining == 1);
+
+    const auto uid = f.paths.runtime/"store-uid-1000.lock";
+    CHECK(chmod(uid.c_str(), 0644) == 0);
+    CHECK(store.read(alice).status == S::Unavailable);
+    CHECK(store.inventory().has_value());
+    CHECK(chmod(uid.c_str(), 0600) == 0);
+
+    const int uidFd = open(uid.c_str(), O_RDWR | O_CLOEXEC);
+    const int globalFd = open(f.lock.c_str(), O_RDWR | O_CLOEXEC);
+    CHECK(uidFd >= 0 && globalFd >= 0);
+    CHECK(flock(uidFd, LOCK_EX | LOCK_NB) == 0 && flock(globalFd, LOCK_EX | LOCK_NB) == 0);
+    auto waiting = std::async(std::launch::async, [&] { return store.read(alice).status; });
+    CHECK(waiting.wait_for(1200ms) == std::future_status::timeout);
+    CHECK(close(globalFd) == 0);
+    CHECK(waiting.wait_for(1400ms) == std::future_status::ready);
+    CHECK(waiting.get() == S::Busy && close(uidFd) == 0);
+    CHECK(store.read(alice).status == S::Ready && store.inventory().has_value());
+}
+
 void publicationConflict(bool receipt) {
     Fixture f;
     CHECK(f.store.create(alice, grant()) == S::Created);
@@ -505,6 +556,7 @@ int main(int argc, char** argv) {
     transitions();
     trust();
     processes();
+    subjectConcurrency();
     publicationConflict(true);
     publicationConflict(false);
     failures();
