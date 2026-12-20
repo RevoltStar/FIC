@@ -1,27 +1,26 @@
 # HANDOFF
 
-## MFA v2 — оптимизация Authority перед этапом 11
+## MFA v2 — конкурентность SubjectStore перед этапом 11
 
-* База `b57a9d2d`. Прежний shared/exclusive DM lock сохранён.
-  Полная классификация inventory совпала на headless, неизвестном
-  активном DM, LightDM, GDM и SDDM. Проверены реальные greeter
-  sessions и aliases. Батч 128 не выбран.
-* `ed47b47d` проверяет LightDM route по одному нативному снимку.
-  `0dc9b4ce` ограничивает переиспользование sd-bus одним
-  `inspect()`. В opt-in LightDM остаётся перечень захваченных
-  источников и повторная проверка файлов после native snapshot.
-* `aa9e8873` разделяет захват authority lease и proof
-  внутри enrollment. Трасса TTY подтвердила три полных Authority
-  внутри каждого Grant/Confirm вместо четырёх. Независимые
-  проверки на границах durable receipt сохранены.
-* Нативные TTY enrollment и графический вход после него прошли.
-  StoreLock удерживался 3,676 / 3,640 с. Ориентир ниже 2 с пока
-  не достигнут. В mixed SSH под лимитом I/O Confirm удерживал
-  StoreLock 4,500 с. Обычная MFA введена через 45 мс после захвата,
-  исчерпала 2,000 с ожидания и не создала сеанс. Гранулярность
-  StoreLock и модель authority сохранены.
-* Результаты замеров и оставшаяся граница приёмки описаны в
-  [отчёте об оптимизации](mfa-v2/authority-performance.md).
+* `main`, база `6a484e82`. Реализация `64fb2398` и `c5e0e01b`.
+  Операции одного UID берут global SH, затем UID EX с общим бюджетом
+  2 с. Inventory и revoke с survivor используют global EX.
+  UID-файл публикуется атомарно с готовыми метаданными и хранится
+  до завершения lifecycle каталога. Пара object/receipt, три Authority
+  proof enrollment и durable publication сохранены.
+* В Debian 13 прошли целевые CTest, SubjectStore под ASan/UBSan,
+  PAM regressions и MutationJournal. Штатная и экспериментальная
+  сборки проверены через DESTDIR. CI #452 относится к базе.
+* Нативная mixed SSH матрица подтвердила реальное перекрытие enrollment
+  с password/Ed25519 MFA и двух enrollment на обычном I/O и при
+  150 IOPS / 16 МиБ/с. Из двух попыток с одним HOTP открылась одна
+  сессия. LightDM и TTY одновременно создали отдельные сеансы.
+  Проверены reapply, отзыв с survivor и DISABLE. Серия 100/100
+  завершилась без отказов StoreLock. Максимальное ожидание UID lock
+  обычной MFA — 109 мкс. Подробные результаты в
+  [контракте конкурентности](mfa-v2/subject-store-concurrency.md).
+* Предшествующее профилирование и исходные результаты сохранены в
+  [отчёте Authority](mfa-v2/authority-performance.md).
 
 ## MFA v2 — этап 10, итоговое состояние
 
