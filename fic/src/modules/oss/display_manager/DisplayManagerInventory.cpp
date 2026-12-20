@@ -5,6 +5,7 @@
 #ifdef FIC_MFA_DM_TESTS
 #include <cerrno>
 #include <cstring>
+#include <cstdlib>
 #include <memory>
 #include <systemd/sd-bus.h>
 #endif
@@ -122,33 +123,46 @@ bool uninstantiatedServiceTemplate(const std::string& unit) {
 bool active(const std::string& s) { return s == "active" || s == "activating" || s == "reloading"; }
 
 #ifdef FIC_MFA_DM_TESTS
-ProcessResult listManagerUnitFiles() {
+ProcessResult busFailure(int status) {
     ProcessResult result;
-    const auto failure = [&](int status) {
-        result.timedOut = status == -ETIMEDOUT;
-        result.error = std::strerror(-status);
-        result.exitCode = 1;
-        return result;
-    };
+    result.timedOut = status == -ETIMEDOUT;
+    result.error = std::strerror(-status);
+    result.exitCode = 1;
+    return result;
+}
+
+using Bus = std::unique_ptr<sd_bus, decltype(&sd_bus_unref)>;
+using Message = std::unique_ptr<sd_bus_message, decltype(&sd_bus_message_unref)>;
+
+int connectInventoryBus(Bus& bus) {
     sd_bus* connection = nullptr;
     int status = sd_bus_new(&connection);
-    std::unique_ptr<sd_bus, decltype(&sd_bus_unref)> bus(connection, sd_bus_unref);
-    if (status < 0) return failure(status);
-    if ((status = sd_bus_set_address(bus.get(), "unix:path=/run/dbus/system_bus_socket")) < 0 ||
+    bus.reset(connection);
+    if (status < 0 ||
+        (status = sd_bus_set_address(bus.get(), "unix:path=/run/dbus/system_bus_socket")) < 0 ||
         (status = sd_bus_set_bus_client(bus.get(), 1)) < 0 ||
-        (status = sd_bus_set_method_call_timeout(bus.get(), 5000000)) < 0 ||
-        (status = sd_bus_start(bus.get())) < 0) {
-        return failure(status);
-    }
+        (status = sd_bus_set_method_call_timeout(bus.get(), 5000000)) < 0) return status;
+    return sd_bus_start(bus.get());
+}
+
+bool inventoryField(std::string_view field) {
+    return field.size() <= 256 && field.find_first_of(" \t\r\n") == std::string_view::npos;
+}
+
+ProcessResult listManagerUnitFiles() {
+    Bus bus(nullptr, sd_bus_unref);
+    int status = connectInventoryBus(bus);
+    if (status < 0) return busFailure(status);
+    ProcessResult result;
     result.started = true;
     sd_bus_message* reply = nullptr;
     status = sd_bus_call_method(bus.get(), "org.freedesktop.systemd1",
         "/org/freedesktop/systemd1", "org.freedesktop.systemd1.Manager",
         "ListUnitFiles", nullptr, &reply, nullptr);
     std::unique_ptr<sd_bus_message, decltype(&sd_bus_message_unref)> response(reply, sd_bus_message_unref);
-    if (status < 0) return failure(status);
+    if (status < 0) return busFailure(status);
     status = sd_bus_message_enter_container(response.get(), 'a', "(ss)");
-    if (status <= 0) return failure(status == 0 ? -EBADMSG : status);
+    if (status <= 0) return busFailure(status == 0 ? -EBADMSG : status);
 
     const char* path = nullptr;
     const char* state = nullptr;
@@ -160,12 +174,100 @@ ProcessResult listManagerUnitFiles() {
         if (++entries > 2048 || name.size() > 256 ||
             name.find_first_of(" \t\r\n") != std::string::npos ||
             std::string_view(state).find_first_of(" \t\r\n") != std::string_view::npos) {
-            return failure(-EBADMSG);
+            return busFailure(-EBADMSG);
         }
         result.standardOutput += name + " " + state + "\n";
     }
     if (status < 0 || (status = sd_bus_message_exit_container(response.get())) < 0)
-        return failure(status);
+        return busFailure(status);
+    result.exitCode = 0;
+    return result;
+}
+ProcessResult listLoadedServices() {
+    Bus bus(nullptr, sd_bus_unref);
+    int status = connectInventoryBus(bus);
+    if (status < 0) return busFailure(status);
+    sd_bus_message* reply = nullptr;
+    status = sd_bus_call_method(bus.get(), "org.freedesktop.systemd1",
+        "/org/freedesktop/systemd1", "org.freedesktop.systemd1.Manager",
+        "ListUnitsByPatterns", nullptr, &reply, "asas", 0, 1, "*.service");
+    Message response(reply, sd_bus_message_unref);
+    if (status < 0) return busFailure(status);
+    status = sd_bus_message_enter_container(response.get(), 'a', "(ssssssouso)");
+    if (status <= 0) return busFailure(status < 0 ? status : -EBADMSG);
+    ProcessResult result;
+    result.started = true;
+    const char* unit = nullptr;
+    std::set<std::string> units;
+    while ((status = sd_bus_message_enter_container(response.get(), 'r', "ssssssouso")) > 0) {
+        if (sd_bus_message_read(response.get(), "s", &unit) <= 0 ||
+            sd_bus_message_skip(response.get(), "sssssouso") <= 0 ||
+            sd_bus_message_exit_container(response.get()) < 0 ||
+            !inventoryField(unit) || std::filesystem::path(unit).extension() != ".service" ||
+            !units.insert(unit).second || units.size() > 2048) return busFailure(-EBADMSG);
+        result.standardOutput += std::string(unit) + '\n';
+    }
+    if (status < 0 || (status = sd_bus_message_exit_container(response.get())) < 0)
+        return busFailure(status);
+    result.exitCode = 0;
+    return result;
+}
+
+ProcessResult listLogindSessions() {
+    Bus bus(nullptr, sd_bus_unref);
+    int status = connectInventoryBus(bus);
+    if (status < 0) return busFailure(status);
+    sd_bus_message* reply = nullptr;
+    status = sd_bus_call_method(bus.get(), "org.freedesktop.login1",
+        "/org/freedesktop/login1", "org.freedesktop.login1.Manager",
+        "ListSessions", nullptr, &reply, nullptr);
+    Message response(reply, sd_bus_message_unref);
+    if (status < 0) return busFailure(status);
+    status = sd_bus_message_enter_container(response.get(), 'a', "(susso)");
+    if (status <= 0) return busFailure(status < 0 ? status : -EBADMSG);
+    ProcessResult result;
+    result.started = true;
+    const char* id = nullptr;
+    std::set<std::string> sessions;
+    while ((status = sd_bus_message_enter_container(response.get(), 'r', "susso")) > 0) {
+        if (sd_bus_message_read(response.get(), "s", &id) <= 0 ||
+            sd_bus_message_skip(response.get(), "usso") <= 0 ||
+            sd_bus_message_exit_container(response.get()) < 0 ||
+            !inventoryField(id) || !*id || !sessions.insert(id).second ||
+            sessions.size() > 2048) return busFailure(-EBADMSG);
+        result.standardOutput += std::string(id) + '\n';
+    }
+    if (status < 0 || (status = sd_bus_message_exit_container(response.get())) < 0)
+        return busFailure(status);
+    result.exitCode = 0;
+    return result;
+}
+
+ProcessResult inspectLogindSession(const std::string& id) {
+    Bus bus(nullptr, sd_bus_unref);
+    int status = connectInventoryBus(bus);
+    if (status < 0) return busFailure(status);
+    sd_bus_message* reply = nullptr;
+    status = sd_bus_call_method(bus.get(), "org.freedesktop.login1",
+        "/org/freedesktop/login1", "org.freedesktop.login1.Manager",
+        "GetSession", nullptr, &reply, "s", id.c_str());
+    Message response(reply, sd_bus_message_unref);
+    if (status < 0) return busFailure(status);
+    const char* path = nullptr;
+    status = sd_bus_message_read(response.get(), "o", &path);
+    if (status <= 0) return busFailure(status < 0 ? status : -EBADMSG);
+    ProcessResult result;
+    result.started = true;
+    for (const auto* key : {"Class", "Service"}) {
+        char* value = nullptr;
+        status = sd_bus_get_property_string(bus.get(), "org.freedesktop.login1", path,
+            "org.freedesktop.login1.Session", key, nullptr, &value);
+        const std::unique_ptr<char, decltype(&std::free)> property(value, std::free);
+        if (status < 0) return busFailure(status);
+        if (!value || !inventoryField(value)) return busFailure(-EBADMSG);
+        result.standardOutput += std::string(key) + '=' + value + '\n';
+        if (std::string_view(key) == "Class" && std::string_view(value) != "greeter") break;
+    }
     result.exitCode = 0;
     return result;
 }
@@ -176,9 +278,12 @@ SystemDisplayManagerInventory::SystemDisplayManagerInventory(
     fic::platform::DisplayManagerPlatformConfig config, DisplayManagerUnitFileSource source)
     : SystemDisplayManagerInventory([&executables, source](ExecutableId id, const std::vector<std::string>& args) {
 #ifdef FIC_MFA_DM_TESTS
-        if (source == DisplayManagerUnitFileSource::SystemManager && id == ExecutableId::Systemctl &&
-            !args.empty() && args.front() == "list-unit-files") {
-            return listManagerUnitFiles();
+        if (source == DisplayManagerUnitFileSource::SystemManager && !args.empty()) {
+            if (id == ExecutableId::Systemctl && args.front() == "list-unit-files") return listManagerUnitFiles();
+            if (id == ExecutableId::Systemctl && args.front() == "list-units") return listLoadedServices();
+            if (id == ExecutableId::Loginctl && args.front() == "list-sessions") return listLogindSessions();
+            if (id == ExecutableId::Loginctl && args.front() == "show-session" && args.size() > 1)
+                return inspectLogindSession(args[1]);
         }
 #else
         (void)source;
