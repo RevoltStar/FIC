@@ -155,17 +155,24 @@ void lightDmPasswordRoute() {
     Fixture fixture("password-route");
     put(fixture.config.lightDmConfigPath,"[Seat:*]\nallow-guest=false\n");
     std::string config = "[Seat:*]\nA allow-guest=false\n";
-    auto backend = DisplayManagerConfigTransaction([&](ExecutableId id, const auto&) {
+    std::string sourceList = "\nSources:\nA " + fixture.config.lightDmConfigPath.string() + "\n";
+    int calls = 0;
+    bool changeSource = false;
+    auto backend = DisplayManagerConfigTransaction([&](ExecutableId id, const auto& args) {
+        ++calls;
+        require(args == std::vector<std::string>{"--show-config"}, "password route used projected config");
         require(id == ExecutableId::LightDm, "unexpected route inspection executable");
         ProcessResult result;
         result.started = true;
         result.exitCode = 0;
-        result.standardOutput = config + "\nSources:\nA " +
-            fixture.config.lightDmConfigPath.string() + "\n";
+        result.standardOutput = config + sourceList;
+        if (changeSource)
+            put(fixture.config.lightDmConfigDirectories.front()/"drift.conf", "[Seat:*]\nallow-guest=true\n");
         return result;
     }, fixture.config, (fixture.root/"proof.lock").string());
     std::string proof, error;
     require(backend.provePasswordRoute("LIGHTDM",fixture.journal,proof,error) && !proof.empty(),error);
+    require(calls == 1, "password route did not reuse native snapshot");
     const auto first = proof;
     put(fixture.config.lightDmConfigPath,"[Seat:*]\nallow-guest=false\n# edited\n");
     require(backend.provePasswordRoute("LIGHTDM",fixture.journal,proof,error) && proof != first,
@@ -181,6 +188,18 @@ void lightDmPasswordRoute() {
     config = "[Seat:*]\nA pam-service=lightdm\n";
     require(!backend.provePasswordRoute("LIGHTDM",fixture.journal,proof,error),
             "unproven guest route admitted");
+    config = "[Seat:*]\nA allow-guest=false\n";
+    const auto trustedList = sourceList;
+    sourceList.clear();
+    require(!backend.provePasswordRoute("LIGHTDM",fixture.journal,proof,error) && proof.empty(),
+            "absent native source list admitted");
+    sourceList = trustedList + "B " + (fixture.config.lightDmConfigDirectories.front()/"missing.conf").string() + "\n";
+    require(!backend.provePasswordRoute("LIGHTDM",fixture.journal,proof,error) && proof.empty(),
+            "uncaptured source admitted");
+    sourceList = trustedList;
+    changeSource = true;
+    require(!backend.provePasswordRoute("LIGHTDM",fixture.journal,proof,error) && proof.empty(),
+            "source membership drift admitted");
 }
 
 void gdmPasswordRoute() {

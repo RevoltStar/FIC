@@ -168,6 +168,7 @@ struct DisplayManagerConfigTransaction::Plan {
     std::optional<MutationRecord> record;
     UndoRemoveDisplayManagerBlock payload;
     std::string target;
+    std::optional<std::string> lightDmCurrentSnapshot;
 };
 DisplayManagerConfigTransaction::DisplayManagerConfigTransaction(
     const fic::platform::PlatformExecutableResolver& executables, fic::platform::DisplayManagerPlatformConfig config,
@@ -244,28 +245,34 @@ bool DisplayManagerConfigTransaction::verify(const Plan& p,const std::string& co
         }
         return true;
     }
-    QTemporaryFile temporary(QDir::tempPath()+"/fic-dm-inspect-XXXXXX");
-    std::vector<std::string> args{"--show-config"};
-    if (!currentState) {
-        // A custom primary can omit native site drop-ins. Include the
-        // captured inputs in the projected configuration.
-        std::string staged;
-        for (const auto& input : p.inputs) {
-            staged += input.state.content;
-            if (!staged.empty() && staged.back() != '\n') staged += '\n';
+    std::string nativeOutput;
+    if (currentState && p.lightDmCurrentSnapshot) {
+        nativeOutput = *p.lightDmCurrentSnapshot;
+    } else {
+        QTemporaryFile temporary(QDir::tempPath()+"/fic-dm-inspect-XXXXXX");
+        std::vector<std::string> args{"--show-config"};
+        if (!currentState) {
+            // A custom primary can omit native site drop-ins. Include the
+            // captured inputs in the projected configuration.
+            std::string staged;
+            for (const auto& input : p.inputs) {
+                staged += input.state.content;
+                if (!staged.empty() && staged.back() != '\n') staged += '\n';
+            }
+            staged += content;
+            if (!temporary.open() || temporary.write(staged.data(), static_cast<qint64>(staged.size())) !=
+                static_cast<qint64>(staged.size()) || !temporary.flush()) {
+                error = "cannot stage LightDM native inspection";
+                return false;
+            }
+            args.push_back("--config=" + temporary.fileName().toStdString());
         }
-        staged += content;
-        if (!temporary.open() || temporary.write(staged.data(), static_cast<qint64>(staged.size())) !=
-            static_cast<qint64>(staged.size()) || !temporary.flush()) {
-            error = "cannot stage LightDM native inspection";
-            return false;
-        }
-        args.push_back("--config=" + temporary.fileName().toStdString());
+        const auto native=run_(ExecutableId::LightDm,args);
+        if(!native.success()) {error="LightDM native --show-config failed: "+native.error+native.standardError;return false;}
+        nativeOutput = native.standardOutput + "\n" + native.standardError;
     }
-    const auto native=run_(ExecutableId::LightDm,args);
-    if(!native.success()) {error="LightDM native --show-config failed: "+native.error+native.standardError;return false;}
     // show-config prefixes each assignment with its source letter(s).
-    std::istringstream in(native.standardOutput+"\n"+native.standardError);std::string line,group;
+    std::istringstream in(nativeOutput);std::string line,group;
     std::map<std::string,std::map<std::string,std::string>> settings;
     while(std::getline(in,line)) {
         line=trim(line);auto bracket=line.find('[');
@@ -309,11 +316,11 @@ bool DisplayManagerConfigTransaction::verify(const Plan& p,const std::string& co
                 return false;
             }
         }
-        fingerprint(native.standardOutput + "\n" + native.standardError);
+        fingerprint(nativeOutput);
     }
     return true;
 }
-bool DisplayManagerConfigTransaction::plan(const std::string& manager,bool enforce,MutationJournal& journal,Plan& p,std::string& error) const {
+bool DisplayManagerConfigTransaction::plan(const std::string& manager,bool enforce,MutationJournal& journal,Plan& p,std::string& error, bool lightDmCurrentProof) const {
     p={};p.manager=manager;p.enforce=enforce;p.payload.manager=manager;
     if(!journal.usable()) {error="DM journal unavailable";return false;}
     if(manager!="SDDM" && manager!="GDM" && manager!="LIGHTDM") {error="unknown DM route";return false;}
@@ -354,6 +361,7 @@ bool DisplayManagerConfigTransaction::plan(const std::string& manager,bool enfor
         const auto text=inspection.standardOutput+"\n"+inspection.standardError;
         for(const auto& seat:sections(text))nativeSeats.insert(seat);
         bool sourceList=false;std::istringstream rows(text);std::string line;
+        std::set<std::filesystem::path> observedSources;
         while(std::getline(rows,line)) {
             line=trim(line);if(line=="Sources:"){sourceList=true;continue;}
             if(!sourceList||line.empty())continue;
@@ -361,7 +369,20 @@ bool DisplayManagerConfigTransaction::plan(const std::string& manager,bool enfor
             const std::filesystem::path source=trim(line.substr(slash));
             bool trusted=source==p.main.path;
             for(const auto& dir:config_.lightDmConfigDirectories)trusted=trusted||source.parent_path()==dir;
+            if (lightDmCurrentProof) {
+                trusted = (p.main.exists && source == p.main.path) ||
+                    std::any_of(p.inputs.begin(), p.inputs.end(),
+                        [&](const File& input) { return input.exists && input.path == source; });
+                trusted = trusted && observedSources.insert(source).second;
+            }
             if(!trusted||source.lexically_normal()!=source){error="unproven LightDM native source route: "+source.string();return false;}
+        }
+        if (lightDmCurrentProof) {
+            if (observedSources.empty()) {
+                error = "LightDM native source list is missing or empty";
+                return false;
+            }
+            p.lightDmCurrentSnapshot = text;
         }
     }
     for(const auto& input:p.inputs) if(input.state.content.find("# FIC-DM")!=std::string::npos) {error="orphan DM block in an unowned input route";return false;}
@@ -413,7 +434,9 @@ bool DisplayManagerConfigTransaction::plan(const std::string& manager,bool enfor
         }
         MutationRecord proposal;proposal.policy=owner;proposal.resource="DM/"+manager+"/autologin";proposal.undo={MutationBackend::DisplayManager,p.payload};
         if(!validateDisplayManagerMutationRecord(proposal,error))return false;
-        return verify(p,p.target,true,error);
+        // The password-route proof checks the observed configuration below.
+        // A hypothetical suppression block only matters to a policy writer.
+        return lightDmCurrentProof || verify(p,p.target,true,error);
     }
     p.target=content;return true;
 }
@@ -528,7 +551,7 @@ bool DisplayManagerConfigTransaction::verifyAutologinDisabled(
     DisplayManagerConfigLock lock(lockPath_, LOCK_SH);
     if (!lock) { error="DM config lock unavailable"; return false; }
     Plan p;
-    if (!plan(manager,true,journal,p,error)) return false;
+    if (!plan(manager,true,journal,p,error,routeDigest && manager=="LIGHTDM")) return false;
     if (p.record && (p.record->status!=MutationStatus::Applied ||
                      p.main.state.content.find(block(*p.record))==std::string::npos)) {
         error="DM suppression ownership unproven";

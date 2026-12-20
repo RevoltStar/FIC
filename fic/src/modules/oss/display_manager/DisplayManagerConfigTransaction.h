@@ -22,7 +22,8 @@ public:
     static std::string block(const fic::rollback::MutationRecord&);
 private:
     struct Plan;
-    bool plan(const std::string&, bool, fic::rollback::MutationJournal&, Plan&, std::string&) const;
+    bool plan(const std::string&, bool, fic::rollback::MutationJournal&, Plan&, std::string&,
+              bool lightDmCurrentProof = false) const;
     bool verify(const Plan&, const std::string& mainContent, bool disabled, std::string&,
                 bool currentState = false, std::string* routeDigest = nullptr) const;
     bool verifyAutologinDisabled(const std::string&, fic::rollback::MutationJournal&, std::string&,
