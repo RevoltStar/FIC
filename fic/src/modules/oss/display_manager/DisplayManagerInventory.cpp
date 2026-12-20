@@ -149,14 +149,11 @@ bool inventoryField(std::string_view field) {
     return field.size() <= 256 && field.find_first_of(" \t\r\n") == std::string_view::npos;
 }
 
-ProcessResult listManagerUnitFiles() {
-    Bus bus(nullptr, sd_bus_unref);
-    int status = connectInventoryBus(bus);
-    if (status < 0) return busFailure(status);
+ProcessResult listManagerUnitFiles(sd_bus* bus) {
     ProcessResult result;
     result.started = true;
     sd_bus_message* reply = nullptr;
-    status = sd_bus_call_method(bus.get(), "org.freedesktop.systemd1",
+    int status = sd_bus_call_method(bus, "org.freedesktop.systemd1",
         "/org/freedesktop/systemd1", "org.freedesktop.systemd1.Manager",
         "ListUnitFiles", nullptr, &reply, nullptr);
     std::unique_ptr<sd_bus_message, decltype(&sd_bus_message_unref)> response(reply, sd_bus_message_unref);
@@ -183,12 +180,9 @@ ProcessResult listManagerUnitFiles() {
     result.exitCode = 0;
     return result;
 }
-ProcessResult listLoadedServices() {
-    Bus bus(nullptr, sd_bus_unref);
-    int status = connectInventoryBus(bus);
-    if (status < 0) return busFailure(status);
+ProcessResult listLoadedServices(sd_bus* bus) {
     sd_bus_message* reply = nullptr;
-    status = sd_bus_call_method(bus.get(), "org.freedesktop.systemd1",
+    int status = sd_bus_call_method(bus, "org.freedesktop.systemd1",
         "/org/freedesktop/systemd1", "org.freedesktop.systemd1.Manager",
         "ListUnitsByPatterns", nullptr, &reply, "asas", 0, 1, "*.service");
     Message response(reply, sd_bus_message_unref);
@@ -213,12 +207,9 @@ ProcessResult listLoadedServices() {
     return result;
 }
 
-ProcessResult listLogindSessions() {
-    Bus bus(nullptr, sd_bus_unref);
-    int status = connectInventoryBus(bus);
-    if (status < 0) return busFailure(status);
+ProcessResult listLogindSessions(sd_bus* bus) {
     sd_bus_message* reply = nullptr;
-    status = sd_bus_call_method(bus.get(), "org.freedesktop.login1",
+    int status = sd_bus_call_method(bus, "org.freedesktop.login1",
         "/org/freedesktop/login1", "org.freedesktop.login1.Manager",
         "ListSessions", nullptr, &reply, nullptr);
     Message response(reply, sd_bus_message_unref);
@@ -243,12 +234,9 @@ ProcessResult listLogindSessions() {
     return result;
 }
 
-ProcessResult inspectLogindSession(const std::string& id) {
-    Bus bus(nullptr, sd_bus_unref);
-    int status = connectInventoryBus(bus);
-    if (status < 0) return busFailure(status);
+ProcessResult inspectLogindSession(sd_bus* bus, const std::string& id) {
     sd_bus_message* reply = nullptr;
-    status = sd_bus_call_method(bus.get(), "org.freedesktop.login1",
+    int status = sd_bus_call_method(bus, "org.freedesktop.login1",
         "/org/freedesktop/login1", "org.freedesktop.login1.Manager",
         "GetSession", nullptr, &reply, "s", id.c_str());
     Message response(reply, sd_bus_message_unref);
@@ -260,7 +248,7 @@ ProcessResult inspectLogindSession(const std::string& id) {
     result.started = true;
     for (const auto* key : {"Class", "Service"}) {
         char* value = nullptr;
-        status = sd_bus_get_property_string(bus.get(), "org.freedesktop.login1", path,
+        status = sd_bus_get_property_string(bus, "org.freedesktop.login1", path,
             "org.freedesktop.login1.Session", key, nullptr, &value);
         const std::unique_ptr<char, decltype(&std::free)> property(value, std::free);
         if (status < 0) return busFailure(status);
@@ -276,24 +264,16 @@ ProcessResult inspectLogindSession(const std::string& id) {
 SystemDisplayManagerInventory::SystemDisplayManagerInventory(
     const fic::platform::PlatformExecutableResolver& executables,
     fic::platform::DisplayManagerPlatformConfig config, DisplayManagerUnitFileSource source)
-    : SystemDisplayManagerInventory([&executables, source](ExecutableId id, const std::vector<std::string>& args) {
-#ifdef FIC_MFA_DM_TESTS
-        if (source == DisplayManagerUnitFileSource::SystemManager && !args.empty()) {
-            if (id == ExecutableId::Systemctl && args.front() == "list-unit-files") return listManagerUnitFiles();
-            if (id == ExecutableId::Systemctl && args.front() == "list-units") return listLoadedServices();
-            if (id == ExecutableId::Loginctl && args.front() == "list-sessions") return listLogindSessions();
-            if (id == ExecutableId::Loginctl && args.front() == "show-session" && args.size() > 1)
-                return inspectLogindSession(args[1]);
-        }
-#else
-        (void)source;
-#endif
+    : SystemDisplayManagerInventory([&executables](ExecutableId id, const std::vector<std::string>& args) {
         std::filesystem::path path; std::string error;
         if (!executables.resolve(id, path, error)) { ProcessResult r; r.error = error; return r; }
         ProcessOptions options; options.clearEnvironment = true;
         options.environment = {{"LC_ALL", "C"}, {"PATH", "/usr/sbin:/usr/bin:/sbin:/bin"}};
         return ProcessExecutor::execute(path.string(), args, options);
     }, std::move(config),source) {
+#ifdef FIC_MFA_DM_TESTS
+    useLiveTransport_ = source == DisplayManagerUnitFileSource::SystemManager;
+#endif
     executableProof_ = [&executables](const std::string& manager,std::string& error) {
         std::filesystem::path path;
         const auto id = manager=="SDDM"?ExecutableId::Sddm:manager=="GDM"?ExecutableId::Gdm:ExecutableId::LightDm;
@@ -320,8 +300,27 @@ bool SystemDisplayManagerInventory::inspect(DisplayManagerSnapshot& result, std:
     DisplayManagerInventoryMode mode) const {
     result = {};
     for (const auto* name : {"SDDM", "GDM", "LIGHTDM"}) result.managers[name] = {};
+#ifdef FIC_MFA_DM_TESTS
+    Bus bus(nullptr, sd_bus_unref);
+    const auto run = [&](ExecutableId id, const std::vector<std::string>& args) {
+        const bool systemdList = id == ExecutableId::Systemctl && !args.empty() &&
+            (args.front() == "list-unit-files" || args.front() == "list-units");
+        const bool logindRead = id == ExecutableId::Loginctl && !args.empty() &&
+            (args.front() == "list-sessions" || (args.front() == "show-session" && args.size() > 1));
+        if (!useLiveTransport_ || (!systemdList && !logindRead)) return run_(id, args);
+        if (!bus) {
+            const int status = connectInventoryBus(bus);
+            if (status < 0) return busFailure(status);
+        }
+        if (systemdList)
+            return args.front() == "list-unit-files" ? listManagerUnitFiles(bus.get()) : listLoadedServices(bus.get());
+        return args.front() == "list-sessions" ? listLogindSessions(bus.get()) : inspectLogindSession(bus.get(), args[1]);
+    };
+#else
+    const auto& run = run_;
+#endif
     const auto query = [&](ExecutableId id, const std::vector<std::string>& args, std::string& output) {
-        const auto r = run_(id, args);
+        const auto r = run(id, args);
         if (!r.success()) {
             error = std::string("DM inventory ") + fic::platform::executableIdName(id) +
                 (args.empty() ? "" : " " + args.front()) +

@@ -43,6 +43,7 @@ public:
     static std::string canonicalName(const std::string& identity);
 private:
     Run run_;
+    bool useLiveTransport_ = false;
     std::function<bool(const std::string&, std::string&)> executableProof_;
     std::function<bool(const std::string&, const std::string&)> unitExecutableProof_;
     fic::platform::DisplayManagerPlatformConfig config_;
