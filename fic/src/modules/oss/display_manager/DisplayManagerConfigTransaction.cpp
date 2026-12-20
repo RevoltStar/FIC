@@ -1,7 +1,6 @@
 #include "modules/oss/display_manager/DisplayManagerConfigTransaction.h"
 #include <fic/core/fs/AtomicFileWriter.h>
 #include <fic/core/integrity/ContentDigest.h>
-#include <fic/core/process/ExclusivePidLock.h>
 #include <fic/core/runtime/FicRuntimePaths.h>
 #include <glib.h>
 #include <QString>
@@ -10,11 +9,40 @@
 #include <algorithm>
 #include <fstream>
 #include <sstream>
+#include <fcntl.h>
+#include <sys/file.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 using namespace fic::rollback;
 using fic::platform::ExecutableId;
 namespace {
+// Keep the inode for all readers and writers. Independent open file
+// descriptions enforce exclusion even between threads in the same process.
+class DisplayManagerConfigLock {
+public:
+    DisplayManagerConfigLock(const std::string& path, int mode) {
+        fd_ = ::open(path.c_str(), O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK, 0640);
+        if (fd_ < 0 || ::flock(fd_, mode | LOCK_NB) != 0) return;
+
+        struct stat opened{}, visible{};
+        if (::fstat(fd_, &opened) != 0 || !S_ISREG(opened.st_mode) ||
+            opened.st_uid != 0 || (opened.st_mode & 0022) || opened.st_nlink != 1 ||
+            ::lstat(path.c_str(), &visible) != 0 ||
+            visible.st_dev != opened.st_dev || visible.st_ino != opened.st_ino) return;
+        locked_ = true;
+    }
+
+    ~DisplayManagerConfigLock() { if (fd_ >= 0) ::close(fd_); }
+    DisplayManagerConfigLock(const DisplayManagerConfigLock&) = delete;
+    DisplayManagerConfigLock& operator=(const DisplayManagerConfigLock&) = delete;
+    explicit operator bool() const { return locked_; }
+
+private:
+    int fd_ = -1;
+    bool locked_ = false;
+};
+
 const PolicyRef owner{"OSS","DisplayManager","disable_autologin"};
 std::string trim(const std::string& s) { return QString::fromUtf8(s.data(),static_cast<int>(s.size())).trimmed().toStdString(); }
 // GDM on ALT is compiled with /var/run. Only its read-only runtime input
@@ -217,16 +245,23 @@ bool DisplayManagerConfigTransaction::verify(const Plan& p,const std::string& co
         return true;
     }
     QTemporaryFile temporary(QDir::tempPath()+"/fic-dm-inspect-XXXXXX");
-    std::string staged;
-    // --config selects a custom primary and can omit native site drop-ins.
-    // Preview therefore supplies their complete captured contents explicitly;
-    // physical verification uses the native default search, without --config.
-    for(const auto& input:p.inputs) {staged+=input.state.content;if(!staged.empty()&&staged.back()!='\n')staged+='\n';}
-    staged+=content;
-    if(!temporary.open() || temporary.write(staged.data(),static_cast<qint64>(staged.size())) != static_cast<qint64>(staged.size()) || !temporary.flush()) {
-        error="cannot stage LightDM native inspection";return false;
+    std::vector<std::string> args{"--show-config"};
+    if (!currentState) {
+        // A custom primary can omit native site drop-ins. Include the
+        // captured inputs in the projected configuration.
+        std::string staged;
+        for (const auto& input : p.inputs) {
+            staged += input.state.content;
+            if (!staged.empty() && staged.back() != '\n') staged += '\n';
+        }
+        staged += content;
+        if (!temporary.open() || temporary.write(staged.data(), static_cast<qint64>(staged.size())) !=
+            static_cast<qint64>(staged.size()) || !temporary.flush()) {
+            error = "cannot stage LightDM native inspection";
+            return false;
+        }
+        args.push_back("--config=" + temporary.fileName().toStdString());
     }
-    const auto args=currentState?std::vector<std::string>{"--show-config"}:std::vector<std::string>{"--show-config","--config="+temporary.fileName().toStdString()};
     const auto native=run_(ExecutableId::LightDm,args);
     if(!native.success()) {error="LightDM native --show-config failed: "+native.error+native.standardError;return false;}
     // show-config prefixes each assignment with its source letter(s).
@@ -383,7 +418,7 @@ bool DisplayManagerConfigTransaction::plan(const std::string& manager,bool enfor
     p.target=content;return true;
 }
 bool DisplayManagerConfigTransaction::preflight(const std::string& manager,bool enforce,MutationJournal& journal,std::string& error) const {
-    ExclusivePidLock lock(lockPath_,"",false);if(!lock.tryAcquire()){error="DM config lock unavailable";return false;}
+    DisplayManagerConfigLock lock(lockPath_, LOCK_SH);if(!lock){error="DM config lock unavailable";return false;}
     Plan p;
     bool pendingRelease=false;
     for(const auto& record:journal.records()) if(record.isActive() && record.undo.backend==MutationBackend::DisplayManager &&
@@ -461,7 +496,7 @@ bool DisplayManagerConfigTransaction::runPlan(Plan& p,MutationJournal& journal,s
     return journal.setStatus(id,p.detach?MutationStatus::Detached:MutationStatus::RolledBack,error);
 }
 bool DisplayManagerConfigTransaction::reconcile(const std::string& manager,bool enforce,MutationJournal& journal,std::string& error) const {
-    ExclusivePidLock lock(lockPath_,"",false);if(!lock.tryAcquire()){error="DM config lock unavailable";return false;}
+    DisplayManagerConfigLock lock(lockPath_, LOCK_EX);if(!lock){error="DM config lock unavailable";return false;}
     if(enforce) for(const auto& record:journal.records()) if(record.isActive() && record.undo.backend==MutationBackend::DisplayManager &&
         record.resource=="DM/"+manager+"/autologin" && std::get<UndoRemoveDisplayManagerBlock>(record.undo.payload).phase=="release") {
         Plan release;if(!plan(manager,false,journal,release,error)||!runPlan(release,journal,error))return false;break;
@@ -490,8 +525,8 @@ bool DisplayManagerConfigTransaction::provePasswordRoute(
 bool DisplayManagerConfigTransaction::verifyAutologinDisabled(
     const std::string& manager, MutationJournal& journal, std::string& error,
     std::string* routeDigest) const {
-    ExclusivePidLock lock(lockPath_,"",false);
-    if (!lock.tryAcquire()) { error="DM config lock unavailable"; return false; }
+    DisplayManagerConfigLock lock(lockPath_, LOCK_SH);
+    if (!lock) { error="DM config lock unavailable"; return false; }
     Plan p;
     if (!plan(manager,true,journal,p,error)) return false;
     if (p.record && (p.record->status!=MutationStatus::Applied ||
@@ -508,14 +543,14 @@ bool DisplayManagerConfigTransaction::verifyAutologinDisabled(
 }
 
 bool DisplayManagerConfigTransaction::verifyApplied(const std::string& manager,MutationJournal& journal,std::string& error) const {
-    ExclusivePidLock lock(lockPath_,"",false);if(!lock.tryAcquire()){error="DM config lock unavailable";return false;}
+    DisplayManagerConfigLock lock(lockPath_, LOCK_SH);if(!lock){error="DM config lock unavailable";return false;}
     Plan p;if(!plan(manager,true,journal,p,error))return false;
     if(!p.record || p.record->status!=MutationStatus::Applied || !p.main.exists ||
         p.main.state.content.find(block(*p.record))==std::string::npos) {error="DM current state is not durably enrolled and Applied";return false;}
     return verify(p,p.main.state.content,true,error,true) && proof(p.main,error) && proveInputs(p,error);
 }
 bool DisplayManagerConfigTransaction::verifyReleased(const std::string& manager,MutationJournal& journal,std::string& error) const {
-    ExclusivePidLock lock(lockPath_,"",false);if(!lock.tryAcquire()){error="DM config lock unavailable";return false;}
+    DisplayManagerConfigLock lock(lockPath_, LOCK_SH);if(!lock){error="DM config lock unavailable";return false;}
     Plan p;if(!plan(manager,false,journal,p,error))return false;
     if(p.record){error="DM ownership release is not durably resolved";return false;}
     return proof(p.main,error) && proveInputs(p,error);
@@ -523,7 +558,7 @@ bool DisplayManagerConfigTransaction::verifyReleased(const std::string& manager,
 bool DisplayManagerConfigTransaction::releaseAll(MutationJournal& journal,std::string& error,bool preview) const {
     // Fixed routes are inspected even without active records: an orphan must
     // block erase rather than silently leave a false successful release.
-    ExclusivePidLock lock(lockPath_,"",false);if(!lock.tryAcquire()){error="DM config lock unavailable";return false;}
+    DisplayManagerConfigLock lock(lockPath_, preview ? LOCK_SH : LOCK_EX);if(!lock){error="DM config lock unavailable";return false;}
     std::vector<Plan> plans;
     for(const auto* dm:{"SDDM","GDM","LIGHTDM"}) {Plan p;if(!plan(dm,false,journal,p,error))return false;plans.push_back(std::move(p));}
     if(preview)return true;

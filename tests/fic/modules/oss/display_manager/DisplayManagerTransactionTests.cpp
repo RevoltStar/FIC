@@ -9,6 +9,8 @@
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
+#include <atomic>
+#include <future>
 #include <iostream>
 #include <stdexcept>
 #include <unistd.h>
@@ -79,6 +81,57 @@ void filesystemLifecycle(){
     require(f.backend->reconcile("GDM",true,reopened,error),error);
     require(f.backend->reconcile("GDM",false,reopened,error),error);
 }
+void concurrentConfigProofs() {
+    Fixture fixture("concurrent");
+    put(fixture.config.gdmConfigCandidates[0],
+        "[daemon]\nAutomaticLoginEnable=false\nTimedLoginEnable=false\n");
+    for (bool writerFirst : {false, true}) {
+        std::promise<void> entered, release;
+        auto enteredFuture = entered.get_future();
+        auto releaseFuture = release.get_future();
+        std::atomic<bool> firstCall{true};
+        DisplayManagerConfigTransaction backend([&](ExecutableId, const auto&) {
+            if (firstCall.exchange(false)) {
+                entered.set_value();
+                releaseFuture.wait();
+            }
+            ProcessResult result;
+            result.started = true;
+            result.exitCode = 0;
+            result.standardOutput = fixture.gdmVersion;
+            return result;
+        }, fixture.config, (fixture.root/"concurrent.lock").string());
+        auto first = std::async(std::launch::async, [&] {
+            std::string error;
+            return writerFirst ? backend.reconcile("GDM",true,fixture.journal,error)
+                               : backend.verifyAutologinDisabled("GDM",fixture.journal,error);
+        });
+        const bool overlapping = enteredFuture.wait_for(std::chrono::seconds(5)) == std::future_status::ready;
+        bool reader = false;
+        bool rejectedWriter = false;
+        std::string readerError, writerError;
+        if (overlapping) {
+            if (writerFirst) {
+                reader = backend.verifyAutologinDisabled("GDM",fixture.journal,readerError);
+            } else {
+                reader = true;
+                for (int attempt = 0; attempt < 100 && reader; ++attempt)
+                    reader = backend.verifyAutologinDisabled("GDM",fixture.journal,readerError);
+            }
+            rejectedWriter = !backend.reconcile("GDM",true,fixture.journal,writerError);
+        }
+        release.set_value();
+        require(first.get() && overlapping, "first DM operation did not complete");
+        require(reader != writerFirst &&
+                (!writerFirst || readerError == "DM config lock unavailable"),
+                "incorrect concurrent reader result: " + readerError);
+        require(rejectedWriter && writerError == "DM config lock unavailable",
+                "concurrent writer bypassed exclusion: " + writerError);
+    }
+    std::string error;
+    require(fixture.backend->verifyApplied("GDM",fixture.journal,error),error);
+}
+
 void alreadyDisabledStillOwned() {
     Fixture f("already-disabled"); std::string error;
     const std::map<std::string,std::pair<fs::path,std::string>> cases = {
@@ -821,6 +874,6 @@ int main(){try{
     require(type.validate("")&&type.postProcessingValue("")=="[]","empty typed scope invalid");
     require(type.postProcessingValue("sddm,GDM,lightdm")=="[\"GDM\",\"LIGHTDM\",\"SDDM\"]","canonical list invalid");
     require(!type.validate("SDDM,SDDM")&&!type.validate("GDM3")&&!type.validate("weird")&&!type.validate("SDDM,"),"invalid tokens accepted");
-    filesystemLifecycle();alreadyDisabledStillOwned();lightDmPasswordRoute();gdmPasswordRoute();conflicts();durabilityAndCrash();actualProofAndReleaseRetry();journalGuards();inventoryProof();observationalInventoryProof();inventoryTemplateProof();inventoryBatchProof();inventoryLogindProof();scopeLifecycle();
+    filesystemLifecycle();concurrentConfigProofs();alreadyDisabledStillOwned();lightDmPasswordRoute();gdmPasswordRoute();conflicts();durabilityAndCrash();actualProofAndReleaseRetry();journalGuards();inventoryProof();observationalInventoryProof();inventoryTemplateProof();inventoryBatchProof();inventoryLogindProof();scopeLifecycle();
     std::cout<<"PASS: DM transaction, ownership, native failure, crash recovery, scope and inventory contracts\n";return 0;
 }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}
