@@ -71,22 +71,23 @@ struct StoreLock {
     }
 
 private:
+    static bool provisionUidLock(int dir, const std::string& name) {
+        Fd pending(::openat(dir, ".", O_RDWR | O_CLOEXEC | O_TMPFILE, 0600));
+        if (pending.fd < 0 || ::fchown(pending.fd, 0, 0) != 0 ||
+            ::fchmod(pending.fd, 0600) != 0) return false;
+        // Publish the prepared inode only if no concurrent caller won first.
+        // The proc fd path also works without CAP_DAC_READ_SEARCH.
+        const auto source = "/proc/self/fd/" + std::to_string(pending.fd);
+        return ::linkat(AT_FDCWD, source.c_str(), dir, name.c_str(), AT_SYMLINK_FOLLOW) == 0 ||
+               errno == EEXIST;
+    }
+
     static Status acquire(Fd& handle, int dir, const std::string& name, int mode, bool create,
                           Clock::time_point deadline) {
         constexpr int flags = O_RDWR | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK;
-        if (create) {
-            handle.fd = ::openat(dir, name.c_str(), flags | O_CREAT | O_EXCL, 0600);
-            if (handle.fd >= 0) {
-                // Root DM can run with the effective GID of the target user.
-                // Set metadata only on the file created by this operation.
-                if (::fchown(handle.fd, 0, 0) != 0 || ::fchmod(handle.fd, 0600) != 0)
-                    return Status::Unavailable;
-            } else if (errno == EEXIST) {
-                handle.fd = ::openat(dir, name.c_str(), flags);
-            }
-        } else {
+        handle.fd = ::openat(dir, name.c_str(), flags);
+        if (handle.fd < 0 && errno == ENOENT && create && provisionUidLock(dir, name))
             handle.fd = ::openat(dir, name.c_str(), flags);
-        }
         const auto trusted = [](const struct stat& st) {
             return S_ISREG(st.st_mode) && !st.st_uid && !st.st_gid &&
                    (st.st_mode & 07777) == 0600 && st.st_nlink == 1;

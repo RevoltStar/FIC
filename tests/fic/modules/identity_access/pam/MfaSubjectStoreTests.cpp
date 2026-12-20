@@ -338,6 +338,20 @@ void subjectConcurrency() {
     using namespace std::chrono_literals;
     Fixture f;
     auto& store = f.store;
+    const auto uid = f.paths.runtime/"store-uid-1000.lock";
+    const auto creator = fork();
+    CHECK(creator >= 0);
+    if (!creator) {
+        CHECK(setegid(1000) == 0);
+        umask(0777);
+        _exit(store.read(alice).status == S::Missing ? 0 : 1);
+    }
+    int status;
+    CHECK(waitpid(creator, &status, 0) == creator && status == 0);
+    struct stat created{};
+    CHECK(stat(uid.c_str(), &created) == 0 && created.st_uid == 0 &&
+          created.st_gid == 0 && (created.st_mode & 07777) == 0600 && created.st_nlink == 1);
+
     CHECK(store.create(alice, grant()) == S::Created);
     CHECK(store.create(bob, grant()) == S::Created);
     const auto a = f.read();
@@ -364,7 +378,6 @@ void subjectConcurrency() {
     CHECK(std::get<Grant>((*rows)[0].proven->record.data.state).remaining == 2);
     CHECK(std::get<Grant>((*rows)[1].proven->record.data.state).remaining == 1);
 
-    const auto uid = f.paths.runtime/"store-uid-1000.lock";
     CHECK(chmod(uid.c_str(), 0644) == 0);
     CHECK(store.read(alice).status == S::Unavailable);
     CHECK(store.inventory().has_value());
