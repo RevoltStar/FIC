@@ -12,8 +12,11 @@
 namespace {
 using namespace fic::mfa;
 using namespace std::chrono;
-Json lang;
-std::string text(std::string key) { return lang.value("[mfa2:" + key + "]", key); }
+Json lang = Json::object();
+std::string text(const std::string& key) {
+    const auto translation = lang.find("[mfa2:" + key + "]");
+    return translation != lang.end() && translation->is_string() ? translation->get<std::string>() : key;
+}
 volatile sig_atomic_t stopped;
 void interrupt(int) { stopped = 1; }
 

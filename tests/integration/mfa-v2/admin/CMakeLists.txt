@@ -16,6 +16,14 @@ target_link_libraries(mfa_client PUBLIC fic-ipc fic-core mfa_provisioning)
 
 add_executable(fic-cli-v2 ${cli}/main.cpp ${cli}/MfaCommands.cpp)
 target_link_libraries(fic-cli-v2 PRIVATE mfa_client)
+add_executable(mfa_cli_test_missing_language ${cli}/main.cpp ${cli}/MfaCommands.cpp ${common}/AdminClient.cpp)
+target_compile_definitions(mfa_cli_test_missing_language PRIVATE FIC_MFA_EXPERIMENT
+    MFA_ADMIN_SOCKET="/run/fic-mfa-v2-test/ipc/admin.sock"
+    MFA_LANG_DIR="${CMAKE_CURRENT_BINARY_DIR}/missing-language-fixture")
+target_link_libraries(mfa_cli_test_missing_language PRIVATE fic-ipc fic-core mfa_provisioning)
+add_test(NAME mfa_cli_language_tests COMMAND python3
+    ${CMAKE_CURRENT_SOURCE_DIR}/cli_language.py
+    $<TARGET_FILE:fic-cli-v2> $<TARGET_FILE:mfa_cli_test_missing_language>)
 add_library(mfa_panel STATIC ${panel}/MfaPanel.cpp
     ${gui}/src/features/policies/widgets/PolicyEditorWidget.cpp
     ${gui}/src/shared/i18n/QLocalizationManager.cpp)
