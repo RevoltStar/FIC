@@ -1,0 +1,70 @@
+"""Verify MFA navigation in the ordinary GUI on an isolated X11 display."""
+import os
+import subprocess
+import sys
+import time
+
+import pyatspi
+
+language = sys.argv[1]
+identity, manage, released, registrations = {
+    "en": ("Identity and access management", "Manage MFA", "Released", "Registrations and tokens"),
+    "ru": ("Управление идентификацией и доступом", "Управление MFA", "Защита снята", "Регистрации и токены"),
+}[language]
+
+
+def nodes(root):
+    stack = [root]
+    while stack:
+        node = stack.pop()
+        try:
+            children = [n for n in node if n is not None]
+            yield node
+            stack.extend(reversed(children))
+        except (RuntimeError, TypeError):
+            pass
+
+
+def wait_for(condition):
+    until = time.monotonic() + 18
+    while time.monotonic() < until:
+        for node in nodes(pyatspi.Registry.getDesktop(0)):
+            if condition(node):
+                return node
+        time.sleep(.2)
+    names = sorted({(node.getRoleName(), node.name)
+                    for node in nodes(pyatspi.Registry.getDesktop(0))
+                    if node.getRoleName() in ("button", "page tab")})
+    print("GUI accessibility objects", names[:25], file=sys.stderr)
+    raise RuntimeError("GUI object unavailable")
+
+
+def click(node):
+    try:
+        interface = node.queryAction()
+        if interface.nActions and interface.doAction(0):
+            return
+    except NotImplementedError:
+        pass
+    region = node.queryComponent().getExtents(pyatspi.DESKTOP_COORDS)
+    subprocess.run(["xdotool", "mousemove", str(region.x + region.width // 2),
+                    str(region.y + region.height // 2), "click", "1"], check=True)
+
+
+env = dict(os.environ, QT_LINUX_ACCESSIBILITY_ALWAYS_ON="1", LC_ALL="C.UTF-8",
+           QT_SCALE_FACTOR="1.25" if language == "ru" else "1")
+with subprocess.Popen(["/var/lib/fic-stage112/fic-gui"], env=env) as gui:
+    try:
+        click(wait_for(lambda node: node.getRoleName() == "page tab" and node.name == identity))
+        click(wait_for(lambda node: node.name == manage and node.getRoleName() == "button"))
+        wait_for(lambda node: released in (node.name or "") and node.getRoleName() == "label")
+        click(wait_for(lambda node: node.name == registrations and node.getRoleName() == "page tab"))
+        time.sleep(0.7)
+        window = subprocess.check_output(
+            ["xdotool", "search", "--onlyvisible", "--name", "^FIC · MFA v2$"], text=True
+        ).strip()
+        subprocess.run(["xwd", "-silent", "-id", window, "-out", f"/var/lib/fic-stage112/gui-{language}.xwd"],
+                       check=True)
+        print(f"BACKEND standard GUI {language} opens MFA panel and reads Authority PASS", flush=True)
+    finally:
+        gui.terminate()

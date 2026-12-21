@@ -1,6 +1,7 @@
-#ifdef FIC_MFA_EXPERIMENT
+#if defined(FIC_MFA_EXPERIMENT) || defined(FIC_MFA_V2_CLIENT)
 #include "MfaCommands.h"
-#else
+#endif
+#ifndef FIC_MFA_EXPERIMENT
 #include <cstdint>
 #include <cstdio>
 #include <termios.h>
@@ -32,11 +33,16 @@ std::string arg(int argc, char* argv[], int index) {
 void print_help() {
     std::cout << "FREE INTEGRITY CONTROL CLI\n"
               << "Commands:\n"
+#ifdef FIC_MFA_V2_CLIENT
+              << "  mfa help\n"
+              << "  Enrollment needs a private terminal.\n"
+#else
               << "  mfa status | mfa list\n"
               << "  mfa create|replace <local-user>\n"
               << "  mfa remove <registered-user> (local or orphan)\n"
               << "  Enrollment needs a private terminal. TOTP: SHA1, six digits, 30 seconds.\n"
               << "  Enroll administrators before MFA. Enrollment grants no privileges. Unregistered local accounts lose access.\n"
+#endif
               << "  prepare-uninstall\n"
               << "  policy rollback all\n"
               << "  --version | version\n"
@@ -427,6 +433,17 @@ int main(int argc, char* argv[]) {
         return 0;
     }
 
+    if (command == "mfa" && argc == 3 && arg(argc, argv, 2) == "--commands") {
+#ifdef FIC_MFA_V2_CLIENT
+        std::cout << "status list profile enable disable grace create replace add-key remove-key revoke token retire-orphan help\n";
+#else
+        std::cout << "status list create replace remove\n";
+#endif
+        return 0;
+    }
+#ifdef FIC_MFA_V2_CLIENT
+    if (command == "mfa") return mfaCommands(argc, argv);
+#else
     if (command == "mfa") {
         const auto operation=arg(argc,argv,2);
         if (operation=="status" && argc==3)
@@ -471,6 +488,7 @@ int main(int argc, char* argv[]) {
         request["code"]=code;
         return print_response(client.request(request));
     }
+#endif
 
     if (command == "prepare-uninstall" && argc == 2) {
         return print_response(fic::ipc::Client(fic::ipc::endpoint_socket_path(fic::ipc::Endpoint::PolicyDaemon),std::chrono::minutes(10)).request({{"command", "prepare_uninstall"}}));

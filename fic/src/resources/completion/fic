@@ -10,13 +10,20 @@ _fic_completion()
         cword=$COMP_CWORD
         cur="${COMP_WORDS[COMP_CWORD]}"
     fi
+    local mfa_operations='' experimental_mfa=false
     if [[ ${words[0]##*/} == fic-cli-v2 ]]; then
+        experimental_mfa=true
+        mfa_operations='help status list profile enable disable create replace add-key remove-key revoke retire-orphan token'
+    elif (( cword >= 2 )) && [[ ${words[1]} == mfa ]]; then
+        mfa_operations=$(fic-cli mfa --commands 2>/dev/null) || mfa_operations=''
+    fi
+    if "$experimental_mfa" || [[ " $mfa_operations " == *" profile "* ]]; then
         local options='' option
         if (( cword == 1 )); then
             options=mfa
         elif [[ ${words[1]} == mfa ]]; then
             case "$cword:${words[2]}" in
-                2:*) options='help status list profile enable disable create replace add-key remove-key revoke retire-orphan token' ;;
+                2:*) options=$mfa_operations ;;
                 3:token) options='issue status revoke' ;;
                 3:profile) options='TOTP HOTP FIDO' ;;
                 *:token)
@@ -136,7 +143,7 @@ _fic_completion()
                     ;;
 
                 mfa)
-                    COMPREPLY=( $(compgen -W "status list create replace remove" -- "$cur") )
+                    COMPREPLY=( $(compgen -W "${mfa_operations:-status list create replace remove}" -- "$cur") )
                     ;;
 
                 incident)

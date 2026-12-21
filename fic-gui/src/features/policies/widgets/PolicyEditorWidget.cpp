@@ -7,6 +7,10 @@ PolicyEditorWidget::PolicyEditorWidget(const std::string& module,
     if (module == "IDENTITY_ACCESS") installMfaPanel(this);
 }
 #else
+#ifdef FIC_MFA_V2_CLIENT
+#include "MfaPanel.h"
+#include <QDialog>
+#endif
 #include <QIntValidator>
 #include <QInputDialog>
 #include <QDialogButtonBox>
@@ -40,6 +44,7 @@ PolicyEditorWidget::PolicyEditorWidget(const std::string& module,
 #include "shared/i18n/QLocalizationManager.h"
 
 namespace {
+#ifndef FIC_MFA_V2_CLIENT
 QString mfaText(const QString& name) {
     return QLocalizationManager::getLang("[module:IDENTITY_ACCESS][mfa:"+name+"]");
 }
@@ -104,6 +109,8 @@ void manageTotp(QWidget* parent) {
     if (dialog.exec()==QDialog::Accepted)
         QMessageBox::information(parent,"TOTP",mfaText("updated"));
 }
+
+#endif
 
 class NoWheelSpinBox final : public QSpinBox
 {
@@ -224,6 +231,15 @@ PolicyEditorWidget::PolicyEditorWidget(
 
     if (moduleName=="IDENTITY_ACCESS" && std::any_of(policies.begin(),policies.end(),
             [](const auto& policy){return policy.policyName=="mfa_required";})) {
+#ifdef FIC_MFA_V2_CLIENT
+        auto* manage = new QPushButton(QLocalizationManager::getLang("[mfa2:manage]"), this);
+        mainLayout->addWidget(manage);
+        connect(manage, &QPushButton::clicked, this, [this] {
+            QDialog dialog(this);
+            installMfaPanel(&dialog);
+            dialog.exec();
+        });
+#else
         auto* warning=new QLabel(mfaText("warning"),this);
         warning->setWordWrap(true);
         mainLayout->addWidget(warning);
@@ -247,6 +263,7 @@ PolicyEditorWidget::PolicyEditorWidget(
             auto result=fic::ipc::Client{}.request({{"command","disable_policy"},{"module","IDENTITY_ACCESS"},{"policy","mfa_required"}});
             QMessageBox::information(this,"MFA",QString::fromStdString(result.value("message","IPC error")));
         });
+#endif
     }
     auto* scrollArea = new QScrollArea(this);
     scrollArea->setWidgetResizable(true);
@@ -285,6 +302,9 @@ PolicyEditorWidget::PolicyEditorWidget(
     auto controls = std::make_shared<std::vector<Row>>();
     std::map<std::string, std::vector<PolicyDescriptor>> bySubmodule;
     for (const PolicyDescriptor& policy : policies) {
+#ifdef FIC_MFA_V2_CLIENT
+        if (moduleName == "IDENTITY_ACCESS" && policy.policyName == "mfa_required") continue;
+#endif
         bySubmodule[policy.submoduleName].push_back(policy);
     }
 

@@ -1,13 +1,21 @@
 """Exercise the shipped daemon entry point and socket in a disposable guest."""
+import base64
+import fcntl
 import hmac
 import json
 import os
 from pathlib import Path
+import pty
 import pwd
+import re
+import select
 import socket
 import struct
 import subprocess
 import sys
+import termios
+import time
+from urllib.parse import parse_qs, unquote, urlsplit
 
 
 ASSETS = Path("/var/lib/fic-stage112")
@@ -61,6 +69,118 @@ def register(user):
     return entry
 
 
+CLI = ASSETS / "fic-cli"
+
+
+def cli(*args, expected=0):
+    result = subprocess.run([CLI, "mfa", *args], env=dict(os.environ, LC_ALL="C.UTF-8"),
+                            capture_output=True, timeout=40)
+    assert result.returncode == expected, ("fic-cli", args[0], result.returncode)
+    return result.stdout
+
+
+def private_terminal():
+    os.setsid()
+    fcntl.ioctl(0, termios.TIOCSCTTY, 0)
+
+
+def cli_issue_grant(user):
+    master, slave = pty.openpty()
+    try:
+        result = subprocess.run([CLI, "mfa", "token", "issue", user, "--ttl", "600"],
+                                env=dict(os.environ, LC_ALL="C.UTF-8"), stdin=slave,
+                                capture_output=True, preexec_fn=private_terminal, timeout=40)
+        assert result.returncode == 0 and select.select([master], [], [], 2)[0]
+        display = os.read(master, 8192)
+        token = re.search(rb"[A-Z2-7]{32}", display)
+        assert token and token[0] not in result.stdout + result.stderr
+    finally:
+        os.close(master)
+        os.close(slave)
+
+
+def cli_enroll(user, provider, cancel=False):
+    master, slave = pty.openpty()
+    mode = termios.tcgetattr(slave)
+    fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 100, 160, 0, 0))
+    process = subprocess.Popen([CLI, "mfa", "create", user],
+                               env=dict(os.environ, LC_ALL="C.UTF-8"), stdin=slave,
+                               stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                               preexec_fn=private_terminal)
+    try:
+        output = bytearray()
+        deadline = time.monotonic() + 45
+        while time.monotonic() < deadline and b"empty cancels" not in output:
+            if select.select([master], [], [], 0.2)[0]:
+                output.extend(os.read(master, 8192))
+            if process.poll() is not None:
+                break
+        key = re.search(rb"Manual key: ([A-Z2-7]+)", output)
+        assert key and not termios.tcgetattr(slave)[3] & termios.ECHO
+        lines = re.findall(rb"\x1b\[30;107m(.*?)\x1b\[0m", output)
+        width = len(lines[0].decode())
+        assert len(lines) == (width + 1) // 2
+        pgm = bytearray(f"P5\n{width * 6} {width * 6}\n255\n".encode())
+        for y in range(width):
+            line = lines[y // 2].decode()
+            assert len(line) == width
+            pgm.extend(b"".join((b"\x00" if c in ("█▀", "█▄")[y % 2] else b"\xff") * 6
+                                for c in line) * 6)
+        decoded = subprocess.run(["zbarimg", "-q", "--raw", "-"], input=pgm,
+                                 capture_output=True, timeout=5)
+        assert decoded.returncode == 0
+        uri = urlsplit(decoded.stdout.decode().strip())
+        params = parse_qs(uri.query)
+        assert uri.scheme == "otpauth" and uri.netloc == provider.lower()
+        assert params["secret"] == [key[1].decode()] and params["digits"] == ["6"]
+        assert unquote(uri.path).endswith(":" + user) and params["algorithm"] == ["SHA1"]
+        assert params["period" if provider == "TOTP" else "counter"] == [
+            "30" if provider == "TOTP" else "0"]
+        if cancel:
+            os.write(master, b"\n")
+        else:
+            raw = key[1]
+            seed = base64.b32decode(raw + b"=" * (-len(raw) % 8))
+            if provider == "TOTP" and 30 - time.time() % 30 < 3:
+                time.sleep(30 - time.time() % 30 + 0.1)
+            counter = 0 if provider == "HOTP" else int(time.time()) // 30
+            digest = hmac.digest(seed, struct.pack(">Q", counter), "sha1")
+            offset = digest[-1] & 15
+            code = (int.from_bytes(digest[offset:offset + 4], "big") & 0x7fffffff) % 1000000
+            os.write(master, f"{code:06d}\n".encode())
+        stdout, stderr = process.communicate(timeout=40)
+        assert process.returncode == int(cancel) and termios.tcgetattr(slave) == mode
+        assert key[1] not in stdout + stderr and b"otpauth://" not in stdout + stderr
+    finally:
+        if process.poll() is None:
+            process.terminate()
+            process.wait(timeout=5)
+        os.close(master)
+        os.close(slave)
+
+
+def check_clients():
+    assert b"Released" in cli("status")
+    assert b"TOTP" in cli("profile", "TOTP")
+    cli_enroll("ficbackend", "TOTP")
+    assert b"confirmed" in cli("list", "ficbackend")
+    cli("revoke", "ficbackend")
+    assert b"HOTP" in cli("profile", "HOTP")
+    cli_enroll("ficbackend", "HOTP", cancel=True)
+    cli_enroll("ficbackend", "HOTP")
+    assert b"confirmed" in cli("list", "ficbackend")
+    cli("revoke", "ficbackend")
+    cli("grace", "2")
+    run("env", "QT_QPA_PLATFORM=offscreen", str(ASSETS / "fic-gui"), "--gui-smoke-test")
+    if (ASSETS / "gui_probe.py").exists():
+        for lang in ("en", "ru"):
+            request("set_policy_value", module="GLOBAL", policy="lang", value=lang)
+            assert request("localization_bundle")["language"] == lang
+            run("dbus-run-session", "--", "xvfb-run", "-a", "-s",
+                "-screen 0 1280x900x24", "python3", str(ASSETS / "gui_probe.py"), lang)
+    print("BACKEND standard CLI OTP profile, registration and cancellation; GUI smoke PASS", flush=True)
+
+
 def check_state():
     assert Path("/var/lib/fic-lifecycle/status").read_text() == "INSTALLED\n"
     assert PROFILE.is_file() and JOURNAL.is_file()
@@ -96,7 +216,10 @@ def main():
         profile = PROFILE.read_bytes()
         try:
             PROFILE.write_text("damaged fixture profile\n")
-            admin("disable")
+            if CLI.exists():
+                assert b"Operation completed" in cli("disable")
+            else:
+                admin("disable")
         finally:
             PROFILE.write_bytes(profile)
         assert admin("status")["lifecycle"] == "Released"
@@ -129,12 +252,18 @@ def main():
     if ssh:
         run("install", "-m", "0644", str(ASSETS / "pam_fic_ssh_stage_v2.so"),
             "/usr/lib/x86_64-linux-gnu/security/pam_fic_ssh_stage_v2.so")
+    if CLI.exists():
+        for language in ("en", "ru"):
+            run("install", "-m", "0644", str(ASSETS / f"{language}.lang"),
+                f"/opt/fic/lang/{language}.lang")
     restart()
     check_state()
     assert admin("status")["lifecycle"] == "Released"
-    admin("profile", profile={"provider": "HOTP", "limit": 10})
     run("useradd", "-m", "ficbackend")
     run("useradd", "-m", "ficbackend2")
+    if CLI.exists():
+        check_clients()
+    admin("profile", profile={"provider": "HOTP", "limit": 10})
     first, second = register("ficbackend"), register("ficbackend2")
     assert len(admin("list")["entries"]) == 2
     uid_locks = [Path(f"/run/fic/mfa-v2/store-uid-{entry['uid']}.lock").stat() for entry in (first, second)]
@@ -154,12 +283,18 @@ def main():
     run("mount", "--bind", str(JOURNAL), str(JOURNAL))
     try:
         run("mount", "-o", "remount,bind,ro", str(JOURNAL))
-        admin("enable", expected=False)
+        if CLI.exists():
+            cli("enable", expected=1)
+        else:
+            admin("enable", expected=False)
         assert JOURNAL.read_bytes() == journal_before and login.read_bytes() == baseline
     finally:
         run("umount", str(JOURNAL))
     print("BACKEND refused publication on journal write failure PASS", flush=True)
-    admin("enable")
+    if CLI.exists():
+        assert b"Applied" in cli("enable")
+    else:
+        admin("enable")
     state = admin("status")
     assert state["lifecycle"] == "Applied" and state["generation"] and baseline != login.read_bytes()
     assert state["ssh"] is ssh
@@ -180,9 +315,15 @@ def main():
     print("BACKEND applied MFA and retained independent policy ownership PASS", flush=True)
     row = next(row for row in admin("list")["entries"] if row["uid"] == second["uid"])
     admin("revoke", **second, revision=row["revision"], instance=row["instance"])
-    grant = admin("token-issue", **second)
-    assert admin("token-status", **second)["grant"] == grant["grant"]
-    admin("token-revoke", **second, grant=grant["grant"])
+    if CLI.exists():
+        cli_issue_grant(second["user"])
+        grant = admin("token-status", **second)
+        assert b"Active" in cli("token", "status", second["user"])
+        cli("token", "revoke", second["user"], str(grant["grant"]))
+    else:
+        grant = admin("token-issue", **second)
+        assert admin("token-status", **second)["grant"] == grant["grant"]
+        admin("token-revoke", **second, grant=grant["grant"])
     assert any(row["uid"] == first["uid"] and row["state"] == "Confirmed" for row in admin("list")["entries"])
     print("BACKEND PolicyRegistry, shared journal and Grant lifecycle PASS", flush=True)
     (ASSETS / "reboot").write_text(json.dumps({

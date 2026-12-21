@@ -76,11 +76,21 @@ set_target_properties(fic-gui PROPERTIES
     WIN32_EXECUTABLE TRUE
 )
 
-install(TARGETS fic-gui
-    RUNTIME DESTINATION "${FIC_PRIVATE_BINDIR}" COMPONENT fic-gui
-    BUNDLE DESTINATION "${FIC_PRIVATE_BINDIR}" COMPONENT fic-gui
-    LIBRARY DESTINATION "${FIC_PRIVATE_BINDIR}"
-    COMPONENT fic-gui)
+if(FIC_MFA_V2_BACKEND)
+    find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS Concurrent)
+    target_sources(fic-gui PRIVATE experimental/mfa-v2/MfaPanel.cpp)
+    target_include_directories(fic-gui PRIVATE experimental/mfa-v2)
+    target_compile_definitions(fic-gui PRIVATE FIC_MFA_V2_CLIENT)
+    target_link_libraries(fic-gui PRIVATE fic_mfa_admin_client Qt${QT_VERSION_MAJOR}::Concurrent)
+    install(CODE "message(FATAL_ERROR \"MFA v2 client installation requires the completed package payload\")"
+        COMPONENT fic-gui)
+else()
+    install(TARGETS fic-gui
+        RUNTIME DESTINATION "${FIC_PRIVATE_BINDIR}" COMPONENT fic-gui
+        BUNDLE DESTINATION "${FIC_PRIVATE_BINDIR}" COMPONENT fic-gui
+        LIBRARY DESTINATION "${FIC_PRIVATE_BINDIR}"
+        COMPONENT fic-gui)
+endif()
 
 if(QT_VERSION_MAJOR EQUAL 6)
     qt_finalize_executable(fic-gui)

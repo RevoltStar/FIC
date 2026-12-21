@@ -1145,7 +1145,6 @@ Current OS boot_id: %2
 [prelogin:console][handoff]=Continue to the system DM: Enter or handoff
 [prelogin:console][power]=Restart: reboot; shut down: poweroff
 
-[mfa2:help] = Experimental administration. Use a private terminal.
 [mfa2:login:token] = Enrollment Token:
 [mfa2:login:secret] = Setup key:
 [mfa2:login:ssh-terminal] = Use a private UTF-8 terminal with dark text on a light background, at least 160 columns by 80 rows.
@@ -1153,11 +1152,14 @@ Current OS boot_id: %2
 [mfa2:login:confirm] = Enrollment confirmation code:
 [mfa2:login:create-key] = Insert your security key and touch it after entering the Enrollment Token.
 [mfa2:login:confirm-key] = Touch your new security key again to confirm enrollment.
-fic-cli-v2 mfa status | list [USER] | enable | disable
-fic-cli-v2 mfa profile TOTP|HOTP|FIDO [--digits 6|8 --algorithm SHA1|SHA256|SHA512 --period 30|60 --window 0|1 --lookahead N --limit N --interval SEC]
-fic-cli-v2 mfa create|add-key|revoke|retire-orphan USER
-fic-cli-v2 mfa replace USER [KEY] | remove-key USER KEY
-fic-cli-v2 mfa token issue USER [--ttl SEC] [--uses N] | token status USER | token revoke USER ID
+[mfa2:help] = MFA administration. Use a private terminal.
+fic-cli mfa status | list [USER] | enable | disable
+fic-cli mfa profile TOTP|HOTP|FIDO [--digits 6|8 --algorithm SHA1|SHA256|SHA512 --period 30|60 --window 0|1 --lookahead N --limit N --interval SEC]
+fic-cli mfa create|add-key|revoke|retire-orphan USER
+fic-cli mfa replace USER [KEY] | remove-key USER KEY
+fic-cli mfa token issue USER [--ttl SEC] [--uses N] | token status USER | token revoke USER ID
+fic-cli mfa grace MINUTES
+fic-cli policy apply IDENTITY_ACCESS mfa_required
 [mfa2:desired] = Desired
 [mfa2:lifecycle] = Lifecycle
 [mfa2:available] = Administration
@@ -1186,12 +1188,12 @@ fic-cli-v2 mfa token issue USER [--ttl SEC] [--uses N] | token status USER | tok
 [mfa2:disallow_reuse] = Code reuse is prohibited
 [mfa2:counter] = Initial counter 0. Confirmation advances it. Use the next code afterwards.
 [mfa2:changes] = Changing mechanism, digits, TOTP algorithm or period requires new registrations. Revoke incompatible entries first.
-[mfa2:remote] = FIDO requires a local device at the daemon. No OTP fallback. Remote login restrictions have not been tested here.
+[mfa2:remote] = Connect the FIDO device to the host running the daemon. Available login routes depend on the active policy.
 [mfa2:profile] = Save global profile
 [mfa2:reload] = Refresh
 [mfa2:resolve] = Find user
-[mfa2:enable] = Enable (test)
-[mfa2:disable] = Disable (test)
+[mfa2:enable] = Enable
+[mfa2:disable] = Disable
 [mfa2:create] = Register
 [mfa2:replace] = Replace
 [mfa2:revoke] = Revoke registration
@@ -1282,3 +1284,10 @@ fic-cli-v2 mfa token issue USER [--ttl SEC] [--uses N] | token status USER | tok
 [mfa2:SystemIntent] = Cannot record activation intent
 [mfa2:Ownership] = Ownership not proven
 [mfa2:ReleasePreflight] = Release preflight failed
+
+[mfa2:manage] = Manage MFA
+[mfa2:IncompatibleBackend] = The daemon does not support MFA v2.
+[mfa2:SavedNotApplied] = The configuration was saved. Applying it failed.
+
+[mfa2:reapply] = Reapply
+[mfa2:StatusAfterChange] = The policy was applied. Current MFA status could not be read.

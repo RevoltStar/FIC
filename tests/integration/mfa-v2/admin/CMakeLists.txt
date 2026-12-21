@@ -3,7 +3,9 @@ set(common ${CMAKE_SOURCE_DIR}/fic-common/mfa-v2)
 set(gui ${CMAKE_SOURCE_DIR}/fic-gui)
 set(cli ${CMAKE_SOURCE_DIR}/fic-cli/src)
 set(panel ${gui}/experimental/mfa-v2)
-add_subdirectory(${common} provisioning)
+if(NOT TARGET mfa_provisioning)
+    add_subdirectory(${common} provisioning)
+endif()
 
 add_library(mfa_client STATIC ${common}/AdminClient.cpp)
 target_compile_definitions(mfa_client PRIVATE

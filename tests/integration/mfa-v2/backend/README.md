@@ -33,3 +33,14 @@ FIC_MFA_BACKEND_TMPDIR=/path/to/lab FIC_MFA_BACKEND_SSH=1 \
 владельцев MFA и независимой политики в общем журнале, отказ непривилегированному
 клиенту, Grant lifecycle, restart, reboot и DISABLE. Коды, seed и
 Enrollment Grant token в гостевой лог не выводятся.
+
+С `FIC_MFA_BACKEND_CLIENTS=1` runner также берёт обычные
+`fic-cli` и `fic-gui` из backend build. В образе гостя дополнительно
+нужны Qt 6 Widgets/Concurrent, offscreen plugin, libqrencode и zbar-tools.
+Этот сценарий выполняет нативную OTP-регистрацию через приватный терминал
+со штатным daemon, декодирует оба QR, проверяет отмену и запускает smoke
+обычного GUI. Чтобы открыть панель штатного окна на X11 и сохранить
+снимки RU/EN без активного provisioning, дополнительно задайте
+`FIC_MFA_BACKEND_GUI_ARTIFACTS=/path/to/results`. Этот прогон требует
+`xvfb-run`, `xdotool`, `xwd`, `dbus-run-session` и Python AT-SPI в госте,
+а также `debugfs` на хосте для выгрузки файлов XWD после выключения VM.

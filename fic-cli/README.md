@@ -379,3 +379,28 @@ fic-cli mfa remove <registered-user>
 (`orphan`). Список `mfa list` выводит имя, `local` или `orphan` и состояние
 `absent`, `confirmed`, `unmanaged` или `invalid`. Поля разделены табуляцией.
 Перед включением подготовьте администраторов. См. [инструкцию](../docs/mfa-administration.md).
+
+### MFA v2 в сборке этапа 11.3
+
+В Debian 13 сборка с `FIC_MFA_V2_BACKEND=ON` использует административный
+API MFA v2 на штатном сокете. В обычной сборке остаются команды выше.
+
+| Команда | Операция |
+|---|---|
+| `mfa status`, `mfa profile` | Фактическое состояние и глобальный профиль |
+| `mfa profile TOTP\|HOTP\|FIDO [опции]` | Изменение глобального профиля |
+| `mfa list [USER]` | Регистрации и состояние записи |
+| `mfa create USER`, `mfa replace USER [KEY]` | Регистрация или замена по глобальному профилю |
+| `mfa add-key USER`, `mfa remove-key USER KEY` | Управление вторым FIDO credential |
+| `mfa revoke USER`, `mfa retire-orphan USER` | Отзыв и удаление доказанного orphan |
+| `mfa token issue USER [--ttl SEC] [--uses N]` | Однократный показ Enrollment Token |
+| `mfa token status USER`, `mfa token revoke USER ID` | Состояние и отзыв Enrollment Grant |
+| `mfa enable`, `mfa disable` | Применение и снятие защиты |
+| `policy apply IDENTITY_ACCESS mfa_required` | Повторное применение сохранённой политики |
+| `mfa grace MINUTES` | Сохранение и применение параметра Grace |
+
+`fic-cli mfa help` выводит параметры OTP-профиля. Регистрацию подтверждают
+в приватном терминале. Пустой ответ отменяет ожидающий ввод OTP. QR, ключ
+ручного ввода и Enrollment Token отображаются в приватном терминале.
+Повторная мутация после неоднозначного результата требует нового явного
+запроса администратора.

@@ -7,6 +7,11 @@ pam=$(realpath "$2")
 packages=$(realpath "$3")
 output=$(realpath -m "$4")
 image=${FIC_MFA_BACKEND_GUEST_IMAGE:-localhost/fic-stage112-backend:debian13}
+gui_artifacts=${FIC_MFA_BACKEND_GUI_ARTIFACTS:-}
+if [[ -n "$gui_artifacts" ]]; then
+    [[ ${FIC_MFA_BACKEND_CLIENTS:-0} == 1 ]] || exit 2
+    gui_artifacts=$(realpath -m "$gui_artifacts")
+fi
 lab=$(mktemp -d "${FIC_MFA_BACKEND_TMPDIR:-/tmp}/fic-stage112.XXXXXXXX")
 name=fic-stage112-$$
 trap 'podman rm -f "$name" >/dev/null 2>&1 || :; podman unshare rm -rf -- "$lab"' EXIT
@@ -18,7 +23,7 @@ mkdir "$lab/rootfs"
 podman export "$name" | podman unshare tar -xf - -C "$lab/rootfs"
 podman unshare bash -s "$lab" "$here" "$backend" "$pam" "$packages" \
     "$(cat /proc/sys/kernel/random/boot_id)" "$(cat /proc/sys/kernel/random/uuid)" \
-    "${FIC_MFA_BACKEND_SSH:-0}" <<'ROOTFS'
+    "${FIC_MFA_BACKEND_SSH:-0}" "${FIC_MFA_BACKEND_CLIENTS:-0}" "$gui_artifacts" <<'ROOTFS'
 set -euo pipefail
 lab=$1
 root=$lab/rootfs
@@ -31,6 +36,13 @@ install -m 0644 "$4/tests/pam_fic_factor.so" "$assets/pam_fic_factor.so"
 if [[ "$8" == 1 ]]; then
     install -m 0644 "$4/tests/pam_fic_ssh_stage_v2.so" "$assets/pam_fic_ssh_stage_v2.so"
     touch "$assets/ssh-mode"
+fi
+if [[ "$9" == 1 ]]; then
+    install -m 0755 "$3/fic-cli/fic-cli" "$3/fic-gui/fic-gui" "$assets/"
+    install -m 0644 "$2/../../../../fic/src/resources/lang/"{en,ru}.lang "$assets/"
+fi
+if [[ -n "${10}" ]]; then
+    install -m 0644 "$2/gui_probe.py" "$assets/gui_probe.py"
 fi
 install -m 0644 "$2/guest.py" "$assets/guest.py"
 printf '%s\n' "$6" >"$assets/host-boot"
@@ -85,3 +97,10 @@ timeout --kill-after=5 480 qemu-system-x86_64 -accel "${FIC_MFA_BACKEND_ACCEL:-k
 grep -aE 'FIC_STAGE112|BACKEND .* PASS' "$output"
 grep -aq FIC_STAGE112_REBOOT_PASS "$output"
 grep -aq FIC_STAGE112_RC=0 "$output"
+if [[ -n "$gui_artifacts" ]]; then
+    mkdir -p -- "$gui_artifacts"
+    for locale in en ru; do
+        (cd "$lab" && podman unshare debugfs -R "dump /var/lib/fic-stage112/gui-$locale.xwd gui-$locale.xwd" disk.raw)
+        install -m 0644 "$lab/gui-$locale.xwd" "$gui_artifacts/gui-$locale.xwd"
+    done
+fi

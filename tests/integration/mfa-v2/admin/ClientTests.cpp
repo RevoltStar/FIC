@@ -23,6 +23,23 @@ template <class F> void reject(F f) {
     CHECK(false);
 }
 void contracts() {
+    const auto expectError = [](const char* expected, Json reply) {
+        try {
+            parse("enable", Json::object(), std::move(reply));
+        } catch (const Error& error) {
+            CHECK(error.code == expected);
+            return;
+        }
+        CHECK(false);
+    };
+    expectError("IncompatibleBackend",
+                {{"api_version", 1}, {"ok", false}, {"message", "unknown command: mfa_v2"}});
+    expectError("SavedNotApplied",
+                {{"api_version", 1}, {"ok", false}, {"message", "apply failed"},
+                 {"saved", true}, {"applied", false}});
+    expectError("DurabilityUnknown",
+                {{"api_version", 1}, {"ok", false}, {"message", "DurabilityUnknown"},
+                 {"saved", true}, {"applied", false}});
     Json j = {{"api_version", 1},
               {"ok", true},
               {"message", ""},

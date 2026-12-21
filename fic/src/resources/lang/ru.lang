@@ -1145,12 +1145,14 @@ boot_id устройства: %1
 [prelogin:console][handoff]=Перейти к системному DM: Enter или handoff
 [prelogin:console][power]=Перезагрузить: reboot; выключить: poweroff
 
-[mfa2:help] = Экспериментальное управление. Используйте приватный терминал.
-fic-cli-v2 mfa status | list [USER] | enable | disable
-fic-cli-v2 mfa profile TOTP|HOTP|FIDO [--digits 6|8 --algorithm SHA1|SHA256|SHA512 --period 30|60 --window 0|1 --lookahead N --limit N --interval SEC]
-fic-cli-v2 mfa create|add-key|revoke|retire-orphan USER
-fic-cli-v2 mfa replace USER [KEY] | remove-key USER KEY
-fic-cli-v2 mfa token issue USER [--ttl SEC] [--uses N] | token status USER | token revoke USER ID
+[mfa2:help] = Управление MFA. Используйте приватный терминал.
+fic-cli mfa status | list [USER] | enable | disable
+fic-cli mfa profile TOTP|HOTP|FIDO [--digits 6|8 --algorithm SHA1|SHA256|SHA512 --period 30|60 --window 0|1 --lookahead N --limit N --interval SEC]
+fic-cli mfa create|add-key|revoke|retire-orphan USER
+fic-cli mfa replace USER [KEY] | remove-key USER KEY
+fic-cli mfa token issue USER [--ttl SEC] [--uses N] | token status USER | token revoke USER ID
+fic-cli mfa grace MINUTES
+fic-cli policy apply IDENTITY_ACCESS mfa_required
 [mfa2:desired] = Задано
 [mfa2:lifecycle] = Состояние защиты
 [mfa2:available] = Управление
@@ -1179,12 +1181,12 @@ fic-cli-v2 mfa token issue USER [--ttl SEC] [--uses N] | token status USER | tok
 [mfa2:disallow_reuse] = Повторное использование кода запрещено
 [mfa2:counter] = Начальный счётчик 0. Подтверждение продвигает его. Затем используйте следующий код.
 [mfa2:changes] = Смена механизма, числа цифр, алгоритма или периода TOTP требует новой регистрации. Сначала отзовите несовместимые записи.
-[mfa2:remote] = Для FIDO нужно локальное устройство на узле daemon. Перехода на OTP нет. Ограничения удалённого входа здесь не проверялись.
+[mfa2:remote] = Подключите устройство FIDO к узлу daemon. Доступные маршруты входа определяет действующая политика.
 [mfa2:profile] = Сохранить глобальный профиль
 [mfa2:reload] = Обновить
 [mfa2:resolve] = Найти пользователя
-[mfa2:enable] = Включить (тест)
-[mfa2:disable] = Снять защиту (тест)
+[mfa2:enable] = Включить
+[mfa2:disable] = Снять защиту
 [mfa2:create] = Зарегистрировать
 [mfa2:replace] = Заменить
 [mfa2:revoke] = Отозвать регистрацию
@@ -1282,3 +1284,10 @@ fic-cli-v2 mfa token issue USER [--ttl SEC] [--uses N] | token status USER | tok
 [mfa2:login:confirm] = Код подтверждения регистрации:
 [mfa2:login:create-key] = Подключите ключ безопасности и коснитесь его после ввода токена регистрации.
 [mfa2:login:confirm-key] = Снова коснитесь нового ключа безопасности для подтверждения регистрации.
+
+[mfa2:manage] = Управление MFA
+[mfa2:IncompatibleBackend] = Daemon не поддерживает MFA v2.
+[mfa2:SavedNotApplied] = Конфигурация сохранена. Применение завершилось ошибкой.
+
+[mfa2:reapply] = Применить повторно
+[mfa2:StatusAfterChange] = Политика применена. Не удалось прочитать текущее состояние MFA.

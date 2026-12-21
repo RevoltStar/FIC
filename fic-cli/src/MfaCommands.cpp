@@ -176,7 +176,7 @@ void print(const Json& row) {
 }
 void run(std::vector<std::string> a) {
     if (a.empty() || a[0] != "mfa") throw Error{"help"};
-    if (a.size() == 1 || a[1] == "help") {
+    if (a.size() == 1 || a[1] == "help" || a[1] == "--help") {
         std::cout << text("help") << "\n";
         return;
     }
@@ -186,7 +186,19 @@ void run(std::vector<std::string> a) {
         a.erase(a.begin() + 2);
     } else if (op.find("token-") == 0)
         throw Error{"help"};
-    if (op == "status" && a.size() == 2) return print(call(op));
+    if ((op == "status" || op == "profile") && a.size() == 2) return print(call("status"));
+#ifdef FIC_MFA_V2_CLIENT
+    if (op == "grace" && a.size() == 3) {
+        int minutes = 0;
+        const auto end = a[2].data() + a[2].size();
+        const auto result = std::from_chars(a[2].data(), end, minutes);
+        if (result.ec != std::errc{} || result.ptr != end || minutes < -1 || minutes > 60)
+            throw Error{"InvalidRequest"};
+        call("unlock-grace-period", {{"minutes", minutes}});
+        std::cout << text("done") << "\n";
+        return;
+    }
+#endif
     if (op == "list" && a.size() <= 3) {
         auto list = call(op);
         bool found = false;
@@ -204,7 +216,13 @@ void run(std::vector<std::string> a) {
     }
     if ((op == "enable" || op == "disable") && a.size() == 2) {
         call(op);
-        return print(call("status"));
+        try {
+            print(call("status"));
+        } catch (const Error& error) {
+            std::cout << text("done") << "\n";
+            std::cerr << text("StatusAfterChange") << " " << text(error.code) << "\n";
+        }
+        return;
     }
     if (a.size() < 3) throw Error{"help"};
     Json args = Json::object();
@@ -269,7 +287,7 @@ int mfaCommands(int argc, char** argv) try {
     std::cerr << text(e.code) << " " << e.uid << "\n";
     if (e.code == "RetirementRequired" || e.code == "Unknown" || e.code == "Stale" ||
         e.code == "Disconnected" || e.code == "DurabilityUnknown" || e.code == "Finalizing" ||
-        e.code == "Protocol") {
+        e.code == "Protocol" || e.code == "SavedNotApplied") {
         std::cerr << text("refresh") << "\n";
         try {
             run({"mfa", "status"});
@@ -277,7 +295,7 @@ int mfaCommands(int argc, char** argv) try {
         } catch (...) {
         }
     }
-    return 1;
+    return e.code == "help" || e.code == "InvalidRequest" ? 2 : 1;
 } catch (...) {
     std::cerr << text("Protocol") << "\n";
     return 1;

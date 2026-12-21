@@ -45,7 +45,7 @@ def main():
             "policy_list descriptors must expose value validation separately from editor type")
     require('PolicyConfig::getEnabledValue("AUDIT", "log_level")' in logger,
             "Logger must read AUDIT/log_level")
-    audit_writer = daemon.split("void write_audit_log", 1)[1].split("void audit_ipc_request", 1)[0]
+    audit_writer = daemon.split("bool write_audit_log(", 1)[1].split("void audit_ipc_request", 1)[0]
     require("Logger::log" not in audit_writer,
             "security audit trail must not be filtered through Logger")
     require("log_level" not in global_config,

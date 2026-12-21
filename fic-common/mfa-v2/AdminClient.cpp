@@ -1,5 +1,6 @@
 #include "AdminClient.h"
 #include <fic/core/config/MultilineConfigFileHandler.h>
+#include <fic/core/runtime/FicRuntimePaths.h>
 #include <fic/ipc/FicIpcClient.h>
 #include <set>
 
@@ -7,7 +8,12 @@ namespace fic::mfa {
 Json translations(bool russian) {
     // Use the same parser as LocalizationManager, without synchronizing
     // against the installed daemon's GLOBAL.conf.
-    MultilineConfigFileHandler file(std::string(MFA_LANG_DIR) + (russian ? "/ru.lang" : "/en.lang"));
+#ifdef MFA_LANG_DIR
+    const std::filesystem::path languages = MFA_LANG_DIR;
+#else
+    const auto languages = core::FicProductPaths::production().languageDir;
+#endif
+    MultilineConfigFileHandler file((languages / (russian ? "ru.lang" : "en.lang")).string());
     if (!file.loadConfig()) throw Error{"Unavailable"};
     auto result = Json::object();
     for (const auto& pair : file.entries())
@@ -127,6 +133,11 @@ Json parse(const std::string& op, const Json& fields, Json j) try {
             "Unavailable",       "OrphanNotProven", "RetirementFailed",
             "SystemIntent",      "Ownership",       "ReleasePreflight"};
         auto code = j.at("message").get<std::string>();
+        if (code == "unknown command: mfa_v2") throw Error{"IncompatibleBackend"};
+        if (code != "DurabilityUnknown" &&
+            (op == "enable" || op == "disable" || op == "unlock-grace-period") &&
+            j.value("saved", false) && !j.value("applied", false))
+            throw Error{"SavedNotApplied"};
         if (j.contains("blocking_uid")) number(j, "blocking_uid", 0, UINT32_MAX - 1);
         throw Error{errors.count(code) ? code : "Unknown",
                     j.contains("blocking_uid") ? j.at("blocking_uid").dump() : ""};
@@ -184,8 +195,22 @@ Json parse(const std::string& op, const Json& fields, Json j) try {
 Json call(const std::string& op, Json fields) try {
     fields["command"] = "mfa_v2";
     fields["operation"] = op;
-    auto r = ipc::Client(MFA_ADMIN_SOCKET, std::chrono::seconds(5), 0).requestWithStatus(fields);
-    if (!r.hasResponse) throw Error{"Disconnected"};
+#ifdef MFA_ADMIN_SOCKET
+    const auto socket = MFA_ADMIN_SOCKET;
+    const auto timeout = ipc::DEFAULT_CLIENT_TIMEOUT;
+#else
+    const auto socket = ipc::DEFAULT_SOCKET_PATH;
+    // Publication can outlast the ordinary request budget while the daemon
+    // verifies and applies the System/SSH policy transition.
+    const auto timeout = op == "enable" || op == "disable"
+        ? std::chrono::seconds(120) : ipc::DEFAULT_CLIENT_TIMEOUT;
+#endif
+    auto r = ipc::Client(socket, timeout, 0).requestWithStatus(fields);
+    if (!r.hasResponse) {
+        if (r.error == "daemon response has an unsupported IPC API version")
+            throw Error{"IncompatibleBackend"};
+        throw Error{"Disconnected"};
+    }
     return parse(op, fields, std::move(r.response));
 } catch (const std::exception&) {
     throw Error{"Protocol"};

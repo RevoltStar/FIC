@@ -13,8 +13,17 @@ cd "$tmp"
 touch 'file with spaces' file2
 
 offline=false
+mfa_v2=false
 fic-cli()
 {
+    if [[ "$#:$*" == '2:mfa --commands' ]]; then
+        if "$mfa_v2"; then
+            printf '%s\n' 'status list profile enable disable grace create replace add-key remove-key revoke token retire-orphan help'
+        else
+            printf '%s\n' 'status list create replace remove'
+        fi
+        return
+    fi
     case "$#:$*" in
         '2:module list'|'3:policy list DAC'|'2:mfa list') ;;
         *)
@@ -127,3 +136,10 @@ assert_reply $'TOTP\nHOTP\nFIDO' mfa profile ''
 assert_reply $'SHA1\nSHA256\nSHA512' mfa profile TOTP --algorithm ''
 assert_reply '' mfa profile HOTP --period
 assert_reply '' mfa profile FIDO ''
+
+
+command_name=fic-cli
+mfa_v2=true
+assert_reply $'status\nlist\nprofile\nenable\ndisable\ngrace\ncreate\nreplace\nadd-key\nremove-key\nrevoke\ntoken\nretire-orphan\nhelp' mfa ''
+assert_reply $'TOTP\nHOTP\nFIDO' mfa profile ''
+assert_reply $'--ttl\n--uses' mfa token issue alice ''

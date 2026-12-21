@@ -155,8 +155,16 @@ class Panel : public QWidget {
             bool enabled = allowed(k, state, selected);
             if (k == "profile") enabled = state.value("editable", false);
             if (k == "disable" || k == "reload") enabled = true;
-            if (k == "enable")
+            if (k == "enable") {
                 enabled = state.value("editable", false) || state.value("lifecycle", "") == "Partial";
+#ifdef FIC_MFA_V2_CLIENT
+                const auto lifecycle = state.value("lifecycle", "");
+                const bool requested = state.value("desired", "") == "ENABLE";
+                enabled = enabled || (requested && state.value("available", false) &&
+                                      (lifecycle == "Released" || lifecycle == "Applied"));
+                b->setText(trKey(requested ? "reapply" : "enable"));
+#endif
+            }
             if (k == "resolve") enabled = state.value("available", false);
             if (pending && k != "disable" && k != "reload" && k != "token-status") enabled = false;
             b->setEnabled(!busy && enabled);
@@ -552,6 +560,7 @@ void installMfaPanel(QWidget* owner) {
     owner->setWindowTitle("FIC · MFA v2");
     auto layout = new QVBoxLayout(owner);
     try {
+#ifdef FIC_MFA_EXPERIMENT
         bool ru = QLocale::system().language() == QLocale::Russian;
         Json bundle{{"api_version", 1},
                     {"ok", true},
@@ -560,6 +569,7 @@ void installMfaPanel(QWidget* owner) {
                     {"translations", translations(ru)}};
         if (!QLocalizationManager::installBundle(QByteArray::fromStdString(bundle.dump())))
             throw Error{"Protocol"};
+#endif
         auto scroll = new QScrollArea;
         scroll->setWidgetResizable(true);
         scroll->setWidget(new Panel);

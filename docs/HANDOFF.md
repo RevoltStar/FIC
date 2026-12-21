@@ -4,6 +4,26 @@
 вынесены в отдельный документ. Ссылка на него добавлена в `AGENTS.md`.
 [Правила работы и экономии токенов](agent-workflow.md)
 
+## MFA v2 — штатные клиенты Debian 13 (11.3)
+
+* База `main` — `674848c3605c8c61b4df67dbb2f5bd3787682a9e`.
+  [Матрица этапа 11](mfa-v2/production-stage11.md#штатные-клиенты-этапа-113).
+* При `FIC_MFA_V2_BACKEND=ON` обычный `fic-cli mfa` и диалог
+  MFA в разделе Identity and access management используют `mfa_v2`
+  на штатном сокете. Общие AdminClient, Provisioning и обработчик
+  панели переиспользованы. Grace остаётся штатной policy value.
+* Debian 13 с `BUILD_TESTING=OFF` и все ungated platform profiles
+  собраны. Обычные CLI и GUI в Debian 13 VM подтвердили TOTP/HOTP,
+  декодирование QR, виртуальные CTAP2/U2F и чтение регистраций через
+  другой клиент. Обычный GUI прочитал Authority по-русски и по-английски.
+  Оба клиента проверены для Enrollment Grant, ENABLE/DISABLE и Grace.
+  Снимки и полные журналы в `/tmp/fic-stage113/`.
+* CI #456 на базе. Исправлен тест сигнатуры `write_audit_log`.
+  HTTP 403 источника пакетов Ubuntu 24.04 относится к инфраструктуре.
+* Gate сохраняет запрет установки daemon и v2-клиентов. Для 11.4
+  нужны штатный PAM payload и зависимости libqrencode и QtConcurrent
+  для соответствующих вариантов GUI. Пакетная приёмка впереди.
+
 ## MFA v2 — штатный backend Debian 13 (11.2)
 
 * База `main` — `654b3104eca93618d466f4afd1afd7e970a577d1`.
@@ -22,8 +42,8 @@
   Гость использует базовые DEB и отдельно собранные PAM workers.
 * Сборки всех пяти platform profiles прошли. Проверены оба режима
   сборки Debian 13, состав DESTDIR, целевые CTest и ASan/UBSan.
-* Обычные клиенты подключаются на 11.3. Публикация PAM и приёмка DEB
-  остаются за 11.4–11.6. До подключения package hooks активный v2 owner
+* Публикация PAM и приёмка DEB остаются за 11.4–11.6.
+  До подключения package hooks активный v2 owner
   требует штатного DISABLE перед `prepare_uninstall`.
 
 ## MFA v2 — экспериментальная квалификация 11.1
