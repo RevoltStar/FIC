@@ -267,12 +267,29 @@ fic::daemon::PolicyMutationResult disable (PolicyRegistry& policyRegistry,
             auto* journal = fic::rollback::DaemonMutationJournal::instance().tryGet(detail);
             if (!journal || !journal->usable() ||
                 !journal->activeRecords({"IDENTITY_ACCESS","PAM","mfa_required"}).empty() ||
+#ifdef FIC_MFA_V2_BACKEND
+                !journal->activeRecords({"IDENTITY_ACCESS","PAM","mfa_v2_system_login"}).empty() ||
+#endif
                 !journal->activeRecords({"NET","SshEdit","ssh_mfa_required"}).empty())
                 return fic::daemon::PolicyMutationResult::failure(
                     "Complete MFA DISABLE before releasing login restrictions. " + detail);
         }
         if (policy=="mfa_unlock_grace_period")
             return fic::daemon::PolicyMutationResult::failure("Grace is a value-only MFA parameter");
+#ifdef FIC_MFA_V2_BACKEND
+        if (policyRef.submoduleName == "PAM" &&
+            (policy.rfind("enable_authentication_lockout",0) == 0 ||
+             policy.rfind("failed_authentication_",0) == 0 ||
+             policy.rfind("password_history_",0) == 0 ||
+             policy.rfind("password_quality_",0) == 0 ||
+             policy == "enable_password_history" || policy == "enable_password_quality")) {
+            std::string detail;
+            auto* journal = fic::rollback::DaemonMutationJournal::instance().tryGet(detail);
+            if (!journal || !journal->activeRecords({"IDENTITY_ACCESS","PAM","mfa_v2_system_login"}).empty())
+                return fic::daemon::PolicyMutationResult::failure(
+                    "Complete MFA v2 DISABLE before releasing managed PAM resources. " + detail);
+        }
+#endif
         std::string resourceHint;
         if (const Sysctl* sysctlPolicy = dynamic_cast<const Sysctl*>(concretePolicy)) {
             resourceHint = sysctlPolicy->managedResource();

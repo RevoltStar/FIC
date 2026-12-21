@@ -1,7 +1,7 @@
 #include "Authority.h"
 #include "SystemLogin.h"
 #include "UnlockGrace.h"
-#ifdef FIC_MFA_VNC_TESTS
+#ifdef FIC_MFA_V2_VNC
 #include "ManagedVnc.h"
 #include <sys/socket.h>
 #endif
@@ -144,7 +144,7 @@ int runUnlockTransaction(bool managedVnc) {
     const auto uid = ::getuid();
     auto name = bridge::callerName(uid);
     std::function<bool()> remoteBinding;
-#ifdef FIC_MFA_VNC_TESTS
+#ifdef FIC_MFA_V2_VNC
     if (managedVnc) {
         std::string user;
         ucred peer{};

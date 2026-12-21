@@ -1,6 +1,6 @@
 #include "Authority.h"
 #include "modules/identity_access/pam/PamMfaCoordinator.h"
-#ifdef FIC_MFA_SSH_TESTS
+#ifdef FIC_MFA_V2_SSH
 #include "SshIdentityScope.h"
 #include "modules/identity_access/pam/PamMfaSshDiscovery.h"
 #include "modules/net/ssh/SshMfaPolicy.h"
@@ -9,15 +9,18 @@
 #endif
 #include <fic/core/integrity/ContentDigest.h>
 #include <fic/core/runtime/PackageState.h>
+#include <fic/core/runtime/FicRuntimePaths.h>
 #include <openssl/rand.h>
 #include <mutex>
-#ifdef FIC_MFA_SYSTEM_TESTS
+#ifdef FIC_MFA_V2_SYSTEM
 #include "SystemLogin.h"
 #include "modules/identity_access/pam/PamMfaCompatibility.h"
 #include "modules/identity_access/pam/PamProviderManagedBlock.h"
 #include <fic/core/fs/RootControlledDirectory.h>
 #include <fic/core/runtime/FicRuntimePaths.h>
 #include <unistd.h>
+#include <fcntl.h>
+#include <sys/stat.h>
 #endif
 
 namespace fic::identity::pam::mfa_v2::admin {
@@ -71,7 +74,7 @@ void published(MfaActivationPublishResult r) {
     require(r.outcome == MfaActivationWriteOutcome::Published && r.authoritative,
             r.outcome == MfaActivationWriteOutcome::InstalledNotDurable ? "DurabilityUnknown" : "Publication");
 }
-#ifdef FIC_MFA_SSH_TESTS
+#ifdef FIC_MFA_V2_SSH
 using SshAdapter = fic::service::ssh::SshVerifiedActivationAdapter;
 std::string liveSshProof(MutationJournal& journal, Id generation, std::string& error) {
     const auto proof = fic::ssh::experimentalSshMfaReference(journal,generation,error);
@@ -94,8 +97,19 @@ std::string liveSshProof(MutationJournal& journal, Id generation, std::string& e
 }
 fic::ssh::ExperimentalSshMfaIntent sshIntent(const Path& root, Id generation,
         std::string expected, bool preview = false) {
-    return {generation,[root,expected=std::move(expected)](std::string& error) {
+#ifdef FIC_MFA_V2_BACKEND
+    const auto configuration = fic::ssh::captureMfaConfiguration();
+#endif
+    return {generation,[root,expected=std::move(expected)
+#ifdef FIC_MFA_V2_BACKEND
+        ,configuration
+#endif
+        ](std::string& error) {
         try {
+#ifdef FIC_MFA_V2_BACKEND
+            if (!requireInstalledPackage(error) ||
+                !fic::ssh::mfaConfigurationMatches(configuration,error)) return false;
+#endif
             if (readValue(root/"desired") == expected) return true;
             error = "experimental System/SSH desired intent changed";
         } catch (...) {
@@ -189,11 +203,11 @@ bool State::confirmed(const InventoryEntry& row) const {
 
 Json State::describe() const {
     const auto l = facts.lifecycle;
-    return {{"desired",facts.desired == Desired::Enable ? "ENABLE" : "DISABLE"},
+    return {{"desired",configuredDesired.value_or(facts.desired) == Desired::Enable ? "ENABLE" : "DISABLE"},
             {"lifecycle", l == Lifecycle::Applied ? "Applied" : l == Lifecycle::Released ? "Released" :
                 l == Lifecycle::Partial ? "Partial" : l == Lifecycle::Releasing ? "Releasing" : "RecoveryRequired"},
             {"generation", generation}, {"profile", encode(profile)}, {"available", available()},
-            {"editable", mayChangeProfile(facts)},
+            {"editable", configuredDesired != Desired::Enable && mayChangeProfile(facts)},
             {"system", facts.system == Owner::Present}, {"ssh", facts.ssh == Owner::Present}};
 }
 
@@ -204,7 +218,7 @@ Authority::Authority(Path dir, Routes& adapter) : root(std::move(dir)),
     activation.expectation.exactParentMode = 0700;
 }
 
-#ifdef FIC_MFA_SYSTEM_TESTS
+#ifdef FIC_MFA_V2_SYSTEM
 namespace {
 const Path faillockConfig = "/etc/security/faillock.conf";
 
@@ -251,11 +265,19 @@ bool provesFaillockOptionWrite(SystemPamPolicyChange change,
 }
 } // namespace
 
-Authority::Authority() : root(SystemLogin::stateDirectory),
-    paths{root/"records",root/"receipts",root/"run","/etc/passwd"}, routes(nullptr),
+Authority::Authority() :
+#ifdef FIC_MFA_V2_BACKEND
+    root(FicProductPaths::production().dataDir/"mfa-v2"),
+    paths{"/etc/security/fic-mfa-v2","/etc/security/fic-mfa-v2-confirmed",
+          FicProductPaths::production().runtimeDir/"mfa-v2","/etc/passwd"},
+#else
+    root(SystemLogin::stateDirectory),
+    paths{root/"records",root/"receipts",root/"run","/etc/passwd"},
+#endif
+    routes(nullptr),
     activation(MfaActivationPaths::production()) {
     activation.file = root/"activation";
-#ifdef FIC_MFA_SSH_TESTS
+#ifdef FIC_MFA_V2_SSH
     // CommandHashStore and executable resolution share the installed backend's
     // root-controlled paths, in both the admin process and each PAM worker.
     static std::once_flag runtimePathsOnce;
@@ -275,11 +297,17 @@ Authority::Authority() : root(SystemLogin::stateDirectory),
 }
 
 bool Authority::applyPamPolicyChange(SystemPamPolicyChange operation,
-    std::optional<fic::platform::PamFaillockStrategy> strategy, const std::function<bool()>& writer) {
+    std::optional<fic::platform::PamFaillockStrategy> strategy, const std::function<bool()>& writer,
+    MutationJournal* journalWriter) {
     std::unique_lock guard(barrier);
     auto exclusive = lease(true);
     require(bool(exclusive),"Busy");
-    MutationJournal journal(root/"journal");
+#ifdef FIC_MFA_V2_BACKEND
+    require(journalWriter && journalWriter->usable() && journalWriter->lifecycleInitialized(),"JournalWriter");
+#endif
+    std::optional<MutationJournal> isolated;
+    if (!journalWriter) isolated.emplace(journalPath());
+    auto& journal = journalWriter ? *journalWriter : *isolated;
     const auto before = inspect(journal);
     if (before.facts.lifecycle == Lifecycle::Released) return writer();
     require(before.facts.lifecycle == Lifecycle::Applied,"SystemPolicyChangeNeedsRelease");
@@ -299,7 +327,7 @@ bool Authority::applyPamPolicyChange(SystemPamPolicyChange operation,
     require(topology->faillock.has_value(),"SystemPolicyChangeNeedsRelease");
     const auto oldConfig = readFaillockConfig();
     require(SystemLogin::graph(root,before.generation,&oldConfig) == before.appliedGraph,"RecoveryRequired");
-#ifdef FIC_MFA_SSH_TESTS
+#ifdef FIC_MFA_V2_SSH
     if (!before.appliedSshGraph.empty()) {
         const auto proof = fic::ssh::experimentalSshMfaReference(journal,before.generation,detail);
         require(bool(proof),"SshProof");
@@ -321,7 +349,7 @@ bool Authority::applyPamPolicyChange(SystemPamPolicyChange operation,
     require(!graph.empty(),"RecoveryRequired");
     if (graph != before.appliedGraph) {
         std::string sshGraph;
-#ifdef FIC_MFA_SSH_TESTS
+#ifdef FIC_MFA_V2_SSH
         if (!before.appliedSshGraph.empty()) {
             std::lock_guard sshLock(::sshResourceMutex());
             std::string error;
@@ -343,13 +371,19 @@ bool Authority::applyPamPolicyChange(SystemPamPolicyChange operation,
 
 std::shared_ptr<void> Authority::lease(bool exclusive) const {
     auto lock = activation;
+    lock.file = paths.runtime/"authority";
+#ifndef FIC_MFA_V2_BACKEND
     lock.file = root/"authority";
+#endif
     std::string error;
     auto result = std::make_shared<MfaActivationContextLease>(lock, exclusive, error);
     return result->held() ? result : nullptr;
 }
 
 void Authority::provision() {
+#ifdef FIC_MFA_V2_BACKEND
+    require(routes != nullptr,"FixtureOnly");
+#endif
     require(std::filesystem::is_empty(root), "ExistingInstallation");
     const auto rp = randomId().substr(0, 40) + ".fic.invalid";
     save(root/"rp", rp, true);
@@ -363,11 +397,80 @@ void Authority::provision() {
     require(MutationJournal(root/"journal").initializeOrLoad(error), "Journal");
 }
 
+Path Authority::journalPath() const {
+#ifdef FIC_MFA_V2_BACKEND
+    if (!routes) return FicProductPaths::production().mutationJournalFile;
+#endif
+    return root/"journal";
+}
+
+Path Authority::packagePath() const {
+#ifdef FIC_MFA_V2_BACKEND
+    if (!routes) return PACKAGE_STATE_FILE;
+#endif
+    return root/"package";
+}
+
+#ifdef FIC_MFA_V2_BACKEND
+void Authority::provisionBackend() {
+    std::string error;
+    require(!routes && requireInstalledPackage(error,packagePath()),"Package");
+    const auto directory = [&](const Path& path,bool mayCreate = true) {
+        const int parent = openRootControlledDirectory(path.parent_path(),error);
+        require(parent >= 0,"StateDirectory");
+        const bool created = mayCreate && mkdirat(parent,path.filename().c_str(),0700) == 0;
+        const int fd = openat(parent,path.filename().c_str(),O_RDONLY|O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC);
+        struct stat info{};
+        const bool valid = fd >= 0 && fstat(fd,&info) == 0 &&
+            info.st_uid == 0 && info.st_gid == 0 && (info.st_mode & 07777) == 0700 &&
+            fsync(fd) == 0 && fsync(parent) == 0;
+        if (fd >= 0) close(fd);
+        close(parent);
+        require(valid,"StateDirectory");
+        return created;
+    };
+    const bool fresh = directory(root);
+    if (fresh) {
+        require(!std::filesystem::exists(paths.records) && !std::filesystem::exists(paths.receipts),
+                "ExistingRegistrationStore");
+        directory(paths.records);
+        directory(paths.receipts);
+        const auto rp = randomId().substr(0,40) + ".fic.invalid";
+        save(root/"rp",rp,true);
+        save(root/"profile",canonical({},rp),true);
+        save(root/"desired","DISABLE",true);
+    } else {
+        directory(paths.records,false);
+        directory(paths.receipts,false);
+        // Runtime recovery leaves persistent files alone. In particular, a
+        // missing profile must not stop the daemon that owns PAM release.
+    }
+    const bool freshRuntime = directory(paths.runtime);
+    const auto global = paths.runtime/"store.lock";
+    if (freshRuntime) save(global,"",true);
+    require(file(global).status == SecureStateReadStatus::Proven,"StoreLock");
+    const int runtime = openRootControlledDirectory(paths.runtime,error);
+    require(runtime >= 0,"StoreLock");
+    const int inode = openat(runtime,".",O_TMPFILE|O_RDWR|O_CLOEXEC,0600);
+    struct stat anonymous{}, proc{};
+    const auto fdPath = "/proc/self/fd/" + std::to_string(inode);
+    const bool supported = inode >= 0 && fstat(inode,&anonymous) == 0 &&
+        stat(fdPath.c_str(),&proc) == 0 && proc.st_ino == anonymous.st_ino && proc.st_dev == anonymous.st_dev;
+    if (inode >= 0) close(inode);
+    close(runtime);
+    require(supported,"StoreLockRuntimeUnsupported");
+}
+#endif
+
 void Authority::load(MutationJournal& journal) const {
     std::string error;
-    require(requireInstalledPackage(error, root/"package"), "Package");
-    require(std::filesystem::exists(root/"journal") && journal.validatePersistentStateReadOnly(error) &&
-            journal.usable() && journal.lifecycleInitialized(), "Journal");
+    require(requireInstalledPackage(error, packagePath()), "Package");
+    if (journal.usable() && journal.lifecycleInitialized()) {
+        require(journal.proveCurrentSshMfaAuthority(error),"Journal");
+    } else {
+        require(journal.validatePersistentStateReadOnly(error) &&
+                journal.usable() && journal.lifecycleInitialized(), "Journal");
+    }
 }
 
 State Authority::inspect(MutationJournal& journal) const {
@@ -386,7 +489,7 @@ State Authority::inspect(MutationJournal& journal) const {
     require(desired == "DISABLE" || ContentDigest::isCanonicalSha256Hex(desired), "ConfigInvalid");
     facts.desired = desired == "DISABLE" ? Desired::Disable : Desired::Enable;
     auto system = journal.activeRecords(systemPolicy);
-#ifdef FIC_MFA_SYSTEM_TESTS
+#ifdef FIC_MFA_V2_SYSTEM
     if (!routes) {
         require(system.empty(), "LegacySystemOwner");
         system = journal.activeRecords(SystemLogin::policy);
@@ -402,15 +505,20 @@ State Authority::inspect(MutationJournal& journal) const {
     if (system.size() > 1 || ssh.size() > 1) return state;
     if (!system.empty()) state.generation = system.front().id;
     const bool active = current.state && current.state->applied;
+#ifdef FIC_MFA_V2_BACKEND
+    const bool configuredEnable = fic::ssh::captureMfaConfiguration().enabled;
+    state.configuredDesired = configuredEnable ? Desired::Enable : Desired::Disable;
+    if (facts.desired == Desired::Enable && !configuredEnable) return state;
+#endif
     if (facts.desired == Desired::Disable) {
         if (!system.empty() || !ssh.empty()) facts.lifecycle = Lifecycle::Releasing;
         else if (!active) facts.lifecycle = Lifecycle::Released;
         return state;
     }
-#ifdef FIC_MFA_SYSTEM_TESTS
+#ifdef FIC_MFA_V2_SYSTEM
     if (!routes) {
         if (desired != state.fingerprint || system.empty()
-#ifndef FIC_MFA_SSH_TESTS
+#ifndef FIC_MFA_V2_SSH
             || !ssh.empty()
 #endif
         ) {
@@ -427,7 +535,7 @@ State Authority::inspect(MutationJournal& journal) const {
             current.state->activationIdentity == state.generation) {
             const auto graph = SystemLogin::graph(root,state.generation);
             std::string sshGraph;
-#ifdef FIC_MFA_SSH_TESTS
+#ifdef FIC_MFA_V2_SSH
             std::string error;
             bool sshExpected = !ssh.empty();
             try {
@@ -449,7 +557,7 @@ State Authority::inspect(MutationJournal& journal) const {
                 state.appliedGraph = graph;
                 state.appliedSshGraph = sshGraph;
                 facts.lifecycle = Lifecycle::Applied;
-#ifdef FIC_MFA_UNLOCK_TESTS
+#ifdef FIC_MFA_V2_UNLOCK
                 state.appliedUnlock = current.state;
 #endif
             } else facts.lifecycle = Lifecycle::RecoveryRequired;
@@ -475,11 +583,11 @@ State Authority::inspect(MutationJournal& journal) const {
 }
 
 State Authority::read() const {
-    MutationJournal journal(root/"journal");
+    MutationJournal journal(journalPath());
     return inspect(journal);
 }
 
-#ifdef FIC_MFA_UNLOCK_TESTS
+#ifdef FIC_MFA_V2_UNLOCK
 void Authority::setUnlockGrace(std::int64_t minutes) {
     std::unique_lock guard(barrier);
     auto writer = lease(true);
@@ -495,6 +603,9 @@ void Authority::change(const MfaProfile& next) {
     auto writer = lease(true);
     require(bool(writer), "Busy");
     const auto state = read();
+#ifdef FIC_MFA_V2_BACKEND
+    require(!fic::ssh::captureMfaConfiguration().enabled,"NotReleased");
+#endif
     require(mayChangeProfile(state.facts), "NotReleased");
     if (classifyChange(state.profile,next) == ProfileChange::Unchanged) return;
     auto rows = MfaSubjectStore(paths,state.profile).inventory();
@@ -507,13 +618,20 @@ void Authority::change(const MfaProfile& next) {
     save(root/"profile", canonical(next,state.rp));
 }
 
-void Authority::transition(bool enable) {
+void Authority::transition(bool enable, MutationJournal* writer, const std::function<bool()>& saveDisable) {
     std::unique_lock guard(barrier);
-    auto writer = lease(true);
-    require(bool(writer), "Busy");
-    MutationJournal journal(root/"journal");
-#ifdef FIC_MFA_SYSTEM_TESTS
-    if (!routes) return transitionSystem(enable,journal);
+    auto exclusive = lease(true);
+    require(bool(exclusive), "Busy");
+#ifdef FIC_MFA_V2_BACKEND
+    require(routes || (writer && writer->usable() && writer->lifecycleInitialized()),"JournalWriter");
+#endif
+    std::optional<MutationJournal> isolated;
+    if (!writer) isolated.emplace(journalPath());
+    auto& journal = writer ? *writer : *isolated;
+#ifdef FIC_MFA_V2_SYSTEM
+    if (!routes) return transitionSystem(enable,journal,saveDisable);
+#else
+    (void)saveDisable;
 #endif
     std::string error;
     MfaActivationStore publication(activation);
@@ -583,11 +701,15 @@ void Authority::transition(bool enable) {
     require(read().facts.lifecycle == Lifecycle::Applied, "RecoveryRequired");
 }
 
-#ifdef FIC_MFA_SYSTEM_TESTS
-void Authority::transitionSystem(bool enable, MutationJournal& journal) {
+#ifdef FIC_MFA_V2_SYSTEM
+void Authority::transitionSystem(bool enable, MutationJournal& journal,
+                                 const std::function<bool()>& saveDisable) {
     load(journal);
+#ifdef FIC_MFA_V2_BACKEND
+    require(!enable || fic::ssh::captureMfaConfiguration().enabled,"PolicyDisabled");
+#endif
     require(journal.activeRecords(systemPolicy).empty(), "UnexpectedOwner");
-#ifdef FIC_MFA_SSH_TESTS
+#ifdef FIC_MFA_V2_SSH
     std::lock_guard sshLock(::sshResourceMutex());
     const auto sshOwners = journal.activeRecords(sshPolicy);
     require(sshOwners.size() <= 1,"SshOwner");
@@ -599,7 +721,7 @@ void Authority::transitionSystem(bool enable, MutationJournal& journal) {
     MfaActivationStore publication(activation);
     std::string error;
     if (!enable) {
-#ifdef FIC_MFA_SSH_TESTS
+#ifdef FIC_MFA_V2_SSH
         if (!sshOwners.empty()) {
             require(owners.size() == 1,"SystemOwner");
             const auto id = owners.front().id;
@@ -613,15 +735,20 @@ void Authority::transitionSystem(bool enable, MutationJournal& journal) {
                 detail = check.message;
                 return check.ok || check.nothingToDo;
             };
-            operations.saveDisable = [&](std::string&) { save(root/"desired","DISABLE"); return true; };
-            const auto intent = sshIntent(root,id,"DISABLE");
+            std::optional<fic::ssh::ExperimentalSshMfaIntent> intent;
+            operations.saveDisable = [&](std::string&) {
+                if (saveDisable && !saveDisable()) return false;
+                save(root/"desired","DISABLE");
+                intent = sshIntent(root,id,"DISABLE");
+                return true;
+            };
             operations.releaseSsh = [&](std::string& detail) {
-                const auto result = fic::ssh::releaseExperimentalSshMfa(journal,intent);
+                const auto result = fic::ssh::releaseExperimentalSshMfa(journal,intent.value());
                 detail = result.message;
                 return result.ok || result.nothingToDo;
             };
             operations.acknowledgeSsh = [&](std::string& detail) {
-                return fic::ssh::acknowledgeExperimentalSshMfaDisable(journal,intent,detail);
+                return fic::ssh::acknowledgeExperimentalSshMfaDisable(journal,intent.value(),detail);
             };
             operations.releasePam = [&](std::string& detail) {
                 published(publication.publishReleased(id));
@@ -633,6 +760,7 @@ void Authority::transitionSystem(bool enable, MutationJournal& journal) {
             return;
         }
 #endif
+        require(!saveDisable || saveDisable(),"SaveDisable");
         save(root/"desired", "DISABLE");
         if (owners.empty()) {
             const auto prior = publication.read();
@@ -649,7 +777,7 @@ void Authority::transitionSystem(bool enable, MutationJournal& journal) {
     const auto state = inspect(journal);
     if (state.facts.lifecycle == Lifecycle::Applied) return;
     bool canApply = mayChangeProfile(state.facts) || state.facts.lifecycle == Lifecycle::Partial;
-#ifdef FIC_MFA_SSH_TESTS
+#ifdef FIC_MFA_V2_SSH
     const auto beforeDesired = readValue(root/"desired");
     const bool sshPresent = proveSshPresence(fic::platform::makeBuildPlatformProfile(),journal);
     if (!canApply && sshPresent && sshOwners.size() == 1 && owners.size() == 1 &&
@@ -662,7 +790,7 @@ void Authority::transitionSystem(bool enable, MutationJournal& journal) {
     require(std::any_of(rows->begin(),rows->end(),[&](const auto& row){ return state.confirmed(row); }),
             "BootstrapRequired");
     auto id = state.generation;
-#ifdef FIC_MFA_SSH_TESTS
+#ifdef FIC_MFA_V2_SSH
     if (sshPresent)
         require(fic::ssh::applyExperimentalSshMfa(journal,sshIntent(root,id,beforeDesired,true),error),
             "SshPreflight");
@@ -682,7 +810,7 @@ void Authority::transitionSystem(bool enable, MutationJournal& journal) {
     }
     save(root/"desired",state.fingerprint);
     std::string graph, sshGraph;
-#ifdef FIC_MFA_SSH_TESTS
+#ifdef FIC_MFA_V2_SSH
     if (sshPresent) {
         MfaLifecycleOperations operations;
         operations.existingSystemOwner = !owners.empty();

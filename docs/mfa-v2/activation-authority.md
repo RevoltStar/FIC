@@ -1,4 +1,4 @@
-# MFA v2. Полномочия тестового daemon
+# MFA v2. Authority
 
 > В экспериментальной SSH-сборке идентификатор System owner связывает
 > типизированный SSH owner и конкретный runtime receipt. Совместное Applied
@@ -12,6 +12,16 @@
 > Нативные результаты приведены в [этапе 9](ssh-mfa-stage9.md).
 
 ## Источник состояния
+
+В штатном backend Debian 13 этапа 11.2 конфигурация `mfa_required` поступает
+из PolicyRegistry, а lifecycle применяет тот же production
+`DaemonMutationJournal`, что и остальные политики. PAM workers и helpers
+проверяют durable состояние с read-only журналом и witness. Package state
+берётся из штатного `PACKAGE_STATE_FILE`. Каталоги authority и блокировок
+выводятся из централизованных `dataDir` и `runtimeDir`.
+[Интеграционный контракт этапа 11.2](production-stage11.md#backend-этапа-112).
+
+### Изолированный стенд
 
 [Административные операции](administrative-api.md) работают в изолированном
 корне Debian 13. Путь задаёт тестовая сборка при запуске. Только явный init

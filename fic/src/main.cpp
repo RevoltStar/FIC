@@ -53,6 +53,10 @@
 #include "modules/net/ssh/SshRollback.h"
 #include "modules/net/ssh/SshMfaPolicy.h"
 #include "modules/identity_access/pam/PamMfaCoordinator.h"
+#ifdef FIC_MFA_V2_BACKEND
+#include "daemon/MfaV2Backend.h"
+#include "Administration.h"
+#endif
 #include "modules/identity_access/pam/MfaEnrollment.h"
 #include "modules/identity_access/pam/PamProviderManagedLock.h"
 #include "modules/identity_access/IdentityAccessPolicy.h"
@@ -157,7 +161,7 @@ PeerCredentials get_peer_credentials(int fd) {
     return peer;
 }
 
-void write_audit_log(const json& event) {
+bool write_audit_log(const json& event) {
     // Security audit is always-on and intentionally bypasses Logger and
     // AUDIT/log_level, including its NoLog value.
     try {
@@ -169,11 +173,14 @@ void write_audit_log(const json& event) {
 
         const std::filesystem::path auditFile = auditDir / ("audit_" + std::to_string(getpid()) + ".txt");
         std::string error;
-        if (!fic::core::security_audit::appendJsonLine(auditFile, event, error)) {
+        const bool ok = fic::core::security_audit::appendJsonLine(auditFile, event, error);
+        if (!ok) {
             std::cerr << error << std::endl;
         }
+        return ok;
     } catch (const std::exception& e) {
         std::cerr << "audit logging error: " << e.what() << std::endl;
+        return false;
     }
 }
 
@@ -1541,7 +1548,11 @@ std::string handle_client_packet(
                       const fic::platform::PlatformProfile& platform,
                       const fic::platform::PlatformExecutableResolver& executables,
                       fic::daemon::LogRecordsReader& logRecordsReader,
-                      const fic::daemon::DaemonInstanceLock& daemonInstance) {
+                      const fic::daemon::DaemonInstanceLock& daemonInstance
+#ifdef FIC_MFA_V2_BACKEND
+                      , fic::identity::pam::mfa_v2::admin::Administration* mfaAdministration
+#endif
+                      ) {
     const PeerCredentials peer = get_peer_credentials(clientFd);
     std::string error;
     json request;
@@ -1622,6 +1633,38 @@ std::string handle_client_packet(
                 reply["lifecycle_state"]=fic::core::packageStateName(*lifecycle.state);
             return finish(std::move(reply));
         }
+#ifdef FIC_MFA_V2_BACKEND
+        if (command == "mfa_v2") {
+            if (!mfaAdministration)
+                return finish(fic::ipc::make_error_response("MFA v2 requires the production administrative socket"));
+            const auto policy = [&](const std::string& operation, const json& fields) {
+                const auto requestPolicy = [&](const char* action, const char* name, json extra = json::object()) {
+                    extra.update(json{{"api_version",fic::ipc::API_VERSION},{"command",action},
+                                      {"module","IDENTITY_ACCESS"},{"policy",name}});
+                    // Only the fixed commands below can enter this branch.
+                    // Keep the same incident, registry and package gates as
+                    // a standalone policy IPC request on this socket.
+                    return json::parse(handle_client_packet(clientFd,extra.dump(),policyRegistry,
+                        desktopGlobalConfig,platform,executables,logRecordsReader,daemonInstance,
+                        mfaAdministration));
+                };
+                const bool grace = operation == "unlock-grace-period";
+                const char* name = grace ? "mfa_unlock_grace_period" : "mfa_required";
+                if (operation == "disable") return requestPolicy("disable_policy",name);
+                auto saved = grace ? requestPolicy("set_policy_value",name,
+                    {{"value",std::to_string(fields.at("minutes").get<std::int64_t>())}})
+                    : requestPolicy("enable_policy",name);
+                if (!saved.value("ok",false)) return saved;
+                auto applied = requestPolicy("apply_policy",name);
+                applied["saved"] = true;
+                applied["applied"] = applied.value("ok",false);
+                return applied;
+            };
+            return mfaAdministration->dispatch(clientFd,requestText,policy);
+        }
+        if (command == "mfa_registration")
+            return finish(fic::ipc::make_error_response("MFA v1 registration is unavailable in the v2 backend"));
+#endif
         fic::incident::canonicalizePolicyRequest(request,
             [&](const std::string& module) {
                 return canonical_module_name(policyRegistry, module);
@@ -2566,6 +2609,23 @@ int main(int argc, char* argv[]) {
         if (startupDevice.state == fic::daemon::DeviceStartupState::Stopped || g_stop.load()) return 0;
         if (!startupDevice.ready()) std::cerr << startupDevice.diagnostic << std::endl;
     }
+#ifdef FIC_MFA_V2_BACKEND
+    std::optional<fic::identity::pam::mfa_v2::admin::Administration> mfaAdministration;
+    if (!uninstallMode) {
+        try {
+            auto& authority = fic::daemon::mfaV2Authority();
+            authority.provisionBackend();
+            if (!custom_socket_requested(argc,argv))
+                mfaAdministration.emplace(authority,std::chrono::seconds(60),write_audit_log);
+        } catch (const fic::identity::pam::mfa_v2::admin::Failure& error) {
+            std::cerr << "MFA backend initialization failed: " << error.reason << std::endl;
+            return 1;
+        } catch (const std::exception&) {
+            std::cerr << "MFA backend initialization failed" << std::endl;
+            return 1;
+        }
+    }
+#endif
     (void)::sd_notify(0, "STATUS=Applying startup policies");
     bool startupRegistryReloadFailed = false;
     const bool startupApplyOk = !uninstallMode && run_daemon_apply_all_pass(
@@ -2684,13 +2744,20 @@ int main(int argc, char* argv[]) {
     auto nextSshCheck = std::chrono::steady_clock::now() + std::chrono::seconds(30);
 
     while (!g_stop) {
+#ifdef FIC_MFA_V2_BACKEND
+        if (mfaAdministration) mfaAdministration->reap();
+#endif
         std::string transportError;
         if (!transport.pollOnce(100,
                 [&](int clientFd, const std::string& requestText) {
                     const std::string response = handle_client_packet(
                         clientFd, requestText,
                         policyRegistry, desktopGlobalConfig, platform,
-                        executables, logRecordsReader, daemonInstance);
+                        executables, logRecordsReader, daemonInstance
+#ifdef FIC_MFA_V2_BACKEND
+                        , mfaAdministration ? &*mfaAdministration : nullptr
+#endif
+                        );
                     return response;
                 },
                 transportError)) {

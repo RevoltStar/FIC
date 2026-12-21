@@ -89,12 +89,13 @@ void Administration::audit(const Peer& peer, const Json& fields, Json& response)
         // Only server-built fields and fixed result codes enter AdminAudit.
         auto event = make_admin_ipc_audit_event(peer, {{"command","mfa_v2"}}, response);
         event["mfa"] = fields;
-        if (core::security_audit::appendJsonLine(auth.root/"audit",event,error)) return;
+        if (auditWriter ? auditWriter(event)
+                        : core::security_audit::appendJsonLine(auth.root/"audit",event,error)) return;
     } catch (...) {}
     response["audit_failed"] = true;
 }
 
-std::string Administration::dispatch(int client, const std::string& packet) {
+std::string Administration::dispatch(int client, const std::string& packet, const PolicyOperation& policy) {
     Peer peer;
     Json request, fields = Json::object(), response;
     std::string error;
@@ -112,13 +113,14 @@ std::string Administration::dispatch(int client, const std::string& packet) {
                 require(keys[depth].insert(value.get<std::string>()).second);
             return true;
         });
-        response = execute(peer,unique,fields);
+        response = execute(peer,unique,fields,policy);
     } catch (Failure e) {
         response = make_error_response(e.reason);
         if (e.uid) response["blocking_uid"] = *e.uid;
     } catch (const Json::exception&) { response = make_error_response("InvalidRequest"); }
       catch (...) { response = make_error_response("Unavailable"); }
     audit(peer,fields,response);
+    response["api_version"] = API_VERSION;
     return response.dump();
 }
 
@@ -186,12 +188,12 @@ Json Administration::resume(const Peer& actor, const Json& j, Json& fields) {
     return success({{"state","Confirmed"}});
 }
 
-Json Administration::execute(const Peer& actor, const Json& j, Json& fields) {
+Json Administration::execute(const Peer& actor, const Json& j, Json& fields, const PolicyOperation& policy) {
     const auto op = j.at("operation").get<std::string>();
     static const std::set<std::string> allowed{"status","profile","enable","disable","list",
         "create","replace","add-key","revoke","confirm","cancel","poll","retire-orphan",
         "token-issue","token-status","token-revoke","resolve","remove-key"
-#ifdef FIC_MFA_UNLOCK_TESTS
+#ifdef FIC_MFA_V2_UNLOCK
         ,"unlock-grace-period"
 #endif
     };
@@ -200,19 +202,26 @@ Json Administration::execute(const Peer& actor, const Json& j, Json& fields) {
     if (op == "confirm" || op == "cancel" || op == "poll") return resume(actor,j,fields);
     if (op == "enable" || op == "disable") {
         schema(j,{});
+        if (policy) {
+            auto result = policy(op,j);
+            if (op == "disable" && (result.value("ok",false) || result.value("saved",false)))
+                invalidate();
+            return result;
+        }
         auth.transition(op == "enable");
         if (op == "disable") invalidate();
         return success();
     }
-#ifdef FIC_MFA_UNLOCK_TESTS
+#ifdef FIC_MFA_V2_UNLOCK
     if (op == "unlock-grace-period") {
         schema(j,{"minutes"});
         const auto& value = j.at("minutes");
         require(value.is_number_integer() && (!value.is_number_unsigned() || value.get<Id>() <= 60));
         const auto minutes = value.get<std::int64_t>();
         require(minutes >= -1 && minutes <= 60);
-        auth.setUnlockGrace(minutes);
         fields["minutes"] = minutes;
+        if (policy) return policy(op,j);
+        auth.setUnlockGrace(minutes);
         return success();
     }
 #endif

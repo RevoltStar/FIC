@@ -280,6 +280,9 @@ std::string factorRules(const LoginBaseline& input, bool combinedInput = false) 
 bool matchAccount(const PamEffectiveStack& account, const Path& directory,
                   const LoginBaseline& stock, const ManagedFaillock& managed) {
     Rules expected;
+#ifdef FIC_MFA_V2_BACKEND
+    expected.emplace_back("common-account","account required pam_fic_access.so\n");
+#endif
     if (managed.attached)
         expected.emplace_back("fic-faillock-account",managed.slots.at(directory/"fic-faillock-account"));
     const auto unixAccount = "account [success=1 new_authtok_reqd=done default=ignore] pam_unix.so\n"
@@ -462,7 +465,7 @@ std::string proveSystemPrivilegeAuth(const fic::platform::PlatformProfile& platf
     const bool polkit = service == "polkit-1";
     const bool lightdm = service == "lightdm";
     const bool sddm = service == "sddm";
-#ifdef FIC_MFA_DM_TESTS
+#ifdef FIC_MFA_V2_DM
     const bool xrdp = service == "xrdp-sesman";
     const bool gdm = service == "gdm-password";
 #else
@@ -573,7 +576,7 @@ std::string proveSystemPrivilegeAuth(const fic::platform::PlatformProfile& platf
                 "@include common-session-noninteractive\n" :
         leading + "session required pam_limits.so\n" + rules +
         "@include common-account\n@include " + session + "\n";
-#ifdef FIC_MFA_UNLOCK_TESTS
+#ifdef FIC_MFA_V2_UNLOCK
     if (lightdm || sddm || gdm) expected += "session optional pam_fic_factor.so unlock-session\n";
 #endif
     if (!sameService(path, candidate, expected)) {

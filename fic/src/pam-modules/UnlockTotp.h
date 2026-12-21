@@ -65,9 +65,16 @@ inline std::optional<std::string> callerName(uid_t uid) {
         return name;
     }
 }
+inline std::filesystem::path v2HelperPath() {
+#ifdef FIC_MFA_V2_BACKEND
+    return std::filesystem::path(fic::core::path_defaults::UNLOCK_TOTP_BINDIR) / "fic-unlock-mfa-v2";
+#else
+    return "/usr/local/libexec/fic-unlock-mfa-v2";
+#endif
+}
 inline std::filesystem::path helperPath() {
 #ifdef FIC_UNLOCK_EXPERIMENT
-    return "/usr/local/libexec/fic-unlock-mfa-v2";
+    return v2HelperPath();
 #else
     return std::filesystem::path(fic::core::path_defaults::UNLOCK_TOTP_BINDIR) / service;
 #endif

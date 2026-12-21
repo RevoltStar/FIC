@@ -1,5 +1,5 @@
 #include "Administration.h"
-#ifdef FIC_MFA_SYSTEM_TESTS
+#ifdef FIC_MFA_V2_SYSTEM
 #include "SystemLogin.h"
 #endif
 #include <fic/ipc/FicAdminSocket.h>
@@ -27,7 +27,7 @@ extern "C" int __real_fsync(int);
 extern "C" int __wrap_rename(const char* from, const char* to) {
     const auto at = [&](const char* flag) { return !access((faultRoot/flag).c_str(),F_OK); };
     const Path target(to);
-#ifdef FIC_MFA_SYSTEM_TESTS
+#ifdef FIC_MFA_V2_SYSTEM
     if ((target == "/etc/pam.d/login" && at("fail-login-rename")) ||
         (target == "/etc/pam.d/sudo-i" && at("fail-privilege-rename"))) {
         errno = EIO;
@@ -242,7 +242,7 @@ int main(int argc, char** argv) try {
     require(geteuid() == 0 && argc == 3);
     umask(0077);
     const Path base = argv[2];
-#ifdef FIC_MFA_SYSTEM_TESTS
+#ifdef FIC_MFA_V2_SYSTEM
     require(base == "/run/fic-mfa-v2-test", "SystemSocketRoot");
     const Path root = SystemLogin::stateDirectory;
 #else
@@ -254,7 +254,7 @@ int main(int argc, char** argv) try {
     require(dir >= 0,"Directory");
     close(dir);
     faultRoot = root;
-#ifdef FIC_MFA_SYSTEM_TESTS
+#ifdef FIC_MFA_V2_SYSTEM
     Authority auth;
 #else
     Fixture fixture(root);
@@ -264,13 +264,13 @@ int main(int argc, char** argv) try {
     if (mode == "init") {
         require(std::filesystem::create_directory(root),"AlreadyInitialized");
         auth.provision();
-#ifndef FIC_MFA_SYSTEM_TESTS
+#ifndef FIC_MFA_V2_SYSTEM
         std::ofstream(auth.paths.passwd) << "alice:x:1001:1001::/:/bin/sh\nbob:x:1002:1002::/:/bin/sh\n"
                                          "carol:x:1003:1003::/:/bin/sh\n";
 #endif
         return 0;
     }
-#ifdef FIC_MFA_SYSTEM_TESTS
+#ifdef FIC_MFA_V2_SYSTEM
     require(mode == "serve","SystemMode");
 #endif
     if (mode == "verify-next") {

@@ -2,7 +2,7 @@
 #include <fic/core/fs/AtomicFileWriter.h>
 #include <algorithm>
 #include <sstream>
-#ifdef FIC_MFA_DM_TESTS
+#ifdef FIC_MFA_V2_DM
 #include <cerrno>
 #include <cstring>
 #include <cstdlib>
@@ -122,7 +122,7 @@ bool uninstantiatedServiceTemplate(const std::string& unit) {
 }
 bool active(const std::string& s) { return s == "active" || s == "activating" || s == "reloading"; }
 
-#ifdef FIC_MFA_DM_TESTS
+#ifdef FIC_MFA_V2_DM
 ProcessResult busFailure(int status) {
     ProcessResult result;
     result.timedOut = status == -ETIMEDOUT;
@@ -271,7 +271,7 @@ SystemDisplayManagerInventory::SystemDisplayManagerInventory(
         options.environment = {{"LC_ALL", "C"}, {"PATH", "/usr/sbin:/usr/bin:/sbin:/bin"}};
         return ProcessExecutor::execute(path.string(), args, options);
     }, std::move(config),source) {
-#ifdef FIC_MFA_DM_TESTS
+#ifdef FIC_MFA_V2_DM
     useLiveTransport_ = source == DisplayManagerUnitFileSource::SystemManager;
 #endif
     executableProof_ = [&executables](const std::string& manager,std::string& error) {
@@ -300,7 +300,7 @@ bool SystemDisplayManagerInventory::inspect(DisplayManagerSnapshot& result, std:
     DisplayManagerInventoryMode mode) const {
     result = {};
     for (const auto* name : {"SDDM", "GDM", "LIGHTDM"}) result.managers[name] = {};
-#ifdef FIC_MFA_DM_TESTS
+#ifdef FIC_MFA_V2_DM
     Bus bus(nullptr, sd_bus_unref);
     const auto run = [&](ExecutableId id, const std::vector<std::string>& args) {
         const bool systemdList = id == ExecutableId::Systemctl && !args.empty() &&

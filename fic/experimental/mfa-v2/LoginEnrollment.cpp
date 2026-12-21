@@ -3,11 +3,12 @@
 #include "LoginEligibility.h"
 #include "Provisioning.h"
 #include "SystemLogin.h"
-#ifdef FIC_MFA_SSH_TESTS
+#ifdef FIC_MFA_V2_SSH
 #include "SshEnrollmentEligibility.h"
 #endif
 
 #include <fic/core/config/MultilineConfigFileHandler.h>
+#include <fic/core/runtime/FicPathDefaults.h>
 #include <openssl/crypto.h>
 #include <security/pam_ext.h>
 
@@ -46,11 +47,19 @@ bool privateConversation() {
         input.st_rdev == error.st_rdev;
 }
 
+std::filesystem::path languageDirectory() {
+#ifdef FIC_MFA_V2_BACKEND
+    return fic::core::path_defaults::LANGUAGE_DIR;
+#else
+    return "/usr/share/fic-mfa-v2-experiment/lang";
+#endif
+}
+
 class Conversation {
 public:
     explicit Conversation(pam_handle_t* handle)
-        : handle_(handle), messages_(std::string("/usr/share/fic-mfa-v2-experiment/lang/") +
-                                     (russian() ? "ru.lang" : "en.lang")) {}
+        : handle_(handle), messages_((languageDirectory() /
+                                     (russian() ? "ru.lang" : "en.lang")).string()) {}
 
     bool load() { return messages_.loadConfig(); }
     std::string message(const char* key) {
@@ -306,7 +315,7 @@ int enrollSystemLogin(pam_handle_t* handle, admin::Authority& authority, const a
 
 }
 
-#ifdef FIC_MFA_SSH_TESTS
+#ifdef FIC_MFA_V2_SSH
 namespace fic::identity::pam::mfa_v2 {
 int enrollSsh(pam_handle_t* handle, admin::Authority& authority, const admin::State& initial,
               const MfaSubjectStore& store, const Snapshot& snapshot, const PinVerification& pin,

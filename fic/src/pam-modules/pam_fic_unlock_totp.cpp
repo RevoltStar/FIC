@@ -114,7 +114,7 @@ int transactionalAuthenticate(pam_handle_t* pamh, const char* managedUser = null
     return result;
 }
 
-#ifdef FIC_MFA_VNC_TESTS
+#ifdef FIC_MFA_V2_VNC
 constexpr char managedVncReceipt[] = "fic.system.v2.tigervnc-verified";
 
 void freeManagedVncReceipt(pam_handle_t*,void* data,int) {
@@ -181,7 +181,7 @@ extern "C" FIC_PAM_EXPORT int pam_sm_authenticate(pam_handle_t* pamh, int,
 #else
     if (::geteuid() == 0) return rootSide(pamh);
 #endif
-#ifdef FIC_MFA_VNC_TESTS
+#ifdef FIC_MFA_V2_VNC
     if (std::strcmp(static_cast<const char*>(service),"tigervnc") == 0) {
         try { return authenticateManagedVnc(pamh,argc,argv); } catch (...) { return PAM_AUTH_ERR; }
     }
@@ -248,7 +248,7 @@ extern "C" FIC_PAM_EXPORT int pam_sm_setcred(pam_handle_t*, int, int argc, const
     return fic::identity::pam::unlock::validOptions(argc, argv) ? PAM_IGNORE : PAM_SERVICE_ERR;
 }
 
-#ifdef FIC_MFA_VNC_TESTS
+#ifdef FIC_MFA_V2_VNC
 extern "C" FIC_PAM_EXPORT int pam_sm_acct_mgmt(pam_handle_t* handle,int,int argc,const char** argv) {
     if (!handle || argc != 1 || !argv || !argv[0] || std::strcmp(argv[0],"transaction")) return PAM_SERVICE_ERR;
     const void *service = nullptr, *user = nullptr, *receipt = nullptr;

@@ -3,7 +3,7 @@
 #include "modules/identity_access/pam/MfaEnrollmentFlow.h"
 #include "modules/identity_access/pam/PamMfaActivationState.h"
 #include "rollback/MutationJournal.h"
-#ifdef FIC_MFA_SYSTEM_TESTS
+#ifdef FIC_MFA_V2_SYSTEM
 #include "platform/PlatformProfile.h"
 #endif
 #include <nlohmann/json.hpp>
@@ -24,10 +24,11 @@ std::string digest(const std::string&);
 
 struct State {
     ProfileChangeFacts facts;
+    std::optional<Desired> configuredDesired;
     MfaProfile profile;
     std::string rp, fingerprint, appliedGraph, appliedSshGraph;
     Id generation{};
-#ifdef FIC_MFA_UNLOCK_TESTS
+#ifdef FIC_MFA_V2_UNLOCK
     std::optional<MfaActivationState> appliedUnlock;
 #endif
     bool available() const;
@@ -44,36 +45,43 @@ struct Routes {
     virtual bool acknowledge(rollback::MutationJournal&) = 0;
 };
 
-#ifdef FIC_MFA_SYSTEM_TESTS
+#ifdef FIC_MFA_V2_SYSTEM
 enum class SystemPamPolicyChange { Lockout, Password, Deny, FailInterval, UnlockTime };
 #endif
 
 class Authority {
 public:
     Authority(Path, Routes&);
-#ifdef FIC_MFA_SYSTEM_TESTS
+#ifdef FIC_MFA_V2_SYSTEM
     Authority();
     bool applyPamPolicyChange(SystemPamPolicyChange,
-        std::optional<fic::platform::PamFaillockStrategy>, const std::function<bool()>& writer);
+        std::optional<fic::platform::PamFaillockStrategy>, const std::function<bool()>& writer,
+        rollback::MutationJournal* journalWriter = nullptr);
 #endif
     const Path root;
     const StorePaths paths;
     std::shared_mutex barrier;
     void provision();
+#ifdef FIC_MFA_V2_BACKEND
+    void provisionBackend();
+#endif
     State read() const;
     void change(const MfaProfile&);
-    void transition(bool enable);
-#ifdef FIC_MFA_UNLOCK_TESTS
+    void transition(bool enable, rollback::MutationJournal* writer = nullptr,
+                    const std::function<bool()>& saveDisable = {});
+#ifdef FIC_MFA_V2_UNLOCK
     void setUnlockGrace(std::int64_t minutes);
 #endif
     std::shared_ptr<void> lease(bool exclusive) const;
     MfaEnrollmentFlow::Source source(const State&, Subject, std::function<bool()> live);
 private:
     Routes* routes;
-#ifdef FIC_MFA_SYSTEM_TESTS
-    void transitionSystem(bool, rollback::MutationJournal&);
+#ifdef FIC_MFA_V2_SYSTEM
+    void transitionSystem(bool, rollback::MutationJournal&, const std::function<bool()>& saveDisable);
 #endif
     MfaActivationPaths activation;
+    Path journalPath() const;
+    Path packagePath() const;
     void load(rollback::MutationJournal&) const;
     State inspect(rollback::MutationJournal&) const;
 };

@@ -41,13 +41,73 @@ PAM worker использует проверку durable состояния дл
 связан со штатным package state, глобальным профилем и System/SSH ownership.
 Действующая v1 требует доказанного release перед переходом на v2.
 
-Текущие сборочные изменения задают единый список исходников ядра и
-authority. Штатные Debian 13 daemon, клиенты и DEB всё ещё используют
-прежнюю реализацию. Открыты их интеграция, lifecycle установленных
-пакетов и нативная матрица штатной публикации. Измерения производительности
-и физическая приёмка A6/A7 относятся к отдельным строкам итоговой матрицы.
+До штатной публикации сборка по умолчанию использует MFA v1. Единый
+список исходников ядра и Authority обслуживает стенд и backend 11.2.
+Нативная матрица штатной публикации, lifecycle установленных пакетов
+и физическая приёмка A6/A7 учитываются отдельно.
 
-## Регрессии
+## Backend этапа 11.2
+
+База подэтапа — `654b3104eca93618d466f4afd1afd7e970a577d1`.
+
+| Компонент | Было | Стало | Сохранённая гарантия | Проверка |
+|---|---|---|---|---|
+| Authority | Журнал внутри стенда | Штатный daemon передаёт свою writable `DaemonMutationJournal` в операции System/SSH и managed PAM. Worker открывает durable снимок того же журнала для чтения. | Типизированные владельцы, generation и проверка witness | PASS, совместные записи MFA и `user_default_shell`, отказ записи и retry в Debian 13 VM |
+| Lifecycle | Тестовые IPC-команды писали желаемое состояние | `mfa_required` и Grace проходят штатную мутацию и применение PolicyRegistry. Authority держит отдельный durable intent публикации, а IPC сообщает желаемый статус из конфигурации политики. | Раздельный отчёт о сохранении конфигурации и результате применения | PASS, System-only и совместный System/SSH, reapply, restart, reboot, DISABLE |
+| Package state | Маркер `package` внутри стенда | Штатный проверяемый `INSTALLED` требуется для production authority и административных операций | Отказ при неподтверждённом состоянии установки | PASS, реальные postinst базовых DEB на госте и отсутствие маркера в каталоге V2 |
+| Administration | Собственный сокет | Команда `mfa_v2` на штатном административном сокете. Lifecycle-команды используют тот же обработчик политик, включая incident admission. | Штатная авторизация сокета, прежние схемы и always-on AdminAudit без provisioning полей | PASS, OTP-регистрация, профиль, revoke, Grant и отказ непривилегированному клиенту |
+| Ресурсы | Изолированная директория под `/var/lib` | Профиль, RP, intent и activation в `dataDir/mfa-v2`. Объекты и receipts в защищённых каталогах SubjectStore. Authority lease и StoreLock в `runtimeDir/mfa-v2`. | Сохранение профиля и регистраций при повторном запуске, прежние lock scopes и publication | PASS, два отдельных UID lock inode с точными метаданными, восстановление runtime после reboot |
+| PAM topology | Экспериментальный account stack | Штатный Debian 13 account stack включает обязательный `pam_fic_access.so` перед остальными account rules. При приёмке используется существующий verifier incident gate. | Штатный доступ и отказ incident gate остаются частью полного PAM transaction | PASS, реальная публикация System PAM со штатным профилем Debian и восстановление предшественника |
+| Сборка | Runtime собирался через тестовые targets | `FIC_MFA_V2_BACKEND=ON` собирает daemon с `BUILD_TESTING=OFF` только для Debian 13. Общие исходники определены в `FicMfaV2Sources.cmake`. | Обычные сборки используют прежний payload до завершения публикации | PASS, daemon и opt-in workers, штатный DESTDIR и ожидаемый отказ install при включённом gate |
+
+Временный gate закрыт по умолчанию. При включённом gate установка компонента
+`fic` отклоняется до публикации бинарника. На испытательном стенде в
+одноразовом госте используется настоящий штатный daemon и отдельно
+подготовленный PAM worker. Нативный runner в
+[`tests/integration/mfa-v2/backend`](../../tests/integration/mfa-v2/backend/)
+использует базовые DEB только для создания реального package state и
+конфигурации установщика.
+
+Пока пакетные hooks v2 отсутствуют, `prepare_uninstall` требует сначала
+снять активного v2 owner через штатный DISABLE. Ранее активированные v1
+ресурсы освобождаются прежним backend при отсутствии v2 owner. Для этапа
+11.3 используется команда `mfa_v2` на обычном сокете с прежними
+[операциями Administration](administrative-api.md). Публикация PAM
+payload, снятие временного сборочного gate и active REMOVE/PURGE
+относятся к следующим подэтапам.
+
+В System-only и System/SSH VM проверены неизменность активной generation
+после reboot и release с сохранением регистраций. В SSH-прогоне профиль
+повреждён перед DISABLE, который восстановил исходный `login` PAM.
+Логи находятся в `/tmp/fic-stage112/native-system-final.log` и
+`/tmp/fic-stage112/native-ssh-current.log`.
+
+Обычные SSH writers при действующем v2 owner сохраняют отказ при
+неподтверждённой совместимости. Приёмка изменений SSH-политик во
+время действующей v2, матрица mixed SSSD для штатных пакетов и
+отдельные нативные FIDO/QR проверки имеют статус NOT TESTED в 11.2.
+
+### Регрессии 11.2
+
+* PASS. Сборка Debian 13 с `BUILD_TESTING=OFF` в обоих вариантах gate,
+  сборка opt-in PAM и unlock targets, штатный DESTDIR и ожидаемый отказ
+  gated install. `path_layout_static_checks` включён в целевую выборку.
+* PASS. Штатный daemon собран для профилей Debian 12, Ubuntu 24.04,
+  Ubuntu 26.04 и ALT p11 в Debian 13 builder. MFA v2 отсутствует
+  в их compile manifests. Нативные запуски этих дистрибутивов имеют
+  статус NOT TESTED.
+* PASS. Целевые CTest backend 9/9, регрессии MFA v1 5/5, ASan/UBSan
+  3/3 для Administration, SubjectStore и Enrollment Flow.
+  Восемь затронутых единиц трансляции прошли `-Wall -Wextra -Wpedantic`.
+* PASS. Ещё шесть CTest для ModuleRegistry, PolicyExecutionPlanner,
+  PAM capability, activation state и SSH, плюс отдельный root-тест
+  сохранённой System PAM topology. Логи в
+  `/tmp/fic-stage112/backend-extra-final.log` и
+  `/tmp/fic-stage112/system-topology-final.log`.
+* CI #455 на принятом `654b3104` — PASS. Удалённый CI для diff 11.2
+  имеет статус NOT TESTED.
+
+## Регрессии 11.1
 
 * Штатный Debian 13 daemon собран с `BUILD_TESTING=OFF`. В его
   `compile_commands.json` нет исходников v2 факторов, SubjectStore

@@ -32,9 +32,11 @@ bool PamMfaRequiredPolicy::apply() {
     if (!journal) { log(error, logLevel::ERROR); return false; }
     const auto admission = [&](std::string& detail) {
         using namespace fic::identity::pam;
+#ifndef FIC_MFA_V2_BACKEND
         if (journal->activeRecords({"IDENTITY_ACCESS","PAM","mfa_required"}).empty() &&
             journal->activeRecords({"NET","SshEdit","ssh_mfa_required"}).empty() &&
             !MfaEnrollment{}.ready(detail)) return false;
+#endif
         DisplayManagerSnapshot snapshot;
         SystemDisplayManagerInventory inventory(executables_, platform_.displayManager);
         if (!inventory.inspect(snapshot,detail) || !snapshot.complete) {
@@ -51,10 +53,14 @@ bool PamMfaRequiredPolicy::apply() {
         }
         PamNopasswdloginTransaction pam(productionNopasswdloginOptions(platform_.pam), *journal);
         if (!pam.verifyDisabled(detail)) return false;
+#ifdef FIC_MFA_V2_BACKEND
+        return true;
+#else
         PamSystemMfaTransactionOptions preview;
         preview.publishUnlockTransactions=true;
         preview.preflightOnly=true;
         return applySystemMfa(platform_,executables_,*journal,preview,detail);
+#endif
     };
     const auto result = fic::identity::pam::applyMfa(platform_, executables_, *journal, admission);
     if (!result.ok) log(result.detail, logLevel::ERROR);

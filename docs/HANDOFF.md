@@ -4,7 +4,29 @@
 вынесены в отдельный документ. Ссылка на него добавлена в `AGENTS.md`.
 [Правила работы и экономии токенов](agent-workflow.md)
 
-## MFA v2 — квалификация этапа 11
+## MFA v2 — штатный backend Debian 13 (11.2)
+
+* База `main` — `654b3104eca93618d466f4afd1afd7e970a577d1`.
+  CI #455 прошёл на этой базе. [Матрица этапа 11](mfa-v2/production-stage11.md#backend-этапа-112).
+* Временный `FIC_MFA_V2_BACKEND=ON` собирает штатный daemon Debian 13
+  при `BUILD_TESTING=OFF`. Gate выключен по умолчанию и при включении
+  блокирует установку компонента `fic`. Остальные профили остаются на MFA v1.
+* `mfa_required` и Grace применяются через PolicyRegistry. Команда
+  `mfa_v2` работает на штатном административном сокете. Authority использует
+  существующие writable DaemonMutationJournal и package state. PAM worker
+  читает durable snapshot с witness.
+* В Debian 13 KVM штатный daemon прошёл System и System/SSH activation,
+  административные OTP и Grant, отказ записи, общий журнал с
+  `user_default_shell`, reapply, restart, reboot и DISABLE. Поколение
+  и регистрации сохранились, release с повреждённым профилем прошёл.
+  Гость использует базовые DEB и отдельно собранные PAM workers.
+* Сборки всех пяти platform profiles прошли. Проверены оба режима
+  сборки Debian 13, состав DESTDIR, целевые CTest и ASan/UBSan.
+* Обычные клиенты подключаются на 11.3. Публикация PAM и приёмка DEB
+  остаются за 11.4–11.6. До подключения package hooks активный v2 owner
+  требует штатного DISABLE перед `prepare_uninstall`.
+
+## MFA v2 — экспериментальная квалификация 11.1
 
 * База `main` — `8a8f9ad274ddc0077233a098f4ac08e314e1cf0e`.
   CI #454 на этой базе прошёл. [Матрица этапа 11](mfa-v2/production-stage11.md).
@@ -17,10 +39,6 @@
   LightDM. Доступ к прежнему гипервизору G3 не подтвердился.
 * Manifest исходников MFA v2 используется тестовым daemon и PAM runtime.
   Штатный daemon Debian 13 с `BUILD_TESTING=OFF` собран.
-* Следующий production wiring должен использовать существующий экземпляр
-  `DaemonMutationJournal` для записи и штатное состояние пакета. Открыты
-  PolicyRegistry, обычные клиенты, публикация PAM и DEB lifecycle.
-  Экспериментальная квалификация не заменяет приёмку штатных пакетов.
 
 ## MFA v2 — конкурентность SubjectStore перед этапом 11
 

@@ -349,7 +349,7 @@ int authenticate() {
 #endif
 
 int main(int argc, char** argv) {
-#ifdef FIC_MFA_VNC_TESTS
+#ifdef FIC_MFA_V2_VNC
     const bool managedVnc = argc == 2 && std::strcmp(argv[1],"managed-vnc") == 0;
 #else
     (void)argv;

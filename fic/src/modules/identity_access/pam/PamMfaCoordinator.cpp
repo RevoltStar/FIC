@@ -1,4 +1,8 @@
 #include "modules/identity_access/pam/PamMfaCoordinator.h"
+#ifdef FIC_MFA_V2_BACKEND
+#include "daemon/MfaV2Backend.h"
+#include "SystemLogin.h"
+#endif
 #include "modules/identity_access/pam/PamMfaSshDiscovery.h"
 #include "modules/identity_access/IdentityAccessPolicy.h"
 #include "modules/identity_access/pam/PamMfaActivationState.h"
@@ -75,6 +79,23 @@ Result applyMfa(const fic::platform::PlatformProfile& platform,
                 MfaLifecycleOperations::Step admission) {
     try {
         if (platform.id != "debian-13") throw std::runtime_error("MFA coordinator is Debian 13 only");
+#ifdef FIC_MFA_V2_BACKEND
+        (void)executables;
+        std::string error;
+        const auto configuration = fic::ssh::captureMfaConfiguration();
+        if (!configuration.enabled || !configuration.unlockGraceMinutes)
+            throw std::runtime_error("MFA v2 requires authoritative ENABLE and valid Grace");
+        if (admission && !admission(error)) throw std::runtime_error(error);
+        auto& authority = fic::daemon::mfaV2Authority();
+        authority.transition(true,&journal);
+        if (!fic::ssh::mfaConfigurationMatches(configuration,error))
+            throw std::runtime_error("MFA desired configuration changed during activation");
+        authority.setUnlockGrace(*configuration.unlockGraceMinutes);
+        Result result;
+        result.ok = result.applied = true;
+        result.detail = "Applied: MFA v2";
+        return result;
+#else
         std::string error; Locks locks(error);
         const auto configuration = fic::ssh::captureMfaConfiguration();
         if (!configuration.unlockGraceMinutes)
@@ -106,14 +127,33 @@ Result applyMfa(const fic::platform::PlatformProfile& platform,
             throw std::runtime_error("SSH installation changed during MFA apply; reapply required");
         if (result.ok) result.detail = ssh ? "Applied: System PAM and SSH" : "Applied: System PAM (SSH absent)";
         return result;
+#endif
+#ifdef FIC_MFA_V2_BACKEND
+    } catch (const mfa_v2::admin::Failure& error) {
+        return failure(std::runtime_error(error.reason));
+#endif
     } catch (const std::exception& exception) { return failure(exception); }
 }
 
 Result applyMfaUnlockGracePeriod(const fic::platform::PlatformProfile& platform,
                                  MutationJournal& journal) {
+#ifndef FIC_MFA_V2_BACKEND
     bool published = false;
+#else
+    (void)journal;
+#endif
     try {
         if (platform.id != "debian-13") throw std::runtime_error("MFA coordinator is Debian 13 only");
+#ifdef FIC_MFA_V2_BACKEND
+        const auto configuration = fic::ssh::captureMfaConfiguration();
+        if (!configuration.unlockGraceMinutes)
+            throw std::runtime_error("invalid internal mfa_unlock_grace_period");
+        if (configuration.enabled)
+            fic::daemon::mfaV2Authority().setUnlockGrace(*configuration.unlockGraceMinutes);
+        Result result;
+        result.ok = result.applied = true;
+        return result;
+#else
         std::string error; Locks locks(error);
         const auto configuration = fic::ssh::captureMfaConfiguration();
         if (!configuration.unlockGraceMinutes)
@@ -140,10 +180,19 @@ Result applyMfaUnlockGracePeriod(const fic::platform::PlatformProfile& platform,
         Result result; result.ok = result.applied = true;
         result.detail = "Grace value applied to existing MFA activation; SSH reconciliation not requested";
         return result;
+#endif
+#ifdef FIC_MFA_V2_BACKEND
+    } catch (const mfa_v2::admin::Failure& error) {
+        return failure(std::runtime_error(error.reason));
+#endif
     } catch (const std::exception& exception) {
+#ifdef FIC_MFA_V2_BACKEND
+        return failure(exception);
+#else
         auto result = failure(exception);
         if (published) result.detail = "Grace was published, but final desired authority proof failed: " + result.detail;
         return result;
+#endif
     }
 }
 
@@ -152,6 +201,35 @@ Result disableMfa(const fic::platform::PlatformProfile& platform,
     bool disableInstalled = false;
     try {
         if (platform.id != "debian-13") throw std::runtime_error("MFA coordinator is Debian 13 only");
+#ifdef FIC_MFA_V2_BACKEND
+        if (!journal.activeRecords(mfa_v2::admin::SystemLogin::policy).empty() ||
+            (journal.activeRecords(pamOwner).empty() && journal.activeRecords(sshOwner).empty())) {
+            auto configuration = fic::ssh::captureMfaConfiguration();
+            const auto saveDisable = [&] {
+                std::string detail;
+                if (!fic::ssh::mfaConfigurationMatches(configuration,detail)) return false;
+                if (!configuration.enabled) return true;
+                FileHandlerOptions options;
+                options.writeOptions.createIfMissing = false;
+                options.writeOptions.rejectSymlink = true;
+                options.writeOptions.expectedTargetState = configuration.identity;
+                ModuleConfigFileHandler config("IDENTITY_ACCESS",options);
+                if (!config.loadConfig() || !config.hasPolicyStatus(systemMfaPolicy) ||
+                    config.getPolicyStatus(systemMfaPolicy) != "ENABLE" ||
+                    !config.disablePolicy(systemMfaPolicy)) return false;
+                AtomicWriteResult written;
+                const bool ok = AtomicFileWriter::writeWithResult(configuration.identityPath,
+                    config.pendingContent(),options.writeOptions,&detail,&written);
+                disableInstalled = written.installed;
+                return ok && written.installed && written.durabilityConfirmed;
+            };
+            fic::daemon::mfaV2Authority().transition(false,&journal,saveDisable);
+            Result result;
+            result.ok = result.saved = result.applied = true;
+            result.detail = "Released: MFA v2";
+            return result;
+        }
+#endif
         std::string error; Locks locks(error);
         auto configuration = fic::ssh::captureMfaConfiguration();
         MfaLifecycleOperations operations;
@@ -218,12 +296,24 @@ Result disableMfa(const fic::platform::PlatformProfile& platform,
         auto result = runMfaDisable(operations);
         result.saved = result.saved || disableInstalled;
         return result;
+#ifdef FIC_MFA_V2_BACKEND
+    } catch (const mfa_v2::admin::Failure& error) {
+        auto result = failure(std::runtime_error(error.reason));
+        result.saved = disableInstalled;
+        return result;
+#endif
     } catch (const std::exception& exception) {
         auto result = failure(exception); result.saved = disableInstalled; return result;
     }
 }
 
 bool preflightMfaUninstall(const fic::platform::PlatformProfile& platform, MutationJournal& journal, std::string& error) {
+#ifdef FIC_MFA_V2_BACKEND
+    if (!journal.activeRecords(mfa_v2::admin::SystemLogin::policy).empty()) {
+        error = "Release MFA v2 through its policy before package removal";
+        return false;
+    }
+#endif
     try {
         Locks locks(error);
         if (!journal.proveCurrentSshMfaAuthority(error) || !provePamOwnership(platform, journal, error)) return false;

@@ -10,7 +10,7 @@ int enrollSystemLogin(pam_handle_t*, admin::Authority&, const admin::State&,
                       const MfaSubjectStore&, const Snapshot&, const PinVerification&,
                       const std::function<bool()>& liveLogin, Route route = Route::LoginPassword);
 
-#ifdef FIC_MFA_SSH_TESTS
+#ifdef FIC_MFA_V2_SSH
 int enrollSsh(pam_handle_t*, admin::Authority&, const admin::State&, const MfaSubjectStore&,
               const Snapshot&, const PinVerification&, const std::function<bool()>& live,
               Route confirmedPrimary);

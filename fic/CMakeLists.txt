@@ -92,6 +92,27 @@ endif()
 # Создаем исполняемый файл
 add_executable(fic ${SRC_FILES} ${HDR_FILES})
 
+option(FIC_MFA_V2_BACKEND "Build the Debian 13 MFA v2 integration backend before package publication" OFF)
+if(FIC_MFA_V2_BACKEND)
+    if(NOT FIC_TARGET_PLATFORM STREQUAL "debian-13" OR NOT CMAKE_LIBRARY_ARCHITECTURE)
+        message(FATAL_ERROR "The MFA v2 integration backend requires Debian 13 with multiarch PAM")
+    endif()
+    pkg_check_modules(FIC_MFA_OATH REQUIRED IMPORTED_TARGET GLOBAL liboath>=2.6.0)
+    pkg_check_modules(FIC_MFA_FIDO REQUIRED IMPORTED_TARGET GLOBAL libfido2>=1.15.0)
+    set(mfa_v2 "${CMAKE_CURRENT_SOURCE_DIR}/experimental/mfa-v2")
+    set(mfa_v2_sources ${FIC_MFA_V2_AUTHORITY_SOURCES})
+    list(REMOVE_ITEM mfa_v2_sources ${SRC_FILES})
+    target_sources(fic PRIVATE ${mfa_v2_sources} ${mfa_v2}/Administration.cpp
+        ${mfa_v2}/SystemLogin.cpp ${mfa_v2}/SystemLoginTopology.cpp
+        ${mfa_v2}/SshIdentityScope.cpp ${mfa_v2}/UnlockGrace.cpp
+        ${mfa_v2}/ManagedVnc.cpp)
+    target_include_directories(fic PRIVATE "${mfa_v2}")
+    target_compile_definitions(fic PRIVATE FIC_MFA_V2_BACKEND FIC_MFA_V2_SYSTEM
+        FIC_MFA_V2_SSH FIC_MFA_V2_DM FIC_MFA_V2_UNLOCK FIC_MFA_V2_VNC
+        FIC_SYSTEM_MULTIARCH="${CMAKE_LIBRARY_ARCHITECTURE}")
+    target_link_libraries(fic PRIVATE PkgConfig::FIC_MFA_OATH PkgConfig::FIC_MFA_FIDO)
+endif()
+
 if(FIC_PAM_PASSWORD_TRANSACTION_MODULE)
     enable_language(C)
     find_path(FIC_PAM_INCLUDE_DIR security/pam_modules.h)
@@ -255,7 +276,12 @@ configure_file(
     "${FIC_GENERATED_SCRIPTS_DIR}/notify/fic-notify-dispatcher"
     @ONLY)
 
-install(TARGETS fic RUNTIME DESTINATION "${FIC_PRIVATE_BINDIR}" COMPONENT fic)
+if(FIC_MFA_V2_BACKEND)
+    install(CODE "message(FATAL_ERROR \"The MFA v2 integration backend requires the completed package payload\")"
+        COMPONENT fic)
+else()
+    install(TARGETS fic RUNTIME DESTINATION "${FIC_PRIVATE_BINDIR}" COMPONENT fic)
+endif()
 if(FIC_TARGET_PLATFORM STREQUAL "alt-p11")
     set(FIC_ACCESS_PAM_MODULE_DIR "/lib64/security")
 else()

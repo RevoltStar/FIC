@@ -4412,6 +4412,10 @@ if(FIC_MFA_SYSTEM_TESTS)
        OR NOT CMAKE_LIBRARY_ARCHITECTURE OR NOT FIC_ACCESS_PAM_LIBRARY)
         message(FATAL_ERROR "System login MFA v2 requires Debian 13, PAM, liboath and libfido2")
     endif()
+    if(FIC_MFA_V2_BACKEND AND NOT
+       (FIC_MFA_SSH_TESTS AND FIC_MFA_DM_TESTS AND FIC_MFA_UNLOCK_TESTS AND FIC_MFA_VNC_TESTS))
+        message(FATAL_ERROR "The integration workers must match all routes compiled into the MFA v2 backend")
+    endif()
     if(NOT TARGET mfa_provisioning)
         add_subdirectory(${CMAKE_SOURCE_DIR}/fic-common/mfa-v2 mfa-system-provisioning)
     endif()
@@ -4422,13 +4426,16 @@ if(FIC_MFA_SYSTEM_TESTS)
     set_target_properties(mfa_system_core fic-core fic-policy fic-platform fic-pam-nopasswdlogin-test-support
         PROPERTIES POSITION_INDEPENDENT_CODE ON)
     target_include_directories(mfa_system_core PUBLIC ${CMAKE_SOURCE_DIR}/fic/src ${admin_v2})
-    target_compile_definitions(mfa_system_core PUBLIC FIC_MFA_SYSTEM_TESTS
+    target_compile_definitions(mfa_system_core PUBLIC FIC_MFA_V2_SYSTEM
         PRIVATE FIC_SYSTEM_MULTIARCH="${CMAKE_LIBRARY_ARCHITECTURE}")
+    if(FIC_MFA_V2_BACKEND)
+        target_compile_definitions(mfa_system_core PUBLIC FIC_MFA_V2_BACKEND)
+    endif()
     target_link_libraries(mfa_system_core PUBLIC fic-core fic-policy fic-platform
         fic-pam-nopasswdlogin-test-support OpenSSL::Crypto Threads::Threads
         PkgConfig::FIC_TEST_OATH PkgConfig::FIC_TEST_FIDO)
     if(FIC_MFA_DM_TESTS)
-        target_compile_definitions(mfa_system_core PUBLIC FIC_MFA_DM_TESTS)
+        target_compile_definitions(mfa_system_core PUBLIC FIC_MFA_V2_DM)
         target_sources(mfa_system_core PRIVATE
             ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PamRootDmLifecycle.cpp
             ${CMAKE_SOURCE_DIR}/fic/src/modules/oss/display_manager/DisplayManagerConfigTransaction.cpp
@@ -4436,7 +4443,7 @@ if(FIC_MFA_SYSTEM_TESTS)
         target_link_libraries(mfa_system_core PUBLIC PkgConfig::FIC_DM_GLIB PkgConfig::FIC_TEST_LIBSYSTEMD Qt${QT_VERSION_MAJOR}::Core)
     endif()
     if(FIC_MFA_SSH_TESTS)
-        target_compile_definitions(mfa_system_core PUBLIC FIC_MFA_SSH_TESTS)
+        target_compile_definitions(mfa_system_core PUBLIC FIC_MFA_V2_SSH)
         target_sources(mfa_system_core PRIVATE ${admin_v2}/SshIdentityScope.cpp
             ${FIC_SSH_VERIFIED_SOURCES} ${FIC_VERIFIED_CONFIG_SOURCES}
             ${CMAKE_SOURCE_DIR}/fic/src/modules/net/ssh/SshMfaPolicy.cpp
@@ -4450,7 +4457,7 @@ if(FIC_MFA_SYSTEM_TESTS)
         target_link_libraries(fic-pam-c2-wiring-driver PRIVATE fic-sssd-integration-test-support)
     endif()
     if(FIC_MFA_UNLOCK_TESTS)
-        target_compile_definitions(mfa_system_core PUBLIC FIC_MFA_UNLOCK_TESTS)
+        target_compile_definitions(mfa_system_core PUBLIC FIC_MFA_V2_UNLOCK)
         target_sources(mfa_system_core PRIVATE ${admin_v2}/UnlockGrace.cpp
             ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PamUnlockGraceState.cpp
             ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PamUnlockSessionBinding.cpp)
@@ -4466,9 +4473,9 @@ if(FIC_MFA_SYSTEM_TESTS)
         target_include_directories(pam_fic_unlock_v2 PRIVATE ${CMAKE_SOURCE_DIR}/fic/src)
         target_link_libraries(pam_fic_unlock_v2 PRIVATE fic-core ${FIC_ACCESS_PAM_LIBRARY})
         if(FIC_MFA_VNC_TESTS)
-            target_compile_definitions(mfa_system_core PUBLIC FIC_MFA_VNC_TESTS)
+            target_compile_definitions(mfa_system_core PUBLIC FIC_MFA_V2_VNC)
             target_sources(mfa_system_core PRIVATE ${admin_v2}/ManagedVnc.cpp)
-            target_compile_definitions(pam_fic_unlock_v2 PRIVATE FIC_MFA_VNC_TESTS)
+            target_compile_definitions(pam_fic_unlock_v2 PRIVATE FIC_MFA_V2_VNC)
             add_executable(mfa_managed_vnc_peer_tests integration/mfa-v2/system/lightdm/ManagedVncPeer.cpp)
             target_link_libraries(mfa_managed_vnc_peer_tests PRIVATE mfa_system_core)
         endif()

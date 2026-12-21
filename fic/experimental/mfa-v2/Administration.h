@@ -10,8 +10,11 @@ public:
     using Peer = core::security_audit::PeerCredentials;
     using Clock = std::chrono::steady_clock;
     using Duration = MfaEnrollmentFlow::Duration;
-    explicit Administration(Authority& authority, Duration ttl = Duration(60000)) : auth(authority), budget(ttl) {}
-    std::string dispatch(int client, const std::string& packet);
+    using AuditWriter = std::function<bool(const Json&)>;
+    explicit Administration(Authority& authority, Duration ttl = Duration(60000), AuditWriter writer = {})
+        : auth(authority), budget(ttl), auditWriter(std::move(writer)) {}
+    using PolicyOperation = std::function<Json(const std::string&, const Json&)>;
+    std::string dispatch(int client, const std::string& packet, const PolicyOperation& policy = {});
     void reap();
     void invalidate();
     bool idle() const { return tickets.empty(); }
@@ -28,8 +31,9 @@ private:
     };
     Authority& auth;
     Duration budget;
+    AuditWriter auditWriter;
     std::map<std::string,std::unique_ptr<Ticket>> tickets;
-    Json execute(const Peer&, const Json&, Json& fields);
+    Json execute(const Peer&, const Json&, Json& fields, const PolicyOperation&);
     Json resume(const Peer&, const Json&, Json& fields);
     void audit(const Peer&, const Json&, Json& response);
 };

@@ -8,6 +8,9 @@
 #include "rollback/SssdDisableProof.h"
 #include <fic/core/fs/AtomicFileWriter.h>
 #include <fic/core/integrity/ContentDigest.h>
+#ifdef FIC_MFA_V2_BACKEND
+#include <fic/core/runtime/FicRuntimePaths.h>
+#endif
 #include <fcntl.h>
 #include <algorithm>
 #include <mutex>
@@ -26,22 +29,34 @@ std::string sha(const std::string& bytes){return fic::core::ContentDigest::sha25
 
 std::unique_ptr<identity::pam::MfaActivationContextLease> allowPasswordCacheChange() {
     namespace pam = identity::pam;
+#ifdef FIC_MFA_V2_BACKEND
+    const auto product = fic::core::FicProductPaths::production();
+    const auto root = product.runtimeDir/"mfa-v2";
+    const auto journalFile = product.mutationJournalFile;
+#else
     const std::filesystem::path root(pam::experimentalSystemMfaStateDirectory);
+    const auto journalFile = root/"journal";
+#endif
     struct stat state{};
     if (::lstat(root.c_str(),&state) != 0) {
+#ifndef FIC_MFA_V2_BACKEND
         if (errno == ENOENT) return {};
+#endif
         refuse("experimental MFA state cannot be inspected");
     }
     // Do not add a lock file to a fresh directory while opt-in provisioning
     // is establishing its journal. A cache writer can retry once it exists.
-    if (::lstat((root/"journal").c_str(),&state) != 0 || !S_ISREG(state.st_mode))
+    if (::lstat(journalFile.c_str(),&state) != 0 || !S_ISREG(state.st_mode))
         refuse("experimental MFA journal is not available");
     auto paths = pam::MfaActivationPaths::production();
     paths.file = root/"authority";
+#ifdef FIC_MFA_V2_BACKEND
+    paths.expectation.exactParentMode = 0700;
+#endif
     std::string error;
     auto lease = std::make_unique<pam::MfaActivationContextLease>(paths,true,error);
     if (!lease->held()) refuse(error);
-    r::MutationJournal journal(root/"journal");
+    r::MutationJournal journal(journalFile);
     if (!journal.validatePersistentStateReadOnly(error)) refuse("experimental MFA journal unproven: "+error);
     for (const auto& owner : journal.records()) {
         const auto* ssh = std::get_if<r::UndoReleaseSshMfa>(&owner.undo.payload);

@@ -38,6 +38,7 @@ json admin_audit_request_fields(const json& request) {
     if (!request.is_object()) {
         return fields;
     }
+    if (admin_audit_command(request) == "mfa_v2") return fields;
 
     if (admin_audit_command(request) == "mfa_registration") {
         for (const char* op : {"list", "create", "replace", "confirm", "cancel", "remove"}) {

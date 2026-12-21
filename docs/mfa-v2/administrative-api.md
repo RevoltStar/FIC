@@ -1,10 +1,10 @@
-# MFA v2. Административный API этапов 6–7
+# MFA v2. Административный API
 
-Код в `fic/experimental/mfa-v2` входит только в `mfa_admin_tests` при
-наличии обеих библиотек провайдеров. Тестовый daemon использует штатные
-ProductionAdmin, AdminSocketTransport, проверку JSON из fic-ipc и AdminAudit.
-В установленном fic обработчика нет. Настройки v1, PolicyRegistry,
-IDENTITY_ACCESS.conf, системные PAM и SSH остаются прежними.
+В Debian 13 backend этапа 11.2 принимает команду `mfa_v2` на штатном
+административном сокете FIC. Требуются рабочий PolicyRegistry и
+подтверждённый package state `INSTALLED`. Тот же обработчик
+`Administration` используется тестовым daemon. Временный сборочный gate
+и результаты приёмки описаны в [этапе 11.2](production-stage11.md#backend-этапа-112).
 
 ## Канал и запросы
 
@@ -12,8 +12,9 @@ IDENTITY_ACCESS.conf, системные PAM и SSH остаются прежн�
 сокет root:fic 0660. Административный доступ определяется правами подключения
 к сокету. Сервер требует SO_PEERCRED и привязывает продолжение к UID,
 сохраняя PID и GID для аудита. Отдельного клиентского права на primary или
-ввод Enrollment Token нет. Этот тестовый API не предоставляет shell,
-доступ к произвольным файлам или команды настройки маршрутов.
+ввод Enrollment Token нет. Штатный AdminAudit получает только серверные
+поля события. Provisioning URI, ответы подтверждения и токены в аудит
+не попадают.
 
 Пример запроса
 
@@ -34,7 +35,8 @@ IDENTITY_ACCESS.conf, системные PAM и SSH остаются прежн�
 | resolve | user | однозначная локальная пара user и uid |
 | list | нет | entries с безопасными метаданными, включая состояние привязки и массив идентификаторов keys для FIDO |
 | profile | profile | атомарная замена всего профиля |
-| enable, disable | нет | результат перехода тестовых маршрутов |
+| enable, disable | нет | в штатном daemon результат мутации и применения `mfa_required` через PolicyRegistry |
+| unlock-grace-period | minutes, целое от -1 до 60 | в штатном daemon результат записи и применения `mfa_unlock_grace_period` |
 | create | цель | новый ticket |
 | replace | цель, условие записи, только для FIDO также key из keys | ticket замены |
 | add-key | цель, условие записи | ticket второго ключа FIDO |
@@ -48,7 +50,9 @@ IDENTITY_ACCESS.conf, системные PAM и SSH остаются прежн�
 | token-status | цель | current, state, для существующего Grant также grant, issued, expires, remaining |
 | token-revoke | цель, grant | отзыв точно указанного Grant |
 
-Ответ содержит api_version, ok и message. Клиенту следует различать
+Ответ содержит api_version, ok и message. При применении через PolicyRegistry
+результат различает сохранение конфигурации и применение, когда ответ
+содержит поля saved и applied. Клиенту следует различать
 InvalidRequest, InvalidProfile, ConfigRead, ConfigInvalid, ConfigSave,
 DurabilityUnknown, Journal, NotReleased, RetirementRequired (blocking_uid),
 BootstrapRequired, Partial, RecoveryRequired, Package, Authority, Stale,

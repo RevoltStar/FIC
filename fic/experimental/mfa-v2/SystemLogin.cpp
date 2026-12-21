@@ -1,6 +1,12 @@
 #include "SystemLogin.h"
-#ifdef FIC_MFA_VNC_TESTS
+#ifdef FIC_MFA_V2_BACKEND
+#include "incident/PamIncidentAccessGateVerifier.h"
+#endif
+#ifdef FIC_MFA_V2_VNC
 #include "ManagedVnc.h"
+#endif
+#ifdef FIC_MFA_V2_UNLOCK
+#include "pam-modules/UnlockTotp.h"
 #endif
 
 #include <fic/core/fs/RootControlledDirectory.h>
@@ -16,7 +22,7 @@
 #include <tuple>
 #include <unistd.h>
 
-#ifdef FIC_MFA_DM_TESTS
+#ifdef FIC_MFA_V2_DM
 #include "modules/identity_access/pam/PamConfiguration.h"
 #include "modules/identity_access/pam/PamNopasswdloginPackageProof.h"
 #include "modules/oss/display_manager/DisplayManagerConfigTransaction.h"
@@ -38,7 +44,7 @@ constexpr std::array<std::string_view,12> routes{
     "xfce4-screensaver", "kde", "xrdp-sesman", "tigervnc"
 };
 const Path vendorKde = "/usr/lib/pam.d/kde";
-#ifdef FIC_MFA_DM_TESTS
+#ifdef FIC_MFA_V2_DM
 bool managedTigerVncAbsent();
 std::string gdmConfigurationGraph();
 #endif
@@ -55,18 +61,18 @@ std::vector<std::string> installedRoutes() {
         result.emplace_back("sudo-i");
     }
     if (std::filesystem::exists("/usr/libexec/polkit-agent-helper-1")) result.emplace_back("polkit-1");
-#ifdef FIC_MFA_DM_TESTS
+#ifdef FIC_MFA_V2_DM
     if (std::filesystem::exists("/usr/sbin/lightdm")) result.emplace_back("lightdm");
     if (std::filesystem::exists("/usr/bin/sddm")) result.emplace_back("sddm");
     if (std::filesystem::exists("/usr/sbin/gdm3")) result.emplace_back("gdm-password");
     if (std::filesystem::exists("/usr/sbin/xrdp") || std::filesystem::exists("/usr/sbin/xrdp-sesman"))
         result.emplace_back("xrdp-sesman");
 #endif
-#ifdef FIC_MFA_UNLOCK_TESTS
+#ifdef FIC_MFA_V2_UNLOCK
     if (std::filesystem::exists("/usr/bin/xfce4-screensaver")) result.emplace_back("xfce4-screensaver");
     if (std::filesystem::exists(vendorKde)) result.emplace_back("kde");
 #endif
-#ifdef FIC_MFA_VNC_TESTS
+#ifdef FIC_MFA_V2_VNC
     if (!managedTigerVncAbsent()) result.emplace_back("tigervnc");
 #endif
     return result;
@@ -79,7 +85,7 @@ fic::platform::PlatformProfile platform() {
     return profile;
 }
 
-#ifdef FIC_MFA_DM_TESTS
+#ifdef FIC_MFA_V2_DM
 std::optional<std::string> displayManagerGraph(
     const std::vector<std::string>& services, bool beforePublish, std::string& error) {
     const auto profile = platform();
@@ -161,7 +167,7 @@ fic::core::SecureStateReadResult readFile(const Path& path, bool secret = false)
     return fic::core::readSecureFileBounded(path, expectation, 65536);
 }
 
-#ifdef FIC_MFA_DM_TESTS
+#ifdef FIC_MFA_V2_DM
 std::string gdmConfigurationGraph() {
     const Path profiles = "/etc/dconf/profile";
     const auto greeter = readFile(profiles/"gdm");
@@ -350,7 +356,7 @@ std::optional<std::string> project(const std::string& source, std::string_view r
     return candidate;
 }
 
-#ifdef FIC_MFA_UNLOCK_TESTS
+#ifdef FIC_MFA_V2_UNLOCK
 constexpr std::string_view xfceBaseline =
     "auth include common-auth\nauth optional pam_gnome_keyring.so\n";
 constexpr std::string_view xfceProjected =
@@ -404,7 +410,7 @@ std::optional<std::string> projectKde(const std::string& source) {
 std::string lockerResources() {
     std::string material;
     for (const auto& [path, mode] : std::array<std::pair<Path, mode_t>,2>{{
-        {"/usr/local/libexec/fic-unlock-mfa-v2",04755},
+        {unlock::v2HelperPath(),04755},
         {"/usr/lib/" FIC_SYSTEM_MULTIARCH "/security/pam_fic_unlock_v2.so",0644}
     }}) {
         std::string error;
@@ -424,12 +430,12 @@ std::string lockerResources() {
 #endif
 
 std::optional<std::string> projectService(const std::string& source, const std::string& service) {
-#ifdef FIC_MFA_UNLOCK_TESTS
+#ifdef FIC_MFA_V2_UNLOCK
     if (service == "xfce4-screensaver")
         return source == xfceBaseline ? std::optional(std::string(xfceProjected)) : std::nullopt;
     if (service == "kde") return projectKde(source);
 #endif
-#ifdef FIC_MFA_VNC_TESTS
+#ifdef FIC_MFA_V2_VNC
     if (service == "tigervnc") {
         if (source != "#%PAM-1.0\n\n@include common-auth\n@include common-account\n@include common-session\n")
             return {};
@@ -440,7 +446,7 @@ std::optional<std::string> projectService(const std::string& source, const std::
     const bool singleInput = service == "sddm" || service == "xrdp-sesman";
     const auto rules = projectSystemLoginAuth(platform(),singleInput);
     auto candidate = rules ? project(source,*rules) : std::nullopt;
-#ifdef FIC_MFA_DM_TESTS
+#ifdef FIC_MFA_V2_DM
     if ((service == "sddm" || service == "gdm-password" || service == "xrdp-sesman") && candidate) {
         std::vector<PamRule> entries;
         std::string error;
@@ -466,7 +472,7 @@ std::optional<std::string> projectService(const std::string& source, const std::
         if (changed != (service == "xrdp-sesman" ? 2U : 1U)) return {};
     }
 #endif
-#ifdef FIC_MFA_UNLOCK_TESTS
+#ifdef FIC_MFA_V2_UNLOCK
     if (candidate && (service == "lightdm" || service == "sddm" || service == "gdm-password"))
         candidate->append("\nsession optional pam_fic_factor.so unlock-session\n");
 #endif
@@ -475,7 +481,7 @@ std::optional<std::string> projectService(const std::string& source, const std::
 
 std::string prove(const std::string& service, const std::string& candidate, std::string& detail,
                   const std::string* earlierFaillockConfig = nullptr) {
-#ifdef FIC_MFA_VNC_TESTS
+#ifdef FIC_MFA_V2_VNC
     if (service == "tigervnc") {
         const auto projection = projectSystemLoginAuth(platform());
         const auto configuration = readManagedVncConfiguration();
@@ -487,7 +493,7 @@ std::string prove(const std::string& service, const std::string& candidate, std:
         return fic::core::ContentDigest::sha256Hex(candidate + configuration->digest + resources);
     }
 #endif
-#ifdef FIC_MFA_UNLOCK_TESTS
+#ifdef FIC_MFA_V2_UNLOCK
     if (service == "xfce4-screensaver" || service == "kde") {
         const auto projection = projectLockerPrimary(platform());
         const auto vendor = service == "kde" ? readFile(vendorKde) : fic::core::SecureStateReadResult{};
@@ -515,7 +521,7 @@ std::string prove(const std::string& service, const std::string& candidate, std:
 #endif
     if (service != "login") {
         auto graph = proveSystemPrivilegeAuth(platform(),service,candidate,detail);
-#ifdef FIC_MFA_DM_TESTS
+#ifdef FIC_MFA_V2_DM
         if (service == "xrdp-sesman" && !graph.empty()) {
             const auto configuration = xrdpConfigurationGraph();
             if (configuration.empty()) {
@@ -654,7 +660,7 @@ bool deactivateService(const Path& root, std::uint64_t id, const std::string& se
         return AtomicFileWriter::ensureTargetAbsentDurableIfCurrentState(target);
     if (current.status != SecureStateReadStatus::Proven) return false;
     if (receipt.status == SecureStateReadStatus::Missing) {
-#ifdef FIC_MFA_UNLOCK_TESTS
+#ifdef FIC_MFA_V2_UNLOCK
         if (service == "xfce4-screensaver") return current.content == xfceBaseline;
         if (service == "kde") return projectKde(current.content).has_value();
 #endif
@@ -694,8 +700,27 @@ bool SystemLogin::owns(const rollback::MutationRecord& owner) {
 
 namespace {
 bool preflightRoutes(const std::vector<std::string>& services) {
-#ifdef FIC_MFA_DM_TESTS
-#ifdef FIC_MFA_VNC_TESTS
+#ifdef FIC_MFA_V2_BACKEND
+    const auto modules = platform().pam.moduleDirectories;
+    if (modules.size() != 1) return false;
+    const auto path = modules.front()/"pam_fic_factor.so";
+    std::string error;
+    if (!fic::incident::PamIncidentAccessGateVerifier::proveRequiredService(platform().pam,"login",error)) {
+        syslog(LOG_NOTICE,"FIC System MFA v2 incident account gate: %s",error.c_str());
+        return false;
+    }
+    const int parent = fic::core::openRootControlledDirectory(path.parent_path(),error);
+    if (parent < 0) return false;
+    close(parent);
+    fic::core::SecureStateFileExpectation expected;
+    expected.owner = expected.group = 0;
+    expected.exactMode = 0644;
+    expected.requireSingleLink = true;
+    if (fic::core::readSecureFileBounded(path,expected,16*1024*1024).status != SecureStateReadStatus::Proven)
+        return false;
+#endif
+#ifdef FIC_MFA_V2_DM
+#ifdef FIC_MFA_V2_VNC
     if (std::count(services.begin(),services.end(),"tigervnc")) {
         const auto configuration = readManagedVncConfiguration();
         if (!configuration) return false;
@@ -755,14 +780,14 @@ std::string SystemLogin::graph(const Path& root, std::uint64_t id, const std::st
     const auto services = scope(root,id);
     if (!services) return {};
     std::string graph;
-#ifdef FIC_MFA_UNLOCK_TESTS
+#ifdef FIC_MFA_V2_UNLOCK
     const auto installed = installedRoutes();
     for (const auto* service : {"xfce4-screensaver","kde"})
         if (std::count(services->begin(),services->end(),service) !=
             std::count(installed.begin(),installed.end(),service)) return {};
 #endif
-#ifdef FIC_MFA_DM_TESTS
-#ifdef FIC_MFA_VNC_TESTS
+#ifdef FIC_MFA_V2_DM
+#ifdef FIC_MFA_V2_VNC
     if (bool(std::count(services->begin(),services->end(),"tigervnc")) == managedTigerVncAbsent()) return {};
 #else
     if (!managedTigerVncAbsent()) return {};
@@ -812,10 +837,10 @@ bool SystemLogin::activate(const Path& root, std::uint64_t id) {
     }
     const auto services = scope(root,id);
     if (!services) return false;
-#ifndef FIC_MFA_VNC_TESTS
+#ifndef FIC_MFA_V2_VNC
     if (std::count(services->begin(),services->end(),"tigervnc")) return false;
 #endif
-#ifndef FIC_MFA_DM_TESTS
+#ifndef FIC_MFA_V2_DM
     if (std::count(services->begin(),services->end(),"lightdm") ||
         std::count(services->begin(),services->end(),"sddm") ||
         std::count(services->begin(),services->end(),"gdm-password") ||
@@ -838,12 +863,12 @@ bool SystemLogin::covers(const Path& root, std::uint64_t id, const std::string& 
     const auto services = scope(root,id);
     return services && std::count(services->begin(), services->end(), service == "su-l" ? "su" : service);
 }
-#ifdef FIC_MFA_UNLOCK_TESTS
+#ifdef FIC_MFA_V2_UNLOCK
 std::optional<std::string> SystemLogin::unlockEnvelope(
     const Path& root, std::uint64_t id, const std::string& service, bool domain) {
     if (!covers(root,id,service)) return {};
     const bool managedVnc = service == "tigervnc";
-#ifndef FIC_MFA_VNC_TESTS
+#ifndef FIC_MFA_V2_VNC
     if (managedVnc) return {};
 #endif
     if (!managedVnc && service != "xfce4-screensaver" && service != "kde") return {};

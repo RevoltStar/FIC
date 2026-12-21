@@ -29,11 +29,11 @@
 #include "platform/PlatformProfile.h"
 #include "rollback/DaemonMutationJournal.h"
 #include "rollback/PamRollback.h"
-#ifdef FIC_MFA_SYSTEM_TESTS
+#ifdef FIC_MFA_V2_SYSTEM
 #include "Authority.h"
 #include "SystemLogin.h"
 #endif
-#ifdef FIC_MFA_SSH_TESTS
+#ifdef FIC_MFA_V2_SSH
 #include "service/sssd/SssdTransactionCoordinator.h"
 #endif
 
@@ -62,7 +62,7 @@ namespace {
 
 fic::identity::pam::PamCapabilityVerifier::StructuralProof
 systemLockoutProof(const fic::platform::PamPlatformConfig& platform) {
-#ifdef FIC_MFA_SYSTEM_TESTS
+#ifdef FIC_MFA_V2_SYSTEM
     using namespace fic::identity::pam;
     using namespace mfa_v2::admin;
     using mfa_v2::Lifecycle;
@@ -100,7 +100,7 @@ systemLockoutProof(const fic::platform::PamPlatformConfig& platform) {
 
 bool guardedPolicy(const std::string& command, const std::string& value,
                    const std::function<bool()>& writer) {
-#ifdef FIC_MFA_SYSTEM_TESTS
+#ifdef FIC_MFA_V2_SYSTEM
     if (std::getenv("FIC_MFA_SYSTEM_POLICY_GUARD")) {
         using namespace fic::identity::pam::mfa_v2::admin;
         auto operation = SystemPamPolicyChange::Password;
@@ -224,7 +224,7 @@ int main(int argc, char** argv) {
             journalPath);
     }
 
-#ifdef FIC_MFA_SSH_TESTS
+#ifdef FIC_MFA_V2_SSH
     if (command == "sssd-expiration") {
         using namespace fic::service::sssd;
         if (argc != 5) return 2;
