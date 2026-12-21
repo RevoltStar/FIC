@@ -1,10 +1,10 @@
 # MFA v2. Административный API
 
-В Debian 13 backend этапа 11.2 принимает команду `mfa_v2` на штатном
+Штатный backend Debian 13 принимает команду `mfa_v2` на штатном
 административном сокете FIC. Требуются рабочий PolicyRegistry и
 подтверждённый package state `INSTALLED`. Тот же обработчик
-`Administration` используется тестовым daemon. Временный сборочный gate
-и результаты приёмки описаны в [этапе 11.2](production-stage11.md#backend-этапа-112).
+`Administration` используется тестовым daemon. Проверки установленных
+пакетов описаны в [этапе 11.4](production-stage11.md#production-payload-debian-13-этап-114).
 
 ## Канал и запросы
 

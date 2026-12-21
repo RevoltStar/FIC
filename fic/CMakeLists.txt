@@ -30,7 +30,7 @@ file(GLOB_RECURSE SRC_FILES
     "src/*/*/*/*/*.cpp"
 )
 
-# MFA v2 remains test-only until production integration.
+# Factor sources are added only by the Debian 13 production profile.
 include(${CMAKE_CURRENT_SOURCE_DIR}/../cmake/FicMfaV2Sources.cmake)
 list(REMOVE_ITEM SRC_FILES ${FIC_MFA_V2_FACTOR_SOURCES})
 
@@ -89,28 +89,35 @@ if(CMAKE_LIBRARY_ARCHITECTURE)
         FIC_LIBRARY_ARCHITECTURE="${CMAKE_LIBRARY_ARCHITECTURE}")
 endif()
 
-# Создаем исполняемый файл
-add_executable(fic ${SRC_FILES} ${HDR_FILES})
-
-option(FIC_MFA_V2_BACKEND "Build the Debian 13 MFA v2 integration backend before package publication" OFF)
+# Keep the shared Debian 13 policy code available to both the daemon and
+# the runtime readers. The executable entry point is exclusive to the daemon.
+set(fic_code_target fic)
 if(FIC_MFA_V2_BACKEND)
-    if(NOT FIC_TARGET_PLATFORM STREQUAL "debian-13" OR NOT CMAKE_LIBRARY_ARCHITECTURE)
-        message(FATAL_ERROR "The MFA v2 integration backend requires Debian 13 with multiarch PAM")
+    if(NOT CMAKE_LIBRARY_ARCHITECTURE)
+        message(FATAL_ERROR "Debian 13 MFA v2 requires a multiarch PAM path")
     endif()
     pkg_check_modules(FIC_MFA_OATH REQUIRED IMPORTED_TARGET GLOBAL liboath>=2.6.0)
     pkg_check_modules(FIC_MFA_FIDO REQUIRED IMPORTED_TARGET GLOBAL libfido2>=1.15.0)
+    add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../fic-common/mfa-v2 ${CMAKE_CURRENT_BINARY_DIR}/mfa-v2)
     set(mfa_v2 "${CMAKE_CURRENT_SOURCE_DIR}/experimental/mfa-v2")
     set(mfa_v2_sources ${FIC_MFA_V2_AUTHORITY_SOURCES})
     list(REMOVE_ITEM mfa_v2_sources ${SRC_FILES})
-    target_sources(fic PRIVATE ${mfa_v2_sources} ${mfa_v2}/Administration.cpp
-        ${mfa_v2}/SystemLogin.cpp ${mfa_v2}/SystemLoginTopology.cpp
-        ${mfa_v2}/SshIdentityScope.cpp ${mfa_v2}/UnlockGrace.cpp
-        ${mfa_v2}/ManagedVnc.cpp)
-    target_include_directories(fic PRIVATE "${mfa_v2}")
-    target_compile_definitions(fic PRIVATE FIC_MFA_V2_BACKEND FIC_MFA_V2_SYSTEM
+    list(REMOVE_ITEM SRC_FILES "${CMAKE_CURRENT_SOURCE_DIR}/src/main.cpp")
+    set(fic_code_target fic-mfa-policy-runtime)
+    add_library(${fic_code_target} STATIC ${SRC_FILES} ${mfa_v2_sources}
+        ${mfa_v2}/Administration.cpp ${mfa_v2}/SystemLogin.cpp ${mfa_v2}/SystemLoginTopology.cpp
+        ${mfa_v2}/SshIdentityScope.cpp ${mfa_v2}/UnlockGrace.cpp ${mfa_v2}/ManagedVnc.cpp)
+    set_target_properties(${fic_code_target} fic-policy PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    target_include_directories(${fic_code_target} PUBLIC "${mfa_v2}")
+    target_compile_definitions(${fic_code_target} PUBLIC FIC_MFA_V2_BACKEND FIC_MFA_V2_SYSTEM
         FIC_MFA_V2_SSH FIC_MFA_V2_DM FIC_MFA_V2_UNLOCK FIC_MFA_V2_VNC
         FIC_SYSTEM_MULTIARCH="${CMAKE_LIBRARY_ARCHITECTURE}")
-    target_link_libraries(fic PRIVATE PkgConfig::FIC_MFA_OATH PkgConfig::FIC_MFA_FIDO)
+    target_link_libraries(${fic_code_target} PUBLIC PkgConfig::FIC_MFA_OATH PkgConfig::FIC_MFA_FIDO)
+    target_compile_options(${fic_code_target} PRIVATE -ffunction-sections -fdata-sections)
+    add_executable(fic src/main.cpp ${HDR_FILES})
+    target_link_libraries(fic PRIVATE ${fic_code_target})
+else()
+    add_executable(fic ${SRC_FILES} ${HDR_FILES})
 endif()
 
 if(FIC_PAM_PASSWORD_TRANSACTION_MODULE)
@@ -209,22 +216,22 @@ target_link_libraries(pam_fic_access PRIVATE
     fic-platform fic-ipc fic-core "${FIC_ACCESS_PAM_LIBRARY}")
 
 # Подключаем заголовки
-target_include_directories(fic PRIVATE
+target_include_directories(${fic_code_target} PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/src
     ${CMAKE_CURRENT_SOURCE_DIR}/src/modules
 )
 
-target_link_libraries(fic PRIVATE OpenSSL::Crypto)
-target_link_libraries(fic PRIVATE Threads::Threads)
-target_link_libraries(fic PRIVATE fic-ipc)
-target_link_libraries(fic PRIVATE fic-core)
-target_link_libraries(fic PRIVATE fic-policy)
-target_link_libraries(fic PRIVATE fic-platform)
-target_link_libraries(fic PRIVATE PkgConfig::FIC_LIBSYSTEMD PkgConfig::FIC_DM_GLIB Qt${QT_VERSION_MAJOR}::Core)
-target_link_libraries(fic PRIVATE ${CMAKE_DL_LIBS})
+target_link_libraries(${fic_code_target} PUBLIC OpenSSL::Crypto)
+target_link_libraries(${fic_code_target} PUBLIC Threads::Threads)
+target_link_libraries(${fic_code_target} PUBLIC fic-ipc)
+target_link_libraries(${fic_code_target} PUBLIC fic-core)
+target_link_libraries(${fic_code_target} PUBLIC fic-policy)
+target_link_libraries(${fic_code_target} PUBLIC fic-platform)
+target_link_libraries(${fic_code_target} PUBLIC PkgConfig::FIC_LIBSYSTEMD PkgConfig::FIC_DM_GLIB Qt${QT_VERSION_MAJOR}::Core)
+target_link_libraries(${fic_code_target} PUBLIC ${CMAKE_DL_LIBS})
 # Canonical trusted location of the fic-xfconf-inspect session helper used by
 # the XFCE typed property backend. Compiled in, never resolved from PATH.
-target_compile_definitions(fic PRIVATE
+target_compile_definitions(${fic_code_target} PUBLIC
     FIC_XFCONF_INSPECT_PATH="${FIC_SESSION_AGENT_BINDIR}/fic-xfconf-inspect")
 set(FIC_GENERATED_SCRIPTS_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated/scripts")
 file(MAKE_DIRECTORY "${FIC_GENERATED_SCRIPTS_DIR}")
@@ -276,12 +283,7 @@ configure_file(
     "${FIC_GENERATED_SCRIPTS_DIR}/notify/fic-notify-dispatcher"
     @ONLY)
 
-if(FIC_MFA_V2_BACKEND)
-    install(CODE "message(FATAL_ERROR \"The MFA v2 integration backend requires the completed package payload\")"
-        COMPONENT fic)
-else()
-    install(TARGETS fic RUNTIME DESTINATION "${FIC_PRIVATE_BINDIR}" COMPONENT fic)
-endif()
+install(TARGETS fic RUNTIME DESTINATION "${FIC_PRIVATE_BINDIR}" COMPONENT fic)
 if(FIC_TARGET_PLATFORM STREQUAL "alt-p11")
     set(FIC_ACCESS_PAM_MODULE_DIR "/lib64/security")
 else()
@@ -289,7 +291,7 @@ else()
 endif()
 install(TARGETS pam_fic_access LIBRARY DESTINATION
     "${FIC_ACCESS_PAM_MODULE_DIR}" COMPONENT fic)
-if(TARGET pam_fic_ssh_stage)
+if(TARGET pam_fic_ssh_stage AND NOT FIC_MFA_V2_BACKEND)
     install(TARGETS pam_fic_ssh_stage LIBRARY DESTINATION
         "${FIC_ACCESS_PAM_MODULE_DIR}" COMPONENT fic)
     install(TARGETS pam_fic_unlock_totp LIBRARY DESTINATION
@@ -301,11 +303,15 @@ if(TARGET pam_fic_ssh_stage)
                     WORLD_READ WORLD_EXECUTE SETUID COMPONENT fic)
     install(FILES src/resources/pam/fic-unlock-totp DESTINATION
         "${FIC_SHARE_DIR}/unlock-pam" COMPONENT fic)
+endif()
+if(FIC_TARGET_PLATFORM STREQUAL "debian-13")
     # Active envelopes are created/deleted by the System MFA owner, never
     # delivered as package files. Only trusted empty parent directories ship.
     install(DIRECTORY DESTINATION "${FIC_DATA_DIR}/unlock-pam" COMPONENT fic)
     install(DIRECTORY DESTINATION "${FIC_DATA_DIR}/unlock-pam-password" COMPONENT fic)
-
+endif()
+if(FIC_MFA_V2_BACKEND)
+    include("${CMAKE_CURRENT_SOURCE_DIR}/MfaV2Payload.cmake")
 endif()
 if(FIC_PAM_PASSWORD_TRANSACTION_MODULE)
     install(TARGETS pam_fic_pwtxn LIBRARY DESTINATION "/lib64/security"
@@ -348,4 +354,7 @@ add_executable(fic-package-infrastructure package/PackageInfrastructureMain.cpp
     src/modules/identity_access/pam/PamConfigFileTransaction.cpp)
 target_include_directories(fic-package-infrastructure PRIVATE src)
 target_link_libraries(fic-package-infrastructure PRIVATE fic-core fic-ipc fic-platform ${CMAKE_DL_LIBS})
+if(FIC_MFA_V2_BACKEND)
+    target_compile_definitions(fic-package-infrastructure PRIVATE FIC_MFA_V2_BACKEND)
+endif()
 install(TARGETS fic-package-infrastructure RUNTIME DESTINATION "${FIC_PRIVATE_BINDIR}" COMPONENT fic)

@@ -151,6 +151,7 @@ def cli_enroll(user, provider, cancel=False):
         stdout, stderr = process.communicate(timeout=40)
         assert process.returncode == int(cancel) and termios.tcgetattr(slave) == mode
         assert key[1] not in stdout + stderr and b"otpauth://" not in stdout + stderr
+        return None if cancel else seed
     finally:
         if process.poll() is None:
             process.terminate()

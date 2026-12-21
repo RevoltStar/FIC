@@ -21,11 +21,17 @@ bool checkPackagePasswordTopology(const fic::platform::PlatformProfile& platform
     return fic::identity::pam::PamPasswordPackageRelease(journal,executables,{}).run(
         fic::identity::pam::PamPasswordPackageRelease::Mode::Preflight,report,error);
 }
-bool checkPackagePersistentState(std::string& error) {
+bool checkPackagePersistentState(std::string& error, bool beforeUpgrade) {
     const auto& paths=fic::core::FicRuntimePaths::get();
     if(!fic::core::ConfigSchemaManager::verifyConfigs(paths.configDir,error))return false;
     fic::rollback::MutationJournal journal(paths.mutationJournalFile);
     if(!journal.validatePersistentStateReadOnly(error))return false;
+    if (beforeUpgrade &&
+        (!journal.activeRecords({"IDENTITY_ACCESS","PAM","mfa_v2_system_login"}).empty() ||
+         !journal.activeRecords({"NET","SshEdit","ssh_mfa_required"}).empty())) {
+        error = "Release MFA through its policy before upgrading the package";
+        return false;
+    }
     const auto incident=fic::incident::IncidentStateStore().read();
     if(incident.provenance!=fic::incident::IncidentStateStore::Provenance::Proven||!incident.provenState) {
         error="incident infrastructure state is unproven: "+incident.detail;return false;

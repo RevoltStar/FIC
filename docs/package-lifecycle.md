@@ -146,7 +146,23 @@ is retained as a `PAM_PASSWORD` / `FAILED` JSON result. Only the resolved native
 ALT p11 passwdqc/static + pwhistory/TCB pair makes the C2 domain
 `NOT_APPLICABLE`; its native release backends still run.
 
-### Debian 13 unified internal MFA
+### Debian 13 MFA v2 payload
+
+The Debian 13 profile selects MFA v2 for the daemon, PAM payload and clients.
+On first install, `fic.service` provisions MFA v2 after the existing lifecycle
+reaches INSTALLED. The default policy is DISABLE. The daemon restores runtime
+resources on startup and retains the persistent profile and registrations.
+
+In-place upgrade from a package without the v2 factor module is unsupported.
+Release MFA and remove the old package through its normal lifecycle before
+installing the v2 package. The incoming preinst refuses replacement, although
+dpkg may already have invoked the outgoing package's prerm. For a v2-to-v2
+upgrade, release the v2 System and SSH MFA owners before installing the update.
+The infrastructure helper rechecks their journal state under daemon.lock
+after stopping writers. Active MFA v2 also continues to block normal removal.
+Full upgrade, REMOVE/PURGE and interruption acceptance belong to stage 11.6.
+
+### Historical Debian 13 unified MFA v1
 
 The D13 package ships the SSH stage selector and disabled system MFA profiles.
 The sole user-state key is `IDENTITY_ACCESS/PAM/mfa_required`; the policy is still

@@ -4,47 +4,32 @@
 вынесены в отдельный документ. Ссылка на него добавлена в `AGENTS.md`.
 [Правила работы и экономии токенов](agent-workflow.md)
 
-## MFA v2 — штатные клиенты Debian 13 (11.3)
+## MFA v2 — production DEB Debian 13 (11.4)
 
-* База `main` — `674848c3605c8c61b4df67dbb2f5bd3787682a9e`.
-  [Матрица этапа 11](mfa-v2/production-stage11.md#штатные-клиенты-этапа-113).
-* При `FIC_MFA_V2_BACKEND=ON` обычный `fic-cli mfa` и диалог
-  MFA в разделе Identity and access management используют `mfa_v2`
-  на штатном сокете. Общие AdminClient, Provisioning и обработчик
-  панели переиспользованы. Grace остаётся штатной policy value.
-* Debian 13 с `BUILD_TESTING=OFF` и все ungated platform profiles
-  собраны. Обычные CLI и GUI в Debian 13 VM подтвердили TOTP/HOTP,
-  декодирование QR, виртуальные CTAP2/U2F и чтение регистраций через
-  другой клиент. Обычный GUI прочитал Authority по-русски и по-английски.
-  Оба клиента проверены для Enrollment Grant, ENABLE/DISABLE и Grace.
-  Снимки и полные журналы в `/tmp/fic-stage113/`.
-* CI #456 на базе. Исправлен тест сигнатуры `write_audit_log`.
-  HTTP 403 источника пакетов Ubuntu 24.04 относится к инфраструктуре.
-* Gate сохраняет запрет установки daemon и v2-клиентов. Для 11.4
-  нужны штатный PAM payload и зависимости libqrencode и QtConcurrent
-  для соответствующих вариантов GUI. Пакетная приёмка впереди.
-
-## MFA v2 — штатный backend Debian 13 (11.2)
-
-* База `main` — `654b3104eca93618d466f4afd1afd7e970a577d1`.
-  CI #455 прошёл на этой базе. [Матрица этапа 11](mfa-v2/production-stage11.md#backend-этапа-112).
-* Временный `FIC_MFA_V2_BACKEND=ON` собирает штатный daemon Debian 13
-  при `BUILD_TESTING=OFF`. Gate выключен по умолчанию и при включении
-  блокирует установку компонента `fic`. Остальные профили остаются на MFA v1.
-* `mfa_required` и Grace применяются через PolicyRegistry. Команда
-  `mfa_v2` работает на штатном административном сокете. Authority использует
-  существующие writable DaemonMutationJournal и package state. PAM worker
-  читает durable snapshot с witness.
-* В Debian 13 KVM штатный daemon прошёл System и System/SSH activation,
-  административные OTP и Grant, отказ записи, общий журнал с
-  `user_default_shell`, reapply, restart, reboot и DISABLE. Поколение
-  и регистрации сохранились, release с повреждённым профилем прошёл.
-  Гость использует базовые DEB и отдельно собранные PAM workers.
-* Сборки всех пяти platform profiles прошли. Проверены оба режима
-  сборки Debian 13, состав DESTDIR, целевые CTest и ASan/UBSan.
-* Публикация PAM и приёмка DEB остаются за 11.4–11.6.
-  До подключения package hooks активный v2 owner
-  требует штатного DISABLE перед `prepare_uninstall`.
+* База `main` — `6f17914d5f2aca6096a51c275be979cbb63f78d0`.
+  Отдельное исправление CLI `bdd85160` проверяет отсутствующий языковой
+  ресурс и сохраняет exit code 1 без административной мутации.
+* Профиль Debian 13 включает MFA v2 в обычных daemon, CLI, GUI, PAM
+  и привилегированном helper. Штатные семь DEB находятся в
+  `/tmp/fic-stage114/debs-final-review`. Manifest, ELF ABI, DESTDIR,
+  зависимости и provenance QtConcurrent проверены. Остальные профили
+  сохранили прежний payload в проверенных сборках и DESTDIR.
+* При чистой установке `fic.service` подготавливает production state
+  после `INSTALLED` и сохраняет `Released` до ENABLE. Переход с пакета
+  v1 требует штатного освобождения ресурсов и удаления. Для upgrade
+  пакета v2 нужен DISABLE, ограничение active REMOVE сохранено.
+* Нативная чистая установка через apt прошла на Debian 13 KVM.
+  Подтверждены HOTP и QR из штатного CLI, оба GUI, совместная активация
+  System/SSH/LightDM, реальные TTY/SSH и LightDM/XFCE сеансы,
+  отказ неверного фактора, restart/reboot, FULL unlock исходного
+  XFCE-сеанса и парольный TTY после DISABLE.
+  Журнал `/tmp/fic-stage114/native-final-review.log`, exit 0.
+  Целевые регрессии, ASan/UBSan и DESTDIR всех пяти профилей прошли.
+  CI #457 прошёл на базовом коммите.
+* [Матрица, журналы и воспроизведение 11.4](mfa-v2/production-stage11.md#production-payload-debian-13-этап-114).
+  Полную приёмку установленных маршрутов, физических факторов и
+  изоляции Grace продолжить в 11.5. Полный lifecycle и восстановление
+  прерванного provisioning остаются за 11.6.
 
 ## MFA v2 — экспериментальная квалификация 11.1
 

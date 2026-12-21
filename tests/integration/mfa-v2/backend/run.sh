@@ -15,9 +15,9 @@ fi
 lab=$(mktemp -d "${FIC_MFA_BACKEND_TMPDIR:-/tmp}/fic-stage112.XXXXXXXX")
 name=fic-stage112-$$
 trap 'podman rm -f "$name" >/dev/null 2>&1 || :; podman unshare rm -rf -- "$lab"' EXIT
-grep -qx 'FIC_MFA_V2_BACKEND:BOOL=ON' "$backend/CMakeCache.txt"
+grep -qx 'FIC_TARGET_PLATFORM:STRING=debian-13' "$backend/CMakeCache.txt"
 grep -qx 'BUILD_TESTING:BOOL=OFF' "$backend/CMakeCache.txt"
-grep -qx 'FIC_MFA_V2_BACKEND:BOOL=ON' "$pam/CMakeCache.txt"
+grep -qx 'FIC_MFA_SYSTEM_TEST_PRODUCT_PATHS:BOOL=ON' "$pam/CMakeCache.txt"
 podman create --pull=never --network=none --name "$name" "$image" true >/dev/null
 mkdir "$lab/rootfs"
 podman export "$name" | podman unshare tar -xf - -C "$lab/rootfs"

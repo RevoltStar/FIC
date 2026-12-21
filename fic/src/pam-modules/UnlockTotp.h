@@ -73,7 +73,7 @@ inline std::filesystem::path v2HelperPath() {
 #endif
 }
 inline std::filesystem::path helperPath() {
-#ifdef FIC_UNLOCK_EXPERIMENT
+#ifdef FIC_UNLOCK_USES_MFA_V2
     return v2HelperPath();
 #else
     return std::filesystem::path(fic::core::path_defaults::UNLOCK_TOTP_BINDIR) / service;

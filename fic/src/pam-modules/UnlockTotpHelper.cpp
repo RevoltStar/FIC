@@ -26,7 +26,7 @@
 #include <sys/syscall.h>
 #include <type_traits>
 
-#ifdef FIC_UNLOCK_EXPERIMENT
+#ifdef FIC_UNLOCK_USES_MFA_V2
 namespace fic::identity::pam::mfa_v2 { int runUnlockTransaction(bool managedVnc); }
 #else
 namespace {
@@ -370,7 +370,7 @@ int main(int argc, char** argv) {
         ::sigprocmask(SIG_SETMASK, &empty, nullptr) != 0) return 1;
     ::alarm(fic::identity::pam::unlock::timeoutSeconds);
     try {
-#ifdef FIC_UNLOCK_EXPERIMENT
+#ifdef FIC_UNLOCK_USES_MFA_V2
         return fic::identity::pam::mfa_v2::runUnlockTransaction(managedVnc);
 #else
         return authenticate();

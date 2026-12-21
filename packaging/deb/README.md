@@ -11,6 +11,20 @@ Debian source-package контексте. Ошибка анализа или п�
 Runtime-проверки установки должны включать образ без заранее установленных
 build/devel-зависимостей, чтобы они не скрывали ошибки `Depends`.
 
+Профиль Debian 13 выбирает MFA v2 для daemon, CLI и обоих GUI. Компонент
+`fic` устанавливает `pam_fic_factor.so`, `pam_fic_ssh_stage_v2.so` и
+`pam_fic_unlock_v2.so` в multiarch PAM-каталог с режимом 0644, а
+`/usr/libexec/fic/fic-unlock-mfa-v2` — с режимом 4755. Все четыре файла
+принадлежат `root:root`. Анализ `dpkg-shlibdeps` включает PAM-модули и
+привилегированный helper. Минимальная версия `libfido2-1` — 1.15.0.
+`fic-cli` использует libqrencode. В bundled GUI QtConcurrent поставляется
+из той же версии исходного пакета `qt6-base`, что и остальной Qt runtime.
+В system Qt GUI `dpkg-shlibdeps` формирует зависимость `libqt6concurrent6`.
+Состав остальных платформ сохраняется.
+
+Проверки реальных DEB и команды запуска чистой VM описаны в
+[нативном package smoke](../../tests/integration/mfa-v2/packages/README.md).
+
 `sudo`, `procps` и `openssh-server` не являются обязательными зависимостями FIC.
 Uninstall не устанавливает управляемые программы: при отсутствии ownership
 backend доказывает отсутствие физических FIC-артефактов и незавершённых операций.

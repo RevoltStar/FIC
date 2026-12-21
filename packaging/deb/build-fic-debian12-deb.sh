@@ -398,7 +398,13 @@ EOF
 }
 
 write_fic_pam_preinst() {
-    install -m 0755 "$ROOT_DIR/packaging/deb/lifecycle/fic.preinst" "$1/DEBIAN/preinst"
+    local script="$ROOT_DIR/packaging/deb/lifecycle/fic.preinst"
+    local mfa_v2=no
+    if [[ "$FIC_PACKAGING_TARGET_PLATFORM" == debian-13 ]]; then
+        mfa_v2=yes
+    fi
+    sed "s/@FIC_PACKAGE_MFA_V2@/$mfa_v2/g" "$script" > "$1/DEBIAN/preinst"
+    chmod 0755 "$1/DEBIAN/preinst"
 }
 
 write_fic_preinst() {
@@ -511,7 +517,7 @@ build_project() {
         "-DFIC_RELEASE_BUILD=$FIC_RELEASE_BUILD"
     )
 
-    if [ "$source_dir" = "$FIC_SRC_DIR" ]; then
+    if [[ "$source_dir" == "$FIC_SRC_DIR" || "$source_dir" == "$FIC_CLI_SRC_DIR" || "$source_dir" == "$FIC_GUI_SRC_DIR" ]]; then
         cmake_args+=(
             "-DFIC_TARGET_PLATFORM=$FIC_PACKAGING_TARGET_PLATFORM"
         )
@@ -549,16 +555,6 @@ install_fic_pam_profiles() {
     done
     if [[ "$FIC_PACKAGING_TARGET_PLATFORM" == debian-13 ]]; then
         install -m 0644 "$ROOT_DIR/packaging/deb/pam-configs/fic-empty-password-hook" "$profile_dir/"
-        # Mandatory system MFA: two immutable inline bodies plus the early
-        # fail-fast empty-password guard and the FIC SSSD derivative. They are
-        # published together by ONE pam-auth-update invocation and are never
-        # selected by the package itself.
-        for profile in fic-mfa-before fic-mfa-empty-password-guard \
-            fic-mfa-after fic-sss-failfast; do
-            install -m 0644 \
-                "$ROOT_DIR/packaging/deb/pam-configs/$profile" \
-                "$profile_dir/$profile"
-        done
     fi
 }
 
@@ -718,14 +714,26 @@ build_fic_package() {
     mkdir -p "$package_root/opt/fic/notify"
 
     local -a fic_dependency_binaries=("$package_root/opt/fic/bin/fic")
-    if [[ -f "$package_root/usr/libexec/fic/fic-unlock-totp" ]]; then
-        fic_dependency_binaries+=("$package_root/usr/libexec/fic/fic-unlock-totp")
+    local elf
+    while IFS= read -r -d '' elf; do
+        fic_dependency_binaries+=("$elf")
+    done < <(find "$package_root" -path '*/security/pam_fic_*.so' -type f -print0)
+    if [[ -f "$package_root/usr/libexec/fic/fic-unlock-mfa-v2" ]]; then
+        fic_dependency_binaries+=("$package_root/usr/libexec/fic/fic-unlock-mfa-v2")
     fi
     binary_depends="$(detect_binary_depends "${fic_dependency_binaries[@]}")" || return 1
-    package_depends="$(join_depends "$binary_depends" "fic-dick (= ${PACKAGE_VERSION})" "libnotify-bin" "util-linux" "nftables" "libpam-runtime" "libpam-modules" "libpam-pwquality")"
     if [[ "$FIC_PACKAGING_TARGET_PLATFORM" == debian-13 ]]; then
-        package_depends="$(join_depends "$package_depends" "libpam-google-authenticator")"
+        # libfido2's API symbols alone can yield a lower shlibs minimum than
+        # the provider behavior qualified by FIC.
+        local fido_minimum
+        fido_minimum="$(sed -nE 's/(^|.*, )libfido2-1 \(>= ([^)]*)\).*/\2/p' <<<"$binary_depends")"
+        if [[ -z "$fido_minimum" ]]; then
+            binary_depends="$(join_depends "$binary_depends" "libfido2-1 (>= 1.15.0)")"
+        elif dpkg --compare-versions "$fido_minimum" lt 1.15.0; then
+            binary_depends="$(sed -E 's/(^|, )libfido2-1 \(>= [^)]*\)/\1libfido2-1 (>= 1.15.0)/' <<<"$binary_depends")"
+        fi
     fi
+    package_depends="$(join_depends "$binary_depends" "fic-dick (= ${PACKAGE_VERSION})" "libnotify-bin" "util-linux" "nftables" "libpam-runtime" "libpam-modules" "libpam-pwquality")"
 
     write_control_file \
         "$package_root" \

@@ -7,6 +7,8 @@ import time
 import pyatspi
 
 language = sys.argv[1]
+executable = sys.argv[2] if len(sys.argv) > 2 else "/var/lib/fic-stage112/fic-gui"
+results = sys.argv[3] if len(sys.argv) > 3 else "/var/lib/fic-stage112"
 identity, manage, released, registrations = {
     "en": ("Identity and access management", "Manage MFA", "Released", "Registrations and tokens"),
     "ru": ("Управление идентификацией и доступом", "Управление MFA", "Защита снята", "Регистрации и токены"),
@@ -53,7 +55,7 @@ def click(node):
 
 env = dict(os.environ, QT_LINUX_ACCESSIBILITY_ALWAYS_ON="1", LC_ALL="C.UTF-8",
            QT_SCALE_FACTOR="1.25" if language == "ru" else "1")
-with subprocess.Popen(["/var/lib/fic-stage112/fic-gui"], env=env) as gui:
+with subprocess.Popen([executable], env=env) as gui:
     try:
         click(wait_for(lambda node: node.getRoleName() == "page tab" and node.name == identity))
         click(wait_for(lambda node: node.name == manage and node.getRoleName() == "button"))
@@ -63,7 +65,7 @@ with subprocess.Popen(["/var/lib/fic-stage112/fic-gui"], env=env) as gui:
         window = subprocess.check_output(
             ["xdotool", "search", "--onlyvisible", "--name", "^FIC · MFA v2$"], text=True
         ).strip()
-        subprocess.run(["xwd", "-silent", "-id", window, "-out", f"/var/lib/fic-stage112/gui-{language}.xwd"],
+        subprocess.run(["xwd", "-silent", "-id", window, "-out", f"{results}/gui-{language}.xwd"],
                        check=True)
         print(f"BACKEND standard GUI {language} opens MFA panel and reads Authority PASS", flush=True)
     finally:

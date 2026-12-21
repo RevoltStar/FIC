@@ -2046,7 +2046,15 @@ int main(int argc, char* argv[]) {
 
     if (get_arg_value(argc, argv, 1) == "--maintenance") {
         if(get_arg_value(argc,argv,2)=="check-persistent") {
-            if(!fic::daemon::checkPackagePersistentState(pathError)){std::cerr<<pathError<<std::endl;return 1;}
+#ifdef FIC_MFA_V2_BACKEND
+            constexpr bool requireMfaRelease = true;
+#else
+            constexpr bool requireMfaRelease = false;
+#endif
+            if (!fic::daemon::checkPackagePersistentState(pathError, requireMfaRelease)) {
+                std::cerr << pathError << std::endl;
+                return 1;
+            }
             return 0;
         }
         if(get_arg_value(argc,argv,2)=="initialize-journal") {

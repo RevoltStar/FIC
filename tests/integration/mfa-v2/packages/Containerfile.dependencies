@@ -1,0 +1,6 @@
+ARG CLEAN_IMAGE=localhost/fic-stage114:clean
+FROM ${CLEAN_IMAGE}
+RUN set -eu; apt-get update; \
+    set -- /packages/fic_*.deb /packages/fic-dick_*.deb /packages/fic-cli_*.deb /packages/fic-session-agent_*.deb; \
+    apt-get -y --download-only --no-install-recommends install "$@" /packages/fic-gui_*.deb; \
+    apt-get -y --download-only --no-install-recommends install "$@" /packages/fic-gui-system-qt_*.deb

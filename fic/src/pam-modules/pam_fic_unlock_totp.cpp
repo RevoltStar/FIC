@@ -25,7 +25,7 @@
 
 namespace {
 namespace bridge = fic::identity::pam::unlock;
-#ifdef FIC_UNLOCK_EXPERIMENT
+#ifdef FIC_UNLOCK_USES_MFA_V2
 constexpr bool experimental = true;
 #else
 constexpr bool experimental = false;
@@ -144,7 +144,7 @@ int authenticateManagedVnc(pam_handle_t* handle, int argc,const char** argv) {
 
 // Root side of a privileged transaction: the helper's own password-only skip
 // decision, or the established in-process Google path.
-#ifndef FIC_UNLOCK_EXPERIMENT
+#ifndef FIC_UNLOCK_USES_MFA_V2
 int rootSide(pam_handle_t* pamh) {
     std::string error;
     if (!bridge::trustedHelperProcess(error)) {
@@ -176,7 +176,7 @@ extern "C" FIC_PAM_EXPORT int pam_sm_authenticate(pam_handle_t* pamh, int,
     const void* service = nullptr;
     if (pam_get_item(pamh, PAM_SERVICE, &service) != PAM_SUCCESS || !service)
         return PAM_SERVICE_ERR;
-#ifdef FIC_UNLOCK_EXPERIMENT
+#ifdef FIC_UNLOCK_USES_MFA_V2
     if (::geteuid() == 0) return PAM_AUTH_ERR;
 #else
     if (::geteuid() == 0) return rootSide(pamh);
@@ -204,7 +204,7 @@ extern "C" FIC_PAM_EXPORT int pam_sm_authenticate(pam_handle_t* pamh, int,
             return PAM_AUTH_ERR;
         if (transaction)
             return transactionalAuthenticate(pamh);
-#ifdef FIC_UNLOCK_EXPERIMENT
+#ifdef FIC_UNLOCK_USES_MFA_V2
         return PAM_AUTH_ERR;
 #else
         Response response;

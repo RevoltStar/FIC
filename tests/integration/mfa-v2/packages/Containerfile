@@ -1,0 +1,10 @@
+FROM debian:13
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get -y install --no-install-recommends \
+    linux-image-amd64 initramfs-tools systemd-sysv udev libpam-systemd dbus-x11 \
+    openssh-server openssh-client sudo ca-certificates fonts-dejavu-core \
+    python3-pexpect python3-pyatspi at-spi2-core xvfb xauth xdotool x11-apps zbar-tools \
+    lightdm lightdm-gtk-greeter xfce4-session xfce4-panel xfwm4 xfce4-screensaver \
+    xserver-xorg-core xserver-xorg-video-dummy xserver-xorg-video-fbdev \
+    accountsservice dbus-user-session xserver-xorg-input-libinput \
+ && rm -rf /var/lib/apt/lists/*

@@ -8,6 +8,17 @@ include(${CMAKE_CURRENT_SOURCE_DIR}/../cmake/FicInstallLayout.cmake)
 if(NOT TARGET fic-ipc)
     add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../fic-common/fic-ipc ${CMAKE_CURRENT_BINARY_DIR}/fic-ipc)
 endif()
+if(DEFINED FIC_TARGET_PLATFORM AND NOT FIC_TARGET_PLATFORM STREQUAL "")
+    include(${CMAKE_CURRENT_SOURCE_DIR}/../cmake/FicTargetPlatform.cmake)
+else()
+    set(FIC_MFA_V2_BACKEND OFF)
+endif()
+if(FIC_MFA_V2_BACKEND AND NOT TARGET fic_mfa_admin_client)
+    if(NOT TARGET fic-core)
+        add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../fic-common/fic-core ${CMAKE_CURRENT_BINARY_DIR}/fic-core)
+    endif()
+    add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../fic-common/mfa-v2 ${CMAKE_CURRENT_BINARY_DIR}/mfa-v2)
+endif()
 get_target_property(FIC_GUI_PRODUCT_VERSION_CORE fic-version FIC_PRODUCT_VERSION_CORE)
 if(NOT FIC_GUI_PRODUCT_VERSION_CORE)
     message(FATAL_ERROR "fic-version does not expose FIC_PRODUCT_VERSION_CORE")
@@ -81,16 +92,16 @@ if(FIC_MFA_V2_BACKEND)
     target_sources(fic-gui PRIVATE experimental/mfa-v2/MfaPanel.cpp)
     target_include_directories(fic-gui PRIVATE experimental/mfa-v2)
     target_compile_definitions(fic-gui PRIVATE FIC_MFA_V2_CLIENT)
-    target_link_libraries(fic-gui PRIVATE fic_mfa_admin_client Qt${QT_VERSION_MAJOR}::Concurrent)
-    install(CODE "message(FATAL_ERROR \"MFA v2 client installation requires the completed package payload\")"
-        COMPONENT fic-gui)
-else()
-    install(TARGETS fic-gui
+    # Keep the packaged QtConcurrent runtime consistent across the two DEB
+    # variants even when the selected QtConcurrent entry points are inlined.
+    target_link_libraries(fic-gui PRIVATE fic_mfa_admin_client
+        "-Wl,--push-state,--no-as-needed" Qt${QT_VERSION_MAJOR}::Concurrent "-Wl,--pop-state")
+endif()
+install(TARGETS fic-gui
         RUNTIME DESTINATION "${FIC_PRIVATE_BINDIR}" COMPONENT fic-gui
         BUNDLE DESTINATION "${FIC_PRIVATE_BINDIR}" COMPONENT fic-gui
         LIBRARY DESTINATION "${FIC_PRIVATE_BINDIR}"
         COMPONENT fic-gui)
-endif()
 
 if(QT_VERSION_MAJOR EQUAL 6)
     qt_finalize_executable(fic-gui)

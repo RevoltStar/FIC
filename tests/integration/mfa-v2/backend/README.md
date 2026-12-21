@@ -8,8 +8,8 @@ PolicyRegistry и runtime. Только внутри гостя runner заме�
 и жизненный цикл будущих DEB MFA v2 проверяются отдельно.
 
 Для daemon используется `BUILD_TESTING=OFF`,
-`FIC_TARGET_PLATFORM=debian-13` и `FIC_MFA_V2_BACKEND=ON`. Во второй
-сборке с тестами нужны `FIC_MFA_V2_BACKEND=ON` и опции
+`FIC_TARGET_PLATFORM=debian-13`. Во второй
+сборке с тестами нужны `FIC_MFA_SYSTEM_TEST_PRODUCT_PATHS=ON` и опции
 `FIC_MFA_{SYSTEM,SSH,DM,UNLOCK,VNC}_TESTS=ON`. Соберите
 `pam_fic_factor` и `pam_fic_ssh_stage_v2`.
 

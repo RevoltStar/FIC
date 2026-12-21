@@ -10,6 +10,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     file \
     libgl1-mesa-dev \
     libglib2.0-dev \
+    libfido2-dev \
+    liboath-dev \
+    libqrencode-dev \
     libopengl-dev \
     libpam0g-dev \
     libsqlite3-dev \

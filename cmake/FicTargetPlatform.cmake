@@ -26,6 +26,7 @@ set(FIC_USER_CREATION_PRIMARY_GROUP_DEFAULT "users")
 set(FIC_PAM_PASSWORD_QUALITY_PROVIDER "pwquality")
 set(FIC_PAM_PASSWORD_HISTORY_PROVIDER "pwhistory")
 set(FIC_PAM_PASSWORD_TRANSACTION_MODULE OFF)
+set(FIC_MFA_V2_BACKEND OFF)
 set(FIC_SUDO_SECURE_PATH_DEFAULT
     "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
 
@@ -33,6 +34,7 @@ if(FIC_TARGET_PLATFORM STREQUAL "debian-12")
     set(FIC_TARGET_PLATFORM_PROFILE_SOURCE
         "${CMAKE_CURRENT_LIST_DIR}/../fic/src/platform/profiles/Debian12Profile.cpp")
 elseif(FIC_TARGET_PLATFORM STREQUAL "debian-13")
+    set(FIC_MFA_V2_BACKEND ON)
     set(FIC_TARGET_PLATFORM_PROFILE_SOURCE
         "${CMAKE_CURRENT_LIST_DIR}/../fic/src/platform/profiles/Debian13Profile.cpp")
 elseif(FIC_TARGET_PLATFORM STREQUAL "ubuntu-24.04")

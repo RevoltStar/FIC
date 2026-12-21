@@ -1,6 +1,12 @@
 #!/bin/sh
 set -eu
 unset FIC_SOCKET_PATH FIC_DEVICE_SOCKET_PATH
+if [ '@FIC_PACKAGE_MFA_V2@' = yes ] && [ "$1" = upgrade ]; then
+    if ! dpkg-query -L fic | grep -Eq '^/(usr/)?lib/[^/]+/security/pam_fic_factor[.]so$'; then
+        echo 'FIC: remove the previous MFA v1 package through its normal release lifecycle before installing MFA v2' >&2
+        exit 1
+    fi
+fi
 if ! getent group fic >/dev/null; then groupadd --system fic; fi
 case "$1" in
  install|upgrade)

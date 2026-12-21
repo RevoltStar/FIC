@@ -1,0 +1,89 @@
+#!/bin/bash
+set -euo pipefail
+[[ $# == 3 ]] || { echo "usage: $0 DEBIAN13_IMAGE DEB_DIR GUEST_LOG" >&2; exit 2; }
+here=$(dirname "$(realpath "$0")")
+packages=$(realpath "$2")
+output=$(realpath -m "$3")
+lab=$(mktemp -d "${FIC_MFA_PACKAGE_TMPDIR:-/tmp}/fic-stage114.XXXXXXXX")
+container=fic-stage114-$$
+trap 'podman rm -f "$container" >/dev/null 2>&1 || :; podman unshare rm -rf -- "$lab"' EXIT
+podman create --pull=never --network=none --name "$container" "$1" true >/dev/null
+mkdir "$lab/rootfs"
+podman export "$container" | podman unshare tar -xf - -C "$lab/rootfs"
+podman unshare bash -s "$lab" "$here" "$packages" "$(cat /proc/sys/kernel/random/boot_id)" \
+    "$(cat /proc/sys/kernel/random/uuid)" <<'ROOTFS'
+set -euo pipefail
+lab=$1
+root=$lab/rootfs
+assets=$root/var/lib/fic-stage114
+install -d -m 0700 "$assets"
+repo=$root/var/lib/fic-stage114-repo
+install -d -m 0755 "$repo"
+install -m 0644 "$3"/*.deb "$repo/"
+find "$root/var/cache/apt/archives" -maxdepth 1 -type f -name '*.deb' \
+    -exec install -m 0644 -t "$repo" {} +
+(cd "$repo" && dpkg-scanpackages --multiversion . /dev/null >Packages)
+printf 'deb [trusted=yes] file:/var/lib/fic-stage114-repo ./\n' >"$assets/sources.list"
+install -m 0644 "$2/guest.py" "$assets/"
+install -m 0644 "$2/../backend/guest.py" "$assets/backend_fixture.py"
+install -m 0644 "$2/../backend/gui_probe.py" "$assets/"
+install -m 0644 "$2/../../pam-mfa-d13/unlock_gui_fixture.py" "$assets/"
+printf 'fic-package-smoke\n' >"$root/etc/hostname"
+printf '127.0.0.1 localhost fic-package-smoke\n::1 localhost ip6-localhost\n' >"$root/etc/hosts"
+printf '%s\n' "$4" >"$assets/host-boot"
+printf '%s\n' "$5" >"$assets/marker"
+printf '%s\n' "$5" >"$lab/marker"
+ln -sfn /usr/lib/systemd/system/multi-user.target "$root/etc/systemd/system/default.target"
+printf '/dev/vda / ext4 defaults 0 1\n' >"$root/etc/fstab"
+install -d "$root/etc/systemd/system/multi-user.target.wants" "$root/usr/local/sbin"
+cat >"$root/etc/systemd/system/fic-stage114.service" <<'UNIT'
+[Unit]
+Description=FIC DEB smoke test in a disposable VM
+After=systemd-user-sessions.service
+[Service]
+ExecStart=/usr/local/sbin/fic-stage114-smoke
+StandardOutput=journal+console
+[Install]
+WantedBy=multi-user.target
+UNIT
+ln -s ../fic-stage114.service "$root/etc/systemd/system/multi-user.target.wants/fic-stage114.service"
+cat >"$root/usr/local/sbin/fic-stage114-smoke" <<'GUEST'
+#!/bin/bash
+set -euo pipefail
+assets=/var/lib/fic-stage114
+test "$(findmnt -no SOURCE /)" = /dev/vda
+test "$(ls /sys/class/net)" = lo
+test "$(cat /proc/sys/kernel/random/boot_id)" != "$(cat "$assets/host-boot")"
+case " $(cat /proc/cmdline) " in *" fic.stage114=$(cat "$assets/marker") "*) ;; *) exit 1;; esac
+trap 'rc=$?; printf "FIC_STAGE114_RC=%s\n" "$rc"; if [[ $rc == 42 ]]; then
+          systemctl --no-block reboot
+      else
+          if [[ $rc != 0 ]]; then
+              journalctl -b -u fic -u ssh -u lightdm --no-pager -n 60 || :
+              journalctl -b -t login -t lightdm -t fic-unlock-mfa-v2 --no-pager -n 45 || :
+          fi
+          systemctl --no-block poweroff
+      fi' EXIT
+export LC_ALL=C.UTF-8 DEBIAN_FRONTEND=noninteractive
+python3 -B "$assets/guest.py"
+GUEST
+chmod 0755 "$root/usr/local/sbin/fic-stage114-smoke"
+cp "$root"/boot/vmlinuz-* "$lab/kernel"
+cp "$root"/boot/initrd.img-* "$lab/initrd"
+chmod 0644 "$lab/kernel" "$lab/initrd"
+truncate -s 3300M "$lab/disk.raw"
+mke2fs -q -t ext4 -F -d "$root" "$lab/disk.raw"
+rm -rf -- "$root"
+ROOTFS
+timeout --kill-after=5 750 qemu-system-x86_64 -accel "${FIC_MFA_PACKAGE_ACCEL:-kvm}" \
+    -smp 2 -m 1792 -nic none -display none -monitor none -serial stdio \
+    -chardev "socket,id=one,path=$lab/tty.sock,server=on,wait=off" \
+    -chardev "socket,id=two,path=$lab/tty.sock,server=off" \
+    -serial chardev:one -serial chardev:two \
+    -kernel "$lab/kernel" -initrd "$lab/initrd" \
+    -drive "file=$lab/disk.raw,format=raw,if=virtio" \
+    -append "root=/dev/vda rw rootwait noresume console=ttyS0,115200 quiet panic=1 fic.stage114=$(cat "$lab/marker")" \
+    </dev/null 2>&1 | sed -uE 's/[[:xdigit:]]{32,}|[A-Z2-7]{32}/[redacted]/g' >"$output"
+grep -aE 'FIC_STAGE114|DEB .* PASS' "$output"
+grep -aq FIC_STAGE114_REBOOT_PASS "$output"
+grep -aq FIC_STAGE114_RC=0 "$output"

@@ -155,7 +155,7 @@ payload, снятие временного сборочного gate и active R
 | Provisioning | QR в тестовых клиентах | Общий QR и приватный ввод в штатном CLI/GUI | `Provisioning` и существующий защищённый ticket flow | PASS, TOTP/HOTP терминальные QR из VM и 14 синтетических наборов, декодированных с терминала и панели |
 | Платформы | MFA v1 в обеих штатных программах | Оба клиента переключаются одним CMake gate только на Debian 13 | Platform profiles | PASS, штатные клиенты всех пяти профилей и Debian 13 с gate собраны; установка gated бинарников отклонена |
 
-Все клиентские команды перечислены в [CLI README](../../fic-cli/README.md#mfa-v2-в-сборке-этапа-113).
+Все клиентские команды перечислены в [CLI README](../../fic-cli/README.md#mfa-v2-на-debian-13).
 [Контракт клиентов](administrative-clients.md#штатные-клиенты-этапа-113)
 описывает подключение панели и выбор backend. Тестовые QR и снимки панели с
 фиктивными секретами находятся в `/tmp/fic-stage113/screenshots/`.
@@ -222,3 +222,111 @@ GUI-матрица добавила ещё одну пустую запись п
 Отзыв выбранного Grant и штатный DISABLE прошли в отдельном прогоне
 `native-gui-release.log`. После DISABLE daemon подтвердил Released и
 отсутствие этого Grant.
+
+## Production payload Debian 13, этап 11.4
+
+| Пакет | Артефакты MFA v2 | Установка | Режим и зависимости |
+|---|---|---|---|
+| `fic` | Daemon, `pam_fic_factor.so`, `pam_fic_ssh_stage_v2.so`, `pam_fic_unlock_v2.so` | `/opt/fic/bin/fic`, `/lib/x86_64-linux-gnu/security` на amd64 | Daemon root:root 0755, PAM root:root 0644. liboath, libfido2 (≥ 1.15.0), libqrencode, PAM и зависимости существующего runtime |
+| `fic` | `fic-unlock-mfa-v2`, языковые ресурсы | `/usr/libexec/fic/fic-unlock-mfa-v2`, `/opt/fic/lang` | Helper root:root 4755 и прежняя проверка доверенного executable |
+| `fic-cli` | Обычная команда `mfa` и Bash completion | `/opt/fic/bin/fic-cli`, `/usr/share/bash-completion/completions/fic-cli` | root:root 0755 для ELF и 0644 для completion. libqrencode и совпадающая версия `fic` |
+| `fic-gui` | Обычная MFA-панель, QtConcurrent из того же qt6-base | `/opt/fic/bin/fic-gui.real`, `/opt/fic/qt/lib` | GUI root:root 0755. Bundled Qt, libqrencode, совпадающие версии FIC и Qt provenance manifest |
+| `fic-gui-system-qt` | Та же панель | `/opt/fic/bin/fic-gui` | GUI root:root 0755. Системные Qt libraries, в том числе `libqt6concurrent6`, и libqrencode |
+
+Debian 13 автоматически выбирает MFA v2 по platform profile. Прежний
+`FIC_MFA_V2_BACKEND` остался внутренним признаком выбранной композиции.
+Daemon, PAM workers и unlock helper используют общий production-код.
+Привилегированный helper открывается по штатному пути, а workers
+читают production authority и durable MutationJournal. В DESTDIR
+Debian 13 присутствует production payload. Отдельные тестовые targets
+остаются в build tree.
+
+Чистая установка использует существующие package hooks. Запуск
+`fic.service` после `INSTALLED` вызывает `Authority::provisionBackend()`.
+Daemon создаёт постоянные ресурсы с проверенными правами и восстанавливает
+runtime после reboot. Первичная установка сохраняет `mfa_required=DISABLE`.
+Успешный production startup включает проверку `O_TMPFILE` и соответствия
+анонимного inode через `/proc/self/fd` в контексте `fic.service`.
+Регистрации и receipts появляются при enrollment. UID lock создаётся по
+необходимости. Authority lease, enrollment attempt locks и Grace state
+также создаются при использовании соответствующего маршрута.
+Расширенное восстановление после прерванного provisioning отложено
+до этапа 11.6.
+
+На этой стадии пакет Debian 13 отклоняет in-place upgrade с v1.
+Для перехода требуется штатное снятие политики и удаление прежнего
+пакета через его lifecycle. Старые scriptlets могут сработать до отказа
+нового preinst. Переход с активным v2 owner ограждён проверкой до замены
+payload, а действующий запрет active REMOVE сохранён. Миграция регистраций
+и полное испытание upgrade/REMOVE/PURGE относятся к 11.6.
+Отказ входящего `preinst` проверен на извлечённом scriptlet штатного DEB
+с инвентарём v1 в fixture (`preinst-v1.log`).
+
+Отдельный коммит исправляет обработку отсутствующей локализации CLI.
+Тест запускает штатный обработчик команды с доступным языком и с
+отсутствующим fixture-каталогом. При отказе подтверждены fallback
+`Unavailable` и exit code 1 до административного запроса.
+
+[Команды сборки и package smoke](../../tests/integration/mfa-v2/packages/README.md).
+
+### Пакетная совместимость 11.4
+
+| Профиль | Реализация | Сборка | Payload и подтверждение |
+|---|---|---|---|
+| Debian 13 | MFA v2 | PASS, штатный Release без тестовых targets | PASS, семь DEB, manifest, ELF ABI и DESTDIR |
+| Debian 12 | Прежняя | PASS, build profile | PASS, DESTDIR без MFA v2. Штатные DEB diff 11.4 — NOT TESTED |
+| Ubuntu 24.04 | Прежняя | PASS, build profile | PASS, DESTDIR без MFA v2. Штатные DEB diff 11.4 — NOT TESTED |
+| Ubuntu 26.04 | Прежняя | PASS, build profile | PASS, DESTDIR без MFA v2. Штатные DEB diff 11.4 — NOT TESTED |
+| ALT p11 | Прежняя | PASS, build profile | PASS, DESTDIR с `pam_fic_pwtxn.so` без MFA v2. Штатные RPM diff 11.4 — NOT TESTED |
+
+Сборки четырёх остальных профилей выполнены в Debian 13 builder.
+Проверки release contract и Qt runtime compliance прошли локально.
+[CI #457](https://github.com/RevoltStar/FIC/actions/runs/50803508749)
+прошёл на базовом `6f17914d5f2aca6096a51c275be979cbb63f78d0`: пять
+профилей, sanitizers и compiler-warnings. Для локального diff 11.4
+удалённый CI имеет статус NOT TESTED.
+Архивы amd64 версии `0.0.0~alpha` находятся в `/tmp/fic-stage114/debs-final-review`.
+Журналы находятся в `/tmp/fic-stage114`: `package-release-build.log`,
+`manifest-release.log`, `abi.log`, `destdir.log`, `stock-*.log` и
+`alt-and-journal.log`. Повторная сборка в `debs-final-review`
+с проверенной формулой минимума libfido2 дала те же control и payload
+во всех семи DEB (`rebuild-equivalence.log`). Bundled Qt использует
+Debian 13 qt6-base 6.8.2, исходная версия `6.8.2+dfsg-9+deb13u2`.
+
+### Нативная приёмка штатных DEB 11.4
+
+| Сценарий | Фактический результат | Evidence | Статус |
+|---|---|---|---|
+| Чистая установка и запуск | Изолированная Debian 13 KVM, `apt` из локального репозитория, `fic.service` active, `INSTALLED`, `Released` | `native-final-review.log`, DEB pristine install | PASS |
+| Штатные GUI и CLI | Bundled Qt запущен из DEB, открыта MFA-панель. HOTP зарегистрирован через обычный CLI, терминальный QR декодирован | `native-final-review.log`, GUI panel, CLI OTP registration | PASS |
+| ENABLE | Штатный CLI достиг `Applied` совместно с System и OpenSSH, LightDM включён в область System | `native-final-review.log`, System/SSH/LightDM activation | PASS |
+| TTY и неверный фактор | `/usr/bin/login` создал сеанс пользователя на ttyS1. Следующая попытка с неверным HOTP получила отказ | `native-final-review.log`, real MFA TTY session и wrong factor refused | PASS |
+| SSH | Обычный OpenSSH password + HOTP, выполнена команда в сеансе локального пользователя | `native-final-review.log`, real MFA SSH session | PASS |
+| Restart и reboot | Сохранились generation, регистрация и RP. После смены boot ID подготовлен runtime и создан новый MFA-сеанс TTY | `native-final-review.log`, daemon restart и reboot restored runtime | PASS |
+| LightDM/XFCE и privileged unlock | LightDM открыл сеанс после HOTP. Установленный setuid helper подтвердил FULL, штатный locker снял блокировку, ID сеанса сохранился | `native-final-review.log`, LightDM opened an MFA XFCE session и installed privileged helper unlocked | PASS |
+| DISABLE | Authority вернулась в `Released`, обычный пароль открыл реальный сеанс ttyS1 | `native-final-review.log`, DISABLE and restored password-only TTY | PASS |
+| System Qt | `apt` заменил bundled GUI и установил системные зависимости. Обычный GUI загрузил Qt и JPEG plugin | `native-final-review.log`, system Qt GUI smoke | PASS |
+
+Изменение shell испытательного пользователя после ENABLE в первом
+прогоне меняло доказанный SSH input
+`/etc/passwd`, поэтому LightDM корректно получил отказ authority. Для
+повторной проверки регистрация пользователя полностью выполняется до
+ENABLE. Маркеры пользовательских сеансов печатают обычная login shell и
+команда SSH. Для locker используется штатное ядро `linux-image-amd64`
+с `uinput`.
+
+Целевые регрессии включают статическую проверку путей, Bash completion,
+IPC, ModuleRegistry, PAM dependency и package lifecycle contracts,
+MutationJournal от непривилегированного пользователя, OTP/FIDO,
+Authority, SubjectStore, Enrollment Flow и GUI/QR. Журнал
+`sanitizers-results.log` содержит результаты четырёх целевых тестов
+ASan/UBSan. `compiler-warnings.log` содержит проверку затронутых PAM
+workers, helper и package startup с `-Wall -Wextra -Wpedantic`.
+В журнале гостя остались сообщения `systemd-ssh-generator` об отсутствии
+AF_VSOCK CID и предупреждение cracklib об отсутствующем словаре.
+Установка и открытие проверенных сеансов прошли.
+
+Финальный guest завершился с `FIC_STAGE114_RC=0`. Полная приёмка
+установленных маршрутов, физических факторов и Grace двух сеансов одного
+UID относится к 11.5. Расширенная проверка upgrade/REMOVE/PURGE и
+прерываний provisioning относится к 11.6. Эти сценарии — NOT TESTED в 11.4.

@@ -332,7 +332,11 @@ fic_gui_assert_smoke_output() {
         fic_gui_runtime_error "GUI smoke test did not load bundled libqjpeg.so"
         return 1
     }
-    for qt_library in Core Gui Widgets; do
+    local -a smoke_qt_modules=(Core Gui Widgets)
+    if readelf -d "$package_root/opt/fic/bin/fic-gui.real" | grep -F 'libQt6Concurrent.so.6' >/dev/null; then
+        smoke_qt_modules+=(Concurrent)
+    fi
+    for qt_library in "${smoke_qt_modules[@]}"; do
         printf '%s\n' "$output" |
             grep -E "calling init: ${qt_root}/lib/libQt6${qt_library}\\.so" >/dev/null || {
             fic_gui_runtime_error \

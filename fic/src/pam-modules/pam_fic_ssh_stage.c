@@ -5,7 +5,7 @@
 #include <security/pam_modules.h>
 #include <string.h>
 
-#ifdef FIC_EXPERIMENTAL_SSH_MFA_V2
+#ifdef FIC_SSH_STAGE_USES_MFA_V2
 #include "FicSshPrimaryEvidence.h"
 #include <stdlib.h>
 
@@ -56,7 +56,7 @@ FIC_PAM_EXPORT int pam_sm_authenticate(pam_handle_t *pamh, int flags, int argc,
     (void)flags;
     (void)argv;
     if (!configured_service(pamh, argc)) return PAM_SERVICE_ERR;
-#ifdef FIC_EXPERIMENTAL_SSH_MFA_V2
+#ifdef FIC_SSH_STAGE_USES_MFA_V2
     const void *previous = NULL;
     const int prior = pam_get_data(pamh, FIC_SSH_PRIMARY_DATA_KEY, &previous);
     if (prior != PAM_NO_MODULE_DATA && prior != PAM_SUCCESS) return PAM_SERVICE_ERR;
@@ -68,7 +68,7 @@ FIC_PAM_EXPORT int pam_sm_authenticate(pam_handle_t *pamh, int flags, int argc,
     // pam_putenv can invalidate the string. Only the classified value
     // survives the call. Never map an API failure into a routing result.
     const int result = classify(evidence);
-#ifdef FIC_EXPERIMENTAL_SSH_MFA_V2
+#ifdef FIC_SSH_STAGE_USES_MFA_V2
     const uint32_t method = result == PAM_AUTH_ERR
         ? (*evidence == 'p' && strcmp(evidence, "password\n") == 0
             ? FIC_SSH_PRIMARY_PASSWORD : FIC_SSH_PRIMARY_ED25519)
@@ -84,7 +84,7 @@ FIC_PAM_EXPORT int pam_sm_authenticate(pam_handle_t *pamh, int flags, int argc,
     char buffer[16384];
     if (getpwnam_r(user, &entry, buffer, sizeof(buffer), &found) != 0 || !found)
         return PAM_SERVICE_ERR;
-#ifdef FIC_EXPERIMENTAL_SSH_MFA_V2
+#ifdef FIC_SSH_STAGE_USES_MFA_V2
     if (method) {
         struct FicSshPrimaryEvidence *handoff = calloc(1, sizeof(*handoff));
         if (!handoff) return PAM_SERVICE_ERR;

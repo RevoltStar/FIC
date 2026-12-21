@@ -110,6 +110,12 @@ int main(int argc,char** argv) {
     DaemonInstanceLock guard;
     if(!guard.tryAcquire(paths.runtimeDir,error))return fail(error);
     if(command=="prepare-install") {
+#ifdef FIC_MFA_V2_BACKEND
+        // Close the gap between the first release check and writer shutdown.
+        if (fic::core::readPackageState().state == PackageState::Installed &&
+            !fixedCommand(paths.privateBinDir/"fic", {"--maintenance","check-persistent"}, error))
+            return fail(error);
+#endif
         if(!PackageStateStore().beginInstallation(guard,paths,error)||!writers.proveStopped(guard,images,deadline(),error))return fail(error);
         std::cout<<"INSTALLING: writers stopped; normal startup denied until infrastructure proofs\n";
         return 0;
