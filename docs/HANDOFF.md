@@ -26,6 +26,10 @@
   Журнал `/tmp/fic-stage114/native-final-review.log`, exit 0.
   Целевые регрессии, ASan/UBSan и DESTDIR всех пяти профилей прошли.
   CI #457 прошёл на базовом коммите.
+* Follow-up CI #458. `pam_packaging_static_checks` проверяет штатный PAM
+  payload v2, отсутствие профилей v1 в DEB и сохранение empty-password hook.
+  Проверки содержимого v1 fixtures сохранены. CTest и DESTDIR прошли локально
+  на всех пяти профилях. Production-код и упаковка не менялись.
 * [Матрица, журналы и воспроизведение 11.4](mfa-v2/production-stage11.md#production-payload-debian-13-этап-114).
   Полную приёмку установленных маршрутов, физических факторов и
   изоляции Grace продолжить в 11.5. Полный lifecycle и восстановление

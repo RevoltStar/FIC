@@ -30,14 +30,13 @@ def function_body(script: str, name: str) -> str:
     return match.group("body")
 
 
-PERMANENT_HOOKS = (
+FAILLOCK_HOOKS = (
     "fic-faillock-hook-preauth",
     "fic-faillock-hook-authfail",
     "fic-faillock-hook-authsucc",
     "fic-faillock-hook-account",
-    "fic-incident-access",
 )
-AUTH_HOOKS = PERMANENT_HOOKS[:3]
+PERMANENT_HOOKS = (*FAILLOCK_HOOKS, "fic-incident-access")
 LEGACY_POLICY_PROFILES = (
     "fic-faillock-notify",
     "fic-faillock-preauth-required",
@@ -53,8 +52,8 @@ LEGACY_POLICY_PROFILES = (
 # producer — each with ONE semantic include target.
 PASSWORD_HOOKS = ("fic-password-quality-hook", "fic-password-history-hook",
                   "fic-password-history-initial-hook")
-PASSWORD_HOOK_TARGETS = ("fic-password-quality", "fic-password-history",
-                         "fic-password-history-initial")
+MFA_V1_PROFILES = ("fic-mfa-before", "fic-mfa-empty-password-guard",
+                   "fic-mfa-after", "fic-sss-failfast")
 
 
 def main() -> int:
@@ -315,9 +314,8 @@ def main() -> int:
     require("Password-Initial:" in history, "history profile has no Password-Initial stanza")
 
 
-    # Debian 13 mandatory system MFA: immutable inline bodies with exact
-    # priorities, one shared selector for both branches, and the FIC SSSD
-    # derivative. The package never selects them itself.
+    # Historical Debian 13 MFA v1 fixtures still used by native tests.
+    # Their contents remain checked independently of production staging.
     before = (profile_dir / "fic-mfa-before").read_text(encoding="utf-8")
     guard = (profile_dir / "fic-mfa-empty-password-guard").read_text(encoding="utf-8")
     after = (profile_dir / "fic-mfa-after").read_text(encoding="utf-8")
@@ -347,10 +345,6 @@ def main() -> int:
     require(fixed_service == "auth [success=ok default=die] pam_google_authenticator.so "
             "user=root secret=/etc/security/fic-mfa/totp-${USER} noskewadj\n",
             "helper must use the existing protected Google TOTP provider only")
-    fic_cmake = (root / "fic/CMakeLists.txt").read_text(encoding="utf-8")
-    require("WORLD_READ WORLD_EXECUTE SETUID COMPONENT fic" in fic_cmake and
-            '"${FIC_SHARE_DIR}/unlock-pam" COMPONENT fic' in fic_cmake,
-            "helper and fixed PAM service must be part of the fic component")
     require("[success=ignore perm_denied=1 default=die] pam_localuser.so" in guard and
             "[success=ok default=die] pam_unix.so use_first_pass" in guard,
             "MFA guard must reuse the exact fail-fast local password body")
@@ -363,15 +357,61 @@ def main() -> int:
     deb_builder = (root / "packaging/deb/build-fic-debian12-deb.sh").read_text(encoding="utf-8")
     require("umask 022" in deb_builder,
             "privileged authentication package directories need deterministic safe modes")
-    for profile in ("fic-mfa-before", "fic-mfa-empty-password-guard",
-                    "fic-mfa-after", "fic-sss-failfast"):
-        require(profile in deb_builder,
-                f"Debian 13 staging does not install {profile}")
+    profile_staging = function_body(deb_builder, "install_fic_pam_profiles")
+    profile_list = re.search(r"for profile in ([^;]+); do", profile_staging)
+    require(profile_list is not None, "DEB staging has no shared PAM profile list")
+    staged_profiles = profile_list.group(1).split()
+    for profile in (*PERMANENT_HOOKS, *LEGACY_POLICY_PROFILES,
+                    "fic-faillock-authfail", *PASSWORD_HOOKS):
+        require(profile in staged_profiles, f"DEB staging does not install {profile}")
+    postinst = (root / "packaging/deb/lifecycle/fic.postinst").read_text(encoding="utf-8")
+    for profile in MFA_V1_PROFILES:
+        require(profile not in deb_builder and profile not in postinst,
+                f"obsolete MFA v1 profile {profile} enters DEB staging or activation")
+    require("libpam-google-authenticator" not in deb_builder,
+            "production DEB must not depend on the legacy MFA v1 provider")
+
+    empty_hook = (profile_dir / "fic-empty-password-hook").read_text(encoding="utf-8")
+    require(field(empty_hook, "Default") == "no" and
+            field(empty_hook, "Auth-Type") == "Additional" and
+            field(empty_hook, "Priority") == "-100001" and
+            re.search(r"^Auth:\n[ \t]+substack fic-empty-password\n\Z", empty_hook, re.MULTILINE),
+            "permanent empty-password hook must retain its dedicated substack")
+    require((slot_payload_dir / "fic-empty-password").read_text(encoding="utf-8") ==
+            "# FIC empty-password slot v1 neutral\nauth optional pam_deny.so\n",
+            "empty-password slot payload must be canonical neutral")
+    require('pam-configs/fic-empty-password-hook"' in profile_staging and
+            'pam-slots/fic-empty-password"' in function_body(deb_builder, "install_fic_pam_slots") and
+            "pam-auth-update --enable fic-empty-password-hook" in postinst,
+            "Debian 13 package must retain the permanent empty-password hook and slot")
+
+    fic_cmake = (root / "fic/CMakeLists.txt").read_text(encoding="utf-8")
+    require('if(FIC_MFA_V2_BACKEND)\n    include("${CMAKE_CURRENT_SOURCE_DIR}/MfaV2Payload.cmake")\nendif()'
+            in fic_cmake, "production MFA v2 payload must follow the platform backend selection")
+    legacy_install = re.search(r"^if\(TARGET pam_fic_ssh_stage AND NOT FIC_MFA_V2_BACKEND\)\n"
+                               r"(.*?)^endif\(\)", fic_cmake, re.MULTILINE | re.DOTALL)
+    require(legacy_install is not None and
+            "WORLD_READ WORLD_EXECUTE SETUID COMPONENT fic" in legacy_install.group(1) and
+            '"${FIC_SHARE_DIR}/unlock-pam" COMPONENT fic' in legacy_install.group(1),
+            "legacy helper and fixed PAM service must be confined to the v1 install branch")
+    mfa_payload = " ".join((root / "fic/MfaV2Payload.cmake").read_text(encoding="utf-8").split())
+    require('install(TARGETS fic-pam-factor fic-pam-ssh-v2 fic-pam-unlock-v2 '
+            'LIBRARY DESTINATION "${FIC_ACCESS_PAM_MODULE_DIR}" COMPONENT fic)'
+            in mfa_payload,
+            "production MFA v2 modules must install into the platform PAM directory")
+    require('install(TARGETS fic-unlock-v2 RUNTIME DESTINATION "${FIC_UNLOCK_TOTP_BINDIR}" '
+            'PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ GROUP_EXECUTE '
+            'WORLD_READ WORLD_EXECUTE SETUID COMPONENT fic)' in mfa_payload,
+            "production unlock helper must install setuid with mode 4755 in the fic component")
+    fic_deb = function_body(deb_builder, "build_fic_package")
+    require("'*/security/pam_fic_*.so'" in fic_deb and
+            'fic_dependency_binaries+=("$package_root/usr/libexec/fic/fic-unlock-mfa-v2")' in fic_deb and
+            'detect_binary_depends "${fic_dependency_binaries[@]}"' in fic_deb,
+            "DEB dependency scanning must include the installed PAM modules and v2 helper")
 
     hooks=(root/'fic/src/daemon/PackagePamHooks.cpp').read_text()
     helper=(root/'fic/package/PackageInfrastructureMain.cpp').read_text()
-    for profile in ('fic-faillock-hook-preauth','fic-faillock-hook-authfail',
-                    'fic-faillock-hook-authsucc','fic-faillock-hook-account'):
+    for profile in FAILLOCK_HOOKS:
         require(profile in hooks,'missing permanent hook '+profile)
     require('proveDetached' in helper and 'proveStopped' in helper,'package detach lacks physical proofs')
     require('rollbackPolicyBeforeDisable' not in helper and 'MutationJournal' not in helper,
