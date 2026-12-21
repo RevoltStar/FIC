@@ -256,3 +256,26 @@ FIC_SSH_MIXED_FAILLOCK=preauth_requisite \
 FIC_SSH_MIXED_GUEST_IMAGE=localhost/your-debian13-reviewed-sssd \
     bash ssh-mixed/run.sh /abs/debian13-build SSSD_POLICY /tmp/fic-ssh-sssd-policy.log
 ```
+
+## Совместная mixed-проверка этапа 11
+
+Сценарий `LOCK_JOINT_MIXED` использует настоящий LDAP/SSSD и одну
+активацию System/SSH/LightDM/XFCE/XRDP. Нужны цели из предыдущего
+раздела, `fic-unlock-mfa-v2` и `pam_fic_unlock_v2` с
+`FIC_MFA_DM_TESTS=ON` и `FIC_MFA_UNLOCK_TESTS=ON`. Образ
+`joint-mixed` добавляет штатные sudo, pkexec и polkitd.
+
+```sh
+podman build --target joint-mixed -t localhost/fic-stage11-joint:privilege lightdm
+FIC_LIGHTDM_ACCEL=kvm FIC_LIGHTDM_GUEST_IMAGE=localhost/fic-stage11-joint:privilege \
+    bash lightdm/run.sh /abs/debian13-build LOCK_JOINT_MIXED /tmp/fic-stage11-mixed.log
+```
+
+Для `VNC_HOTP` соберите также `mfa_managed_vnc_peer_tests` с
+`FIC_MFA_VNC_TESTS=ON`. Probe запускается только в одноразовом госте.
+Он проверяет proof штатного процесса Xtigervnc для двух разрешённых
+identity, отсутствие proof с чужим UID, для процесса probe и для
+зарегистрированной identity вне `PlainUsers`. Реальный клиент
+подтверждает отказ при drift и вход после восстановления authority.
+Для отдельного прогона TigerVNC без SSH используйте сборку с
+`FIC_MFA_SSH_TESTS=OFF`.

@@ -4344,23 +4344,23 @@ else()
 endif()
 
 if(FIC_TEST_OATH_FOUND AND FIC_TEST_FIDO_FOUND)
+    include(${CMAKE_SOURCE_DIR}/cmake/FicMfaV2Sources.cmake)
     set(pam_v2 ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam)
     set(admin_v2 ${CMAKE_SOURCE_DIR}/fic/experimental/mfa-v2)
-    add_executable(mfa_admin_tests
-        fic/modules/identity_access/pam/MfaAdminDaemon.cpp
-        ${admin_v2}/Authority.cpp ${admin_v2}/Administration.cpp
-        ${CMAKE_SOURCE_DIR}/fic/src/daemon/AdminAudit.cpp
+    set(mfa_authority_rollback
         ${CMAKE_SOURCE_DIR}/fic/src/rollback/MutationJournal.cpp
         ${CMAKE_SOURCE_DIR}/fic/src/rollback/ScopeTransition.cpp
-        ${CMAKE_SOURCE_DIR}/fic/src/modules/dac/sudo/SudoersDisabledWrapper.cpp
-        ${pam_v2}/PamMfaLifecycle.cpp ${pam_v2}/PamMfaCompatibility.cpp ${pam_v2}/PamMfaActivationState.cpp
-        ${pam_v2}/PamUnlockGraceDecision.cpp
-        ${pam_v2}/MfaFido.cpp ${pam_v2}/MfaSubjectStore.cpp ${pam_v2}/MfaSubjectCodec.cpp)
+        ${CMAKE_SOURCE_DIR}/fic/src/modules/dac/sudo/SudoersDisabledWrapper.cpp)
+    add_executable(mfa_admin_tests
+        fic/modules/identity_access/pam/MfaAdminDaemon.cpp
+        ${admin_v2}/Administration.cpp
+        ${CMAKE_SOURCE_DIR}/fic/src/daemon/AdminAudit.cpp
+        ${FIC_MFA_V2_AUTHORITY_SOURCES} ${mfa_authority_rollback})
     target_include_directories(mfa_admin_tests PRIVATE ${CMAKE_SOURCE_DIR}/fic/src ${admin_v2})
     target_link_options(mfa_admin_tests PRIVATE -Wl,--wrap=rename,--wrap=fsync)
     target_link_libraries(mfa_admin_tests PRIVATE fic-ipc fic-policy fic-platform)
     add_executable(mfa_flow_tests fic/modules/identity_access/pam/MfaEnrollmentFlowTests.cpp
-        ${pam_v2}/MfaFido.cpp ${pam_v2}/MfaSubjectStore.cpp ${pam_v2}/MfaSubjectCodec.cpp)
+        ${FIC_MFA_V2_FACTOR_SOURCES})
     target_include_directories(mfa_flow_tests PRIVATE ${CMAKE_SOURCE_DIR}/fic/src)
     target_link_options(mfa_flow_tests PRIVATE -Wl,--wrap=mkstemp,--wrap=write,--wrap=fsync,--wrap=rename
         -Wl,--wrap=RAND_bytes,--wrap=flock,--wrap=close)
@@ -4368,9 +4368,9 @@ if(FIC_TEST_OATH_FOUND AND FIC_TEST_FIDO_FOUND)
     foreach(target IN ITEMS mfa_flow_tests mfa_fido_tests mfa_admin_tests)
         target_link_libraries(${target} PRIVATE fic-core OpenSSL::Crypto Threads::Threads
             PkgConfig::FIC_TEST_OATH PkgConfig::FIC_TEST_FIDO)
-        target_sources(${target} PRIVATE
-            ${pam_v2}/MfaEnrollmentFlow.cpp ${pam_v2}/MfaEnrollmentGrant.cpp ${pam_v2}/MfaOtp.cpp)
     endforeach()
+    target_sources(mfa_fido_tests PRIVATE
+        ${pam_v2}/MfaEnrollmentFlow.cpp ${pam_v2}/MfaEnrollmentGrant.cpp ${pam_v2}/MfaOtp.cpp)
     add_test(NAME mfa_admin_tests COMMAND mfa_admin_tests)
     add_test(NAME mfa_admin_storage_tests COMMAND python3
         ${CMAKE_CURRENT_SOURCE_DIR}/integration/mfa-v2/admin/ipc_test.py $<TARGET_FILE:mfa_admin_tests>)
@@ -4408,18 +4408,16 @@ if(FIC_MFA_VNC_TESTS AND NOT FIC_MFA_UNLOCK_TESTS)
     message(FATAL_ERROR "Experimental TigerVNC v2 requires FIC_MFA_UNLOCK_TESTS")
 endif()
 if(FIC_MFA_SYSTEM_TESTS)
-    if(NOT FIC_TARGET_PLATFORM STREQUAL "debian-13" OR NOT TARGET mfa_admin_tests
+    if(NOT FIC_TARGET_PLATFORM STREQUAL "debian-13" OR NOT FIC_TEST_OATH_FOUND OR NOT FIC_TEST_FIDO_FOUND
        OR NOT CMAKE_LIBRARY_ARCHITECTURE OR NOT FIC_ACCESS_PAM_LIBRARY)
         message(FATAL_ERROR "System login MFA v2 requires Debian 13, PAM, liboath and libfido2")
     endif()
     if(NOT TARGET mfa_provisioning)
         add_subdirectory(${CMAKE_SOURCE_DIR}/fic-common/mfa-v2 mfa-system-provisioning)
     endif()
-    get_target_property(system_core mfa_admin_tests SOURCES)
-    list(FILTER system_core EXCLUDE REGEX "(MfaAdminDaemon|Administration|AdminAudit)\\.cpp$")
-    add_library(mfa_system_core STATIC ${system_core}
+    add_library(mfa_system_core STATIC
+        ${FIC_MFA_V2_AUTHORITY_SOURCES} ${mfa_authority_rollback}
         ${admin_v2}/SystemLogin.cpp ${admin_v2}/SystemLoginTopology.cpp
-        ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PamMfaCompatibility.cpp
         ${CMAKE_SOURCE_DIR}/fic/src/modules/identity_access/pam/PamProviderManagedBlock.cpp)
     set_target_properties(mfa_system_core fic-core fic-policy fic-platform fic-pam-nopasswdlogin-test-support
         PROPERTIES POSITION_INDEPENDENT_CODE ON)
@@ -4471,6 +4469,8 @@ if(FIC_MFA_SYSTEM_TESTS)
             target_compile_definitions(mfa_system_core PUBLIC FIC_MFA_VNC_TESTS)
             target_sources(mfa_system_core PRIVATE ${admin_v2}/ManagedVnc.cpp)
             target_compile_definitions(pam_fic_unlock_v2 PRIVATE FIC_MFA_VNC_TESTS)
+            add_executable(mfa_managed_vnc_peer_tests integration/mfa-v2/system/lightdm/ManagedVncPeer.cpp)
+            target_link_libraries(mfa_managed_vnc_peer_tests PRIVATE mfa_system_core)
         endif()
     endif()
     target_link_libraries(fic-pam-c2-wiring-driver PRIVATE mfa_system_core)

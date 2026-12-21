@@ -4,6 +4,24 @@
 вынесены в отдельный документ. Ссылка на него добавлена в `AGENTS.md`.
 [Правила работы и экономии токенов](agent-workflow.md)
 
+## MFA v2 — квалификация этапа 11
+
+* База `main` — `8a8f9ad274ddc0077233a098f4ac08e314e1cf0e`.
+  CI #454 на этой базе прошёл. [Матрица этапа 11](mfa-v2/production-stage11.md).
+* Одноразовый Debian 13 KVM подтвердил совместную mixed-активацию
+  TTY, SSH, LightDM/XFCE, Grace, sudo/su/polkit и XRDP.
+  Управляемый TigerVNC прошёл проверку peer proof, drift, `PlainUsers`
+  и release. Целевые регрессии 13/13.
+* Нативная изоляция Grace двух сеансов одного UID остаётся открытой.
+  Гость создал сеанс GDM, но не подтвердил второй greeter после запуска
+  LightDM. Доступ к прежнему гипервизору G3 не подтвердился.
+* Manifest исходников MFA v2 используется тестовым daemon и PAM runtime.
+  Штатный daemon Debian 13 с `BUILD_TESTING=OFF` собран.
+* Следующий production wiring должен использовать существующий экземпляр
+  `DaemonMutationJournal` для записи и штатное состояние пакета. Открыты
+  PolicyRegistry, обычные клиенты, публикация PAM и DEB lifecycle.
+  Экспериментальная квалификация не заменяет приёмку штатных пакетов.
+
 ## MFA v2 — конкурентность SubjectStore перед этапом 11
 
 * `main`, база `6a484e82`. Реализация `64fb2398` и `c5e0e01b`.

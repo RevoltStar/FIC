@@ -14,7 +14,7 @@ import termios
 import time
 import tty
 
-from pexpect import ExceptionPexpect
+from pexpect import EOF, ExceptionPexpect, spawn
 from pexpect.fdpexpect import fdspawn
 
 from stock_fixture import ADMIN_ROOT, ADMIN_SOCKET, admin, demand, otp, run
@@ -1544,28 +1544,31 @@ def verify_xrdp(scenario):
     print("FIC_STAGE10_XRDP_PASS", flush=True)
 
 
-def joint_tty_login(password, code):
+def joint_tty_login(password, code, user=USER):
     run("systemctl", "stop", "serial-getty@ttyS1.service", "serial-getty@ttyS2.service")
     with open("/dev/ttyS2", "r+b", buffering=0) as peer, open("/dev/ttyS1", "r+b", buffering=0) as line:
         tty.setraw(peer.fileno())
         for stream in (peer,line):
             termios.tcflush(stream.fileno(),termios.TCIOFLUSH)
-        process = sp.Popen(("/bin/setsid", "-c", "/usr/bin/login", USER), stdin=line, stdout=line,
+        process = sp.Popen(("/bin/setsid", "-c", "/usr/bin/login", user), stdin=line, stdout=line,
                            stderr=line, env={"LANG":"C", "TERM":"vt100", "PATH":"/usr/bin:/bin"})
         console = fdspawn(os.dup(peer.fileno()),encoding="utf-8",timeout=40)
         stage = "password"
         try:
             console.expect(r"(?i)password:")
             console.sendline(password)
-            stage = "verification code"
-            console.expect(r"(?i)verification code:")
-            console.sendline(code)
+            if code is not None:
+                stage = "verification code"
+                console.expect(r"(?i)verification code:")
+                console.sendline(code)
             stage = "authenticated shell"
-            console.expect(fr"(?m)^FIC_JOINT_TTY_USER={USER} SERVICE=login\r?$")
+            console.expect(fr"(?m)^FIC_JOINT_TTY_USER={re.escape(user)} SERVICE=login\r?$")
             demand(process.wait(timeout=10) == 0, "joint TTY login did not exit cleanly")
-            print("JOINT TTY HOTP SESSION PASS", flush=True)
+            print(f"JOINT TTY {'HOTP' if code else 'DOMAIN'} SESSION PASS", flush=True)
         except ExceptionPexpect:
-            transcript = (console.before or "")[-2048:].replace(password,"[redacted]").replace(code,"[redacted]")
+            transcript = (console.before or "")[-2048:].replace(password,"[redacted]")
+            if code is not None:
+                transcript = transcript.replace(code,"[redacted]")
             print(transcript,flush=True)
             raise RuntimeError(f"joint TTY login failed at {stage}") from None
         finally:
@@ -1575,8 +1578,37 @@ def joint_tty_login(password, code):
                 process.wait(timeout=10)
 
 
-def verify_joint(managed_vnc=False, faults=False):
-    from runner import login
+def joint_privilege(label, actor, command, password, target_uid, code=None):
+    child = spawn("/usr/sbin/runuser", ["-u", actor, "--", *command],
+                  env=dict(os.environ, LC_ALL="C"), echo=False, encoding="utf-8", timeout=35)
+    try:
+        child.expect(r"(?i)password(?: for [^:\r\n]+)?:")
+        child.sendline(password)
+        otp_prompt = r"(?i)verification code:"
+        if code is not None:
+            child.expect(otp_prompt)
+            child.sendline(code)
+        # pkexec's textual agent can reset terminal colors on the same line
+        # that receives the command's first output.
+        style = r"(?:\x1b\[[0-9;]*m)*"
+        if child.expect([fr"(?m)^{style}{target_uid}{style}\r?$", otp_prompt, EOF]) != 0:
+            raise RuntimeError(f"{label} did not run under the expected UID")
+        child.expect(EOF)
+        child.close()
+        demand(child.exitstatus == 0, f"{label} exited unsuccessfully")
+        print(f"JOINT {label} PASS", flush=True)
+    except (ExceptionPexpect, RuntimeError):
+        transcript = (child.before or "")[-2048:].replace(password, "[redacted]")
+        if code is not None:
+            transcript = transcript.replace(code, "[redacted]")
+        print(f"{label} diagnostic: {transcript.strip()}", flush=True)
+        raise RuntimeError(f"{label} did not complete the expected PAM conversation") from None
+    finally:
+        child.close(force=True)
+
+
+def verify_joint(managed_vnc=False, faults=False, mixed=False):
+    from runner import login, setup_domain, start_ldap, start_sssd, subject_store_snapshot
     from stock_fixture import D, install_fixture, start_real_ssh
 
     run("systemctl", "stop", "lightdm.service")
@@ -1599,11 +1631,38 @@ def verify_joint(managed_vnc=False, faults=False):
                      'exec /bin/sh "$@"\n')
     shell.chmod(0o755)
     run("usermod", "-s", str(shell), USER)
+    ldap = None
+    if mixed:
+        os.environ["FIC_SSH_MIXED_PAM_SYSTEMD"] = "1"
+        domain, domain_password, ldap, ldap_directory = setup_domain(Path("/run/fic-stage11-joint-ldap"))
+        # Give the directory account the same terminal-only session marker.
+        # Keep its login shell canonical for SSH and its desktop profile for XRDP.
+        account = pwd.getpwnam(domain)
+        profile = Path(account.pw_dir) / ".profile"
+        profile.write_text(f'if [ "$(tty)" = /dev/ttyS1 ]; then exec {shell}; fi\n')
+        os.chown(profile, account.pw_uid, account.pw_gid)
+        run("runuser", "-u", domain, "--", "sh", "-c", 'printf "%s\n" "exec startxfce4" > "$HOME/.xsession"')
+        sudoers = Path("/etc/sudoers.d/fic-stage11-fixture")
+        sudoers.write_text("Defaults passwd_tries=1\n"
+                           f"{USER} ALL=(root) /usr/bin/id -u\n"
+                           f"{domain} ALL=(root) /usr/bin/id -u\n")
+        sudoers.chmod(0o440)
+        run("/usr/sbin/visudo", "-c", "-q")
+        polkit_rule = Path("/etc/polkit-1/rules.d/10-fic-stage11-fixture.rules")
+        polkit_rule.write_text('polkit.addAdminRule(function(action, subject) {\n'
+                               '  if (action.id === "org.freedesktop.policykit.exec" &&\n'
+                               '      action.lookup("program") === "/usr/bin/id" &&\n'
+                               f'      [ "{USER}", "{domain}" ].indexOf(subject.user) !== -1)\n'
+                               '    return ["unix-user:" + subject.user];\n'
+                               '});\n')
+        services = ["sudo", "su"]
+    else:
+        services = []
     known = D/"known"
     host_key = Path("/etc/ssh/ssh_host_ed25519_key.pub").read_bytes().split()[:2]
     known.write_bytes(b"127.0.0.1 " + b" ".join(host_key) + b"\n")
     run("runuser", "-u", USER, "--", "sh", "-c", 'printf "%s\n" "exec startxfce4" > "$HOME/.xsession"')
-    services = ["login", "sshd", "lightdm", "xfce4-screensaver", "xrdp-sesman"]
+    services += ["login", "sshd", "lightdm", "xfce4-screensaver", "xrdp-sesman"]
     owner = "ficvncowner"
     if managed_vnc:
         run("useradd", "-m", "-s", "/bin/bash", owner)
@@ -1611,7 +1670,17 @@ def verify_joint(managed_vnc=False, faults=False):
         configure_tigervnc(owner,(owner,USER))
         services.append("tigervnc")
     routes = [Path("/etc/pam.d")/service for service in services]
-    baseline = {path:path.read_bytes() for path in routes}
+    polkit_override = Path("/etc/pam.d/polkit-1")
+    if mixed:
+        routes.append(Path("/usr/lib/pam.d/polkit-1"))
+
+    def pam_predecessors():
+        snapshot = {path: path.read_bytes() for path in routes}
+        if mixed:
+            snapshot[polkit_override] = polkit_override.read_bytes() if polkit_override.exists() else None
+        return snapshot
+
+    baseline = pam_predecessors()
     Path("/run/fic").mkdir(mode=0o755,exist_ok=True)
     run(DAEMON, "init", str(ADMIN_ROOT))
     daemon = sp.Popen([DAEMON, "serve", str(ADMIN_ROOT)])
@@ -1627,8 +1696,21 @@ def verify_joint(managed_vnc=False, faults=False):
             return
         generation = enable()
         demand(admin("status")["ssh"], "joint authority did not own SSH publication")
+        if mixed:
+            before = subject_store_snapshot()
+            joint_privilege("POLKIT DOMAIN", domain, ("/usr/bin/pkexec", "/usr/bin/id", "-u"),
+                            domain_password, 0)
+            verify_xfce_unlock(domain_password, None, domain=(domain, ldap))
+            demand(subject_store_snapshot() == before,
+                   "domain LightDM, unlock or polkit changed local records or receipts")
+            ldap = start_ldap(ldap_directory / "slapd.conf")
+            status = admin("status")
+            demand(status["lifecycle"] == "Applied" and status["generation"] == generation,
+                   "domain LightDM and unlock changed the joint authority")
 
         def verify_other_routes(trust):
+            nonlocal ldap
+            prior_factor_attempts = time.monotonic()
             original = trust.read_bytes()
             joint_tty_login(password,otp(seed,3))
             demand(trust.read_bytes() == original, "TTY login changed graphical trust")
@@ -1648,6 +1730,43 @@ def verify_joint(managed_vnc=False, faults=False):
                 demand(process.poll() is None, "joint FreeRDP exited early")
                 print("JOINT XRDP HOTP SESSION PASS", flush=True)
             run("loginctl", "terminate-session", remote.partition(b"=")[2].decode())
+            if mixed:
+                before = subject_store_snapshot()
+                sudo = ("/usr/bin/sudo", "-k", "--", "/usr/bin/id", "-u")
+                polkit = ("/usr/bin/pkexec", "/usr/bin/id", "-u")
+                joint_tty_login(domain_password, None, domain)
+                login(domain, "password", domain_password, known)
+                login(domain, "publickey", domain_password, known)
+                login(domain, "password", "wrong" + domain_password, known, success=False)
+                with rdp_client(domain, domain_password) as process:
+                    remote = wait_for(lambda: rdp_session(domain), "joint XRDP domain session")
+                    demand(process.poll() is None, "mixed joint FreeRDP exited early")
+                    print("JOINT XRDP DOMAIN SESSION PASS", flush=True)
+                run("loginctl", "terminate-session", remote.partition(b"=")[2].decode())
+                joint_privilege("SUDO DOMAIN", domain, sudo, domain_password, 0)
+                joint_privilege("SU DOMAIN", USER, ("/usr/bin/su", domain, "-c", "/usr/bin/id -u"),
+                                domain_password, account.pw_uid)
+                ldap.terminate()
+                ldap.wait(timeout=10)
+                login(domain, "password", domain_password, known, success=False)
+                demand(subject_store_snapshot() == before and trust.read_bytes() == original,
+                       "mixed domain routes changed local records, receipts or Grace trust")
+                print("JOINT DOMAIN OUTAGE_AND_STORE_ISOLATION PASS", flush=True)
+                login(USER, "password", password, known, otp(seed, 6))
+                ldap = start_ldap(ldap_directory / "slapd.conf")
+                run("systemctl", "stop", "sssd.service")
+                login(USER, "publickey", password, known, otp(seed, 7))
+                start_sssd()
+                login(domain, "password", domain_password, known)
+                print("JOINT DOMAIN SSSD_RESTART PASS", flush=True)
+                joint_privilege("SUDO LOCAL MFA", USER, sudo, password, 0, otp(seed, 8))
+                joint_privilege("SU LOCAL MFA", domain, ("/usr/bin/su", USER, "-c", "/usr/bin/id -u"),
+                                password, pwd.getpwnam(USER).pw_uid, otp(seed, 9))
+                # The joint route matrix also submits wrong and replayed codes.
+                # Let the earlier locker attempts age out of the shared budget.
+                interval = admin("status")["profile"]["interval"]
+                time.sleep(max(0, prior_factor_attempts + interval + 1 - time.monotonic()))
+                joint_privilege("POLKIT LOCAL MFA", USER, polkit, password, 0, otp(seed, 10))
             run("systemctl", "stop", "xrdp.service", "xrdp-sesman.service")
             if managed_vnc:
                 unit = "tigervncserver@:7.service"
@@ -1665,14 +1784,16 @@ def verify_joint(managed_vnc=False, faults=False):
                    "joint authority changed during route verification")
 
         verify_xfce_unlock(password,seed,joint=verify_other_routes)
-        demand(all(path.read_bytes() == prior for path,prior in baseline.items()),
-               "joint DISABLE left a modified PAM predecessor")
+        demand(pam_predecessors() == baseline, "joint DISABLE left a modified PAM predecessor")
         status = admin("status")
         demand(status["lifecycle"] == "Released" and not status["ssh"], "joint release not finalized")
         print("JOINT RELEASE PASS", flush=True)
     finally:
         daemon.terminate()
         daemon.wait(timeout=10)
+        if ldap is not None and ldap.poll() is None:
+            ldap.terminate()
+            ldap.wait(timeout=10)
     print("FIC_STAGE10_LIGHTDM_PASS", flush=True)
 
 
@@ -1881,12 +2002,15 @@ def verify_tigervnc_boundary(scenario):
     fido = scenario == "VNC_FIDO"
     totp = scenario == "VNC_TOTP"
     owner = "ficvncowner"
+    outsider = "ficvncother"
+    check_boundary = scenario == "VNC_HOTP"
     unit = "tigervncserver@:7.service"
     run("pam-auth-update", "--package", "--disable", "sss", "pwquality", "--enable", "systemd")
     if Path("/usr/sbin/xrdp-sesman").is_file():
         configure_xrdp(True)
     configure_tigervnc(owner,(owner,USER))
-    passwords = {name: secrets.token_hex(20) for name in (owner, USER)}
+    users = (owner, USER, outsider) if check_boundary else (owner, USER)
+    passwords = {name: secrets.token_hex(20) for name in users}
     seeds = {}
     for name in passwords:
         run("useradd", "-m", "-s", "/bin/bash", name)
@@ -1911,7 +2035,7 @@ def verify_tigervnc_boundary(scenario):
             if totp:
                 wait_for(lambda: int(time.time()) % 60 < 50, "fresh TigerVNC registration interval",timeout=65)
             registered = int(time.time()) // 60 if totp else 0
-            for name in (owner, USER) if activate else (owner,):
+            for name in users if activate else (owner,):
                 enrollment = admin("create", user=name, uid=pwd.getpwnam(name).pw_uid)
                 seeds[name] = enrollment["seed_hex"]
                 admin("confirm", ticket=enrollment["ticket"], answer=otp(seeds[name],registered))
@@ -1962,7 +2086,31 @@ def verify_tigervnc_boundary(scenario):
     print(f"TIGERVNC SESSION_LEADER {launcher}", flush=True)
     print("TIGERVNC MANAGED_UNPRIVILEGED_WORKER PASS", flush=True)
 
+    if check_boundary:
+        print(run("/usr/local/libexec/fic-stage11-vnc-peer-tests", str(pid),
+                  str(pwd.getpwnam(owner).pw_uid), str(pwd.getpwnam(USER).pw_uid),
+                  owner, USER, outsider).decode().strip(), flush=True)
     with vnc_display() as environment:
+        if check_boundary:
+            generation = admin("status")["generation"]
+            credential = passwords[USER] + otp(seeds[USER], 1)
+            mandatory = Path("/etc/tigervnc/vncserver-config-mandatory")
+            original = mandatory.read_bytes()
+            # The running unit and its accepted configuration are unchanged.
+            # The protected source bytes no longer match the applied proof.
+            try:
+                mandatory.write_bytes(original + b"\n# Integration fixture authority drift\n")
+                status = admin("status")
+                demand(status["lifecycle"] == "RecoveryRequired" and status["generation"] == generation,
+                       "TigerVNC source drift did not invalidate the applied authority")
+                probe_vnc(environment, owner, USER, credential, "STALE_AUTHORITY", False)
+            finally:
+                mandatory.write_bytes(original)
+            status = admin("status")
+            demand(status["lifecycle"] == "Applied" and status["generation"] == generation,
+                   "restoring the proof source did not restore the original authority")
+            outsider_credential = passwords[outsider] + otp(seeds[outsider], 1)
+            probe_vnc(environment, owner, outsider, outsider_credential, "REGISTERED_OUTSIDE_PLAINUSERS", False)
         if fido:
             attempts = ((USER,passwords[USER],"FIDO_LOCAL_UNSUPPORTED",False),
                         (owner,passwords[owner],"AFTER_RELEASE",True))
@@ -2296,13 +2444,14 @@ def verify_gdm(factor, enrollment=False, mixed=False, managed=None, lifecycle=Fa
         sid = next(line.partition(b"=")[2].decode() for line in original.splitlines() if line.startswith(b"Id="))
         trust = Path(f"/run/fic/mfa-v2-unlock-grace/{uid}-{sid}")
         initial_trust = trust.read_bytes() if trust.exists() else None
-        try:
-            wait_for(lambda: state(b"(false,)"), "GNOME screensaver bus is unavailable")
-        except RuntimeError:
-            result = screensaver("GetActive")
-            print(f"GDM GetActive: exit={result.returncode} "
-                  f"{(result.stdout + result.stderr).decode(errors='replace').strip()}", flush=True)
-            raise
+        if not peer_session or factor != "HOTP":
+            try:
+                wait_for(lambda: state(b"(false,)"), "GNOME screensaver bus is unavailable")
+            except RuntimeError:
+                result = screensaver("GetActive")
+                print(f"GDM GetActive: exit={result.returncode} "
+                      f"{(result.stdout + result.stderr).decode(errors='replace').strip()}", flush=True)
+                raise
         if peer_session:
             demand(initial_trust is not None, "initial GDM trust is missing before the second login")
             account = pwd.getpwnam(USER)
@@ -2318,7 +2467,11 @@ def verify_gdm(factor, enrollment=False, mixed=False, managed=None, lifecycle=Fa
             start_greeter(":1")
             print("GDM/LIGHTDM SAME_UID LIGHTDM_GREETER_READY", flush=True)
             password_prompt(USER)
+            before_primary = len(journal())
             enter(password)
+            if factor == "HOTP":
+                wait_for_log("Prompt greeter", before_primary)
+                enter(otp(seed, 2))
             print("GDM/LIGHTDM SAME_UID LIGHTDM_PRIMARY_SUBMITTED", flush=True)
             peer_properties = wait_for(lambda: next((
                 props for props in graphical_session_properties(USER)
@@ -2335,6 +2488,7 @@ def verify_gdm(factor, enrollment=False, mixed=False, managed=None, lifecycle=Fa
 
             run("loginctl", "activate", sid)
             wait_for(lambda: session() == original, "could not reactivate the original GNOME session")
+            wait_for(lambda: state(b"(false,)"), "GNOME screensaver bus is unavailable after reactivation")
             lock()
             login_input(password)
             submit_factor(3)
@@ -2530,6 +2684,8 @@ def main():
     if MANAGER == "gdm" and factor == "GDM_SAME_UID":
         with virtual_key("FIDO"):
             return verify_gdm("FIDO", peer_session=True)
+    if MANAGER == "gdm" and factor == "GDM_SAME_UID_HOTP":
+        return verify_gdm("HOTP", peer_session=True)
     if MANAGER == "gdm" and factor == "GDM_HOTP_REBOOT":
         return verify_gdm_after_reboot() if REBOOT_STATE.exists() else verify_gdm("HOTP", reboot=True)
     if MANAGER == "gdm" and factor == "GDM_HOTP_ENROLL":
@@ -2557,6 +2713,8 @@ def main():
         return verify_tigervnc_boundary(factor)
     if MANAGER == "lightdm" and factor in ("LOCK_JOINT","LOCK_JOINT_VNC","LOCK_JOINT_VNC_PARTIAL"):
         return verify_joint(factor != "LOCK_JOINT",faults=factor == "LOCK_JOINT_VNC_PARTIAL")
+    if MANAGER == "lightdm" and factor == "LOCK_JOINT_MIXED":
+        return verify_joint(mixed=True)
     if (MANAGER,factor) in (("lightdm","LIGHTDM_MIXED"),("sddm","SDDM_MIXED")):
         return verify_mixed_dm()
     managed_locker = factor.startswith(("LOCK_XFCE_FAILLOCK_","LOCK_KDE_FAILLOCK_"))
