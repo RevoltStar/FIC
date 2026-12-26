@@ -23,6 +23,23 @@ template <class F> void reject(F f) {
     CHECK(false);
 }
 void contracts() {
+    Json state{{"desired","ENABLE"},{"lifecycle","Applied"},{"system",true},{"ssh",false},
+               {"available",true},{"generation",1u}};
+    CHECK(confirmedActivation(state));
+    for (auto key : {"ActivationNotice", "ActivationUnconfirmed"})
+        for (bool ru : {false,true}) CHECK(translations(ru).contains(std::string("[mfa2:") + key + "]"));
+    for (auto name : {"Partial","Released","RecoveryRequired","Unavailable","Releasing"}) {
+        state["lifecycle"] = name;
+        CHECK(!confirmedActivation(state));
+    }
+    state["lifecycle"] = "Applied";
+    for (auto key : {"system", "available"}) {
+        state[key] = false;
+        CHECK(!confirmedActivation(state));
+        state[key] = true;
+    }
+    state["generation"] = 0u;
+    CHECK(!confirmedActivation(state));
     const auto expectError = [](const char* expected, Json reply) {
         try {
             parse("enable", Json::object(), std::move(reply));

@@ -209,19 +209,21 @@ class Panel : public QWidget {
         message->setText(trKey(e.code) + " " + q(e.uid) +
                          (e.cause.empty() ? QString{} : trKey(e.cause) + " ") + trKey("refresh"));
     }
-    void refresh() {
+    void refresh(bool afterEnable = false) {
         busy = true;
         state = Json::object();
         rows = Json::array();
         summary->setText(trKey("Unavailable"));
         actions();
-        send(this, "status", {}, [this](Reply r) {
+        send(this, "status", {}, [this, afterEnable](Reply r) {
             if (!r.error.code.empty()) {
                 report(r.error);
                 populate();
                 return;
             }
             state = r.data;
+            if (afterEnable)
+                message->setText(trKey(confirmedActivation(state) ? "ActivationNotice" : "ActivationUnconfirmed"));
             auto p = state.at("profile");
             summary->setText(describe(state, {"desired", "lifecycle", "system", "ssh", "generation",
                                               "available", "editable"}) +
@@ -465,6 +467,10 @@ class Panel : public QWidget {
                 layout.addWidget(close);
                 connect(close, &QPushButton::clicked, &d, &QDialog::accept);
                 d.exec();
+            }
+            if (op == "enable") {
+                refresh(true);
+                return;
             }
             if (op == "disable" && pending) endTicket();
             finish(op == "token-status"

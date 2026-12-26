@@ -6,6 +6,13 @@
 #include <set>
 
 namespace fic::mfa {
+bool confirmedActivation(const Json& status) {
+    // Use the independently refreshed status, including System ownership.
+    // SSH ownership is optional on hosts without OpenSSH.
+    return status.at("desired") == "ENABLE" && status.at("lifecycle") == "Applied" &&
+           status.at("system") == true && status.at("available") == true && status.at("generation") != 0;
+}
+
 Json translations(bool russian) {
     // Use the same parser as LocalizationManager, without synchronizing
     // against the installed daemon's GLOBAL.conf.

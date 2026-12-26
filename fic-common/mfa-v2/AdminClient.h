@@ -11,6 +11,7 @@ struct Error {
     std::string cause{};
 };
 Json translations(bool russian);
+bool confirmedActivation(const Json& status);
 void validateProfile(const Json&);
 Json parse(const std::string& operation, const Json& fields, Json reply);
 Json call(const std::string& operation, Json fields = Json::object());

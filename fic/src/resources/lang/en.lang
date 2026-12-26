@@ -1220,6 +1220,8 @@ fic-cli policy apply IDENTITY_ACCESS mfa_required
 [mfa2:QR] = QR unavailable. Use manual setup.
 [mfa2:TTY] = A private controlling terminal is required.
 [mfa2:refresh] = Check status and registrations before retrying.
+[mfa2:ActivationNotice] = MFA was applied successfully. Previously opened user sessions may lack a verified second factor. A reboot is recommended to end those sessions.
+[mfa2:ActivationUnconfirmed] = MFA activation could not be confirmed. Check the MFA status.
 [mfa2:done] = Operation completed
 [mfa2:blocked] = Check lifecycle, selected record, key count and pending operations.
 [mfa2:yes] = Yes

@@ -220,8 +220,14 @@ void run(std::vector<std::string> a) {
     if ((op == "enable" || op == "disable") && a.size() == 2) {
         call(op);
         try {
-            print(call("status"));
+            const auto state = call("status");
+            print(state);
+            if (op == "enable") {
+                if (!confirmedActivation(state)) throw Error{"ActivationUnconfirmed"};
+                std::cout << text("ActivationNotice") << "\n";
+            }
         } catch (const Error& error) {
+            if (op == "enable") throw;
             std::cout << text("done") << "\n";
             std::cerr << text("StatusAfterChange") << " " << text(error.code) << "\n";
         }
