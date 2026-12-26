@@ -7,6 +7,8 @@
 #include <algorithm>
 #include <fic/core/integrity/ContentDigest.h>
 #include <functional>
+#include <cerrno>
+#include <sys/stat.h>
 #include <sstream>
 namespace fic::service::ssh::detail {
 namespace {
@@ -233,9 +235,20 @@ static Closure classifyClosure(const ActivationRequest& r, const InputBytes& byt
         // Native default key set. ALT also needs every stock keygen -A target
         // even with explicit HostKey: the vendor Pre hook must remain a no-op.
         for (const auto* key : {"ssh_host_rsa_key", "ssh_host_ecdsa_key", "ssh_host_ed25519_key"}) {
-            result.hostKeys.insert((std::filesystem::path(profile.base)/key).string());
+            const auto candidate = (std::filesystem::path(profile.base)/key).string();
+            if (profile.debian13) {
+                // sshd skips absent implicit defaults. Recheck absence on every
+                // closure validation, including the live activation receipt.
+                struct stat st{};
+                if (::lstat(candidate.c_str(),&st) != 0) {
+                    if (errno == ENOENT) continue;
+                    unsupported("cannot inspect implicit SSH HostKey");
+                }
+            }
+            result.hostKeys.insert(candidate);
         }
     }
+    if (result.hostKeys.empty()) unsupported("no usable SSH HostKey candidates");
     if(requireKeys)for(const auto& key:result.hostKeys)
         if(!bytes.count(key)||!bytes.count(key+".pub"))unsupported("HostKey inputs require complete trusted reference coverage");
     return result;

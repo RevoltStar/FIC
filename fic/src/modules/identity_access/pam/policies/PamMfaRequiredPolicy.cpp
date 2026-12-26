@@ -19,6 +19,12 @@ PamMfaRequiredPolicy::PamMfaRequiredPolicy(
     fic::platform::PlatformProfile platform,
     const fic::platform::PlatformExecutableResolver& executables)
     : IdentityAccessPolicy("PAM"), platform_(std::move(platform)), executables_(executables) {
+#ifdef FIC_MFA_V2_BACKEND
+    addRecommendedDependency({"DAC","Mode_and_Owner","mode_and_owner_profiles"});
+    addRecommendedDependency({"OSS","DisplayManager","disable_autologin"});
+    if (!platform_.pam.passwordlessLoginTargets.empty())
+        addRecommendedDependency({"IDENTITY_ACCESS","PAM","disable_nopasswdlogin"});
+#endif
     policyName = fic::identity::pam::systemMfaPolicy;
     policyTypeValue = std::make_unique<FixedPolicyTypeValue>("ENABLE");
 }
@@ -45,41 +51,30 @@ bool PamMfaRequiredPolicy::apply() {
 #endif
     const auto admission = [&](std::string& detail) {
         using namespace fic::identity::pam;
-#ifndef FIC_MFA_V2_BACKEND
+#ifdef FIC_MFA_V2_BACKEND
+        // SystemLogin proves the actual password routes before publication
+        // and binds them to the live graph, including on reapply.
+        (void)detail;
+        return true;
+#else
         if (journal->activeRecords({"IDENTITY_ACCESS","PAM","mfa_required"}).empty() &&
             journal->activeRecords({"NET","SshEdit","ssh_mfa_required"}).empty() &&
             !MfaEnrollment{}.ready(detail)) return false;
-#endif
         DisplayManagerSnapshot snapshot;
         SystemDisplayManagerInventory inventory(executables_, platform_.displayManager);
         if (!inventory.inspect(snapshot,detail) || !snapshot.complete) {
-#ifdef FIC_MFA_V2_BACKEND
-            detail = "MfaDm";
-#else
             detail = "MFA display manager inventory unproven: " + detail + snapshot.diagnostic;
-#endif
             return false;
         }
         DisplayManagerConfigTransaction dm(executables_, platform_.displayManager);
         for (const auto& [name,state] : snapshot.managers) {
             if (!(state.installed || state.selected || state.running)) continue;
             if (!state.configurationSupported || !dm.verifyAutologinDisabled(name,*journal,detail)) {
-#ifdef FIC_MFA_V2_BACKEND
-                detail = "MfaAutologin";
-#else
                 detail = name + ": apply disable_autologin before MFA. " + detail;
-#endif
                 return false;
             }
         }
         PamNopasswdloginTransaction pam(productionNopasswdloginOptions(platform_.pam), *journal);
-#ifdef FIC_MFA_V2_BACKEND
-        if (!pam.verifyDisabled(detail)) {
-            detail = "MfaNopasswd";
-            return false;
-        }
-        return true;
-#else
         if (!pam.verifyDisabled(detail)) return false;
         PamSystemMfaTransactionOptions preview;
         preview.publishUnlockTransactions=true;

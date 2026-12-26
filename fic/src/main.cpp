@@ -1146,11 +1146,31 @@ json handle_request(json request,
                 }
                 if(changed&&changed->moduleName=="NET"&&changed->submoduleName=="SshEdit") {
                     const auto deps=fic::rollback::productionRollbackDeps(platform,executables,&policyRegistry);
-                    const auto verified=fic::rollback::rollbackPolicyBeforeDisable(changed->policyRef(),{},deps);
                     std::string acknowledgement;
-                    if(!verified.rollbackCompleted()||!acknowledgeSshPolicyDisable(changed->policyRef(),policyRegistry,acknowledgement))
-                        return fic::ipc::make_error_response("DISABLE saved, but SSH release finalization failed; intent retained: "+
-                            (verified.rollbackCompleted()?acknowledgement:verified.message));
+                    const auto finalize = [&] {
+                        const auto verified = fic::rollback::rollbackPolicyBeforeDisable(changed->policyRef(),{},deps);
+                        if (!verified.rollbackCompleted()) { acknowledgement = verified.message; return false; }
+                        return acknowledgeSshPolicyDisable(changed->policyRef(),policyRegistry,acknowledgement);
+                    };
+                    bool completed = false;
+#ifdef FIC_MFA_V2_BACKEND
+                    // This verification can restart sshd a second time after NET.conf is saved.
+                    using namespace fic::identity::pam::mfa_v2::admin;
+                    auto* journal = fic::rollback::DaemonMutationJournal::instance().tryGet(acknowledgement);
+                    try {
+                        if (journal) completed = fic::daemon::mfaV2Authority().applyRelatedPolicy(
+                            Authority::RelatedPolicy::Ssh,*journal,finalize);
+                    } catch (const Failure& failure) { acknowledgement = failure.reason; }
+#else
+                    completed = finalize();
+#endif
+                    if (!completed) {
+                        auto response = fic::ipc::make_error_response("DISABLE saved, but SSH release finalization failed: " +
+                            acknowledgement);
+                        response["saved"] = true;
+                        response["applied"] = false;
+                        return response;
+                    }
                 }
                 if (auto failure = regenerateDevicePolicyIfNeeded(module == "DC")) {
                     return failure.value();

@@ -130,8 +130,16 @@ int print_response(const json& response) {
             std::cout << item.value("module", "") << ":"
                       << item.value("submodule", "") << ":"
                       << item.value("policy", "") << " "
-                      << (item.value("enabled", false) ? "ENABLE" : "DISABLE")
-                      << std::endl;
+                      << (item.value("enabled", false) ? "ENABLE" : "DISABLE");
+#ifdef FIC_MFA_V2_CLIENT
+            if (item.value("policy", "") == "mfa_required") {
+                for (const auto& dep : item.value("dependencies", json::array()))
+                    if (dep.value("strength", "") == "recommended" && dep.value("active", false))
+                        std::cout << " recommended=" << dep.at("module").get<std::string>()
+                                  << ":" << dep.at("policy").get<std::string>();
+            }
+#endif
+            std::cout << std::endl;
         }
     }
 

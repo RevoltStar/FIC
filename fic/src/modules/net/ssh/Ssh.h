@@ -30,6 +30,7 @@ protected:
     // Deterministic test seam invoked right before the apply-time
     // compensation restore (simulates an external modification racing with
     // the compensation write).
+    bool applyConfiguration();
     std::function<void()> beforeRestoreHook_;
 
 public:

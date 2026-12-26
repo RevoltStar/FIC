@@ -233,6 +233,19 @@ PolicyEditorWidget::PolicyEditorWidget(
             [](const auto& policy){return policy.policyName=="mfa_required";})) {
 #ifdef FIC_MFA_V2_CLIENT
         auto* manage = new QPushButton(QLocalizationManager::getLang("[mfa2:manage]"), this);
+        QStringList recommended;
+        for (const auto& policy : policies) {
+            if (policy.policyName != "mfa_required") continue;
+            for (const auto& dep : policy.dependencies)
+                if (dep.strength == "recommended" && dep.active)
+                    recommended << QString::fromStdString(dep.moduleName + ":" + dep.policyName);
+        }
+        if (!recommended.empty()) {
+            auto* note = new QLabel(QLocalizationManager::getLang("[mfa2:Recommended]") +
+                                    " " + recommended.join(", "), this);
+            note->setWordWrap(true);
+            mainLayout->addWidget(note);
+        }
         mainLayout->addWidget(manage);
         connect(manage, &QPushButton::clicked, this, [this] {
             QDialog dialog(this);

@@ -1683,6 +1683,10 @@ bool PamManagedPasswordSlotWriter::updateOwnedC2HistorySlotOptions(
     const ManagedPwhistorySlotOptions& options,
     const ManagedPasswordSlotInspection& ownedInspection,
     PamManagedPasswordSlotActivationResult& result, std::string& error) {
+    if (!journal_.activeRecords({"IDENTITY_ACCESS","PAM","mfa_v2_system_login"}).empty()) {
+        error = "MFA pins the active password history slot";
+        return false;
+    }
     const ManagedPasswordSlotSpec& spec = c2RoleSlot(role);
     // Same-snapshot ownership proof (P1-6 model): re-capture and re-prove
     // the owned state, then mutate through the SAME snapshot, so a

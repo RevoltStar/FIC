@@ -205,7 +205,13 @@ std::optional<fic::service::ssh::SshMfaReference> requiredMfaForOperation(
     require(active.size() == 1 && desired.enabled,
             "RecoveryRequired: SSH MFA desired state and journal ownership disagree");
     const auto* owned = std::get_if<UndoReleaseSshMfa>(&active.front().undo.payload);
-    require(owned && !owned->experimentalGeneration && owned->phase == SshMfaPhase::Applied,
+    require(owned && active.front().error.empty() && owned->phase == SshMfaPhase::Applied &&
+#ifdef FIC_MFA_V2_BACKEND
+            owned->experimentalGeneration &&
+            journal.activeRecords({"IDENTITY_ACCESS","PAM","mfa_v2_system_login"}).size() == 1,
+#else
+            !owned->experimentalGeneration,
+#endif
             "RecoveryRequired: SSH MFA has an unfinished operation");
     SshConfigFileHandler config(platform.ssh.configPath.string());
     require(config.loadConfig() && planSshMfaManagedBlock(config.lines(), true, true, error),

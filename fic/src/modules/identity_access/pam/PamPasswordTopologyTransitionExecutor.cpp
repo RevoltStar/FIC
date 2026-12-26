@@ -725,6 +725,13 @@ bool PamPasswordTopologyTransitionExecutor::transitionImpl(
         error = "topology planning failed closed: " + plan.error;
         return false;
     }
+    // A dependent option may reapply an already satisfied C2 capability.
+    // The pinned MFA graph cannot admit a PAM stack rewrite.
+    if (!plan.actions.empty() &&
+        !journal_.activeRecords({"IDENTITY_ACCESS","PAM","mfa_v2_system_login"}).empty()) {
+        error = "MFA requires the current password topology";
+        return false;
+    }
     // F9: physically selected but unowned FIC identities are never
     // destructively modified.
     if (!plan.unownedSelectionsPreserved.empty()) {

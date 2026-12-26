@@ -1287,6 +1287,7 @@ fic-cli policy apply IDENTITY_ACCESS mfa_required
 [mfa2:login:create-key] = Подключите ключ безопасности и коснитесь его после ввода токена регистрации.
 [mfa2:login:confirm-key] = Снова коснитесь нового ключа безопасности для подтверждения регистрации.
 
+[mfa2:Recommended] = Рекомендуемые политики (необязательно)
 [mfa2:manage] = Управление MFA
 [mfa2:IncompatibleBackend] = Daemon не поддерживает MFA v2.
 [mfa2:SavedNotApplied] = Конфигурация сохранена. Применение завершилось ошибкой.
@@ -1295,6 +1296,8 @@ fic-cli policy apply IDENTITY_ACCESS mfa_required
 [mfa2:MfaNss] = Проверка NSS завершилась ошибкой. Отсутствует, неоднозначна или недостоверна конфигурация passwd/shadow.
 [mfa2:MfaSshSessions] = DISABLE сохранён. Перед снятием PAM-защиты завершите SSH-сеансы и попытки входа, затем повторите отключение.
 [mfa2:MfaSshPolicy] = Включённая политика SSH запрещает UsePAM или PubkeyAuthentication, необходимые для MFA.
+[mfa2:MfaConflict] = Изменение политики несовместимо с действующей конфигурацией MFA. Проверьте топологию PAM.
+[mfa2:MfaSshResource] = Не удалось подтвердить владельца, права доступа или ключи хоста SSH.
 [mfa2:MfaSshDirective] = Проверка sshd_config отклонила директиву или условие Match, несовместимое с MFA.
 [mfa2:MfaSshInclude] = Проверка SSH отклонила цепочку Include или границы подключаемых файлов.
 [mfa2:MfaSshListener] = Проверка SSH не подтвердила готовность штатной службы и слушающего процесса sshd.
@@ -1306,8 +1309,8 @@ fic-cli policy apply IDENTITY_ACCESS mfa_required
 [mfa2:MfaAuthsucc] = SSH MFA несовместима со стратегией faillock authsucc.
 [mfa2:MfaFaillock] = Не удалось подтвердить стратегию или правила PAM faillock.
 [mfa2:MfaDm] = Не удалось подтвердить состав дисплейных менеджеров и их маршруты PAM.
-[mfa2:MfaAutologin] = Проверка дисплейного менеджера не подтвердила disable_autologin.
-[mfa2:MfaNopasswd] = Проверка PAM не подтвердила disable_nopasswdlogin.
+[mfa2:MfaAutologin] = Не удалось подтвердить, что автоматический вход в дисплейном менеджере отключён.
+[mfa2:MfaNopasswd] = Не удалось исключить вход без пароля в конфигурации PAM.
 [mfa2:MfaIncident] = Не подтверждена проверка режима инцидента в account-стеке login.
 [mfa2:MfaVnc] = Не удалось подтвердить конфигурацию или состояние управляемого сервера TigerVNC.
 

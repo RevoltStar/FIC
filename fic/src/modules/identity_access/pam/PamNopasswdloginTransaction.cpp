@@ -188,6 +188,11 @@ bool releaseOne(const PamNopasswdloginOptions& options, MutationJournal& journal
         }
         return retireReplaced(options, journal, record, current, error);
     }
+    // A suppression record restores the precise passwordless PAM rule.
+    if (!journal.activeRecords({"IDENTITY_ACCESS","PAM","mfa_v2_system_login"}).empty()) {
+        error = proof->service + ": release would restore passwordless PAM authentication under MFA";
+        return false;
+    }
     if (!prove(options, proof->service, restored, current.state->content, target, error)) return false;
     std::get<UndoRestorePamSuppression>(record.undo.payload).releasing = true;
     record.status = MutationStatus::Prepared;
@@ -229,7 +234,7 @@ bool PamNopasswdloginTransaction::verifyDisabled(std::string& error) const {
         PamConfiguration configuration(options_.platform);
         if (!configuration.serviceExists(service)) continue;
         if (hasBypass(configuration, service, error, pathFor(options_, service))) {
-            error = service + ": apply disable_nopasswdlogin before MFA. " + error;
+            error = service + ": passwordless authentication not excluded. " + error;
             return false;
         }
     }

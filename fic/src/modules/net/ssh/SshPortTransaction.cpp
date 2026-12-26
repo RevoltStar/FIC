@@ -183,6 +183,9 @@ SshPortOperationResult applySshPortGraph(fic::rollback::MutationJournal& journal
             require(Adapter::sameAuthorizedPortGeneration(plan.source.reference,request,{}),"SSH graph changed before owned Port no-op");
             request.expectedService=expectedService;request.additionalPolicies=additionalPolicies;
             const auto activated=Adapter::activate(request);require(activated.success(),activated.diagnostic);
+#ifdef FIC_MFA_V2_BACKEND
+            if (mfa) require(journal.rebindSshMfaPublication(mainSnapshot,activated.observedFacts(),error),error);
+#endif
             require(currentIntent(error),error);result.ok=true;result.message="owned Port graph unchanged";return result;
         }
         if(old)require(journal.beginSshPortChange(id,plan.targetOwnership,plan.publication,false,error),error);
@@ -205,6 +208,9 @@ SshPortOperationResult applySshPortGraph(fic::rollback::MutationJournal& journal
         require(journal.noteSshRuntime(id,activated.success(),activated.observedFacts(),error),error);
         require(activated.success(),activated.diagnostic);require(currentIntent(error),error);
         for(const auto& [path,state]:installed)require(AtomicFileWriter::targetStateMatches(path,state,&error),error);
+#ifdef FIC_MFA_V2_BACKEND
+        if (mfa) require(journal.rebindSshMfaPublication(installed.at(main),activated.observedFacts(),error),error);
+#endif
         require(journal.commitSshRefresh(id,error),error);pending=false;result.ok=true;result.message="Port graph ownership applied";
     } catch(const std::exception& e) {
         result.message=e.what();if(pending){std::string checkpoint;journal.failSshTransition(id,result.message.substr(0,4096),checkpoint);result.message+="; Prepared retained: "+checkpoint;}
@@ -274,6 +280,9 @@ SshRollbackResult releaseSshPortGraph(const SshRollbackOptions& options,
             const auto activated=Adapter::releaseConfiguration(baseline,admission);
             require(journal.noteSshRuntime(options.mutationId,activated.success(),activated.observedFacts(),error),error);
             require(activated.success(),activated.diagnostic);require(sameIntent(error),error);
+#ifdef FIC_MFA_V2_BACKEND
+            if (reference) require(journal.rebindSshMfaPublication(mainSnapshot,activated.observedFacts(),error),error);
+#endif
         } else {
             auto plan=planSshPortMutation(std::move(source),owned,permission.appliedValue,true);
             Adapter::validatePortPlan(plan.source,plan.targets,selected,Intent::ConfigurationRelease);
@@ -306,6 +315,9 @@ SshRollbackResult releaseSshPortGraph(const SshRollbackOptions& options,
             require(journal.noteSshRuntime(options.mutationId,activated.success(),activated.observedFacts(),error),error);
             require(activated.success(),activated.diagnostic);require(sameIntent(error),error);
             for(const auto& [path,state]:installed)require(AtomicFileWriter::targetStateMatches(path,state,&error),error);
+#ifdef FIC_MFA_V2_BACKEND
+            if (reference) require(journal.rebindSshMfaPublication(installed.at(main),activated.observedFacts(),error),error);
+#endif
             require(journal.finishSshReleaseVerification(options.mutationId,error),error);
         }
         const auto* verified=std::get_if<UndoRemoveSshManagedPolicy>(&record()->undo.payload);

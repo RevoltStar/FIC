@@ -5097,6 +5097,26 @@ bool MutationJournal::commitSshMfaEnable(MutationId id, const std::map<std::stri
     return persistRecordChange(previous, error);
 }
 
+bool MutationJournal::rebindSshMfaPublication(const AtomicTargetState& installed,
+    const std::map<std::string,std::string>& facts, std::string& error) {
+    const auto owners = activeRecords({"NET","SshEdit","ssh_mfa_required"});
+    auto* record = owners.size() == 1 ? find(owners.front().id) : nullptr;
+    auto* mfa = mfaPayload(record);
+    if (!usable() || !mfa || !mfa->experimentalGeneration || !record->error.empty() ||
+        mfa->phase != SshMfaPhase::Applied || !proveCurrentSshMfaAuthority(error) ||
+        !facts.count("mfa_reference") || !facts.count("mfa_listeners")) {
+        error = "SSH MFA verified publication is unproven";
+        return false;
+    }
+    const auto previous = *record;
+    mfa->sshPublication = mfaReceipt(installed,true);
+    mfa->targetSshSha256 = mfa->sshPublication->sha256;
+    mfa->runtimeFacts = facts;
+    if (mfa->sssd) mfa->runtimeFacts["mixed_identity_profile"] =
+        std::get<UndoReleaseSshMfa>(previous.undo.payload).runtimeFacts.at("mixed_identity_profile");
+    return persistRecordChange(previous,error);
+}
+
 bool MutationJournal::refreshExperimentalSshMfa(MutationId id, std::uint64_t generation,
     const std::map<std::string,std::string>& runtimeFacts, std::string& error) {
     auto* record = find(id);

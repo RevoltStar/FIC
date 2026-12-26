@@ -572,6 +572,11 @@ SshVerifiedActivationResult perform(const SshVerifiedActivationRequest& supplied
                 detail::requireStableMetadata(observed, current);
                 result.runtimeEvidence["mfa_reference"] = referenceIdentity(request, current);
                 if (request.mfa->factor == fic::identity::pam::SshPamFactor::ExperimentalV2) {
+                    // The receipt hashes the operation as well as the live inputs.
+                    // Ordinary policies and Port release use distinct intents.
+                    if (request.allowReleasedPortSet) result.runtimeEvidence["mfa_intent"] = "release-port";
+                    else if (request.intent == SshActivationIntent::SelectedPolicies)
+                        result.runtimeEvidence["mfa_intent"] = "selected";
                     const auto listeners = detail::listener::ownedListeners(
                         static_cast<unsigned>(std::stoul(promotedPid)));
                     if (listeners.empty()) unsupported("experimental SSH MFA listener set is empty");
@@ -1157,7 +1162,15 @@ std::string SshVerifiedActivationAdapter::recheckExperimentalMfaReceipt(
             unsupported("experimental SSH MFA listener executable changed");
         const auto observed = capture(request.reference, false, true);
         validateCaptured(request, observed);
-        const auto identity = referenceIdentity(request, observed);
+        // Validate the current MFA closure above. Reconstruct only the intent
+        // fields of the verified operation for the receipt comparison.
+        auto activated = request;
+        if (const auto intent = receipt.find("mfa_intent"); intent != receipt.end()) {
+            if (intent->second == "selected") activated.intent = SshActivationIntent::SelectedPolicies;
+            else if (intent->second == "release-port") activated.allowReleasedPortSet = true;
+            else unsupported("unknown SSH MFA activation intent");
+        }
+        const auto identity = referenceIdentity(activated, observed);
         const auto listeners = detail::listener::ownedListeners(static_cast<unsigned>(std::stoul(pid)));
         if (identity != receipt.at("mfa_reference") || listeners.empty() ||
             fic::core::ContentDigest::sha256Hex(Json(listeners).dump()) != receipt.at("mfa_listeners"))

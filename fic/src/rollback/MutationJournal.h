@@ -235,6 +235,7 @@ public:
     bool noteSshMfaPamReceipt(MutationId, bool service, const AtomicTargetState&,
                               bool durable, std::string&);
     bool noteSshMfaPublication(MutationId, const AtomicTargetState&, bool durable, std::string&);
+    bool rebindSshMfaPublication(const AtomicTargetState&, const std::map<std::string,std::string>&, std::string&);
     bool refreshExperimentalSshMfa(MutationId, std::uint64_t generation, const std::map<std::string,std::string>&, std::string&);
     bool commitSshMfaEnable(MutationId, const std::map<std::string, std::string>& runtimeFacts, std::string&);
     bool beginSshMfaRelease(MutationId, const std::string& beforeSha,

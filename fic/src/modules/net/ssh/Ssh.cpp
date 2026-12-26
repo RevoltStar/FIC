@@ -7,6 +7,7 @@
 #include "modules/net/ssh/SshRollback.h"
 #include "modules/net/ssh/SshRuntime.h"
 #include "modules/net/ssh/SshResourceLock.h"
+#include "daemon/MfaV2Backend.h"
 #include "modules/net/ssh/SshMfaPolicy.h"
 #include <fic/core/runtime/FicRuntimePaths.h>
 #include "service/ssh/SshVerifiedActivationAdapter.h"
@@ -144,6 +145,24 @@ SshRollbackOptions Ssh::makeRollbackOptions() const {
 }
 
 bool Ssh::apply() {
+#ifdef FIC_MFA_V2_BACKEND
+    std::string error;
+    auto* journal = fic::rollback::DaemonMutationJournal::instance().tryGet(error);
+    if (!journal) { log(error,logLevel::ERROR); return false; }
+    using namespace fic::identity::pam::mfa_v2::admin;
+    try {
+        return fic::daemon::mfaV2Authority().applyRelatedPolicy(
+            Authority::RelatedPolicy::Ssh,*journal,[&] { return applyConfiguration(); });
+    } catch (const Failure& failure) {
+        log(failure.reason,logLevel::ERROR);
+        return false;
+    }
+#else
+    return applyConfiguration();
+#endif
+}
+
+bool Ssh::applyConfiguration() {
     if (this->sshParameter.empty()) {
         this->log(LocalizationManager::getLang(
                       "[module:NET][submodule:SshEdit][message:parameter_not_configured_part1]") +
@@ -462,6 +481,13 @@ bool Ssh::apply() {
             std::string intentError;if(!currentConfiguredIntent(intentError)){this->log(intentError,logLevel::ERROR);return false;}
             const auto result = Adapter::activate(baseline);
             if (!result.success()) { this->log(result.diagnostic, logLevel::ERROR); return false; }
+#ifdef FIC_MFA_V2_BACKEND
+            if (mfaReference && !journal->rebindSshMfaPublication(*sshConfig_->loadSnapshot(),
+                    result.observedFacts(),intentError)) {
+                log(intentError,logLevel::ERROR);
+                return false;
+            }
+#endif
             if(!currentConfiguredIntent(intentError)){this->log(intentError,logLevel::ERROR);return false;}
         }
         this->log(LocalizationManager::getLang(
@@ -614,6 +640,9 @@ bool Ssh::apply() {
                     if(!journal->noteSshRuntime(mutationId,result.success(),facts,error))return false;
                 }
                 if (!result.success()) { error="Persistent configuration saved; verified activation failed; provenance retained: " + result.diagnostic; return false; }
+#ifdef FIC_MFA_V2_BACKEND
+                if (mfaReference && !journal->rebindSshMfaPublication(installed,result.observedFacts(),error)) return false;
+#endif
                 if(!currentConfiguredIntent(error))return false;
                 return true;
             } catch (const std::exception& e) { error=e.what(); return false; }

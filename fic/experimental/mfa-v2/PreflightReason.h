@@ -21,6 +21,18 @@ inline PreflightFailure classifyPreflight(std::string_view detail, const char* f
     const auto prefix = [&](std::string_view text) {
         return detail.substr(0, text.size()) == text;
     };
+    if (oneOf({"untrusted SSH reference source","untrusted SSH reference input",
+               "cannot inspect implicit SSH HostKey","no usable SSH HostKey candidates"}))
+        return {"MfaSshResource",detail};
+    if (oneOf({"experimental SSH MFA owner unavailable",
+               "experimental SSH MFA owner does not match the System generation",
+               "durable experimental SSH main receipt is missing",
+               "experimental SSH main changed outside the owned publication",
+               "experimental SSH MFA receipt is not a successful activation",
+               "experimental SSH MFA launch changed; verified reapply required",
+               "experimental SSH MFA inputs or listener changed; verified reapply required",
+               "experimental SSH MFA runtime changed during proof",
+               "mixed NSS identity profile is unproven"})) return {"SshProof",detail};
     if (detail == "SSH sessions or authentication children are still present")
         return {"MfaSshSessions", detail};
     if (oneOf({"unsupported SSH directive or Match context", "invalid SSH directive",

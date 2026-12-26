@@ -1174,6 +1174,8 @@ void testMfaPreflightReasons() {
              {"SSH drop-in changed during classification", "SshPreflight"},
              {"cannot read /etc/ssh/sshd_config", "SshPreflight"},
              {"Include path changed while reading", "SshPreflight"},
+             {"untrusted SSH reference source", "MfaSshResource"},
+             {"experimental SSH MFA inputs or listener changed; verified reapply required", "SshProof"},
              {"module list changed", "SshPreflight"},
              {"SSH executable mappings are restricted to canonical PAM module directories", "SshPreflight"},
              {"PAM include cycle detected at service: module", "SshPreflight"},

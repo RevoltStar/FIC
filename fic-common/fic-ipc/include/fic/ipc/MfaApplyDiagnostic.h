@@ -7,7 +7,7 @@ namespace fic::mfa {
 // is localized by the daemon and is never interpreted by MFA clients.
 inline bool applyDiagnostic(const std::string& code) {
     static const std::set<std::string> codes{
-        "MfaSshDirective", "MfaSshInclude", "MfaSshListener", "MfaSshUnit",
+        "MfaSshResource", "MfaSshDirective", "MfaSshInclude", "MfaSshListener", "MfaSshUnit",
         "MfaSshPolicy", "MfaAutologin", "MfaNopasswd", "Authority", "MfaSshSessions",
         "MfaPasswd", "MfaShadow", "MfaNss", "MfaAuthsucc", "MfaFaillock",
         "MfaMixed", "MfaComponent", "MfaPam", "MfaDm", "MfaIncident", "MfaVnc",

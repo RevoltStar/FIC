@@ -18,6 +18,7 @@
 #include "modules/identity_access/sssd/policies/SssdOfflineCredentialsExpirationPolicy.h"
 #include "modules/identity_access/sssd/policies/SssdCacheCredentialsPolicy.h"
 #include "modules/identity_access/sssd/policies/SssdAccountCacheExpirationPolicy.h"
+#include "daemon/MfaV2Backend.h"
 #include "modules/net/ssh/Ssh.h"
 #include "modules/sysctl/Sysctl.h"
 #include "policy/registry/PolicyRegistryInitialization.h"
@@ -267,10 +268,8 @@ fic::daemon::PolicyMutationResult disable (PolicyRegistry& policyRegistry,
             auto* journal = fic::rollback::DaemonMutationJournal::instance().tryGet(detail);
             if (!journal || !journal->usable() ||
                 !journal->activeRecords({"IDENTITY_ACCESS","PAM","mfa_required"}).empty() ||
-#ifdef FIC_MFA_V2_BACKEND
-                !journal->activeRecords({"IDENTITY_ACCESS","PAM","mfa_v2_system_login"}).empty() ||
-#endif
-                !journal->activeRecords({"NET","SshEdit","ssh_mfa_required"}).empty())
+                (journal->activeRecords({"IDENTITY_ACCESS","PAM","mfa_v2_system_login"}).empty() &&
+                 !journal->activeRecords({"NET","SshEdit","ssh_mfa_required"}).empty()))
                 return fic::daemon::PolicyMutationResult::failure(
                     "Complete MFA DISABLE before releasing login restrictions. " + detail);
         }
@@ -281,11 +280,12 @@ fic::daemon::PolicyMutationResult disable (PolicyRegistry& policyRegistry,
             (policy.rfind("enable_authentication_lockout",0) == 0 ||
              policy.rfind("failed_authentication_",0) == 0 ||
              policy.rfind("password_history_",0) == 0 ||
-             policy.rfind("password_quality_",0) == 0 ||
+             policy == "deny_empty_password_login" ||
              policy == "enable_password_history" || policy == "enable_password_quality")) {
             std::string detail;
             auto* journal = fic::rollback::DaemonMutationJournal::instance().tryGet(detail);
-            if (!journal || !journal->activeRecords({"IDENTITY_ACCESS","PAM","mfa_v2_system_login"}).empty())
+            if (!journal || (!journal->activeRecords(policyRef).empty() &&
+                !journal->activeRecords({"IDENTITY_ACCESS","PAM","mfa_v2_system_login"}).empty()))
                 return fic::daemon::PolicyMutationResult::failure(
                     "Complete MFA v2 DISABLE before releasing managed PAM resources. " + detail);
         }
@@ -349,8 +349,35 @@ fic::daemon::PolicyMutationResult disable (PolicyRegistry& policyRegistry,
                 "required dependency of enabled policies: " + list);
         }
 
-        return fic::daemon::disablePolicyAfterLookup(
-            policyRef, resourceHint, rollbackDeps);
+        const auto release = [&] {
+            return fic::daemon::disablePolicyAfterLookup(policyRef, resourceHint, rollbackDeps);
+        };
+#ifdef FIC_MFA_V2_BACKEND
+        using namespace fic::identity::pam::mfa_v2::admin;
+        std::optional<Authority::RelatedPolicy> related;
+        if (dynamic_cast<const Ssh*>(concretePolicy)) related = Authority::RelatedPolicy::Ssh;
+        else if (policy == "disable_autologin") related = Authority::RelatedPolicy::DisplayManager;
+        else if (policyRef.submoduleName == "PAM" && policy.rfind("password_",0) == 0 &&
+                 policy.rfind("password_history_",0) != 0) related = Authority::RelatedPolicy::PasswordOption;
+        if (related) {
+            std::string detail;
+            auto* journal = fic::rollback::DaemonMutationJournal::instance().tryGet(detail);
+            if (!journal) return fic::daemon::PolicyMutationResult::failure(detail);
+            if (!journal->activeRecords(policyRef).empty()) {
+                fic::daemon::PolicyMutationResult result;
+                try {
+                    fic::daemon::mfaV2Authority().applyRelatedPolicy(*related,*journal,[&] {
+                        result = release();
+                        return result.ok;
+                    });
+                } catch (const Failure& failure) {
+                    return {false,failure.reason,result.ok,false};
+                }
+                return result;
+            }
+        }
+#endif
+        return release();
     }
     return fic::daemon::PolicyMutationResult::failure(
         "policy was not found");

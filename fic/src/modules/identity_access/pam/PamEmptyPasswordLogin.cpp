@@ -397,6 +397,8 @@ bool applyEmptyPasswordLogin(const fic::platform::PamPlatformConfig& platform,
     bool alreadySafe = false;
     if (!proveGraph(platform, slot, false, alreadySafe, error)) return false;
     if (alreadySafe) return true;
+    if (!journal.activeRecords({"IDENTITY_ACCESS","PAM","mfa_v2_system_login"}).empty())
+        return fail(error, "MFA pins the empty-password guard");
     if (!verify(platform, slot, true, error)) return false;
 
     MutationRecord prepared;

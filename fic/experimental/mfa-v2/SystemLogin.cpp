@@ -149,7 +149,7 @@ std::optional<std::string> displayManagerGraph(
     stage = "nopasswdlogin";
     if (!passwordLogin.verifyDisabled(error)) {
         for (const auto& service : services)
-            if (error.find(service + ": apply disable_nopasswdlogin before MFA.") == 0) {
+            if (error.find(service + ": passwordless authentication not excluded.") == 0) {
                 failedService = service;
                 break;
             }
@@ -769,7 +769,8 @@ bool preflightRoutes(const std::vector<std::string>& services, const char*& reas
     reason = "MfaDm";
     if (!displayManagerGraph(services,managerError,managerService,stage)) {
         const auto failure = classifyPreflight(managerError,
-            "MfaDm",
+            std::string_view(stage) == "nopasswdlogin" ? "MfaNopasswd" :
+            std::string_view(stage) == "password-route" ? "MfaAutologin" : "MfaDm",
             std::string_view(stage) == "nopasswdlogin" ? "passwordless PAM route not proven disabled" :
             "display manager prerequisite unproven");
         reason = logPreflight("DisplayManager", stage, managerService, failure);

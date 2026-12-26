@@ -170,6 +170,9 @@ SshRollbackResult runVerifiedRelease(const SshRollbackOptions& options,
             const auto activated=Adapter::releaseConfiguration(next,admission);
             if(!journal->noteSshRuntime(options.mutationId,activated.success(),activated.observedFacts(),detail))return false;
             if(!activated.success()){detail="saved release; runtime/persistent result unproven: "+activated.diagnostic;return false;}
+#ifdef FIC_MFA_V2_BACKEND
+            if (reference && !journal->rebindSshMfaPublication(installed,activated.observedFacts(),detail)) return false;
+#endif
             if(options.requiredMfa) options.requiredMfa();
             return sameIntent(detail);
         };

@@ -407,7 +407,19 @@ bool DisplayManagerConfigTransaction::plan(const std::string& manager,bool enfor
             if(p.payload.phase=="release" && enforce) {error="pending DM release must finish before re-enrollment";return false;}
             if(!enforce) {p.target=remainder;p.deleteFile=p.payload.createdFile && remainder.empty() &&
                 (!p.payload.hadApplied || (p.payload.creationDevice==p.main.state.identity.device && p.payload.creationInode==p.main.state.identity.inode));
-                p.detach=p.payload.createdFile && !p.deleteFile;return true;}
+                p.detach=p.payload.createdFile && !p.deleteFile;
+                if (!journal.activeRecords({"IDENTITY_ACCESS","PAM","mfa_v2_system_login"}).empty()) {
+                    // Used by both scope reconciliation and releaseAll. Prove the
+                    // projected inputs before preparing any release mutation.
+                    std::string projected, digest;
+                    if (manager == "SDDM")
+                        for (const auto& input : p.inputs) projected += input.state.content + "\n";
+                    projected += p.target;
+                    if (!verify(p,projected,true,error,false,&digest) || digest.empty() ||
+                        !proof(p.main,error) || !proveInputs(p,error)) return false;
+                }
+                return true;
+            }
             p.target=content;
         }
     } else {

@@ -137,6 +137,18 @@ int main(int argc,char** argv){
     need(descriptor!=descriptors.end() && !descriptor->enabled &&
          descriptor->value=="ENABLE" && descriptor->editor=="label",
          candidate.id+": missing or invalid GUI nopasswdlogin descriptor");
+#ifdef FIC_MFA_V2_BACKEND
+    if (mfa) {
+        const auto factor=std::find_if(descriptors.begin(),descriptors.end(),[](const auto& item){
+            return item.policyName=="mfa_required";
+        });
+        need(factor!=descriptors.end() && factor->dependencies.size()==3,"MFA recommendations absent");
+        for (const auto& dep : factor->dependencies)
+            need(dep.active && dep.strength=="recommended" &&
+                 (dep.policyName=="disable_autologin" || dep.policyName=="disable_nopasswdlogin" ||
+                  dep.policyName=="mode_and_owner_profiles"),"unexpected MFA dependency");
+    }
+#endif
     checkDependencies(candidate);
     result["nopasswdlogin_registration"].push_back({{"platform",candidate.id},{"default","DISABLE"}});
 

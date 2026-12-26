@@ -1287,6 +1287,7 @@ fic-cli policy apply IDENTITY_ACCESS mfa_required
 [mfa2:Ownership] = Ownership not proven
 [mfa2:ReleasePreflight] = Release preflight failed
 
+[mfa2:Recommended] = Recommended policies (optional)
 [mfa2:manage] = Manage MFA
 [mfa2:IncompatibleBackend] = The daemon does not support MFA v2.
 [mfa2:SavedNotApplied] = The configuration was saved. Applying it failed.
@@ -1295,6 +1296,8 @@ fic-cli policy apply IDENTITY_ACCESS mfa_required
 [mfa2:MfaNss] = NSS preflight failed. Missing, ambiguous or untrusted passwd/shadow configuration.
 [mfa2:MfaSshSessions] = DISABLE was saved. Close SSH sessions and login attempts before detaching PAM protection, then retry disable.
 [mfa2:MfaSshPolicy] = An enabled SSH policy disables UsePAM or PubkeyAuthentication required by MFA.
+[mfa2:MfaConflict] = This policy change is incompatible with the active MFA configuration. Check the PAM topology before retrying.
+[mfa2:MfaSshResource] = Cannot verify SSH input ownership, permissions or host keys.
 [mfa2:MfaSshDirective] = SSH preflight rejected an unsupported sshd_config directive or Match condition.
 [mfa2:MfaSshInclude] = SSH preflight rejected the Include chain or its file boundaries.
 [mfa2:MfaSshListener] = SSH preflight could not verify service readiness and the sshd listener.
@@ -1306,8 +1309,8 @@ fic-cli policy apply IDENTITY_ACCESS mfa_required
 [mfa2:MfaAuthsucc] = SSH MFA is incompatible with faillock authsucc.
 [mfa2:MfaFaillock] = Cannot verify the PAM faillock strategy or slots.
 [mfa2:MfaDm] = Cannot verify the installed display managers and PAM routes.
-[mfa2:MfaAutologin] = Display manager preflight cannot verify disable_autologin.
-[mfa2:MfaNopasswd] = PAM preflight cannot verify disable_nopasswdlogin.
+[mfa2:MfaAutologin] = Cannot verify that automatic login is disabled in the display manager.
+[mfa2:MfaNopasswd] = Cannot exclude passwordless login in the PAM configuration.
 [mfa2:MfaIncident] = PAM login account stack lacks a proven incident gate.
 [mfa2:MfaVnc] = Cannot verify the configuration or runtime state of the managed TigerVNC server.
 

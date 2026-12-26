@@ -63,6 +63,8 @@ public:
     std::shared_mutex barrier;
     void provision();
 #ifdef FIC_MFA_V2_BACKEND
+    enum class RelatedPolicy { Ssh, DisplayManager, PasswordOption };
+    bool applyRelatedPolicy(RelatedPolicy, rollback::MutationJournal&, const std::function<bool()>&);
     void provisionBackend();
 #endif
     State read() const;

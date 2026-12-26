@@ -297,6 +297,44 @@ Authority::Authority() :
     activation.expectation.exactParentMode = 0700;
 }
 
+#ifdef FIC_MFA_V2_BACKEND
+bool Authority::applyRelatedPolicy(RelatedPolicy operation, MutationJournal& journal,
+                                   const std::function<bool()>& writer) {
+    require(journal.usable(), "Journal");
+    if (journal.activeRecords(SystemLogin::policy).empty()) {
+        require(journal.activeRecords(sshPolicy).empty(), "SshOwner");
+        return writer();
+    }
+    std::unique_lock guard(barrier);
+    auto exclusive = lease(true);
+    require(bool(exclusive), "Busy");
+    const auto before = inspect(journal);
+    require(before.facts.lifecycle == Lifecycle::Applied, "SystemPolicyChangeNeedsRelease");
+    if (!writer()) return false;
+    const auto graph = SystemLogin::graph(root,before.generation);
+    require(!graph.empty(), "RecoveryRequired");
+    std::string sshGraph, error;
+    if (!before.appliedSshGraph.empty()) {
+        std::lock_guard sshLock(::sshResourceMutex());
+        sshGraph = liveSshProof(journal,before.generation,error);
+        if (sshGraph.empty()) {
+            const auto failure = classifyPreflight(error,"SshProof","updated SSH activation proof unavailable");
+            throw Failure{logPreflight("Authority","related-policy","sshd",failure)};
+        }
+    }
+    // Only the owner of the changing route may replace its verified proof.
+    require(operation == RelatedPolicy::Ssh ? graph == before.appliedGraph :
+            sshGraph == before.appliedSshGraph, "RecoveryRequired");
+    if (graph != before.appliedGraph || sshGraph != before.appliedSshGraph)
+        published(MfaActivationStore(activation).publishApplied(before.generation,
+            digest(before.fingerprint + graph + sshGraph),std::nullopt));
+    const auto after = inspect(journal);
+    require(after.facts.lifecycle == Lifecycle::Applied &&
+            after.generation == before.generation, "RecoveryRequired");
+    return true;
+}
+#endif
+
 bool Authority::applyPamPolicyChange(SystemPamPolicyChange operation,
     std::optional<fic::platform::PamFaillockStrategy> strategy, const std::function<bool()>& writer,
     MutationJournal* journalWriter) {
