@@ -115,14 +115,17 @@ def login_tty(password, factor=None, denied=False):
                 process.wait(timeout=10)
 
 
-def ssh_session(password, factor, key=False):
+def ssh_session(password, factor, key=False, denied=False, check_release=False):
+    remote = """printf 'FIC_PACKAGE_SSH_SESSION=%s\\n' "$(id -u)" """
+    if check_release:
+        remote += '; read reply && echo "$reply"'
     session = pexpect.spawn("ssh", [
-        "-F", "/dev/null",
+        "-F", "/dev/null", "-S", "none",
         "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null",
         "-o", "NumberOfPasswordPrompts=1", "-o", "IdentitiesOnly=yes",
         *(["-i", str(ASSETS / "id"), "-o", "PreferredAuthentications=publickey,keyboard-interactive"]
           if key else ["-o", "PreferredAuthentications=password,keyboard-interactive", "-o", "PubkeyAuthentication=no"]),
-        f"{USER}@127.0.0.1", """printf 'FIC_PACKAGE_SSH_SESSION=%s\\n' "$(id -u)" """],
+        f"{USER}@127.0.0.1", remote],
         env=dict(os.environ, LC_ALL="C"),
         encoding="utf-8", timeout=45, echo=False)
     stage = "password prompt"
@@ -134,7 +137,20 @@ def ssh_session(password, factor, key=False):
         session.expect(r"(?i)(verification|one.time|otp).*:")
         session.sendline(factor)
         stage = "SSH session outcome"
+        if denied:
+            session.expect("Permission denied")
+            session.expect(pexpect.EOF)
+            session.close()
+            assert session.exitstatus == 255
+            return
         session.expect(r"FIC_PACKAGE_SSH_SESSION=[0-9]+")
+        if check_release:
+            result = subprocess.run([backend.CLI, "mfa", "disable"], capture_output=True, timeout=60)
+            assert result.returncode and b"Close SSH sessions" in result.stderr, result.stderr[:240]
+            assert Path("/etc/pam.d/fic-sshd-mfa").exists()
+            session.sendline("still-alive")
+            session.expect("still-alive")
+            print("DEB RELEASE protected live SSH and retained PAM PASS", flush=True)
         session.expect(pexpect.EOF)
         session.close()
         assert session.exitstatus == 0
@@ -185,7 +201,7 @@ EndSection
         "greeter-show-manual-login=true\ngreeter-hide-users=true\nallow-guest=false\nuser-session=xfce\n")
 
 
-def unlock_xfce(previous):
+def unlock_xfce(previous, before_enable=False):
     run("systemctl", "start", "lightdm.service")
     log = Path("/var/log/lightdm/lightdm.log")
     display = dict(os.environ, DISPLAY=":0", XAUTHORITY="/run/lightdm/root/:0")
@@ -197,14 +213,29 @@ def unlock_xfce(previous):
         run("xdotool", "key", "Return", env=display)
 
     await_state(lambda: "Prompt greeter" in contents(), "LightDM username prompt unavailable")
-    factor = fresh(previous["seed"], 5)
+    if before_enable:
+        result = subprocess.run([backend.CLI, "mfa", "enable"], capture_output=True, timeout=60)
+        assert result.returncode and b"Graphical authentication is in progress" in result.stderr, result.stderr[:280]
+        if PROVIDER == "HOTP":
+            run("dbus-run-session", "--", "xvfb-run", "-a", "-s", "-screen 0 1280x900x24",
+                "python3", str(ASSETS / "gui_probe.py"), "en", "/usr/bin/fic-gui", str(ASSETS), "blocked")
+            cli("disable")
+            assert admin("status")["desired"] == "DISABLE"
+        journal = run("journalctl", "-b", "-u", "fic", "-o", "cat", capture_output=True).stdout
+        assert b"[mfa2:MfaGraphicalPending]" in journal and b"[mfa2:MfaSshPending]" in journal
+        assert b"component=SystemLogin stage=worker-drain service=lightdm code=MfaGraphicalPending cause=" in journal
+        assert b"component=SshMfaPolicy stage=session-drain service=sshd code=MfaSshPending cause=" in journal
+        print("DEB old LightDM conversation refused and journal diagnostics PASS", flush=True)
+    else:
+        factor = fresh(previous["seed"], 5)
     enter(USER)
     await_state(lambda: "Prompt greeter" in contents().split(f"username '{USER}'")[-1] and
                 f"username '{USER}'" in contents(), "LightDM password prompt unavailable")
     offset = len(contents())
     enter(previous["password"])
-    await_state(lambda: "Prompt greeter" in contents()[offset:], "LightDM MFA prompt unavailable")
-    enter(factor)
+    if not before_enable:
+        await_state(lambda: "Prompt greeter" in contents()[offset:], "LightDM MFA prompt unavailable")
+        enter(factor)
 
     def session_id():
         for row in subprocess.check_output(["loginctl", "list-sessions", "--no-legend"]).splitlines():
@@ -216,7 +247,7 @@ def unlock_xfce(previous):
         return None
 
     original = await_state(session_id, "LightDM did not create an XFCE user session")
-    print("DEB LightDM opened an MFA XFCE session PASS", flush=True)
+    print("DEB LightDM opened XFCE session before ENABLE" if before_enable else "DEB LightDM MFA session PASS", flush=True)
     pid = await_state(lambda: subprocess.run(["pgrep", "-n", "-u", USER, "-x", "xfce4-session"],
                                              capture_output=True).stdout, "XFCE session process missing")
     session_env = dict(item.split(b"=", 1) for item in
@@ -238,11 +269,30 @@ def unlock_xfce(previous):
     except RuntimeError:
         subprocess.Popen([*client, "xfce4-screensaver"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         await_state(lambda: query().returncode == 0, "XFCE locker daemon failed")
+    if before_enable:
+        # Wait for logind to unmount the departed greeter's runtime dir.
+        greeter = Path("/run/user") / str(pwd.getpwnam("lightdm").pw_uid)
+        await_state(lambda: not greeter.exists(), "greeter runtime directory still present")
+        if PROVIDER == "HOTP":
+            probe = Path("/run/fic-gui-probe.py")
+            probe.write_bytes((ASSETS / "gui_probe.py").read_bytes())
+            probe.chmod(0o644)
+            run(*client, "dbus-run-session", "--", "python3", str(probe), "en",
+                "/usr/bin/fic-gui", "/tmp", "activate")
+        else:
+            activate_live()
+        run(*client, "xdotool", "getdisplaygeometry")
+        assert session_id() == original and query().returncode == 0
+        print("DEB existing XFCE session usable after ENABLE PASS", flush=True)
+        if PROVIDER == "HOTP":
+            return  # Keep the first counter for the TTY test.
     assert b"pam_fic_unlock_v2.so" in Path("/etc/pam.d/xfce4-screensaver").read_bytes()
     run("modprobe", "uinput")
     os.environ.update(FIC_UNLOCK_DISPOSABLE_VM="1", FIC_UNLOCK_EVIDENCE=str(ASSETS / "unlock"))
     from unlock_gui_fixture import input_keys, type_text
-    factor = fresh(previous["seed"], 6)
+    if before_enable:
+        cli("grace", "2")
+    factor = fresh(previous["seed"], 1 if before_enable else 6)
     run(*locker, "--lock")
     await_state(lambda: b"is active" in query().stdout, "XFCE did not lock")
 
@@ -260,6 +310,7 @@ def unlock_xfce(previous):
     type_text(previous["password"])
     input_keys([28])
     time.sleep(1)
+    assert dialog() and not unlocked(), "FULL unlock requires a second prompt"
     type_text(factor)
     input_keys([28])
     await_state(unlocked, "installed helper did not unlock")
@@ -267,6 +318,18 @@ def unlock_xfce(previous):
     evidence = subprocess.check_output(["journalctl", "-b", "--grep", "FIC MFA v2 unlock", "-o", "cat"])
     assert b"unlock xfce4-screensaver: verified FULL" in evidence
     print("DEB installed privileged helper unlocked the original XFCE session PASS", flush=True)
+    if before_enable:
+        run(*locker, "--lock")
+        await_state(lambda: b"is active" in query().stdout, "second XFCE lock unavailable")
+        await_state(prompt, "second XFCE password dialog unavailable")
+        time.sleep(1)
+        type_text(previous["password"])
+        input_keys([28])
+        await_state(unlocked, "XFCE Grace unlock failed")
+        evidence = subprocess.check_output(["journalctl", "-b", "--grep", "FIC MFA v2 unlock", "-o", "cat"])
+        assert b"unlock xfce4-screensaver: verified PASSWORD" in evidence and session_id() == original
+        print("DEB Grace PASSWORD only after FULL on pre-existing XFCE session PASS", flush=True)
+        cli("grace", "0")  # The independent post-reboot check expects FULL.
 
 
 def check_gui(bundled):
@@ -283,26 +346,66 @@ def protected(path, mode):
     assert (metadata.st_uid, metadata.st_gid, metadata.st_mode & 0o7777) == (0, 0, mode), path
 
 
+def pending_ssh():
+    return pexpect.spawn("ssh", ["-F", "/dev/null", "-S", "none", "-o", "StrictHostKeyChecking=no",
+        "-o", "PubkeyAuthentication=no", f"{USER}@127.0.0.1", "true"], encoding="utf-8", timeout=30)
+
+
+def check_ssh_publication_race(password, seed):
+    def listener():
+        return run("systemctl", "show", "ssh", "-p", "MainPID", "--value", capture_output=True).stdout.strip()
+
+    first = listener()
+    with subprocess.Popen([backend.CLI, "mfa", "enable"], stdout=subprocess.PIPE, stderr=subprocess.PIPE) as apply:
+        # The dedicated file is installed before the verified restart.
+        # Fail the test if we miss the old listener on a fast VM.
+        deadline = time.monotonic() + 30
+        while not Path("/etc/pam.d/fic-sshd-mfa").exists():
+            assert apply.poll() is None and time.monotonic() < deadline
+            time.sleep(.002)
+        attempt = pending_ssh()
+        try:
+            attempt.expect("(?i)password:")
+            assert listener() == first
+            output, _ = apply.communicate(timeout=90)
+            assert apply.returncode and b"A reboot is recommended" not in output
+            assert listener() != first and attempt.isalive()
+            state = admin("status")
+            assert state["lifecycle"] == "Partial"
+            print("DEB old SSH conversation survived restart, activation Partial PASS", flush=True)
+        finally:
+            attempt.close(force=True)
+    time.sleep(2)
+    assert b"A reboot is recommended" in cli("enable")
+    current = admin("status")
+    assert current["lifecycle"] == "Applied" and current["generation"] == state["generation"]
+    print("DEB SSH Partial retry same generation PASS", flush=True)
+    ssh_session(password, fresh(seed, 1), key=True, check_release=True)
+    time.sleep(2)
+    cli("disable")
+    assert admin("status")["lifecycle"] == "Released"
+    print("DEB SSH release retry PASS", flush=True)
+
+
 def check_blocked_apply():
-    # Keep an actual SSH session open through both administrative paths.
-    with subprocess.Popen(["ssh", "-F", "/dev/null", "-o", "StrictHostKeyChecking=no",
-                           "-o", "UserKnownHostsFile=/dev/null", "-o", "BatchMode=yes",
-                           "-i", str(ASSETS / "id"), f"{USER}@127.0.0.1", "echo ready; cat"],
-                          stdin=subprocess.PIPE, stdout=subprocess.PIPE) as session:
-        assert session.stdout.readline() == b"ready\n"
+    # A real pre-auth sshd-session still has the old listener configuration.
+    attempt = pending_ssh()
+    try:
+        attempt.expect("(?i)password:")
         for args in (["mfa", "enable"], ["policy", "apply", "IDENTITY_ACCESS", "mfa_required"]):
             result = subprocess.run([backend.CLI, *args], capture_output=True, timeout=60)
             output = (result.stdout + result.stderr).decode()
-            assert result.returncode and "active SSH sessions" in output and "revoke" not in output, output[:500]
+            assert result.returncode and "SSH authentication is in progress" in output and "revoke" not in output, output[:500]
+            assert "A reboot is recommended" not in output
             if args[0] == "mfa":
                 assert "configuration was saved" in output
                 ru = subprocess.run([backend.CLI, *args], capture_output=True, timeout=60,
                                     env=dict(os.environ, LC_ALL="ru_RU.UTF-8"))
-                assert ru.returncode and "активные SSH-сеансы" in ru.stderr.decode()
-                print("DEB RU/EN active SSH diagnostic PASS", flush=True)
-            print("DEB", args[0], "active SSH diagnostic PASS", flush=True)
-        session.stdin.close()
-        assert session.wait(timeout=10) == 0
+                assert ru.returncode and "Не завершена аутентификация SSH" in ru.stderr.decode()
+            print("DEB", args[0], "pending SSH diagnostic PASS", flush=True)
+    finally:
+        attempt.close(force=True)
+    time.sleep(1)
     status = admin("status")
     assert status["lifecycle"] == "Released" and status["desired"] == "ENABLE"
     assert not status["system"] and not status["ssh"] and status["generation"] == 0
@@ -317,19 +420,47 @@ def check_blocked_apply():
         print("DEB unsupported sshd directive refused PASS", flush=True)
     finally:
         dropin.unlink()
-    run("systemctl", "start", "lightdm.service")
-    try:
-        run("dbus-run-session", "--", "xvfb-run", "-a", "-s", "-screen 0 1280x900x24",
-            "python3", str(ASSETS / "gui_probe.py"), "en", "/usr/bin/fic-gui", str(ASSETS), "blocked")
-    finally:
-        run("systemctl", "stop", "lightdm.service")
-    # logind tears down /run/user/<greeter> asynchronously. Finish that
-    # teardown before the activator starts watching the mount namespace.
-    greeter = Path("/run/user") / str(pwd.getpwnam("lightdm").pw_uid)
-    await_state(lambda: not greeter.exists(), "greeter runtime directory still present")
-    journal = run("journalctl", "-b", "-u", "fic", "-o", "cat", capture_output=True).stdout
-    assert b"[mfa2:MfaDmRunning]" in journal and b"[mfa2:MfaSshSessions]" in journal
-    print("DEB GUI and journal blocked publication diagnostics PASS", flush=True)
+
+
+def activate_live():
+    options = ["-o", "StrictHostKeyChecking=no",
+               "-o", "UserKnownHostsFile=/dev/null", "-o", "BatchMode=yes", "-i", str(ASSETS / "id"),
+               f"{USER}@127.0.0.1"]
+    socket = str(ASSETS / "control")
+    command = ["ssh", "-F", "/dev/null", "-S", "none", *options]
+    master = ["ssh", "-F", "/dev/null", "-M", "-S", socket, *options]
+    with subprocess.Popen([*master, "echo ready; cat"], stdin=subprocess.PIPE, stdout=subprocess.PIPE) as other, \
+         subprocess.Popen([*command, "echo ready; bash -s"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          stderr=subprocess.STDOUT) as administrator:
+        assert other.stdout.readline() == b"ready\n"
+        assert b"ready" in administrator.stdout.readline() or b"ready" in administrator.stdout.readline()
+        for step in ("ENABLE", "reapply"):
+            administrator.stdin.write(b"LC_ALL=C.UTF-8 fic-cli mfa enable; echo result=$?\n")
+            administrator.stdin.flush()
+            lines = []
+            while True:
+                line = administrator.stdout.readline()
+                assert line, "SSH administrator disconnected"
+                if line.startswith(b"result="):
+                    break
+                lines.append(line)
+            assert line.strip() == b"result=0" and b"A reboot is recommended" in b"".join(lines), lines[:6]
+            other.stdin.write(b"still connected\n")
+            other.stdin.flush()
+            assert other.stdout.readline() == b"still connected\n"
+            assert run("ssh", "-F", "/dev/null", "-S", socket, "-o", "BatchMode=yes",
+                       f"{USER}@127.0.0.1", "echo channel", capture_output=True).stdout == b"channel\n"
+            state = admin("status")
+            assert state["lifecycle"] == "Applied" and state["ssh"] and state["system"]
+            if step == "ENABLE":
+                generation = state["generation"]
+            assert state["generation"] == generation
+            print("DEB SSH", step, "preserved both connections and generation PASS", flush=True)
+        for channel in (administrator, other):
+            channel.stdin.close()
+            assert channel.wait(timeout=10) == 0
+    assert subprocess.run([*command, "true"], capture_output=True, timeout=20).returncode
+    print("DEB fresh key without OTP rejected PASS", flush=True)
 
 
 def main():
@@ -353,11 +484,15 @@ def main():
             print(f"DEB XFCE unlock failed: {error}", flush=True)
         finally:
             run("systemctl", "stop", "lightdm.service")
+        if PROVIDER == "HOTP" and not unlock_error:
+            ssh_session(previous["password"], fresh(previous["seed"], 7), key=True, check_release=True)
+            await_state(lambda: subprocess.run(["pgrep", "-x", "sshd-session"],
+                                               capture_output=True).returncode == 1, "SSH still draining")
         cli("disable")
         assert stock_nss() == nss
         assert admin("status")["lifecycle"] == "Released"
         login_tty(previous["password"])
-        run("ssh", "-F", "/dev/null", "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null",
+        run("ssh", "-F", "/dev/null", "-S", "none", "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null",
             "-o", "BatchMode=yes", "-i", str(ASSETS / "id"), f"{USER}@127.0.0.1", "true")
         print("DEB DISABLE and restored password-only TTY and key-only SSH PASS", flush=True)
         apt("fic-gui-system-qt", "fic-gui-")
@@ -397,7 +532,7 @@ def main():
     print("DEB installed GUI opened the MFA v2 panel PASS", flush=True)
 
     password = "Fic-" + secrets.token_hex(12)
-    run("useradd", "-m", "-s", "/bin/bash", USER)
+    run("useradd", "-m", "-G", "fic", "-s", "/bin/bash", USER)
     run("chpasswd", input=f"{USER}:{password}\n".encode())
     account = pwd.getpwnam(USER)
     profile = Path(account.pw_dir) / ".bash_profile"
@@ -415,7 +550,8 @@ def main():
     key.write_bytes((ASSETS / "id.pub").read_bytes())
     for path in (folder, key):
         os.chown(path, account.pw_uid, account.pw_gid)
-    cli("profile", PROVIDER, *(["--limit", "10"] if PROVIDER == "HOTP" else []))
+    # Several real factor attempts in one minute, including deliberate failures.
+    cli("profile", PROVIDER, "--limit", "10")
     seed = backend.cli_enroll(USER, PROVIDER).hex()
     assert any(row.get("user") == USER and row["state"] == "Confirmed" for row in admin("list")["entries"])
     protected(RUNTIME / f"store-uid-{pwd.getpwnam(USER).pw_uid}.lock", 0o600)
@@ -425,18 +561,21 @@ def main():
     for policy in RESTRICTIONS:
         for operation in ("enable_policy", "apply_policy"):
             request(operation, **policy)
+    if (ASSETS / "ssh-race").exists():
+        # Do not race verified activation with logind unmounting the TTY runtime.
+        await_state(lambda: not (Path("/run/user") / str(account.pw_uid)).exists(), "TTY runtime still mounted")
+        check_ssh_publication_race(password, seed)
+        return 0
     check_blocked_apply()
-    cli("enable")
+    unlock_xfce(dict(seed=seed, password=password), before_enable=True)
     assert stock_nss() == nss
     state = admin("status")
     assert state["lifecycle"] == "Applied" and state["ssh"] is True
     print("DEB System/SSH/LightDM activation Applied PASS", flush=True)
-    cli("enable")
-    assert admin("status")["generation"] == state["generation"]
-    print("DEB reapply preserved generation PASS", flush=True)
+
     good = fresh(seed, 1)
     now = int(time.time()) // 30
-    window = range(now - 4, now + 5) if PROVIDER == "TOTP" else range(2, 13)
+    window = range(now - 4, now + 5) if PROVIDER == "TOTP" else range(1, 16)
     accepted = {otp(seed, counter) for counter in window}
     wrong = next(f"{candidate:06d}" for candidate in range(len(accepted) + 1)
                  if f"{candidate:06d}" not in accepted)
@@ -451,6 +590,8 @@ def main():
         ssh_session(password, fresh(seed, 3), key=True)
         print(f"DEB SSH Ed25519 + {PROVIDER} PASS", flush=True)
         print("DEB real MFA SSH session PASS", flush=True)
+        ssh_session(password, wrong, denied=True)
+        print("DEB SSH password with wrong OTP refused PASS", flush=True)
     except RuntimeError as error:
         ssh_error = str(error)
         print(ssh_error, flush=True)

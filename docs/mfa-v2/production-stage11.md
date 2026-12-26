@@ -364,9 +364,11 @@ Include или module не определяет причину. Для неиз�
 | MfaPasswd, MfaShadow, MfaNss | Порядок источников конкретной базы, полноту и доверенность NSS |
 | MfaPam, MfaComponent, MfaIncident | Поддерживаемый PAM-стек, обязательные компоненты и account gate |
 | MfaAuthsucc, MfaFaillock | Совместимость стратегии с SSH и подтверждение правил faillock |
-| MfaSshSessions | Открытые сеансы либо незавершённые процессы sshd |
+| MfaSshPending | Незавершённую аутентификацию SSH или недоказуемое состояние worker при ENABLE |
+| MfaSshSessions | Снятие защиты при наличии сеансов или дочерних процессов SSH |
+| MfaGraphicalPending | Открытый графический PAM-диалог или неподтверждённое состояние worker |
 | MfaSshDirective, MfaSshInclude, MfaSshUnit, MfaSshListener, MfaSshPolicy | Директивы и Match, Include, параметры службы, готовность sshd, конфликт обычной политики |
-| MfaDmRunning, MfaDm, MfaAutologin, MfaNopasswd | Работающий DM, инвентаризацию, disable_autologin и disable_nopasswdlogin |
+| MfaDm, MfaAutologin, MfaNopasswd | Инвентаризацию DM, disable_autologin и disable_nopasswdlogin |
 | Journal, Ownership, SystemIntent, Partial, RecoveryRequired | Достоверность журнала, владельца, регистрацию намерения, незавершённую публикацию и необходимость восстановления |
 
 При отказе до первой публикации возможны одновременно желаемый ENABLE,
@@ -473,3 +475,133 @@ publickey с TOTP, доменные входы без запроса FIC OTP, о
 Временная копия runner использовала KVM и проверяла тип гостя kvm
 после таймаута TCG на завершении (`mixed3.log`). Совместный mixed
 с установленными DEB и DM на этом стенде не проверялся.
+
+<a id="live-115b"></a>
+## Применение при работающих службах (11.5B)
+
+Контракт относится к штатным маршрутам Debian 13. Публикация защищает
+новые входы. Уже аутентифицированные соединения и сеансы продолжают
+работать. Рекомендация перезагрузить машину выводится в CLI и GUI после
+успешного ENABLE и повторного чтения доступной System authority с
+`desired=ENABLE`, `Applied`, владельцем System и ненулевой generation.
+При отказе, Partial и неподтверждённом статусе такого сообщения нет.
+
+### Граница публикации
+
+* В OpenSSH 10.0p1-7+deb13u4 (`sshd.c`, `sshd-session.c`) дочерний
+  процесс получает конфигурацию при передаче соединения. Штатный
+  [KillMode=process](https://manpages.debian.org/trixie/systemd/systemd.kill.5.en.html)
+  в ssh.service сохраняет и аутентифицированные соединения, и старые
+  попытки входа. На стенде ожидавший пароль клиент смог завершить вход
+  после обычного restart (`probe.log`). Одна смена MainPID недостаточна.
+* При ENABLE адаптер проверяет KillMode и сохраняет verified restart,
+  сверку launch contract, listener и runtime receipt. До и после замены
+  проверяются procfs, точные пути и device/inode штатных программ.
+  У PID 1 и MainPID обе audit-метки должны быть не назначены.
+  `sshd-auth`, дополнительный listener или `sshd-session` без назначенных
+  kernel loginuid и sessionid блокируют подтверждение. В штатном стеке
+  `session required pam_loginuid.so` исполняется после аутентификации.
+  PPID, PTY, comm и наличие записи logind не доказывают эту границу.
+  Новый канал ControlMaster использует уже аутентифицированный транспорт.
+* Проверенный новый listener записывается в MutationJournal даже при
+  гонке с предыдущим worker. Это сохраняет владельца SSH для повтора.
+  Барьер worker остаётся обязательным для успеха шага SSH. Публикация
+  общей authority требует System CAS, доказательства графа и финального
+  подтверждения SSH. При отказе между этапами возможен Partial. Повтор
+  после завершения попытки использует ту же generation. Независимые
+  ошибки CAS, namespace или durability по-прежнему могут потребовать
+  отдельного восстановления. При RELEASE остаётся полный drain SSH
+  до удаления выделенных PAM-файлов. Если DISABLE уже сохранён, следует
+  закрыть SSH и повторить снятие. FIC не посылает сигналы пользователям.
+* Linux-PAM 1.7.0-5 (`libpam/pam_start.c`, `pam_handlers.c`) разбирает
+  конфигурацию и загружает модули до закрытия файла службы. Старый
+  [PAM handle](https://manpages.debian.org/trixie/libpam-doc/pam_start.3.en.html)
+  переживает замену файла. На входе и после публикации FIC проверяет
+  дескрипторы исходного файла и затем отображения модулей в том же
+  процессе через открытый каталог proc. Для проверенных шаблонов DM
+  признаком входа служит pam_loginuid, для locker и удалённых маршрутов
+  — pam_unix. Наличие модуля MFA в процессе само по себе не подтверждает
+  конкретный handle. Неопределённость может отклонить и новую попытку,
+  совпавшую с публикацией. Обычная проверка уже применённой authority
+  не запускает постоянного наблюдения за процессами.
+* LightDM 1.32 (`session-child.c`), SDDM 0.21 (`PamHandle.cpp`) и
+  GDM 48 (`gdm-session-worker.c`) используют отдельные worker. После
+  open_session штатный DM имеет назначенную audit-идентичность.
+  Остановки DM нет. У LightDM GTK уже запрос имени бывает открытым
+  PAM-диалогом. Нужно завершить попытку и повторить ENABLE. Автоматически
+  завершать worker опасно из-за гонки с созданием сеанса. Для нового
+  GDM reauthentication и KDE/XFCE locker действует актуальный PAM.
+  Для XFCE/KDE проверяются процессы диалога, без исключения по UID.
+  При ENABLE trust не создаётся. FULL на старом сеансе может открыть
+  окно Grace для PASSWORD по обычным правилам.
+* XRDP 0.10.1 (`verify_user_pam.c`, `sesexec/session.c`) создаёт PAM
+  для credential-based входа и reconnect. Сокет sesman не означает
+  незавершённый вход. Прямой дочерний Xorg штатного sesexec появляется
+  после успешного входа. Новый клиент проходит отдельную проверку.
+* В TigerVNC 1.15 (`common/rfb/pam.c`, `vncsession.c`) PID-файл описывает
+  launcher. Для каждого TLSPlain клиента выполняются pam_start,
+  authenticate, account и pam_end. Для управляемого дисплея повторно
+  используется proveManagedVncPeer с проверкой бинарника, logind leader,
+  владельца и параметров TLSPlain, loopback, PlainUsers и PAMService.
+  PID-файл без подтверждённого сервера остаётся препятствием. Дисплеи
+  вне управляемой конфигурации не получают гарантий FIC.
+
+### Нативная приёмка 11.5B
+
+Артефакты в `/tmp/a115b/`. Изолированные Debian 13 KVM, без внешнего
+сетевого интерфейса. Штатные пакеты устанавливаются в гостях через apt.
+libnss-systemd 257.13-1~deb13u1, passwd/shadow files systemd, SHA256
+nsswitch.conf тот же, что в 11.5A. Штатный runner и флаги описаны в
+[инструкции стенда](../../tests/integration/mfa-v2/packages/README.md).
+
+| Проверка | Результат и журнал |
+| --- | --- |
+| ENABLE и reapply из SSH при наличии второго подключения | PASS, оба канала передают данные, дополнительный канал ControlMaster работает, generation сохраняется. Новый транспорт только с Ed25519 отклонён. `totp-final.log` |
+| Старая попытка до начала и во время verified restart | PASS, отказ preflight RU/EN и policy apply. При гонке клиент пережил смену MainPID, получен Partial без уведомления, после завершения клиента повтор прошёл с той же generation. `totp-final.log`, `race-verified.log` |
+| SSH password и Ed25519 с TOTP и HOTP, неверный OTP | PASS, независимые соединения с отключённым multiplexing. `totp-final.log`, `hotp-final.log` |
+| LightDM GTK, старый PAM-диалог, открытый XFCE | PASS, отказ на старом запросе в CLI и GUI. После входа пользователя ENABLE из GUI и отдельно из SSH, рабочий X-сервер и locker на том же logind ID. FULL и затем Grace PASSWORD в исходном XFCE. `hotp-final.log`, `totp-final.log` |
+| Restart daemon, reboot, вход LightDM, FULL, DISABLE | PASS, сохранены регистрация и generation. DISABLE при открытом SSH оставляет PAM, показывает причину, после выхода возвращаются парольный TTY и SSH по ключу. `hotp-final.log` |
+| SDDM и GDM | PASS, ENABLE при greeter, вход с HOTP, DISABLE и новое включение в присутствии уже вошедшего пользователя, неизменный графический сеанс, reapply. SDDM отклонил пароль без OTP. `sddm2.log`, `gdm2.log` |
+| XRDP и TigerVNC | PASS, запуск без клиентов, ENABLE/DISABLE, отказ с удерживаемым PAM, включение с существующим рабочим столом. FreeRDP оставался подключённым, reconnect с HOTP вернул прежний ID. TigerVNC viewer повторно открыл framebuffer с HOTP. Попытки только с паролем отклонены. `joint3.log` |
+| Поздний клиент VNC после записи выделенного SSH-файла | PASS, повторный preflight перед записью System PAM вернул Partial. После завершения попытки повтор с той же generation, новый framebuffer и новый сеанс Xorg через FreeRDP. `joint5.log` |
+
+Финальный набор из семи DEB в `accepted/`, журналы `acceptedbuild.log`,
+`manifest.log`, суммы в `accepted.sha256`. Дополнительные DM и удалённые
+маршруты проверены на промежуточных штатных DEB `verified/` до уточнения
+порядка записи SSH receipt при гонке и диагностики DISABLE. Использованы
+временные адаптации пакетного runner с клиентами этапа 10
+(`labgen.py`, `{gdm,sddm,joint}/`, включая `joint/tail3.py`).
+Для воспроизводимого перекрытия тест приостанавливал гостевой процесс
+sesexec или Xtigervnc с реальным PAM handle через pidfd и возобновлял его
+после ответа. Продукт этого не делает.
+
+Ошибки промежуточных прогонов не засчитаны как успех. Активная Grace после
+нового входа LightDM дала PASSWORD вместо ожидаемого тестом FULL
+(`grace.log`). Для независимой проверки FULL стенд возвращает период в 0.
+В `race-check.log` проверка namespace прервала commit одновременно с
+завершением TTY. В контрольном прогоне стенд дожидался исчезновения
+runtime-каталога. Случай независимого отказа verified activation нельзя
+считать автоматически восстанавливаемым Partial. В `release.log` журнал
+содержал MfaSshSessions, но клиент потерял причину. Исправление проверено
+на обычном ответе disable_policy и в установленном CLI.
+
+Отдельный стенд этапа 9 с тестовыми бинарниками подтвердил mixed SSSD,
+локальные и доменные password/publickey, оба варианта enrollment и
+RELEASE (`mixed-kvm.log`). В `check.log` прошли 26 CTest, включая OTP,
+FIDO, enrollment, SSH, PAM, Grace и faillock. Отдельно прошёл
+MutationJournal под непривилегированным UID (`journal.log`). При запуске
+от root проверка отказа записи через chmod неприменима (`ctest.log`).
+
+Не повторялись нативные FIDO, mixed на штатных DEB, отдельные гонки в
+каждом greeter и разблокировка старых KDE/GNOME. Для живого рабочего
+стола с проверкой пользовательского ввода использован XFCE. В VNC проверен
+существующий рабочий стол, непрерывность соединения viewer отдельно не
+измерялась. Полная матрица провайдеров остаётся за пределами 11.5B.
+
+Во время промежуточного прогона изменение run.sh при работающем QEMU
+привело к ошибке чтения скрипта после выхода гостей. Оба цикла повторены
+целиком с финальным скриптом. В `hotp-final.log` и `totp-final.log` есть
+маркеры проверки диагностики daemon, REBOOT_PASS и RC=0. Оба внешних
+runner также вернули 0. Сохранились предупреждения
+dpkg-shlibdeps о diversions и QtConcurrent, гостевые предупреждения
+AF_VSOCK, словаря cracklib и AT-SPI. Проверка manifest прошла.

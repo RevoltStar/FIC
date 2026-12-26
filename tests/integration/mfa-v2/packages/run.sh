@@ -5,6 +5,8 @@ here=$(dirname "$(realpath "$0")")
 packages=$(realpath "$2")
 output=$(realpath -m "$3")
 provider=${FIC_MFA_PACKAGE_OTP:-TOTP}
+race=${FIC_MFA_PACKAGE_SSH_RACE:-0}
+[[ "$race" == 0 || "$race" == 1 ]] || exit 2
 [[ "$provider" == TOTP || "$provider" == HOTP ]] || exit 2
 lab=$(mktemp -d "${FIC_MFA_PACKAGE_TMPDIR:-/tmp}/fic-stage114.XXXXXXXX")
 container=fic-stage114-$$
@@ -13,13 +15,14 @@ podman create --pull=never --network=none --name "$container" "$1" true >/dev/nu
 mkdir "$lab/rootfs"
 podman export "$container" | podman unshare tar -xf - -C "$lab/rootfs"
 podman unshare bash -s "$lab" "$here" "$packages" "$(cat /proc/sys/kernel/random/boot_id)" \
-    "$(cat /proc/sys/kernel/random/uuid)" "$provider" <<'ROOTFS'
+    "$(cat /proc/sys/kernel/random/uuid)" "$provider" "$race" <<'ROOTFS'
 set -euo pipefail
 lab=$1
 root=$lab/rootfs
 assets=$root/var/lib/fic-stage114
 install -d -m 0700 "$assets"
 printf '%s\n' "$6" >"$assets/provider"
+if [[ $7 == 1 ]]; then touch "$assets/ssh-race"; fi
 repo=$root/var/lib/fic-stage114-repo
 install -d -m 0755 "$repo"
 install -m 0644 "$3"/*.deb "$repo/"
@@ -88,5 +91,10 @@ timeout --kill-after=5 750 qemu-system-x86_64 -accel "${FIC_MFA_PACKAGE_ACCEL:-k
     -append "root=/dev/vda rw rootwait noresume console=ttyS0,115200 quiet panic=1 fic.stage114=$(cat "$lab/marker")" \
     </dev/null 2>&1 | sed -uE 's/[[:xdigit:]]{32,}|[A-Z2-7]{32}/[redacted]/g' >"$output"
 grep -aE 'FIC_STAGE114|DEB .* PASS' "$output"
-grep -aq FIC_STAGE114_REBOOT_PASS "$output"
+if [[ "$race" == 1 ]]; then
+    grep -aq 'DEB SSH Partial retry same generation PASS' "$output"
+    grep -aq 'DEB SSH release retry PASS' "$output"
+else
+    grep -aq FIC_STAGE114_REBOOT_PASS "$output"
+fi
 grep -aq FIC_STAGE114_RC=0 "$output"
