@@ -1,6 +1,7 @@
 #include "Authority.h"
 #include "SystemLogin.h"
 #include "UnlockGrace.h"
+#include "LoginEligibility.h"
 #ifdef FIC_MFA_V2_VNC
 #include "ManagedVnc.h"
 #include <sys/socket.h>
@@ -179,6 +180,7 @@ int runUnlockTransaction(bool managedVnc) {
     const auto subject = store.resolve(*name);
     const bool domain = !subject && !managedVnc;
     if ((!subject && managedVnc) || (subject && !managedVnc && subject->uid != uid)) return 1;
+    if (subject && !localPasswordAccount(*subject)) return 1;
     const auto registration = subject ? store.read(*subject) : StoreRead{};
     if (!domain && (registration.status != StoreStatus::Ready || !registration.snapshot ||
         !std::holds_alternative<Confirmed>(registration.snapshot->record.data.state))) return 1;

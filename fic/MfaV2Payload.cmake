@@ -32,7 +32,7 @@ endforeach()
 
 add_executable(fic-unlock-v2
     "${unlock_src}/UnlockTotpHelper.cpp" "${unlock_src}/UnlockPamTransaction.cpp"
-    "${mfa_v2}/UnlockTransaction.cpp" ${unlock_transport})
+    "${mfa_v2}/UnlockTransaction.cpp" "${mfa_v2}/LoginEligibility.cpp" ${unlock_transport})
 target_compile_definitions(fic-unlock-v2 PRIVATE FIC_UNLOCK_USES_MFA_V2)
 target_include_directories(fic-unlock-v2 PRIVATE "${FIC_ACCESS_PAM_INCLUDE_DIR}")
 target_link_libraries(fic-unlock-v2 PRIVATE fic-mfa-policy-runtime "${FIC_ACCESS_PAM_LIBRARY}")

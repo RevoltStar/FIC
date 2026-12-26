@@ -4,6 +4,21 @@
 вынесены в отдельный документ. Ссылка на него добавлена в `AGENTS.md`.
 [Правила работы и экономии токенов](agent-workflow.md)
 
+## MFA v2 — NSS Debian 13 и диагностика (11.5A)
+
+* База `main` — `d99683cb`. Диагностика `1066d232` сохраняет причину
+  отказа для CLI/GUI RU/EN и отличает ожидающий ENABLE без владельцев
+  от повреждения журнала. Конфликтующие SSH-операции остаются запрещены.
+* System и SSH используют общий разбор passwd/shadow. После files
+  допускается systemd для локального профиля. Парольная ветвь проверяет
+  локальный shadow и соответствие имени и UID. Mixed остаётся files sss
+  с shadow files. [Обоснование и приёмка](mfa-v2/production-stage11.md#nss-debian-13-115a).
+* 21/21 целевых CTest, семь DEB и manifest прошли. Журналы в `/tmp/a115/` —
+  `regression.log`, `accepted.log` (штатный NSS, TOTP, TTY/SSH/XFCE,
+  reboot и DISABLE), `files-verified.log` (HOTP), `mixed-kvm.log`
+  (отдельный стенд этапа 9). Итоговые пакеты в `/tmp/a115/verified/`.
+  Приёмка mixed на установленных DEB и полная матрица 11.5 остаются отдельно.
+
 ## MFA v2 — production DEB Debian 13 (11.4)
 
 * База `main` — `6f17914d5f2aca6096a51c275be979cbb63f78d0`.

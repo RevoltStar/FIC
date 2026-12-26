@@ -4470,7 +4470,8 @@ if(FIC_MFA_SYSTEM_TESTS)
         set(unlock_src ${CMAKE_SOURCE_DIR}/fic/src/pam-modules)
         set(unlock_transport ${unlock_src}/UnlockBridgeProtocol.cpp ${unlock_src}/UnlockBridgeTransport.cpp)
         add_executable(fic-unlock-mfa-v2 ${unlock_src}/UnlockTotpHelper.cpp
-            ${unlock_src}/UnlockPamTransaction.cpp ${admin_v2}/UnlockTransaction.cpp ${unlock_transport})
+            ${unlock_src}/UnlockPamTransaction.cpp ${admin_v2}/UnlockTransaction.cpp
+            ${admin_v2}/LoginEligibility.cpp ${unlock_transport})
         target_compile_definitions(fic-unlock-mfa-v2 PRIVATE FIC_UNLOCK_USES_MFA_V2)
         target_link_libraries(fic-unlock-mfa-v2 PRIVATE mfa_system_core ${FIC_ACCESS_PAM_LIBRARY})
         add_library(pam_fic_unlock_v2 MODULE ${unlock_src}/pam_fic_unlock_totp.cpp ${unlock_transport})
@@ -4523,6 +4524,8 @@ if(FIC_MFA_SYSTEM_TESTS)
         ${CMAKE_SOURCE_DIR}/fic/src ${admin_v2} ${FIC_ACCESS_PAM_INCLUDE_DIR})
     target_link_libraries(mfa_login_eligibility_tests PRIVATE fic-core OpenSSL::Crypto ${FIC_ACCESS_PAM_LIBRARY})
     add_dependencies(mfa_login_eligibility_tests pam_fic_factor)
+    add_test(NAME mfa_local_account_tests COMMAND mfa_login_eligibility_tests --accounts)
+    set_tests_properties(mfa_local_account_tests PROPERTIES LABELS "unit;root" SKIP_RETURN_CODE 77)
     add_test(NAME mfa_login_eligibility_tests COMMAND mfa_login_eligibility_tests)
     add_test(NAME mfa_pam_enrollment_tests COMMAND mfa_login_eligibility_tests $<TARGET_FILE:pam_fic_factor>)
     add_test(NAME mfa_pam_privilege_context_tests

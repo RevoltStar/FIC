@@ -60,6 +60,12 @@ with subprocess.Popen([executable], env=env) as gui:
         click(wait_for(lambda node: node.getRoleName() == "page tab" and node.name == identity))
         click(wait_for(lambda node: node.name == manage and node.getRoleName() == "button"))
         wait_for(lambda node: released in (node.name or "") and node.getRoleName() == "label")
+        if sys.argv[4:] == ["blocked"]:
+            click(wait_for(lambda node: node.name == "Reapply" and node.getRoleName() == "button"))
+            click(wait_for(lambda node: node.name == "Yes" and node.getRoleName() == "button"))
+            wait_for(lambda node: "running display manager" in (node.name or "") and
+                     "configuration was saved" in node.name and "revoke" not in node.name)
+            print("GUI displayed saved state and running display manager PASS", flush=True)
         click(wait_for(lambda node: node.name == registrations and node.getRoleName() == "page tab"))
         time.sleep(0.7)
         window = subprocess.check_output(

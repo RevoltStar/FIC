@@ -371,3 +371,96 @@ Released, generation 0 и отсутствие обоих владельцев. 
 конфигурации до сверки владения. После ошибки публикации проверьте
 `fic-cli mfa status` и журнал, поскольку сохранение настройки не
 гарантирует завершения перехода или отката.
+
+## NSS Debian 13 (11.5A)
+
+В образе чистой установки 11.4 сборка с `--no-install-recommends`
+ставила libpam-systemd без libnss-systemd. Поэтому положительная
+приёмка проверяла `files`. На том же типе гостя с установленным
+libnss-systemd прежний SSH verifier в verifyDedicatedMfa передавал
+`requireFiles=true` именно для фактора v2. До подготовки System intent
+он отклонял уже passwd. Независимые проверки в SystemLoginTopology
+и SshIdentityScope также не понимали эти источники.
+
+| passwd | shadow | Совместный System/SSH до | Теперь |
+| --- | --- | --- | --- |
+| files | files | да | да |
+| files systemd | files | нет | да |
+| files | files systemd | нет | да |
+| files systemd | files systemd | нет | да |
+| files sss | files | да | да, прежний ограниченный mixed |
+| files sss | files sss | нет | только прежняя System-only форма |
+| files sss | files systemd | нет | нет |
+| files systemd sss или files sss systemd | любой | нет | нет |
+
+Общий разбор в MfaIdentitySources.h относится только к passwd и shadow.
+Нужны обе базы по одному разу, files первым, без изменения действий
+NSS. У остальных баз могут быть свои источники и действия. Допускаются
+горизонтальные пробелы, табуляция и комментарии. Каждый потребитель
+сохраняет собственную проверку защищённого чтения. System proof
+продолжает учитывать исходные байты файла целиком. Даже изменение
+комментария может потребовать обновления доказательства. Разрешение
+того же набора источников при новой активации не разрешает drift.
+
+При штатном [порядке NSS](https://manpages.debian.org/trixie/manpages/nsswitch.conf.5.en.html)
+успех files завершает поиск. [nss-systemd](https://manpages.debian.org/trixie/libnss-systemd/nss-systemd.8.en.html)
+может возвращать записи UserDB при промахе. Наличие локального имени
+само по себе не подтверждает парольный маршрут. В проекции System
+[pam_localuser](https://manpages.debian.org/trixie/libpam-runtime/pam_localuser.8.en.html)
+проверяет локальность, [pam_unix](https://manpages.debian.org/trixie/libpam-runtime/pam_unix.8.en.html)
+проверяет пароль, FIC подтверждает дополнительный фактор. Параметр
+local_users_only ограничивает учёт неудач и не доказывает личность.
+Для локальной парольной ветви проверяются однозначная пара в файле
+passwd, прямой и обратный NSS, маркер x и единственная запись в доверенном
+shadow. Это исключает опору только на UserDB при отсутствии локального
+shadow. Проверка срока действия до enrollment остаётся отдельной.
+Административная регистрация сохраняет привязку SubjectStore к локальным
+имени и UID. Данные и формат регистрации не меняются.
+
+При [SSH](https://manpages.debian.org/trixie/openssh-server/sshd_config.5.en.html)
+сохраняются свидетельство метода, UID, имени, актуальная joint authority
+и дополнительная привязка для password. Ed25519 проверяется OpenSSH,
+проверка пароля к нему не добавляется. Неизвестный subject остаётся
+Unproven. Для Domain действуют [ограничения SSSD](ssh-mfa-stage9.md#минимальный-debian-13-sssd-профиль)
+на квалифицированные имена, диапазон UID и прямой и обратный lookup.
+Даже при systemd после sss два совпадающих ответа NSS не доказывают,
+что их дал SSSD, а не UserDB после промаха. Перед sss возможен приоритет
+UserDB. Для расширения потребуется привязка каждого Domain-ответа к
+доверенному responder либо отдельное доказательство непересечения
+пространств имён и UID. Добавление источника только в mixed shadow также
+меняет доказательство происхождения Unix-учётных данных. Поддержка
+самостоятельного входа через homed, winbind и NIS не добавлялась.
+
+### Приёмка 11.5A
+
+Журналы ниже находятся в `/tmp/a115/`. Сборка семи DEB и проверка
+состава прошли (`b4.log`, `verified-manifest.log`, `verified.sha256`,
+пакеты в `verified/`). Воспроизведение на старых пакетах — `before.log`,
+уточнение причины с новой диагностикой до изменения NSS — `diag.log`.
+После закрытия SSH отказ воспроизведён как MfaPasswd.
+
+| Проверка | Результат |
+| --- | --- |
+| Debian 13 KVM, чистая установка, libnss-systemd 257.13-1~deb13u1, TOTP из CLI с QR | PASS, `accepted.log` |
+| Активное SSH-соединение в CLI RU/EN и policy apply, неподдерживаемая директива SSH, запущенный LightDM в GUI и журнале | PASS, ожидаемые отказы |
+| ENABLE и reapply той же generation, TTY с верным и неверным OTP, SSH password и Ed25519 с TOTP | PASS |
+| Restart, reboot, повторный TTY, LightDM/XFCE, FULL unlock исходного сеанса | PASS |
+| DISABLE, TTY по паролю и SSH только по ключу, неизменность NSS | PASS |
+| Контрольные DEB на прежнем образе files с HOTP, включая XFCE и DISABLE | PASS, `files-verified.log` |
+| systemd в одной строке, неоднозначная identity, защита файлов и drift | Регрессии, отдельная VM для этих вариантов не запускалась |
+
+Штатный Debian создал конфигурацию NSS при установке libnss-systemd.
+SHA256 всего nsswitch.conf до установки FIC, после ENABLE, после reboot
+и после DISABLE совпал во всех четырёх точках
+(`b953df1d0016f515fc052ca6bb0ccd092b8d13c8789c51c4eaef2b0461574e57`).
+Стенд дожидается удаления runtime-каталога greeter после остановки DM.
+Иначе асинхронный unmount logind способен вызвать отказ проверки mount
+namespace при публикации (`verified.log`). Проверка в FIC сохранена.
+
+Отдельный стенд этапа 9 на Debian 13 KVM с LDAP/SSSD и тестовыми
+сборками System/SSH прошёл ENABLE, reapply, локальные password и
+publickey с TOTP, доменные входы без запроса FIC OTP, отказ неверного
+доменного пароля, оба варианта enrollment и RELEASE (`mixed-kvm.log`).
+Временная копия runner использовала KVM и проверяла тип гостя kvm
+после таймаута TCG на завершении (`mixed3.log`). Совместный mixed
+с установленными DEB и DM на этом стенде не проверялся.

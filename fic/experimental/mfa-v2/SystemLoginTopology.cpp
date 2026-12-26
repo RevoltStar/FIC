@@ -1,3 +1,4 @@
+#include "modules/identity_access/pam/MfaIdentitySources.h"
 #include "SystemLoginTopology.h"
 
 #include "modules/identity_access/pam/PamControlFlowAnalyzer.h"
@@ -38,33 +39,6 @@ std::optional<std::string> trustedBytes(const Path& path, std::uintmax_t limit) 
     auto read = fic::core::readSecureFileBounded(path, expect, limit);
     if (read.status != fic::core::SecureStateReadStatus::Proven) return {};
     return std::move(read.content);
-}
-
-bool supportedIdentity(const std::string& config, bool mixed) {
-    std::istringstream input(config);
-    std::map<std::string, unsigned> seen;
-    for (std::string line; std::getline(input, line);) {
-        if (const auto comment = line.find('#'); comment != std::string::npos)
-            line.erase(comment);
-        std::istringstream fields(line);
-        std::string database;
-        if (!std::getline(fields, database, ':')) continue;
-        while (!database.empty() && (database.back() == ' ' || database.back() == '\t'))
-            database.pop_back();
-        const auto start = database.find_first_not_of(" \t");
-        if (start == std::string::npos) continue;
-        database.erase(0, start);
-        if (database != "passwd" && database != "shadow") continue;
-        std::vector<std::string> backends;
-        for (std::string backend; fields >> backend;) backends.push_back(std::move(backend));
-        if (++seen[database] != 1)
-            return false;
-        const std::vector<std::string> local{"files"}, domain{"files", "sss"};
-        if (database == "passwd" ? backends != (mixed ? domain : local) :
-            backends != local && (!mixed || backends != domain))
-            return false;
-    }
-    return seen["passwd"] == 1 && seen["shadow"] == 1;
 }
 
 bool match(const PamEffectiveStack& stack, const Path& directory,
@@ -710,7 +684,9 @@ std::optional<SystemLoginTopology> verifySystemLoginTopology(
         if (!checked) return fail("unsupported shared auth baseline");
         stock = *checked;
     }
-    if (!supportedIdentity(*nss, stock.sssd)) return fail("unproven passwd and shadow sources");
+    const auto identitySources = mfaIdentitySources(*nss, error, true);
+    if (!identitySources) return {};
+    if (identitySources->mixed != stock.sssd) return fail("unsupported NSS passwd route for MFA");
     if (!match(auth, directory, {
             {"login", "auth optional pam_faildelay.so delay=3000000\n"
                       "auth requisite pam_nologin.so\n"},

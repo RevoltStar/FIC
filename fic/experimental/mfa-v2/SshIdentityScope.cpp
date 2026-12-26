@@ -1,3 +1,4 @@
+#include "modules/identity_access/pam/MfaIdentitySources.h"
 #include "SshIdentityScope.h"
 #include "modules/identity_access/sssd/SssdConfiguration.h"
 #include <fic/core/integrity/ContentDigest.h>
@@ -340,26 +341,12 @@ bool noPasswdCache() {
 
 std::optional<Input> input() {
     auto nss = trusted("/etc/nsswitch.conf",65536);
-    if (!nss || nss->find('\0') != nss->npos) return {};
-    std::istringstream rules(*nss);
-    bool mixed = false;
-    unsigned passCount = 0, shadowCount = 0;
-    for (std::string line; std::getline(rules,line);) {
-        line.resize(std::min(line.size(),line.find('#')));
-        const auto colon = line.find(':');
-        if (colon == line.npos) continue;
-        std::istringstream lhs(line.substr(0,colon)), rhs(line.substr(colon+1));
-        std::string key, first, second, extra;
-        if (!(lhs >> key) || (key != "passwd" && key != "shadow")) continue;
-        if ((lhs >> extra) || !(rhs >> first) || first != "files") return {};
-        const bool next = bool(rhs >> second);
-        if (key == "passwd") {
-            if (++passCount != 1 || (next && (second != "sss" || (rhs >> extra)))) return {};
-            mixed = next;
-        } else if (++shadowCount != 1 || next) return {};
-    }
-    if (passCount != 1 || shadowCount != 1) return {};
-    if (!mixed) return Input{std::nullopt,"files"};
+    if (!nss) return {};
+    std::string detail;
+    const auto sources = mfaIdentitySources(*nss, detail);
+    if (!sources) return {};
+    if (!sources->mixed) return Input{std::nullopt, sources->systemdPasswd || sources->systemdShadow
+        ? "files-systemd" : "files"};
     if (!noPasswdCache()) return {};
     const auto range = configuredRange(false);
     if (!range) return {};

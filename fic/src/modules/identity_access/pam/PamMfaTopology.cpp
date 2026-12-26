@@ -1,5 +1,6 @@
 #include "modules/identity_access/pam/PamMfaTopology.h"
 #include "modules/identity_access/pam/PamMfaCredential.h"
+#include "modules/identity_access/pam/MfaIdentitySources.h"
 
 #include "modules/identity_access/pam/PamConfiguration.h"
 #include "modules/identity_access/pam/PamControlFlowAnalyzer.h"
@@ -146,39 +147,13 @@ bool proveIdentitySources(bool sssd, bool requireFiles, std::string& error) {
     const auto nss = readTrusted("/etc/nsswitch.conf", 0, 16384, error);
     if (nss.status != SecureStateReadStatus::Proven)
         return reject(error, "MFA NSS configuration cannot be proven");
-    std::istringstream lines(nss.content);
-    std::string line;
-    unsigned passwdRules = 0, shadowRules = 0;
-    while (std::getline(lines, line)) {
-        line.resize(std::min(line.size(), line.find('#')));
-        const auto colon = line.find(':');
-        if (colon == std::string::npos) continue;
-        std::istringstream left(line.substr(0, colon));
-        std::string key, extra;
-        if (!(left >> key) || (left >> extra) || (key != "passwd" && key != "shadow")) continue;
-        std::istringstream right(line.substr(colon + 1));
-        std::vector<std::string> services;
-        for (std::string value; right >> value;) services.push_back(std::move(value));
-        if (key == "passwd") {
-            ++passwdRules;
-            // NSS systemd can return UserDB identities with qualified names,
-            // including on fallback after a miss from sss.
-            if (sssd && std::find(services.begin(), services.end(), "systemd") != services.end())
-                return reject(error, "unsupported NSS passwd route for MFA: systemd can overlap the SSSD namespace");
-            if ((!sssd && services != std::vector<std::string>{"files"} &&
-                 (requireFiles || services != std::vector<std::string>{"files", "systemd"})) ||
-                (sssd && services != std::vector<std::string>{"files", "sss"}))
-                return reject(error, "unsupported NSS passwd route for MFA");
-        } else {
-            ++shadowRules;
-            // Keep the mixed-route Unix credential source restricted to files.
-            if (services != std::vector<std::string>{"files"} &&
-                (sssd || requireFiles || services != std::vector<std::string>{"files", "systemd"}))
-                return reject(error, "unsupported NSS shadow route for MFA");
-        }
-    }
-    return (passwdRules == 1 && shadowRules == 1) ||
-           reject(error, "ambiguous NSS configuration for MFA");
+    const auto sources = mfaIdentitySources(nss.content, error);
+    if (!sources) return false;
+    if (sources->mixed != sssd || (requireFiles && sources->systemdPasswd))
+        return reject(error, "unsupported NSS passwd route for MFA");
+    if (requireFiles && sources->systemdShadow)
+        return reject(error, "unsupported NSS shadow route for MFA");
+    return true;
 }
 
 bool supportedUnix(const PamRule& rule) {
@@ -605,7 +580,7 @@ static bool verifyDedicatedMfa(const fic::platform::PlatformProfile& platform,
         children.clear();
         for (auto& rule : rules) children.push_back({std::move(rule), {}});
     }
-    return provePasswordIdentities(hasSssdPasswordRoute, error, sshFactor == SshPamFactor::ExperimentalV2) &&
+    return provePasswordIdentities(hasSssdPasswordRoute, error) &&
            (sshFactor != SshPamFactor::GoogleTotp || proveTotpStore(error)) &&
            proveMfaAuthenticationPaths(stack, pam, slot, slot, hasSssdPasswordRoute, error, form,
                                        sshFaillock.has_value(), sshFactor);

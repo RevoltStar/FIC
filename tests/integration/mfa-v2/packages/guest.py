@@ -1,4 +1,5 @@
 """Native package smoke test. All product artifacts come from apt."""
+import hashlib
 import hmac
 import json
 import os
@@ -52,6 +53,34 @@ def otp(seed, counter):
     return f"{(int.from_bytes(digest[offset:offset + 4], 'big') & 0x7fffffff) % 1000000:06d}"
 
 
+def stock_nss():
+    package = run("dpkg-query", "-W", "-f", "${Status} ${Version}", "libnss-systemd",
+                  capture_output=True).stdout.decode()
+    assert package.startswith("install ok installed ")
+    print("DEB libnss-systemd", package, flush=True)
+    data = Path("/etc/nsswitch.conf").read_bytes()
+    for db in ("passwd", "shadow"):
+        assert [line.split() for line in data.decode().splitlines() if line.startswith(db + ":")] == [
+            [db + ":", "files", "systemd"]]
+    digest = hashlib.sha256(data).hexdigest()
+    print("DEB NSS passwd/shadow files systemd SHA256", digest[:16], digest[16:32],
+          digest[32:48], digest[48:], flush=True)
+    return digest
+
+
+PROVIDER = (ASSETS / "provider").read_text().strip()
+assert PROVIDER in ("HOTP", "TOTP")
+
+
+def fresh(seed, counter):
+    if PROVIDER == "HOTP":
+        return otp(seed, counter)
+    # Confirmation and each successful verification consume a time step.
+    # Wait before opening the conversation, outside PAM timeouts.
+    time.sleep(30 - time.time() % 30 + .3)
+    return otp(seed, int(time.time()) // 30)
+
+
 def login_tty(password, factor=None, denied=False):
     stage = "password prompt"
     with open("/dev/ttyS2", "r+b", buffering=0) as peer, open("/dev/ttyS1", "r+b", buffering=0) as line:
@@ -86,19 +115,21 @@ def login_tty(password, factor=None, denied=False):
                 process.wait(timeout=10)
 
 
-def ssh_session(password, factor):
+def ssh_session(password, factor, key=False):
     session = pexpect.spawn("ssh", [
         "-F", "/dev/null",
         "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null",
-        "-o", "PreferredAuthentications=password,keyboard-interactive",
-        "-o", "NumberOfPasswordPrompts=1", "-o", "PubkeyAuthentication=no",
+        "-o", "NumberOfPasswordPrompts=1", "-o", "IdentitiesOnly=yes",
+        *(["-i", str(ASSETS / "id"), "-o", "PreferredAuthentications=publickey,keyboard-interactive"]
+          if key else ["-o", "PreferredAuthentications=password,keyboard-interactive", "-o", "PubkeyAuthentication=no"]),
         f"{USER}@127.0.0.1", """printf 'FIC_PACKAGE_SSH_SESSION=%s\\n' "$(id -u)" """],
         env=dict(os.environ, LC_ALL="C"),
         encoding="utf-8", timeout=45, echo=False)
     stage = "password prompt"
     try:
-        session.expect(r"(?i)password:")
-        session.sendline(password)
+        if not key:
+            session.expect(r"(?i)password:")
+            session.sendline(password)
         stage = "OTP prompt"
         session.expect(r"(?i)(verification|one.time|otp).*:")
         session.sendline(factor)
@@ -166,13 +197,14 @@ def unlock_xfce(previous):
         run("xdotool", "key", "Return", env=display)
 
     await_state(lambda: "Prompt greeter" in contents(), "LightDM username prompt unavailable")
+    factor = fresh(previous["seed"], 5)
     enter(USER)
     await_state(lambda: "Prompt greeter" in contents().split(f"username '{USER}'")[-1] and
                 f"username '{USER}'" in contents(), "LightDM password prompt unavailable")
     offset = len(contents())
     enter(previous["password"])
     await_state(lambda: "Prompt greeter" in contents()[offset:], "LightDM MFA prompt unavailable")
-    enter(otp(previous["seed"], 4))
+    enter(factor)
 
     def session_id():
         for row in subprocess.check_output(["loginctl", "list-sessions", "--no-legend"]).splitlines():
@@ -210,6 +242,7 @@ def unlock_xfce(previous):
     run("modprobe", "uinput")
     os.environ.update(FIC_UNLOCK_DISPOSABLE_VM="1", FIC_UNLOCK_EVIDENCE=str(ASSETS / "unlock"))
     from unlock_gui_fixture import input_keys, type_text
+    factor = fresh(previous["seed"], 6)
     run(*locker, "--lock")
     await_state(lambda: b"is active" in query().stdout, "XFCE did not lock")
 
@@ -223,10 +256,11 @@ def unlock_xfce(previous):
         return dialog()
 
     await_state(prompt, "XFCE password dialog unavailable")
+    time.sleep(1)  # let the greeter map the dialog before injecting key events
     type_text(previous["password"])
     input_keys([28])
     time.sleep(1)
-    type_text(otp(previous["seed"], 5))
+    type_text(factor)
     input_keys([28])
     await_state(unlocked, "installed helper did not unlock")
     assert session_id() == original
@@ -249,16 +283,67 @@ def protected(path, mode):
     assert (metadata.st_uid, metadata.st_gid, metadata.st_mode & 0o7777) == (0, 0, mode), path
 
 
+def check_blocked_apply():
+    # Keep an actual SSH session open through both administrative paths.
+    with subprocess.Popen(["ssh", "-F", "/dev/null", "-o", "StrictHostKeyChecking=no",
+                           "-o", "UserKnownHostsFile=/dev/null", "-o", "BatchMode=yes",
+                           "-i", str(ASSETS / "id"), f"{USER}@127.0.0.1", "echo ready; cat"],
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE) as session:
+        assert session.stdout.readline() == b"ready\n"
+        for args in (["mfa", "enable"], ["policy", "apply", "IDENTITY_ACCESS", "mfa_required"]):
+            result = subprocess.run([backend.CLI, *args], capture_output=True, timeout=60)
+            output = (result.stdout + result.stderr).decode()
+            assert result.returncode and "active SSH sessions" in output and "revoke" not in output, output[:500]
+            if args[0] == "mfa":
+                assert "configuration was saved" in output
+                ru = subprocess.run([backend.CLI, *args], capture_output=True, timeout=60,
+                                    env=dict(os.environ, LC_ALL="ru_RU.UTF-8"))
+                assert ru.returncode and "активные SSH-сеансы" in ru.stderr.decode()
+                print("DEB RU/EN active SSH diagnostic PASS", flush=True)
+            print("DEB", args[0], "active SSH diagnostic PASS", flush=True)
+        session.stdin.close()
+        assert session.wait(timeout=10) == 0
+    status = admin("status")
+    assert status["lifecycle"] == "Released" and status["desired"] == "ENABLE"
+    assert not status["system"] and not status["ssh"] and status["generation"] == 0
+    # Valid sshd syntax outside the supported MFA closure, never reloaded.
+    dropin = Path("/etc/ssh/sshd_config.d/99-fic-fixture.conf")
+    with dropin.open("x") as handle:
+        handle.write("Banner none\n")
+    try:
+        result = subprocess.run([backend.CLI, "policy", "apply", "IDENTITY_ACCESS", "mfa_required"],
+                                capture_output=True, timeout=60)
+        assert result.returncode and b"MfaSshDirective" in result.stdout + result.stderr
+        print("DEB unsupported sshd directive refused PASS", flush=True)
+    finally:
+        dropin.unlink()
+    run("systemctl", "start", "lightdm.service")
+    try:
+        run("dbus-run-session", "--", "xvfb-run", "-a", "-s", "-screen 0 1280x900x24",
+            "python3", str(ASSETS / "gui_probe.py"), "en", "/usr/bin/fic-gui", str(ASSETS), "blocked")
+    finally:
+        run("systemctl", "stop", "lightdm.service")
+    # logind tears down /run/user/<greeter> asynchronously. Finish that
+    # teardown before the activator starts watching the mount namespace.
+    greeter = Path("/run/user") / str(pwd.getpwnam("lightdm").pw_uid)
+    await_state(lambda: not greeter.exists(), "greeter runtime directory still present")
+    journal = run("journalctl", "-b", "-u", "fic", "-o", "cat", capture_output=True).stdout
+    assert b"[mfa2:MfaDmRunning]" in journal and b"[mfa2:MfaSshSessions]" in journal
+    print("DEB GUI and journal blocked publication diagnostics PASS", flush=True)
+
+
 def main():
+    nss = stock_nss()
     if STATE.exists():
         previous = json.loads(STATE.read_text())
+        assert nss == previous["nss"]
         run("systemctl", "start", "fic.service")
         assert BOOT_ID.read_text() != previous["boot"]
         assert admin("status")["generation"] == previous["generation"]
         assert str(pwd.getpwnam(USER).pw_uid) in cli("list", USER).decode()
         protected(RUNTIME / "store.lock", 0o600)
         assert (PRODUCT_STATE / "rp").read_text() == previous["rp"]
-        login_tty(previous["password"], otp(previous["seed"], 3))
+        login_tty(previous["password"], fresh(previous["seed"], 4))
         print("DEB reboot restored runtime and authenticated TTY PASS", flush=True)
         unlock_error = None
         try:
@@ -269,9 +354,12 @@ def main():
         finally:
             run("systemctl", "stop", "lightdm.service")
         cli("disable")
+        assert stock_nss() == nss
         assert admin("status")["lifecycle"] == "Released"
         login_tty(previous["password"])
-        print("DEB DISABLE and restored password-only TTY PASS", flush=True)
+        run("ssh", "-F", "/dev/null", "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null",
+            "-o", "BatchMode=yes", "-i", str(ASSETS / "id"), f"{USER}@127.0.0.1", "true")
+        print("DEB DISABLE and restored password-only TTY and key-only SSH PASS", flush=True)
         apt("fic-gui-system-qt", "fic-gui-")
         check_gui(False)
         if unlock_error or previous["ssh_error"]:
@@ -320,8 +408,15 @@ def main():
                        '. "$HOME/.profile"\n')
     os.chown(profile, account.pw_uid, account.pw_gid)
     login_tty(password)
-    cli("profile", "HOTP", "--limit", "10")
-    seed = backend.cli_enroll(USER, "HOTP").hex()
+    run("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(ASSETS / "id"))
+    folder = Path(account.pw_dir) / ".ssh"
+    folder.mkdir(mode=0o700)
+    key = folder / "authorized_keys"
+    key.write_bytes((ASSETS / "id.pub").read_bytes())
+    for path in (folder, key):
+        os.chown(path, account.pw_uid, account.pw_gid)
+    cli("profile", PROVIDER, *(["--limit", "10"] if PROVIDER == "HOTP" else []))
+    seed = backend.cli_enroll(USER, PROVIDER).hex()
     assert any(row.get("user") == USER and row["state"] == "Confirmed" for row in admin("list")["entries"])
     protected(RUNTIME / f"store-uid-{pwd.getpwnam(USER).pw_uid}.lock", 0o600)
     print("DEB installed CLI OTP registration and terminal QR decode PASS", flush=True)
@@ -330,13 +425,20 @@ def main():
     for policy in RESTRICTIONS:
         for operation in ("enable_policy", "apply_policy"):
             request(operation, **policy)
+    check_blocked_apply()
     cli("enable")
+    assert stock_nss() == nss
     state = admin("status")
     assert state["lifecycle"] == "Applied" and state["ssh"] is True
     print("DEB System/SSH/LightDM activation Applied PASS", flush=True)
-    good = otp(seed, 1)
-    accepted = {otp(seed, counter) for counter in range(2, 13)}
-    wrong = next(f"{candidate:06d}" for candidate in range(12)
+    cli("enable")
+    assert admin("status")["generation"] == state["generation"]
+    print("DEB reapply preserved generation PASS", flush=True)
+    good = fresh(seed, 1)
+    now = int(time.time()) // 30
+    window = range(now - 4, now + 5) if PROVIDER == "TOTP" else range(2, 13)
+    accepted = {otp(seed, counter) for counter in window}
+    wrong = next(f"{candidate:06d}" for candidate in range(len(accepted) + 1)
                  if f"{candidate:06d}" not in accepted)
     login_tty(password, good)
     print("DEB real MFA TTY session PASS", flush=True)
@@ -344,7 +446,10 @@ def main():
     print("DEB wrong factor refused by real TTY PASS", flush=True)
     ssh_error = None
     try:
-        ssh_session(password, otp(seed, 2))
+        ssh_session(password, fresh(seed, 2))
+        print(f"DEB SSH password + {PROVIDER} PASS", flush=True)
+        ssh_session(password, fresh(seed, 3), key=True)
+        print(f"DEB SSH Ed25519 + {PROVIDER} PASS", flush=True)
         print("DEB real MFA SSH session PASS", flush=True)
     except RuntimeError as error:
         ssh_error = str(error)
@@ -353,7 +458,7 @@ def main():
     assert admin("status")["generation"] == state["generation"]
     assert b"confirmed" in cli("list", USER)
     print("DEB daemon restart and preserved registration PASS", flush=True)
-    STATE.write_text(json.dumps(dict(boot=BOOT_ID.read_text(), generation=state["generation"],
+    STATE.write_text(json.dumps(dict(nss=nss, boot=BOOT_ID.read_text(), generation=state["generation"],
                                     password=password, seed=seed, rp=rp, ssh_error=ssh_error)))
     STATE.chmod(0o600)
     return 42

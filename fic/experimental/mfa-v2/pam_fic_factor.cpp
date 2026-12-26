@@ -1,5 +1,6 @@
 #include "Authority.h"
 #include "LoginEnrollment.h"
+#include "LoginEligibility.h"
 #include "SystemLogin.h"
 #ifdef FIC_MFA_V2_DM
 #include "modules/identity_access/pam/PamRootDmLifecycle.h"
@@ -419,7 +420,7 @@ int checkSshPrimaryRoute(pam_handle_t* handle, const char*& phase, bool mixed) {
     phase = "primary-identity";
     auto identity = classifySshIdentity(*subject,store);
     const bool domain = identity.scope == SshIdentityScope::Domain;
-    if (identity.witness.empty() ||
+    if ((!domain && !localPasswordAccount(*subject)) || identity.witness.empty() ||
         (domain ? !mixed : (identity.scope != SshIdentityScope::Local || capabilities(state.profile).localDevice)))
         return PAM_AUTH_ERR;
 
@@ -457,7 +458,7 @@ int authenticate(pam_handle_t* handle, const char*& phase) {
     phase = "registration";
     MfaSubjectStore store(authority.paths,initial.profile);
     const auto subject = store.resolve(name);
-    if (!subject) return PAM_AUTH_ERR;
+    if (!subject || !localPasswordAccount(*subject)) return PAM_AUTH_ERR;
     const auto record = store.read(*subject);
     if (record.status != StoreStatus::Ready || !record.snapshot) return PAM_AUTH_ERR;
 #ifdef FIC_MFA_V2_UNLOCK

@@ -1790,6 +1790,25 @@ void testSystemLoginTopology(bool managedOnly = false) {
     require(!proof(), "symlink module admitted");
     fs::remove(modules / "pam_fic_factor.so");
     writeFile(modules / "pam_fic_factor.so", "isolated module-byte fixture");
+    for (const auto& extra : {"passwd: files systemd\nshadow: files\n",
+                              "passwd: files\nshadow: files systemd\n",
+                              "passwd:\tfiles systemd # local\nshadow:  files systemd\nnetgroup: nis\n"
+                              "hosts: files mdns4_minimal [NOTFOUND=return] dns\n"}) {
+        writeFile(nss, extra);
+        const auto changed = proof();
+        require(changed && changed->digest != original->digest, "stock NSS rejected or not pinned: " + error);
+    }
+    fs::permissions(nss, fs::perms::others_write, fs::perm_options::add);
+    require(!proof(), "writable NSS admitted");
+    fs::permissions(nss, fs::perms::others_write, fs::perm_options::remove);
+    for (const auto& bad : {"passwd: systemd files\nshadow: files\n",
+                            "passwd: files [SUCCESS=continue] systemd\nshadow: files\n",
+                            "passwd: files winbind\nshadow: files\n",
+                            "passwd: files\nshadow: files nis\n",
+                            "passwd: files\nshadow: files sss\n"}) {
+        writeFile(nss, bad);
+        require(!proof() && error.find("unsupported NSS") != error.npos, "unexpected NSS admission: " + error);
+    }
     writeFile(nss, "passwd: files sss\nshadow: files\n");
     require(!proof(), "SSSD identity source admitted by files-only verifier");
     writeFile(nss, "passwd: files\nshadow: files\npasswd: files\n");
@@ -1951,6 +1970,15 @@ void testSystemLoginTopology(bool managedOnly = false) {
     candidate.replace(candidate.find(include), include.size(), *mixed);
     const auto mixedProof = verifySystemLoginTopology(platform, nss, error, &candidate);
     require(mixedProof && mixedProof->loginOnly, error);
+    for (const auto& order : {"files systemd sss", "files sss systemd", "files systemd"}) {
+        writeFile(nss, std::string("passwd: ") + order + "\nshadow: files\n");
+        require(!verifySystemLoginTopology(platform, nss, error, &candidate), "mixed UserDB admitted");
+    }
+    writeFile(nss, "passwd: files sss\nshadow: files systemd\n");
+    require(!verifySystemLoginTopology(platform, nss, error, &candidate), "mixed shadow fallback admitted");
+    writeFile(nss, "passwd: files sss\nshadow: files\n");
+    require(verifySystemLoginTopology(platform, nss, error, &candidate).has_value(), error);
+    writeFile(nss, "passwd: files sss\nshadow: files sss\n");
 
     writeFile(pam / "fic-empty-password", std::string(emptyPasswordActivePrefix) + "42\n" + emptyPasswordGuardRules);
     writeFile(pam / "common-auth",

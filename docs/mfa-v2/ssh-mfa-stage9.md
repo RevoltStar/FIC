@@ -42,7 +42,9 @@ Debian 13 VM, независимая консоль, без монтирован
   базы, счётчика HOTP или replay state. Допуск проверяется повторно под общей
   lease перед сохранением результата. При FIDO локальный SSH-фактор не
   получает OTP fallback и отказывает.
-- Поддерживаются files-only и ограниченный mixed SSSD. Mixed ENABLE
+- Для локальных пользователей поддерживаются files и штатный
+  [files с systemd на Debian 13](production-stage11.md#nss-debian-13-115a).
+  Для доменных действует ограниченный mixed SSSD. Mixed ENABLE
   выполняет отдельное admission защищённого профиля и его реально
   загруженных настроек. Worker связывает текущую пару имя–UID с областью
   и joint authority. Подтверждённый Domain продолжает штатный SSH/PAM

@@ -27,15 +27,24 @@ bool eligibleLoginShadow(const spwd& entry, std::time_t now) {
     return entry.sp_max == -1 || today - entry.sp_lstchg < entry.sp_max;
 }
 
-bool eligibleLoginAccount(const Subject& subject) {
+namespace {
+bool localAccount(const Subject& subject, bool enrollment) {
     std::array<char, 4096> buffer{};
     const auto cleanse = [&buffer](void*) { OPENSSL_cleanse(buffer.data(), buffer.size()); };
     const std::unique_ptr<void, decltype(cleanse)> cleanup(buffer.data(), cleanse);
     passwd entry{};
     passwd* user = nullptr;
     if (getpwnam_r(subject.name.c_str(), &entry, buffer.data(), buffer.size(), &user) != 0 ||
-        !user || user->pw_uid != subject.uid || std::strcmp(user->pw_passwd, "x") != 0)
+        !user || user->pw_uid != subject.uid || !user->pw_name || subject.name != user->pw_name ||
+        !user->pw_passwd || std::strcmp(user->pw_passwd, "x") != 0)
         return false;
+    user = nullptr;
+    if (getpwuid_r(subject.uid, &entry, buffer.data(), buffer.size(), &user) != 0 ||
+        !user || user->pw_uid != subject.uid || !user->pw_name || subject.name != user->pw_name)
+        return false;
+
+    // A passwd hit alone cannot exclude a UserDB fallback on a shadow miss.
+    // Require one local shadow row. Only enrollment pre-checks account aging.
 
     std::string detail;
     const int etc = fic::core::openRootControlledDirectory("/etc", detail);
@@ -59,10 +68,19 @@ bool eligibleLoginAccount(const Subject& subject) {
     spwd* row = nullptr;
     while ((result = fgetspent_r(file, &record, buffer.data(), buffer.size(), &row)) == 0 && row) {
         if (subject.name != row->sp_namp) continue;
-        if (found || !eligibleLoginShadow(*row, std::time(nullptr))) return false;
+        if (found || (enrollment && !eligibleLoginShadow(*row, std::time(nullptr)))) return false;
         found = true;
     }
     return found && !ferror(file) && (result == ENOENT || (result == 0 && !row));
+}
+}
+
+bool localPasswordAccount(const Subject& subject) {
+    return localAccount(subject, false);
+}
+
+bool eligibleLoginAccount(const Subject& subject) {
+    return localAccount(subject, true);
 }
 
 }
