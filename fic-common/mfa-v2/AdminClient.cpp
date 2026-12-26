@@ -166,8 +166,13 @@ Json parse(const std::string& op, const Json& fields, Json j) try {
             throw Error{"SavedNotApplied", {}, errors.count(code) ? code : ""};
         }
         if (j.contains("blocking_uid")) number(j, "blocking_uid", 0, UINT32_MAX - 1);
+        std::uint64_t retired = 0;
+        if (j.contains("retired")) {
+            number(j,"retired");
+            retired = j.at("retired").get<std::uint64_t>();
+        }
         throw Error{errors.count(code) ? code : "Unknown",
-                    j.contains("blocking_uid") ? j.at("blocking_uid").dump() : ""};
+                    j.contains("blocking_uid") ? j.at("blocking_uid").dump() : "", {}, retired};
     }
     if (op == "status") {
         choice(j.at("desired"), {"ENABLE", "DISABLE"});
@@ -177,6 +182,10 @@ Json parse(const std::string& op, const Json& fields, Json j) try {
         for (auto k : {"system", "ssh", "available", "editable"})
             check(j.at(k).is_boolean());
         validateProfile(j.at("profile"));
+    } else if (op == "profile" && fields.value("preview",false)) {
+        number(j,"affected");
+        number(j,"grants");
+        hex(j.at("confirmation"),64);
     } else if (op == "list") {
         check(j.at("entries").is_array());
         for (auto& row : j.at("entries"))

@@ -48,13 +48,15 @@ std::string readValue(const Path& path) {
     return value.content;
 }
 
-void save(const Path& path, const std::string& value, bool fresh = false) {
+void save(const Path& path, const std::string& value, bool fresh = false,
+          const AtomicTargetState* expected = nullptr) {
     AtomicWriteOptions options;
     options.fileOwner = options.fileGroup = 0;
     options.fileMode = 0600;
     options.metadataPolicy = FileMetadataPolicy::EnforceProvided;
     options.rejectSymlink = true;
     if (fresh) options.createIfMissing = options.exclusiveCreate = true;
+    else if (expected) options.expectedTargetState = *expected;
     else {
         const auto old = file(path);
         require(old.status == SecureStateReadStatus::Proven, "ConfigRead");
@@ -637,7 +639,7 @@ void Authority::setUnlockGrace(std::int64_t minutes) {
 }
 #endif
 
-void Authority::change(const MfaProfile& next) {
+Json Authority::change(const MfaProfile& next, bool preview, const std::string& confirmation) {
     std::unique_lock guard(barrier);
     auto writer = lease(true);
     require(bool(writer), "Busy");
@@ -646,15 +648,67 @@ void Authority::change(const MfaProfile& next) {
     require(!fic::ssh::captureMfaConfiguration().enabled,"NotReleased");
 #endif
     require(mayChangeProfile(state.facts), "NotReleased");
-    if (classifyChange(state.profile,next) == ProfileChange::Unchanged) return;
-    auto rows = MfaSubjectStore(paths,state.profile).inventory();
-    require(bool(rows), "Store");
-    for (const auto& entry : *rows) {
-        require(bool(entry.proven), "Ownership");
-        if (!compatible(next,entry.proven->record.data))
-            throw Failure{"RetirementRequired",entry.uid};
+    const bool changed = classifyChange(state.profile,next) != ProfileChange::Unchanged;
+    MfaSubjectStore store(paths,state.profile);
+    std::vector<Snapshot> incompatible;
+    const auto target = canonical(next,state.rp);
+    const auto prior = file(root/"profile");
+    require(prior.status == SecureStateReadStatus::Proven &&
+            prior.content == canonical(state.profile,state.rp),"Stale");
+    Json revision = {{"source",state.fingerprint},{"target",target},
+                     {"generation",state.generation},{"rows",Json::array()}};
+    if (changed) {
+        const auto rows = store.inventory();
+        require(bool(rows), "Store");
+        for (const auto& entry : *rows) {
+            require(bool(entry.proven), "Ownership");
+            const auto& snapshot = *entry.proven;
+            if (compatible(next,snapshot.record.data)) continue;
+            require(entry.status == StoreStatus::Ready || entry.status == StoreStatus::Incompatible,
+                    "Ownership");
+            revision["rows"].push_back({entry.uid,snapshot.record.subject.name,
+                snapshot.record.revision,digest(snapshot.record.incarnation),
+                digest(snapshot.objectWitness),digest(snapshot.receiptWitness)});
+            incompatible.push_back(snapshot);
+        }
     }
-    save(root/"profile", canonical(next,state.rp));
+    const auto proof = digest(revision.dump());
+    if (preview) {
+        const auto grants = std::count_if(incompatible.begin(),incompatible.end(),[](const auto& snapshot) {
+            return std::holds_alternative<Grant>(snapshot.record.data.state);
+        });
+        return {{"affected",incompatible.size() - static_cast<std::size_t>(grants)},
+                {"grants",grants},{"confirmation",proof}};
+    }
+    if (!confirmation.empty()) require(confirmation == proof,"Stale");
+    if (!changed) return {{"changed",false},{"retired",0}};
+    if (!incompatible.empty() && confirmation.empty())
+        throw Failure{"RetirementRequired",incompatible.front().record.subject.uid};
+    std::size_t retired = 0;
+    try {
+        for (const auto& snapshot : incompatible) {
+            const auto result = store.revokeReleased(snapshot,state.facts);
+            if (result != StoreStatus::Updated)
+                throw Failure{result == StoreStatus::DurabilityUnknown ? "DurabilityUnknown" :
+                              result == StoreStatus::Conflict ? "Stale" : "RetirementFailed",
+                              snapshot.record.subject.uid};
+            ++retired;
+        }
+        if (retired) {
+            const auto rows = store.inventory();
+            require(bool(rows),"Store");
+            for (const auto& row : *rows)
+                if (!row.proven || !compatible(next,row.proven->record.data))
+                    throw Failure{"Stale",row.uid};
+        }
+        save(root/"profile", target, false, &prior.targetState);
+    } catch (Failure& failure) {
+        failure.retired = retired;
+        throw;
+    } catch (...) {
+        throw Failure{"Storage",{},retired};
+    }
+    return {{"changed",true},{"retired",retired}};
 }
 
 void Authority::transition(bool enable, MutationJournal* writer, const std::function<bool()>& saveDisable) {

@@ -249,7 +249,18 @@ void run(std::vector<std::string> a) {
         if (op == "profile") {
             args["provider"] = a[2];
             std::cout << text("changes") << "\n";
-            call(op, {{"profile", args}});
+            const auto preview = call(op, {{"profile", args},{"preview",true}});
+            const auto affected = preview.at("affected").get<std::uint64_t>();
+            const auto grants = preview.at("grants").get<std::uint64_t>();
+            if (affected || grants) {
+                Terminal tty;
+                tty.show(text("RetirementConfirm") + "\n" + text("RetirementCount") + " " +
+                         std::to_string(affected) + "\n" + text("RetirementGrants") + " " +
+                         std::to_string(grants) + " [y/N] ");
+                if (tty.answer(steady_clock::now() + minutes(2)) != "y")
+                    throw Error{"ProfileCancelled"};
+            }
+            call(op, {{"profile", args},{"confirmation",preview.at("confirmation")}});
             return print(call("status"));
         }
     } else if (op == "replace" ? a.size() > 4
@@ -295,6 +306,7 @@ int mfaCommands(int argc, char** argv) try {
 } catch (const Error& e) {
     std::cerr << text(e.code) << " " << e.uid << "\n";
     if (!e.cause.empty()) std::cerr << text(e.cause) << "\n";
+    if (e.retired) std::cerr << text("RetiredCount") << " " << e.retired << "\n";
     if (e.code == "RetirementRequired" || e.code == "Unknown" || e.code == "Stale" ||
         e.code == "Disconnected" || e.code == "DurabilityUnknown" || e.code == "Finalizing" ||
         e.code == "Protocol" || e.code == "SavedNotApplied") {

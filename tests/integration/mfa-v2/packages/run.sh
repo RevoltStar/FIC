@@ -7,6 +7,8 @@ output=$(realpath -m "$3")
 provider=${FIC_MFA_PACKAGE_OTP:-TOTP}
 race=${FIC_MFA_PACKAGE_SSH_RACE:-0}
 related=${FIC_MFA_PACKAGE_RELATED:-0}
+profile=${FIC_MFA_PACKAGE_PROFILE:-0}
+[[ "$profile" == 0 || ( "$profile" == 1 && "$related" == 0 && "$race" == 0 ) ]] || exit 2
 [[ "$related" == 0 || ( "$related" == 1 && "$race" == 0 ) ]] || exit 2
 [[ "$race" == 0 || "$race" == 1 ]] || exit 2
 [[ "$provider" == TOTP || "$provider" == HOTP ]] || exit 2
@@ -17,7 +19,7 @@ podman create --pull=never --network=none --name "$container" "$1" true >/dev/nu
 mkdir "$lab/rootfs"
 podman export "$container" | podman unshare tar -xf - -C "$lab/rootfs"
 podman unshare bash -s "$lab" "$here" "$packages" "$(cat /proc/sys/kernel/random/boot_id)" \
-    "$(cat /proc/sys/kernel/random/uuid)" "$provider" "$race" "$related" <<'ROOTFS'
+    "$(cat /proc/sys/kernel/random/uuid)" "$provider" "$race" "$related" "$profile" <<'ROOTFS'
 set -euo pipefail
 lab=$1
 root=$lab/rootfs
@@ -26,6 +28,7 @@ install -d -m 0700 "$assets"
 printf '%s\n' "$6" >"$assets/provider"
 if [[ $8 == 1 ]]; then touch "$assets/related"; fi
 if [[ $7 == 1 ]]; then touch "$assets/ssh-race"; fi
+if [[ $9 == 1 ]]; then touch "$assets/profile"; fi
 repo=$root/var/lib/fic-stage114-repo
 install -d -m 0755 "$repo"
 install -m 0644 "$3"/*.deb "$repo/"
@@ -98,6 +101,8 @@ if [[ "$race" == 1 ]]; then
     grep -aq 'DEB ENABLE with pre-existing SSH authentication PASS' "$output"
     grep -aq 'DEB SSH reapply same generation PASS' "$output"
     grep -aq 'DEB SSH release retry PASS' "$output"
+elif [[ "$profile" == 1 ]]; then
+    grep -aq 'DEB CLI and GUI profile retirement with re-enrollment PASS' "$output"
 else
     grep -aq FIC_STAGE114_REBOOT_PASS "$output"
 fi

@@ -34,7 +34,7 @@
 | status | нет | profile, desired, lifecycle, generation, system, ssh, available, editable |
 | resolve | user | однозначная локальная пара user и uid |
 | list | нет | entries с безопасными метаданными, включая состояние привязки и массив идентификаторов keys для FIDO |
-| profile | profile | атомарная замена всего профиля |
+| profile | profile, необязательный preview или confirmation | при просмотре affected, grants и confirmation. При записи changed и retired |
 | enable, disable | нет | в штатном daemon результат мутации и применения `mfa_required` через PolicyRegistry |
 | unlock-grace-period | minutes, целое от -1 до 60 | в штатном daemon результат записи и применения `mfa_unlock_grace_period` |
 | create | цель | новый ticket |
@@ -59,6 +59,16 @@ BootstrapRequired, Partial, RecoveryRequired, Package, Authority, Stale,
 LastRegistration, InvalidTicket, Busy и Storage. После неопределённой
 публикации перечитать состояние. Успешный DISABLE сохраняет регистрацию.
 Невалидный профиль может по-прежнему мешать status после снятия защиты.
+
+`preview=true` возвращает число несовместимых подтверждённых регистраций
+(`affected`), число несовместимых Grants (`grants`) и значение
+`confirmation` для того же объекта `profile`. Запрос с `confirmation`
+заново проверяет план и отклоняет расхождение как `Stale`. Прямое
+изменение без подтверждения допустимо, если никого отзывать не требуется.
+Если после отзыва публикация профиля не удалась, ответ об ошибке
+возвращает `retired` с числом подтверждённых отзывов. При
+`DurabilityUnknown` запись, на которой произошёл отказ, требует
+повторной инспекции.
 
 Объект profile требует provider. Для FIDO это единственное поле. Для TOTP
 и HOTP применимы digits, algorithm, limit, interval, disallow_reuse (только

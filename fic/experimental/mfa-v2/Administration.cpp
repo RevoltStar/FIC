@@ -117,6 +117,7 @@ std::string Administration::dispatch(int client, const std::string& packet, cons
     } catch (Failure e) {
         response = make_error_response(e.reason);
         if (e.uid) response["blocking_uid"] = *e.uid;
+        if (e.retired) response["retired"] = e.retired;
     } catch (const Json::exception&) { response = make_error_response("InvalidRequest"); }
       catch (...) { response = make_error_response("Unavailable"); }
     audit(peer,fields,response);
@@ -226,13 +227,15 @@ Json Administration::execute(const Peer& actor, const Json& j, Json& fields, con
     }
 #endif
     if (op == "profile") {
-        schema(j,{"profile"});
+        schema(j,{"profile","preview","confirmation"});
         const auto profile = parseProfile(j.at("profile"));
-        const auto old = auth.read();
-        auth.change(profile);
-        if (classifyChange(old.profile,profile) != ProfileChange::Unchanged) invalidate();
+        const bool preview = j.value("preview",false);
+        const auto confirmation = j.value("confirmation",std::string{});
+        require(!preview || confirmation.empty());
+        auto result = auth.change(profile,preview,confirmation);
+        if (result.value("changed",false)) invalidate();
         fields["provider"] = encode(profile).at("provider");
-        return success();
+        return success(std::move(result));
     }
     const auto state = auth.read();
     fields["provider"] = encode(state.profile).at("provider");

@@ -5,6 +5,7 @@ import sys
 import time
 
 import pyatspi
+from gi.repository import GLib
 
 language = sys.argv[1]
 executable = sys.argv[2] if len(sys.argv) > 2 else "/var/lib/fic-stage112/fic-gui"
@@ -23,7 +24,7 @@ def nodes(root):
             children = [n for n in node if n is not None]
             yield node
             stack.extend(reversed(children))
-        except (RuntimeError, TypeError):
+        except (GLib.Error, RuntimeError, TypeError):
             pass
 
 
@@ -31,8 +32,12 @@ def wait_for(condition, timeout=18):
     until = time.monotonic() + timeout
     while time.monotonic() < until:
         for node in nodes(pyatspi.Registry.getDesktop(0)):
-            if condition(node):
-                return node
+            try:
+                if condition(node):
+                    return node
+            except GLib.Error:
+                # The panel may rebuild its accessibility tree during refresh.
+                continue
         time.sleep(.2)
     names = sorted({(node.getRoleName(), node.name)
                     for node in nodes(pyatspi.Registry.getDesktop(0))
@@ -77,6 +82,20 @@ with subprocess.Popen([executable], env=env) as gui:
             wait_for(lambda node: "SSH preflight rejected" in (node.name or "") and
                      "configuration was saved" in node.name and "revoke" not in node.name)
             print("GUI displayed saved state and unsupported SSH directive PASS", flush=True)
+        if sys.argv[4:] == ["profile"]:
+            for answer in ("No", "Yes"):
+                click(wait_for(lambda node: node.getRoleName() == "combo box" and
+                               node.name in ("HOTP", "TOTP", "Provider")))
+                subprocess.run(["xdotool", "key", "End", "Return"], check=True)
+                click(wait_for(lambda node: node.getRoleName() == "button" and
+                               node.name == "Save global profile"))
+                wait_for(lambda node: "Changing the MFA profile will revoke" in (node.name or "") and
+                         "Affected registrations 1" in node.name)
+                click(wait_for(lambda node: node.name == answer and node.getRoleName() == "button"))
+                wait_for(lambda node: node.getRoleName() == "button" and node.name == "Save global profile"
+                         and node.getState().contains(pyatspi.STATE_ENABLED))
+            print("GUI displayed retirement count, cancelled and confirmed profile change PASS", flush=True)
+            sys.exit(0)
         click(wait_for(lambda node: node.name == registrations and node.getRoleName() == "page tab"))
         time.sleep(0.7)
         window = subprocess.check_output(

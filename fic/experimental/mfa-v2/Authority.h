@@ -12,7 +12,11 @@ namespace fic::identity::pam::mfa_v2::admin {
 using Json = nlohmann::json;
 using Path = std::filesystem::path;
 using Id = std::uint64_t;
-struct Failure { const char* reason; std::optional<std::uint32_t> uid{}; };
+struct Failure {
+    const char* reason;
+    std::optional<std::uint32_t> uid{};
+    std::size_t retired = 0;
+};
 inline void require(bool ok, const char* reason = "InvalidRequest") {
     if (!ok) throw Failure{reason};
 }
@@ -68,7 +72,8 @@ public:
     void provisionBackend();
 #endif
     State read() const;
-    void change(const MfaProfile&);
+    Json change(const MfaProfile&, bool preview = false,
+                const std::string& confirmation = {});
     void transition(bool enable, rollback::MutationJournal* writer = nullptr,
                     const std::function<bool()>& saveDisable = {});
 #ifdef FIC_MFA_V2_UNLOCK

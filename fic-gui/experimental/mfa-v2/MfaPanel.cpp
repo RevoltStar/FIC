@@ -207,7 +207,9 @@ class Panel : public QWidget {
     }
     void report(const Error& e) {
         message->setText(trKey(e.code) + " " + q(e.uid) +
-                         (e.cause.empty() ? QString{} : trKey(e.cause) + " ") + trKey("refresh"));
+                         (e.cause.empty() ? QString{} : trKey(e.cause) + " ") +
+                         (e.retired ? trKey("RetiredCount") + " " + QString::number(e.retired) + " " :
+                                      QString{}) + trKey("refresh"));
     }
     void refresh(bool afterEnable = false) {
         busy = true;
@@ -399,6 +401,42 @@ class Panel : public QWidget {
         j["uses"] = uses.value();
         return true;
     }
+    void changeProfile() {
+        busy = true;
+        actions();
+        auto proposed = profile->read();
+        send(this, "profile", {{"profile",proposed},{"preview",true}},
+             [this, proposed](Reply reply) {
+            if (!reply.error.code.empty()) {
+                report(reply.error);
+                refresh();
+                return;
+            }
+            const auto affected = reply.data.at("affected").get<std::uint64_t>();
+            const auto grants = reply.data.at("grants").get<std::uint64_t>();
+            if (affected || grants) {
+                QMessageBox box(QMessageBox::Question, "MFA",
+                    trKey("RetirementConfirm") + "\n" + trKey("RetirementCount") + " " +
+                    QString::number(affected) + "\n" + trKey("RetirementGrants") + " " + QString::number(grants),
+                    QMessageBox::Yes | QMessageBox::No, this);
+                box.button(QMessageBox::Yes)->setText(trKey("yes"));
+                box.button(QMessageBox::No)->setText(trKey("no"));
+                box.setDefaultButton(QMessageBox::No);
+                if (box.exec() != QMessageBox::Yes) {
+                    busy = false;
+                    finish(trKey("ProfileCancelled"));
+                    return;
+                }
+            }
+            send(this, "profile", {{"profile",proposed},{"confirmation",reply.data.at("confirmation")}},
+                 [this](Reply applied) {
+                if (!applied.error.code.empty()) report(applied.error);
+                else message->setText(trKey("done"));
+                refresh();
+            });
+        });
+    }
+
     void act(String op) {
         if (op == "reload") {
             refresh();
@@ -408,8 +446,10 @@ class Panel : public QWidget {
         auto user = value(selected, "user");
         if (op == "resolve")
             args["user"] = name->text().toStdString();
-        else if (op == "profile")
-            args["profile"] = profile->read();
+        else if (op == "profile") {
+            changeProfile();
+            return;
+        }
         else if (op != "disable" && op != "enable") {
             args = target(op, selected,
                           (op == "replace" || op == "remove-key") ? key->currentText().toStdString() : "");
@@ -420,7 +460,6 @@ class Panel : public QWidget {
             QString prompt = trKey(op) + " · " + (args.contains("user") ? user : "MFA");
             if (args.contains("key")) prompt += "\n" + key->currentText();
             if (args.contains("grant")) prompt += "\n" + value(selected, "grant");
-            if (op == "profile") prompt += "\n" + trKey("changes");
             if ((op == "create" || op == "replace" || op == "add-key") &&
                 state.at("profile").at("provider") == "FIDO")
                 prompt += "\n" + trKey("device");

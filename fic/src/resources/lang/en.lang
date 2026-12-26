@@ -1187,7 +1187,7 @@ fic-cli policy apply IDENTITY_ACCESS mfa_required
 [mfa2:lookahead] = Lookahead
 [mfa2:disallow_reuse] = Code reuse is prohibited
 [mfa2:counter] = Initial counter 0. Confirmation advances it. Use the next code afterwards.
-[mfa2:changes] = Changing mechanism, digits, TOTP algorithm or period requires new registrations. Revoke incompatible entries first.
+[mfa2:changes] = Changing mechanism, digits, TOTP algorithm or period can require new registrations.
 [mfa2:remote] = Connect the FIDO device to the host running the daemon. Available login routes depend on the active policy.
 [mfa2:profile] = Save global profile
 [mfa2:reload] = Refresh
@@ -1259,6 +1259,11 @@ fic-cli policy apply IDENTITY_ACCESS mfa_required
 [mfa2:DurabilityUnknown] = Persistence uncertain
 [mfa2:Journal] = Journal unavailable
 [mfa2:NotReleased] = Release protection first
+[mfa2:ProfileCancelled] = MFA profile change cancelled.
+[mfa2:RetirementConfirm] = Changing the MFA profile will revoke incompatible registrations. Affected users will need to register their second factor again. Continue?
+[mfa2:RetirementCount] = Affected registrations
+[mfa2:RetirementGrants] = Affected enrollment grants
+[mfa2:RetiredCount] = Records revoked
 [mfa2:RetirementRequired] = Revoke incompatible entry for UID
 [mfa2:BootstrapRequired] = Confirm a local registration before enabling
 [mfa2:Package] = Package not ready

@@ -330,6 +330,7 @@ def run():
     a = proof(alice)
     pair = race(lambda: request("revoke", **a), lambda: request("revoke", **b))
     assert sum(r["ok"] for r in pair) == 1
+    ok("token-issue", **carol)
     file = state/"profile"
     original = file.read_bytes()
     file.write_bytes(b"invalid")
@@ -347,7 +348,28 @@ def run():
     deny("retire-orphan", **dict(held, user="other"))
     ok("retire-orphan", **held)
     passwd.write_text(old)
-    ok("profile", profile=dict(provider="HOTP"))
+    profile = dict(provider="HOTP", limit=10)
+    ok("confirm", **confirm(ok("create", **alice)))
+    before = snapshot()
+    preview = ok("profile", profile=profile, preview=True)
+    assert preview["affected"] == 1 and snapshot() == before
+    ok("confirm", **confirm(ok("create", **bob)))
+    deny("profile", "Stale", profile=profile, confirmation=preview["confirmation"])
+    preview = ok("profile", profile=profile, preview=True)
+    assert preview["affected"] == 2 and preview["grants"] == 1
+    (state/"fail-config").touch()
+    result = request("profile", profile=profile, confirmation=preview["confirmation"])
+    assert not result["ok"] and result["message"] == "ConfigSave" and result["retired"] == 3
+    (state/"fail-config").unlink()
+    assert ok("status")["profile"]["provider"] == "TOTP"
+    assert all(row["state"] == "Empty" for row in ok("list")["entries"])
+    deny("profile", "Stale", profile=profile, confirmation=preview["confirmation"])
+    ok("confirm", **confirm(ok("create", **alice)))
+    preview = ok("profile", profile=profile, preview=True)
+    assert preview["affected"] == 1 and preview["grants"] == 0
+    assert ok("profile", profile=profile, confirmation=preview["confirmation"])["retired"] == 1
+    assert not ok("token-status", **carol)["current"]
+
     hotp = ok("create", **alice)
     (state/"fail-store").touch()
     deny("confirm", "Storage", **confirm(hotp, True))

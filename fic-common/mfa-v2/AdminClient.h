@@ -9,6 +9,7 @@ struct Error {
     std::string code;
     std::string uid{};
     std::string cause{};
+    std::uint64_t retired = 0;
 };
 Json translations(bool russian);
 bool confirmedActivation(const Json& status);

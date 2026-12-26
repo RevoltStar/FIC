@@ -331,6 +331,31 @@ def unlock_xfce(previous, before_enable=False):
         cli("grace", "0")  # The independent post-reboot check expects FULL.
 
 
+def check_profile_change():
+    assert admin("status")["lifecycle"] == "Released"
+    target = "TOTP" if PROVIDER == "HOTP" else "HOTP"
+    before = admin("list")["entries"]
+    for answer, expected in (("n", 1), ("y", 0)):
+        with pexpect.spawn("/usr/bin/fic-cli", ["mfa", "profile", target, "--limit", "10"], encoding="utf-8",
+                           env=dict(os.environ, LC_ALL="C.UTF-8"), timeout=30) as client:
+            client.expect_exact("Affected registrations 1")
+            client.sendline(answer)
+            client.expect(pexpect.EOF)
+            client.close()
+            assert client.exitstatus == expected
+        if expected:
+            assert admin("list")["entries"] == before
+            assert admin("status")["profile"]["provider"] == PROVIDER
+    assert admin("status")["profile"]["provider"] == target
+    assert all(row["state"] == "Empty" for row in admin("list")["entries"])
+    backend.cli_enroll(USER, target)
+    run("dbus-run-session", "--", "xvfb-run", "-a", "-s", "-screen 0 1280x900x24",
+        "python3", str(ASSETS / "gui_probe.py"), "en", "/usr/bin/fic-gui", str(ASSETS), "profile")
+    assert admin("status")["profile"]["provider"] == "FIDO"
+    assert all(row["state"] == "Empty" for row in admin("list")["entries"])
+    print("DEB CLI and GUI profile retirement with re-enrollment PASS", flush=True)
+
+
 def check_gui(bundled):
     output = run("env", "QT_QPA_PLATFORM=xcb", "xvfb-run", "-a",
                  "/usr/bin/fic-gui", "--gui-smoke-test", capture_output=True).stdout
@@ -719,6 +744,9 @@ def main():
     assert any(row.get("user") == USER and row["state"] == "Confirmed" for row in admin("list")["entries"])
     protected(RUNTIME / f"store-uid-{pwd.getpwnam(USER).pw_uid}.lock", 0o600)
     print("DEB installed CLI OTP registration and terminal QR decode PASS", flush=True)
+    if (ASSETS / "profile").exists():
+        check_profile_change()
+        return 0
 
     if (ASSETS / "related").exists():
         await_state(lambda: not (Path("/run/user") / str(account.pw_uid)).exists(), "TTY runtime still mounted")
