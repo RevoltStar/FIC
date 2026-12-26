@@ -12,7 +12,7 @@ public:
     static const PolicyRef policy;
     static constexpr const char* stateDirectory = experimentalSystemMfaStateDirectory;
 
-    static bool preflight();
+    static bool preflight(const char*& reason);
     static bool enabled(const std::filesystem::path& root, std::uint64_t id);
     static std::string graph(const std::filesystem::path& root, std::uint64_t id,
                              const std::string* earlierFaillockConfig = nullptr);

@@ -8,6 +8,7 @@ using Json = nlohmann::json;
 struct Error {
     std::string code;
     std::string uid{};
+    std::string cause{};
 };
 Json translations(bool russian);
 void validateProfile(const Json&);

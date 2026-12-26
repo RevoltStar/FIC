@@ -5,6 +5,10 @@
 #include "rollback/DaemonMutationJournal.h"
 
 #include <fic/policy/PolicyTypeValue.h>
+#include <fic/core/i18n/LocalizationManager.h>
+#ifdef FIC_MFA_V2_BACKEND
+#include <fic/ipc/MfaApplyDiagnostic.h>
+#endif
 #include "modules/identity_access/pam/PamUnlockGraceDecision.h"
 #include "modules/identity_access/pam/MfaEnrollment.h"
 #include "modules/identity_access/pam/PamSystemMfaTransaction.h"
@@ -29,7 +33,16 @@ bool PamMfaRequiredPolicy::apply() {
         return false;
     }
     auto* journal = fic::rollback::DaemonMutationJournal::instance().tryGet(error);
+#ifdef FIC_MFA_V2_BACKEND
+    const auto refuse = [&](std::string code) {
+        const auto key = "[mfa2:" + code + "]";
+        log(key + " " + LocalizationManager::getLang(key), logLevel::ERROR);
+        return false;
+    };
+    if (!journal) return refuse("Journal");
+#else
     if (!journal) { log(error, logLevel::ERROR); return false; }
+#endif
     const auto admission = [&](std::string& detail) {
         using namespace fic::identity::pam;
 #ifndef FIC_MFA_V2_BACKEND
@@ -40,22 +53,34 @@ bool PamMfaRequiredPolicy::apply() {
         DisplayManagerSnapshot snapshot;
         SystemDisplayManagerInventory inventory(executables_, platform_.displayManager);
         if (!inventory.inspect(snapshot,detail) || !snapshot.complete) {
+#ifdef FIC_MFA_V2_BACKEND
+            detail = "MfaDm";
+#else
             detail = "MFA display manager inventory unproven: " + detail + snapshot.diagnostic;
+#endif
             return false;
         }
         DisplayManagerConfigTransaction dm(executables_, platform_.displayManager);
         for (const auto& [name,state] : snapshot.managers) {
             if (!(state.installed || state.selected || state.running)) continue;
             if (!state.configurationSupported || !dm.verifyAutologinDisabled(name,*journal,detail)) {
+#ifdef FIC_MFA_V2_BACKEND
+                detail = "MfaAutologin";
+#else
                 detail = name + ": apply disable_autologin before MFA. " + detail;
+#endif
                 return false;
             }
         }
         PamNopasswdloginTransaction pam(productionNopasswdloginOptions(platform_.pam), *journal);
-        if (!pam.verifyDisabled(detail)) return false;
 #ifdef FIC_MFA_V2_BACKEND
+        if (!pam.verifyDisabled(detail)) {
+            detail = "MfaNopasswd";
+            return false;
+        }
         return true;
 #else
+        if (!pam.verifyDisabled(detail)) return false;
         PamSystemMfaTransactionOptions preview;
         preview.publishUnlockTransactions=true;
         preview.preflightOnly=true;
@@ -63,7 +88,18 @@ bool PamMfaRequiredPolicy::apply() {
 #endif
     };
     const auto result = fic::identity::pam::applyMfa(platform_, executables_, *journal, admission);
+#ifdef FIC_MFA_V2_BACKEND
+    if (!result.ok) {
+        if (result.detail == "JournalWriter") return refuse("Journal");
+        if (result.detail == "UnexpectedOwner" || result.detail == "LegacySystemOwner" ||
+            result.detail == "SshOwner" || result.detail == "SystemOwner") return refuse("Ownership");
+        if (result.detail.find("enabled SSH policy conflicts with required MFA:") == 0)
+            return refuse("MfaSshPolicy");
+        return refuse(fic::mfa::applyDiagnostic(result.detail) ? result.detail : "Authority");
+    }
+#else
     if (!result.ok) log(result.detail, logLevel::ERROR);
+#endif
     return result.ok;
 }
 

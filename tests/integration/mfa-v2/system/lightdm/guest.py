@@ -2047,7 +2047,7 @@ def verify_tigervnc_boundary(scenario):
             try:
                 admin("enable")
             except RuntimeError as error:
-                demand(str(error) == "enable: SystemBaseline", "unexpected managed TigerVNC activation failure")
+                demand(str(error) == "enable: MfaVnc", "unexpected managed TigerVNC activation failure")
             else:
                 raise RuntimeError("System MFA activated despite a managed TigerVNC route without proof")
             demand(b"managed TigerVNC authentication is unproven" in run("journalctl", "-b", "-o", "cat", "--grep",

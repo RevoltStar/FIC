@@ -205,7 +205,10 @@ class Panel : public QWidget {
         busy = false;
         actions();
     }
-    void report(Error e) { message->setText(trKey(e.code) + " " + q(e.uid) + " " + trKey("refresh")); }
+    void report(const Error& e) {
+        message->setText(trKey(e.code) + " " + q(e.uid) +
+                         (e.cause.empty() ? QString{} : trKey(e.cause) + " ") + trKey("refresh"));
+    }
     void refresh() {
         busy = true;
         state = Json::object();

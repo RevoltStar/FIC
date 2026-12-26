@@ -1219,7 +1219,7 @@ fic-cli policy apply IDENTITY_ACCESS mfa_required
 [mfa2:narrow] = Enlarge the terminal for QR or use manual setup.
 [mfa2:QR] = QR unavailable. Use manual setup.
 [mfa2:TTY] = A private controlling terminal is required.
-[mfa2:refresh] = Check status and registrations before retrying. For a lost token check token status, revoke by ID and issue again.
+[mfa2:refresh] = Check status and registrations before retrying.
 [mfa2:done] = Operation completed
 [mfa2:blocked] = Check lifecycle, selected record, key count and pending operations.
 [mfa2:yes] = Yes
@@ -1288,6 +1288,28 @@ fic-cli policy apply IDENTITY_ACCESS mfa_required
 [mfa2:manage] = Manage MFA
 [mfa2:IncompatibleBackend] = The daemon does not support MFA v2.
 [mfa2:SavedNotApplied] = The configuration was saved. Applying it failed.
+[mfa2:MfaPasswd] = NSS preflight failed. Unsupported passwd source order.
+[mfa2:MfaShadow] = NSS preflight failed. Unsupported shadow source order.
+[mfa2:MfaNss] = NSS preflight failed. Missing, ambiguous or untrusted passwd/shadow configuration.
+[mfa2:MfaSshSessions] = SSH preflight blocked by active SSH sessions or authentication workers.
+[mfa2:MfaSshPolicy] = An enabled SSH policy disables UsePAM or PubkeyAuthentication required by MFA.
+[mfa2:MfaSshDirective] = SSH preflight rejected an unsupported sshd_config directive or Match condition.
+[mfa2:MfaSshInclude] = SSH preflight rejected the Include chain or its file boundaries.
+[mfa2:MfaSshListener] = SSH preflight could not verify service readiness and the sshd listener.
+[mfa2:MfaSshUnit] = SSH unit launch settings, environment or drop-ins are outside the supported profile.
+[mfa2:SshPreflight] = SSH preflight failed. Cannot verify the sshd configuration or listener.
+[mfa2:MfaPam] = PAM preflight failed. The authentication or account stack is unsupported.
+[mfa2:MfaComponent] = PAM preflight failed. A required service or module is missing or untrusted.
+[mfa2:MfaMixed] = SSH preflight cannot prove local and SSSD identity separation.
+[mfa2:MfaAuthsucc] = SSH MFA is incompatible with faillock authsucc.
+[mfa2:MfaFaillock] = Cannot verify the PAM faillock strategy or slots.
+[mfa2:MfaDmRunning] = System PAM publication blocked by a running display manager.
+[mfa2:MfaDm] = Cannot verify the installed display managers and PAM routes.
+[mfa2:MfaAutologin] = Display manager preflight cannot verify disable_autologin.
+[mfa2:MfaNopasswd] = PAM preflight cannot verify disable_nopasswdlogin.
+[mfa2:MfaIncident] = PAM login account stack lacks a proven incident gate.
+[mfa2:MfaVnc] = Cannot verify TigerVNC configuration or stopped state.
+[mfa2:MfaXrdp] = XRDP sesman socket is still present or cannot be checked.
 
 [mfa2:reapply] = Reapply
 [mfa2:StatusAfterChange] = The policy was applied. Current MFA status could not be read.

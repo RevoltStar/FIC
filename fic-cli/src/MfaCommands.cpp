@@ -288,6 +288,7 @@ int mfaCommands(int argc, char** argv) try {
     return 0;
 } catch (const Error& e) {
     std::cerr << text(e.code) << " " << e.uid << "\n";
+    if (!e.cause.empty()) std::cerr << text(e.cause) << "\n";
     if (e.code == "RetirementRequired" || e.code == "Unknown" || e.code == "Stale" ||
         e.code == "Disconnected" || e.code == "DurabilityUnknown" || e.code == "Finalizing" ||
         e.code == "Protocol" || e.code == "SavedNotApplied") {

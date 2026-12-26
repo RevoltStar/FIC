@@ -198,6 +198,10 @@ std::optional<fic::service::ssh::SshMfaReference> requiredMfaForOperation(
     }
     if (active.empty() && !desired.enabled) return {};
     require(journal.proveCurrentSshMfaAuthority(error), "RecoveryRequired: SSH MFA journal is unproven: " + error);
+    if (active.empty() && desired.enabled &&
+        journal.activeRecords({"IDENTITY_ACCESS","PAM","mfa_v2_system_login"}).empty() &&
+        journal.activeRecords({"IDENTITY_ACCESS","PAM","mfa_required"}).empty())
+        throw std::runtime_error("SSH operation blocked: MFA ENABLE requested but no MFA ownership recorded; apply MFA first");
     require(active.size() == 1 && desired.enabled,
             "RecoveryRequired: SSH MFA desired state and journal ownership disagree");
     const auto* owned = std::get_if<UndoReleaseSshMfa>(&active.front().undo.payload);

@@ -1,4 +1,5 @@
 #include "AdminClient.h"
+#include <fic/ipc/MfaApplyDiagnostic.h>
 #include <fic/core/config/MultilineConfigFileHandler.h>
 #include <fic/core/runtime/FicRuntimePaths.h>
 #include <fic/ipc/FicIpcClient.h>
@@ -136,8 +137,24 @@ Json parse(const std::string& op, const Json& fields, Json j) try {
         if (code == "unknown command: mfa_v2") throw Error{"IncompatibleBackend"};
         if (code != "DurabilityUnknown" &&
             (op == "enable" || op == "disable" || op == "unlock-grace-period") &&
-            j.value("saved", false) && !j.value("applied", false))
-            throw Error{"SavedNotApplied"};
+            j.value("saved", false) && !j.value("applied", false)) {
+            if (j.contains("results") && j["results"].is_array()) {
+                for (const auto& result : j["results"]) {
+                    if (!result.is_object() || result.value("module", "") != "IDENTITY_ACCESS" ||
+                        result.value("policy", "") != "mfa_required" || !result.contains("diagnostics") ||
+                        !result["diagnostics"].is_array()) continue;
+                    for (const auto& row : result["diagnostics"]) {
+                        if (!row.is_object() || !row.contains("message") || !row["message"].is_string()) continue;
+                        const auto& text = row["message"].get_ref<const std::string&>();
+                        const auto end = text.find(']');
+                        if (text.compare(0, 6, "[mfa2:") || end > 48) continue;
+                        const auto cause = text.substr(6, end - 6);
+                        if (applyDiagnostic(cause)) throw Error{"SavedNotApplied", {}, cause};
+                    }
+                }
+            }
+            throw Error{"SavedNotApplied", {}, errors.count(code) ? code : ""};
+        }
         if (j.contains("blocking_uid")) number(j, "blocking_uid", 0, UINT32_MAX - 1);
         throw Error{errors.count(code) ? code : "Unknown",
                     j.contains("blocking_uid") ? j.at("blocking_uid").dump() : ""};

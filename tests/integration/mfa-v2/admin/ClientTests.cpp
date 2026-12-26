@@ -37,6 +37,22 @@ void contracts() {
     expectError("SavedNotApplied",
                 {{"api_version", 1}, {"ok", false}, {"message", "apply failed"},
                  {"saved", true}, {"applied", false}});
+    for (const std::string cause : {"MfaPasswd", "MfaShadow", "MfaSshSessions", "MfaDmRunning",
+                                    "Partial", "Journal", "UnknownSecret"}) {
+        const Json diagnostic{{"message", "[mfa2:" + cause + "] untrusted suffix"}};
+        const Json result{{"module", "IDENTITY_ACCESS"}, {"policy", "mfa_required"},
+                          {"diagnostics", Json::array({diagnostic})}};
+        try {
+            parse("enable", Json::object(), {{"api_version", 1}, {"ok", false}, {"message", "failed"},
+                  {"saved", true}, {"applied", false}, {"results", Json::array({result})}});
+            CHECK(false);
+        } catch (const Error& e) {
+            CHECK(e.code == "SavedNotApplied" && e.uid.empty());
+            CHECK(e.cause == (cause == "UnknownSecret" ? "" : cause));
+            if (!e.cause.empty())
+                for (bool ru : {false, true}) CHECK(translations(ru).contains("[mfa2:" + cause + "]"));
+        }
+    }
     expectError("DurabilityUnknown",
                 {{"api_version", 1}, {"ok", false}, {"message", "DurabilityUnknown"},
                  {"saved", true}, {"applied", false}});

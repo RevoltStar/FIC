@@ -1,4 +1,5 @@
 #include "SystemLogin.h"
+#include "PreflightReason.h"
 #ifdef FIC_MFA_V2_BACKEND
 #include "incident/PamIncidentAccessGateVerifier.h"
 #endif
@@ -107,9 +108,13 @@ std::optional<std::string> displayManagerGraph(
     for (const auto& [manager, state] : snapshot.managers) {
         if (!state.installed && !state.selected && !state.running) continue;
         const auto route = routes.find(manager);
+        if (beforePublish && state.running) {
+            error = "running display manager";
+            return {};
+        }
         if (route == routes.end() || !state.configurationSupported || !state.installed ||
-            !std::count(services.begin(),services.end(),route->second) || (beforePublish && state.running)) {
-            error = "unsupported, uncovered or already running display manager: " + manager;
+            !std::count(services.begin(),services.end(),route->second)) {
+            error = "unsupported or uncovered display manager: " + manager;
             return {};
         }
         managers.push_back(manager);
@@ -699,13 +704,15 @@ bool SystemLogin::owns(const rollback::MutationRecord& owner) {
 }
 
 namespace {
-bool preflightRoutes(const std::vector<std::string>& services) {
+bool preflightRoutes(const std::vector<std::string>& services, const char*& reason) {
+    reason = "MfaComponent";
 #ifdef FIC_MFA_V2_BACKEND
     const auto modules = platform().pam.moduleDirectories;
     if (modules.size() != 1) return false;
     const auto path = modules.front()/"pam_fic_factor.so";
     std::string error;
     if (!fic::incident::PamIncidentAccessGateVerifier::proveRequiredService(platform().pam,"login",error)) {
+        reason = "MfaIncident";
         syslog(LOG_NOTICE,"FIC System MFA v2 incident account gate: %s",error.c_str());
         return false;
     }
@@ -720,6 +727,7 @@ bool preflightRoutes(const std::vector<std::string>& services) {
         return false;
 #endif
 #ifdef FIC_MFA_V2_DM
+    reason = "MfaVnc";
 #ifdef FIC_MFA_V2_VNC
     if (std::count(services.begin(),services.end(),"tigervnc")) {
         const auto configuration = readManagedVncConfiguration();
@@ -737,16 +745,18 @@ bool preflightRoutes(const std::vector<std::string>& services) {
 #endif
     std::string managerError;
     if (!displayManagerGraph(services,true,managerError)) {
-        syslog(LOG_NOTICE, "FIC Display Manager MFA v2 preflight: %s", managerError.c_str());
+        reason = managerError == "running display manager" ? "MfaDmRunning" : "MfaDm";
         return false;
     }
     if (std::count(services.begin(),services.end(),"xrdp-sesman")) {
         std::error_code error;
         const auto socket = std::filesystem::symlink_status("/run/xrdp/sockdir/sesman.socket",error);
+        reason = "MfaXrdp";
         if (socket.type() != std::filesystem::file_type::not_found) return false;
     }
 #endif
     for (const auto& service : services) {
+        reason = "MfaComponent";
         auto current = readFile(serviceFile(service));
         if (current.status == SecureStateReadStatus::Missing && (service == "polkit-1" || service == "kde"))
             current = readFile(service == "kde" ? vendorKde : vendorPolkit);
@@ -754,7 +764,7 @@ bool preflightRoutes(const std::vector<std::string>& services) {
         const auto candidate = projectService(current.content,service);
         std::string detail = "missing canonical common-auth include or unsupported baseline";
         if (!candidate || prove(service,*candidate,detail).empty()) {
-            syslog(LOG_NOTICE, "FIC System MFA v2 preflight %s: %s", service.c_str(), detail.c_str());
+            reason = mfaPreflightReason(detail,"MfaPam");
             return false;
         }
     }
@@ -762,11 +772,11 @@ bool preflightRoutes(const std::vector<std::string>& services) {
 }
 }
 
-bool SystemLogin::preflight() {
+bool SystemLogin::preflight(const char*& reason) {
+    reason = "MfaPam";
     try {
-        return preflightRoutes(installedRoutes());
-    } catch (const std::exception& failure) {
-        syslog(LOG_NOTICE,"FIC System MFA v2 preflight: %s",failure.what());
+        return preflightRoutes(installedRoutes(), reason);
+    } catch (const std::exception&) {
         return false;
     }
 }
@@ -833,7 +843,8 @@ bool SystemLogin::activate(const Path& root, std::uint64_t id) {
     if (readFile(plan,true).status == SecureStateReadStatus::Missing &&
         readFile(witness(root,id,"login"),true).status == SecureStateReadStatus::Missing) {
         const auto services = installedRoutes();
-        if (!preflightRoutes(services) || !saveWitness(plan,services)) return false;
+        const char* reason = nullptr;
+        if (!preflightRoutes(services, reason) || !saveWitness(plan,services)) return false;
     }
     const auto services = scope(root,id);
     if (!services) return false;

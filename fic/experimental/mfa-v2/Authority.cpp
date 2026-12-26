@@ -1,4 +1,5 @@
 #include "Authority.h"
+#include "PreflightReason.h"
 #include "modules/identity_access/pam/PamMfaCoordinator.h"
 #ifdef FIC_MFA_V2_SSH
 #include "SshIdentityScope.h"
@@ -791,12 +792,12 @@ void Authority::transitionSystem(bool enable, MutationJournal& journal,
             "BootstrapRequired");
     auto id = state.generation;
 #ifdef FIC_MFA_V2_SSH
-    if (sshPresent)
-        require(fic::ssh::applyExperimentalSshMfa(journal,sshIntent(root,id,beforeDesired,true),error),
-            "SshPreflight");
+    if (sshPresent && !fic::ssh::applyExperimentalSshMfa(journal,sshIntent(root,id,beforeDesired,true),error))
+        throw Failure{mfaPreflightReason(error,"SshPreflight")};
 #endif
     if (!id) {
-        require(SystemLogin::preflight(),"SystemBaseline");
+        const char* reason = nullptr;
+        if (!SystemLogin::preflight(reason)) throw Failure{reason};
         MutationRecord record;
         record.policy = SystemLogin::policy;
         record.resource = "capability/mfa_v2_system_login";

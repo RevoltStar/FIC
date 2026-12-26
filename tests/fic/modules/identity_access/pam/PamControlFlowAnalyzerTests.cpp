@@ -1,4 +1,5 @@
 #include "SystemLoginTopology.h"
+#include "PreflightReason.h"
 #include "modules/identity_access/pam/PamNopasswdloginPackageProof.h"
 #include "modules/identity_access/pam/PamNopasswdloginTransaction.h"
 #include "modules/identity_access/pam/PamNopasswdloginFragment.h"
@@ -1148,6 +1149,27 @@ void testEmptyUnixPasswordPaths() {
     }
 }
 
+void testMfaPreflightReasons() {
+    using fic::identity::pam::mfa_v2::admin::mfaPreflightReason;
+    for (const auto& [detail, expected] : std::vector<std::pair<std::string, std::string>>{
+             {"SSH sessions or authentication children are still present", "MfaSshSessions"},
+             {"unsupported SSH directive or Match context", "MfaSshDirective"},
+             {"conditional SSH MFA directive: usepam", "MfaSshDirective"},
+             {"SSH listener identity unavailable", "MfaSshListener"},
+             {"SSH v1 launch environment/drop-ins unsupported", "MfaSshUnit"},
+             {"Include path outside literal absolute grammar", "MfaSshInclude"},
+             {"unsupported NSS passwd route for MFA", "MfaPasswd"},
+             {"unsupported NSS shadow route for MFA", "MfaShadow"},
+             {"ambiguous NSS configuration for MFA", "MfaNss"},
+             {"SSH MFA is incompatible with authsucc", "MfaAuthsucc"},
+             {"unproven managed faillock slots", "MfaFaillock"},
+             {"missing or untrusted PAM module: pam_fic_factor.so", "MfaComponent"},
+             {"installed sshd PAM service untrusted", "MfaPam"},
+             {"journal changed", "Journal"}, {"unproven owner", "Ownership"},
+             {"unrecognized private diagnostic", "SshPreflight"}})
+        require(mfaPreflightReason(detail, "SshPreflight") == expected, "unexpected MFA failure code");
+}
+
 void testMfaAuthenticationPaths() {
     using namespace fic::identity::pam;
     const auto check = [](const std::string& before, const std::string& otp,
@@ -1965,6 +1987,7 @@ int main(int argc, char** argv) {
         testNopasswdloginTransaction(root);
         testNopasswdloginFragment();
         testRuleSuppressionProof(root);
+        testMfaPreflightReasons();
         testMfaAuthenticationPaths();
         testSystemMfaV2AuthenticationPaths();
         testEmptyUnixPasswordPaths();

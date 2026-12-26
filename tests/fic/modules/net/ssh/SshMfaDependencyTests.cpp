@@ -249,9 +249,9 @@ void testInternalGraceConfiguration() {
     auto activeDesired=desired("mfa_unlock_grace_period.value=61\n",true);
     bool ownerRefused=false;
     try {(void)fic::ssh::requiredMfaForOperation(journal,activeDesired.netPath,activeDesired.net);}
-    catch(const std::exception& e) {ownerRefused=std::string(e.what()).find("RecoveryRequired")!=std::string::npos;}
+    catch(const std::exception& e) {ownerRefused=std::string(e.what()).find("MFA ENABLE requested but no MFA ownership recorded")!=std::string::npos;}
     if(fic::platform::makeBuildPlatformProfile().id=="debian-13")
-        require(ownerRefused,"ordinary SSH operation bypassed existing MFA ownership conflict");
+        require(ownerRefused,"ordinary SSH must block pending ENABLE without reporting journal corruption");
     // Configuration CAS covers invalid desired bytes just as valid bytes.
     put("IDENTITY_ACCESS.conf",activeDesired.identity.content+"# concurrent edit\n");
     require(!fic::ssh::mfaConfigurationMatches(activeDesired,error),"invalid Grace bypassed configuration CAS");
