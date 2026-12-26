@@ -3214,7 +3214,7 @@ target_include_directories(process_cancellation_tests PRIVATE
 )
 target_link_libraries(process_cancellation_tests PRIVATE fic-core)
 add_test(NAME process_cancellation_tests COMMAND process_cancellation_tests)
-set_tests_properties(process_cancellation_tests PROPERTIES TIMEOUT 35)
+set_tests_properties(process_cancellation_tests PROPERTIES TIMEOUT 65)
 
 add_executable(security_audit_tests
     common/core/logging/SecurityAuditTests.cpp

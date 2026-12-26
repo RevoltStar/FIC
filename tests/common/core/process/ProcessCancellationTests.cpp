@@ -12,6 +12,7 @@
 #include <filesystem>
 #include <fcntl.h>
 #include <fstream>
+#include <iostream>
 #include <string>
 #include <sys/prctl.h>
 #include <sys/wait.h>
@@ -73,7 +74,12 @@ int fixture(const std::string& mode, const std::string& pidFile) {
             ::close(STDOUT_FILENO);
             ::close(STDERR_FILENO);
         }
-        { std::ofstream(pidFile) << ::getpid(); }
+        const auto pending = pidFile + ".pending";
+        std::ofstream publication(pending);
+        publication << ::getpid() << '\n';
+        publication.close();
+        assert(publication && "write fixture PID");
+        assert(::rename(pending.c_str(), pidFile.c_str()) == 0 && "publish fixture PID");
         writeBytes(ready[1], "R");
         ::close(ready[1]);
         if (mode == "flood-exit") {
@@ -91,7 +97,9 @@ int fixture(const std::string& mode, const std::string& pidFile) {
     }
     ::close(ready[1]);
     char token;
-    assert(::read(ready[0], &token, 1) == 1);
+    ssize_t count;
+    do { count = ::read(ready[0], &token, 1); } while (count < 0 && errno == EINTR);
+    assert(count == 1 && token == 'R' && "escaped fixture did not become ready");
     ::close(ready[0]);
     if (mode == "overflow") {
         writeBytes(STDOUT_FILENO, std::string(1025, 'x'));
@@ -110,28 +118,49 @@ std::size_t entryCount(const char* directory) {
 
 // Cleanup precedes assertions about the executor's return, including on a
 // negative control. No escaped process is left alive after a successful test.
-bool cleanupEscaped(const fs::path& pidFile) {
-    pid_t child = -1;
-    std::ifstream(pidFile) >> child;
-    assert(child > 0);
-    int status = 0;
-    pid_t waited;
-    do { waited = ::waitpid(child, &status, WNOHANG); } while (waited < 0 && errno == EINTR);
-    const bool stillRunning = waited == 0;
-    const bool escaped = stillRunning && ::getsid(child) == child && ::getpgid(child) == child;
-    if (stillRunning) {
-        assert(::kill(child, SIGKILL) == 0);
-        do { waited = ::waitpid(child, &status, 0); } while (waited < 0 && errno == EINTR);
+std::string cleanupEscaped(const fs::path& pidFile, bool expected) {
+    // The executor has reaped its direct child. This isolated subreaper owns
+    // any orphans, even if cancellation interrupted publication of their PID.
+    std::ifstream children("/proc/thread-self/children");
+    assert(children.is_open());
+    std::vector<pid_t> adopted;
+    for (pid_t child; children >> child;) adopted.push_back(child);
+    std::ifstream publication(pidFile);
+    pid_t published = -1;
+    const bool valid = bool(publication >> published) && published > 0;
+    std::string failure;
+    if (expected && !valid) {
+        failure = publication.is_open() ? "invalid PID file" :
+            (fs::exists(pidFile.string() + ".pending") ? "PID publication interrupted" : "PID file missing");
+    } else if (adopted.size() != (expected ? 1u : 0u)) {
+        failure = "unexpected adopted child count: " + std::to_string(adopted.size());
     }
-    assert(waited == child);
-    assert(::waitpid(-1, &status, WNOHANG) == -1 && errno == ECHILD);
-    return escaped;
+    for (const auto child : adopted) {
+        int status = 0;
+        pid_t waited;
+        do { waited = ::waitpid(child, &status, WNOHANG); } while (waited < 0 && errno == EINTR);
+        if (waited == 0) {
+            if (child != published || ::getsid(child) != child || ::getpgid(child) != child) {
+                if (failure.empty()) failure = "adopted child does not match the escaped fixture";
+            }
+            if (::kill(child, SIGKILL) < 0 && errno != ESRCH)
+                return "cannot kill adopted child: errno=" + std::to_string(errno);
+            do { waited = ::waitpid(child, &status, 0); } while (waited < 0 && errno == EINTR);
+        } else if (failure.empty()) {
+            failure = "escaped fixture exited before cleanup";
+        }
+        if (waited != child) failure = "cannot reap adopted child: errno=" + std::to_string(errno);
+    }
+    int status;
+    if (::waitpid(-1, &status, WNOHANG) != -1 || errno != ECHILD)
+        failure = "unexpected child remains after cleanup";
+    return failure;
 }
 } // namespace
 
 int main(int argc, char** argv) {
     if (argc == 4 && std::string(argv[1]) == "--fixture") return fixture(argv[2], argv[3]);
-    ::alarm(30); // Independent whole-suite watchdog, in addition to CTest TIMEOUT.
+    ::alarm(60); // Independent whole-suite watchdog, in addition to CTest TIMEOUT.
     assert(::prctl(PR_SET_CHILD_SUBREAPER, 1) == 0);
     char directory[] = "/tmp/fic-cancellation-XXXXXX";
     assert(::mkdtemp(directory));
@@ -151,10 +180,13 @@ int main(int argc, char** argv) {
             for (const std::string mode : {"normal", "stdout-exit", "stderr-exit", "stdout-timeout",
                                            "stderr-timeout", "stdin-exit", "overflow", "flood-exit"}) {
                 const bool overflow = mode == "overflow" || mode == "flood-exit";
-                const auto pidFile = root / "escaped.pid";
+                const auto pidFile = root / (std::string(verified ? "verified-" : "plain-") +
+                    std::to_string(repeat) + "-" + mode + ".pid");
                 ProcessOptions options;
                 options.maxOutputBytes = 1024;
-                options.timeout = overflow ? std::chrono::seconds(10) : std::chrono::milliseconds(250);
+                // Timeout starts before exec, so it includes fixture startup.
+                // Keep it below the independent 2s return assertion and 5s fixture watchdog.
+                options.timeout = overflow ? std::chrono::seconds(10) : std::chrono::seconds(1);
                 options.standardInput = mode == "normal" ? "normal stdin\n" : std::string(InputSize, 'i');
                 const auto start = std::chrono::steady_clock::now();
                 const std::vector<std::string> args = {"--fixture", mode, pidFile.string()};
@@ -162,26 +194,40 @@ int main(int argc, char** argv) {
                     ? VerifiedProcessExecutor::execute(executable.string(), args, options)
                     : ProcessExecutor::execute(executable.string(), args, options);
                 const auto elapsed = std::chrono::steady_clock::now() - start;
-                const bool escapedAlive = mode != "normal" && cleanupEscaped(pidFile);
-                assert(elapsed < std::chrono::seconds(2));
-                assert(result.started);
-                assert(result.standardOutput.size() + result.standardError.size() <= options.maxOutputBytes);
+                const auto cleanupError = cleanupEscaped(pidFile, mode != "normal");
+                const auto check = [&](bool ok, const char* message) {
+                    if (ok) return;
+                    std::cerr << (verified ? "verified" : "plain") << " mode=" << mode
+                              << " iteration=" << repeat + 1 << " elapsed_ms="
+                              << std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count()
+                              << " started=" << result.started << " timedOut=" << result.timedOut
+                              << " outputLimitExceeded=" << result.outputLimitExceeded
+                              << " exitCode=" << result.exitCode << " pidFile=" << pidFile
+                              << " published=" << fs::exists(pidFile)
+                              << " failure=" << message << " executorError=" << result.error
+                              << " fixtureStderr=" << result.standardError << '\n';
+                    fs::remove_all(root);
+                    std::abort();
+                };
+                check(cleanupError.empty(), cleanupError.c_str());
+                check(elapsed < std::chrono::seconds(2), "elapsed < std::chrono::seconds(2)");
+                check(result.started, "result.started");
+                check(result.standardOutput.size() + result.standardError.size() <= options.maxOutputBytes, "result.standardOutput.size() + result.standardError.size() <= options.maxOutputBytes");
                 if (mode == "normal") {
-                    assert(result.success() && !result.timedOut && !result.outputLimitExceeded);
-                    assert(result.standardOutput == "normal stdout\n" && result.standardError == "normal stderr\n");
+                    check(result.success() && !result.timedOut && !result.outputLimitExceeded, "result.success() && !result.timedOut && !result.outputLimitExceeded");
+                    check(result.standardOutput == "normal stdout\n" && result.standardError == "normal stderr\n", "wrong normal stdout or stderr");
                 } else {
-                    assert(escapedAlive); // Return is independent of escaped process exit/EOF.
-                    assert(!result.success());
-                    assert(result.outputLimitExceeded == overflow && result.timedOut == !overflow);
+                    check(!result.success(), "!result.success()");
+                    check(result.outputLimitExceeded == overflow && result.timedOut == !overflow, "result.outputLimitExceeded == overflow && result.timedOut == !overflow");
                     if (overflow) {
-                        assert(result.error.find("configured process output limit exceeded") != std::string::npos);
-                        assert(result.standardOutput.size() == options.maxOutputBytes);
+                        check(result.error.find("configured process output limit exceeded") != std::string::npos, "result.error.find(\"configured process output limit exceeded\") != std::string::npos");
+                        check(result.standardOutput.size() == options.maxOutputBytes, "result.standardOutput.size() == options.maxOutputBytes");
                     }
-                    if (mode.find("exit") != std::string::npos) assert(result.exitCode == 0);
-                    else assert(result.exitCode == 128 + SIGKILL);
+                    if (mode.find("exit") != std::string::npos) check(result.exitCode == 0, "result.exitCode == 0");
+                    else check(result.exitCode == 128 + SIGKILL, "result.exitCode == 128 + SIGKILL");
                 }
-                assert(entryCount("/proc/self/fd") == fdCount);
-                assert(entryCount("/proc/self/task") == threadCount);
+                check(entryCount("/proc/self/fd") == fdCount, "file descriptor count changed");
+                check(entryCount("/proc/self/task") == threadCount, "thread count changed");
             }
         }
     }
