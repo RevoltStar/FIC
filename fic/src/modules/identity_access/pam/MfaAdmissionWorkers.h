@@ -24,6 +24,20 @@ inline bool auditSession(const std::filesystem::path& task, bool established) {
     return true;
 }
 
+// Stock local authentication owns its parsed PAM stack from pam_start until
+// pam_end. The polkit helper exists only for one conversation and exits with
+// its result. util-linux login, su and sudo keep the handle while the target
+// session or command runs: they fork that child only after successful
+// authentication and session setup. A process without a child is therefore
+// still inside the conversation.
+inline bool localAuthEstablished(const std::string& service, const std::filesystem::path& task,
+                                 const std::string& pid) {
+    if (service == "polkit-1") return false;
+    std::ifstream children(task/"task"/pid/"children");
+    std::string child;
+    return bool(children >> child);
+}
+
 // Pin each proc directory across inspection (including PID reuse). Only
 // inspect the named stock binaries. A disappearing task cannot finish PAM.
 template<class Check>

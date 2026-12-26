@@ -55,7 +55,7 @@ void contracts() {
                 {{"api_version", 1}, {"ok", false}, {"message", "apply failed"},
                  {"saved", true}, {"applied", false}});
     for (const std::string cause : {"MfaPasswd", "MfaShadow", "MfaSshSessions", "MfaDmRunning",
-                                    "MfaSshPending", "MfaGraphicalPending",
+                                    "MfaSshPending", "MfaGraphicalPending", "MfaAuthPending",
                                     "Partial", "Journal", "UnknownSecret"}) {
         const Json diagnostic{{"message", "[mfa2:" + cause + "] untrusted suffix"}};
         const Json result{{"module", "IDENTITY_ACCESS"}, {"policy", "mfa_required"},

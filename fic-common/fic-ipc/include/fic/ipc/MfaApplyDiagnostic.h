@@ -9,7 +9,7 @@ inline bool applyDiagnostic(const std::string& code) {
     static const std::set<std::string> codes{
         "MfaSshDirective", "MfaSshInclude", "MfaSshListener", "MfaSshUnit",
         "MfaSshPolicy", "MfaAutologin", "MfaNopasswd", "Authority", "MfaSshSessions",
-        "MfaSshPending", "MfaGraphicalPending",
+        "MfaSshPending", "MfaGraphicalPending", "MfaAuthPending",
         "MfaPasswd", "MfaShadow", "MfaNss", "MfaAuthsucc", "MfaFaillock",
         "MfaMixed", "MfaComponent", "MfaPam", "MfaDm", "MfaDmRunning", "MfaIncident", "MfaVnc",
         "MfaXrdp", "SshPreflight", "Journal", "Ownership", "BootstrapRequired", "RecoveryRequired",

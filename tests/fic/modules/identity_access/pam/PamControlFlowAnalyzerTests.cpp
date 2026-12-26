@@ -1164,10 +1164,33 @@ void testMfaWorkerIdentity(const fs::path& task) {
     require(!auditSession(task,true), "invalid audit session accepted");
 }
 
+void testMfaLocalAuthState(const fs::path& task) {
+    using fic::identity::pam::admission::localAuthEstablished;
+    fs::create_directories(task/"task"/"4242");
+    writeFile(task/"task"/"4242"/"children", "\n");
+    // The polkit helper exists only while its one conversation runs.
+    require(!localAuthEstablished("polkit-1",task,"4242"), "polkit helper admitted while authenticating");
+    // login, su and sudo keep the handle for the target session or command;
+    // their child appears only after successful authentication and session setup.
+    require(!localAuthEstablished("login",task,"4242"), "login conversation admitted before fork");
+    require(!localAuthEstablished("su",task,"4242"), "su conversation admitted before fork");
+    require(!localAuthEstablished("sudo",task,"4242"), "sudo conversation admitted before fork");
+    writeFile(task/"task"/"4242"/"children", "4243\n");
+    require(localAuthEstablished("login",task,"4242"), "established login parent rejected");
+    require(localAuthEstablished("su",task,"4242"), "established su parent rejected");
+    require(localAuthEstablished("sudo",task,"4242"), "running sudo command rejected");
+    require(!localAuthEstablished("polkit-1",task,"4242"), "polkit helper admitted");
+    fs::remove_all(task/"task");
+    require(!localAuthEstablished("login",task,"4242"), "missing children file admitted");
+    require(!localAuthEstablished("su",task,"4242"), "missing children file admitted");
+    require(!localAuthEstablished("sudo",task,"4242"), "missing children file admitted");
+}
+
 void testMfaPreflightReasons() {
     using namespace fic::identity::pam::mfa_v2::admin;
     for (const auto& [detail, expected] : std::vector<std::pair<std::string, std::string>>{
              {"SSH authentication in progress or worker identity unproven", "MfaSshPending"},
+             {"unfinished local PAM conversation or unproven worker state", "MfaAuthPending"},
              {"SSH MFA requires KillMode=process", "MfaSshUnit"},
              {"SSH sessions or authentication children are still present", "MfaSshSessions"},
              {"unsupported SSH directive or Match context", "MfaSshDirective"},
@@ -2067,6 +2090,7 @@ int main(int argc, char** argv) {
         testNopasswdloginFragment();
         testRuleSuppressionProof(root);
         testMfaWorkerIdentity(root/"audit-task");
+        testMfaLocalAuthState(root/"local-auth");
         testMfaPreflightReasons();
         testMfaAuthenticationPaths();
         testSystemMfaV2AuthenticationPaths();

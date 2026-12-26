@@ -23,9 +23,9 @@
 #include <tuple>
 #include <unistd.h>
 
+#include "modules/identity_access/pam/MfaAdmissionWorkers.h"
 #ifdef FIC_MFA_V2_DM
 #include "modules/identity_access/pam/PamConfiguration.h"
-#include "modules/identity_access/pam/MfaAdmissionWorkers.h"
 #include "modules/identity_access/pam/PamRootDmCatalog.h"
 #include "modules/identity_access/pam/PamNopasswdloginPackageProof.h"
 #include "modules/oss/display_manager/DisplayManagerConfigTransaction.h"
@@ -816,6 +816,33 @@ bool graphicalWorkersReady(const std::vector<std::string>& services, const char*
 }
 #endif
 
+// Stock local authentication holds the parsed PAM stack from pam_start until
+// pam_end, so a conversation started before publication keeps the previous
+// module list. Inspect only the named stock binaries; established sessions,
+// running commands and their login/su/sudo parents must stay admitted.
+bool localAuthenticationReady(const std::vector<std::string>& services, const char*& reason) {
+    std::map<std::string,std::string> routes;
+    for (const auto& service : services) {
+        if (service == "login") routes.emplace("/usr/bin/login",service);
+        if (service == "su") routes.emplace("/usr/bin/su",service);
+        if (service == "sudo") routes.emplace("/usr/bin/sudo",service);
+        // /usr/libexec/polkit-agent-helper-1 is a symlink; procfs reports the target.
+        if (service == "polkit-1") routes.emplace("/usr/lib/polkit-1/polkit-agent-helper-1",service);
+    }
+    if (routes.empty()) return true;
+    std::vector<std::string> workers;
+    for (const auto& route : routes) workers.push_back(route.first);
+    std::string service = "local";
+    const auto clear = admission::inspectWorkers(workers, [&](const auto& exe, const auto& pid, const Path& task) {
+        service = routes.at(exe);
+        return admission::localAuthEstablished(service,task,pid);
+    });
+    if (clear) return true;
+    reason = logPreflight("SystemLogin", "worker-drain", service,
+        {"MfaAuthPending", "unfinished local PAM conversation or unproven worker state"});
+    return false;
+}
+
 bool preflightRoutes(const std::vector<std::string>& services, const char*& reason) {
     const auto reject = [&](const char* stage, const std::string& service, PreflightFailure failure) {
         reason = logPreflight("SystemLogin", stage, service, failure);
@@ -869,6 +896,7 @@ bool preflightRoutes(const std::vector<std::string>& services, const char*& reas
     }
     if (!graphicalWorkersReady(services,reason)) return false;
 #endif
+    if (!localAuthenticationReady(services,reason)) return false;
     for (const auto& service : services) {
         reason = "MfaComponent";
         auto current = readFile(serviceFile(service));
@@ -980,9 +1008,10 @@ bool SystemLogin::activate(const Path& root, std::uint64_t id) {
 #endif
     for (const auto& service : *services)
         if (!activateService(root,id,service)) return false;
-#ifdef FIC_MFA_V2_DM
     // Close the admission-to-publication race, also on Partial recovery.
     const char* reason = nullptr;
+    if (!localAuthenticationReady(*services,reason)) return false;
+#ifdef FIC_MFA_V2_DM
     if (!graphicalWorkersReady(*services,reason)) return false;
 #endif
     return enabled(root,id);
