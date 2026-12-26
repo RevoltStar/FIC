@@ -793,3 +793,10 @@ validation. Отдельные mounts этих каталогов публику
 `noexec`. Источник с административным `noexec` отклоняется. Содержимое,
 metadata и identity каталогов PAM-модулей проверяются в том же снимке.
 [Контракт активатора](verified-config-service-activator.md#атрибуты-публикации-pam-модулей).
+
+## Согласование с Incident Response на Debian 13
+
+[Исследование ACTIVE и MFA v2](mfa-v2/incident-ssh-11-5d3b.md) разделяет
+подтверждение конфигурации при остановленной службе и выдачу нового
+runtime receipt после её восстановления. Штатная остановка и возврат
+listener остаются во владении Incident Response.
