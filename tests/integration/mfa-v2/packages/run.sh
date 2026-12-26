@@ -8,6 +8,9 @@ provider=${FIC_MFA_PACKAGE_OTP:-TOTP}
 race=${FIC_MFA_PACKAGE_SSH_RACE:-0}
 related=${FIC_MFA_PACKAGE_RELATED:-0}
 profile=${FIC_MFA_PACKAGE_PROFILE:-0}
+enrollment=${FIC_MFA_PACKAGE_ENROLLMENT:-0}
+[[ "$enrollment" == 0 || ( ( "$enrollment" == 1 || "$enrollment" == active-first || "$enrollment" == expiry ) && "$profile" == 0 && "$related" == 0 &&
+    "$race" == 0 && "$provider" == HOTP ) ]] || exit 2
 [[ "$profile" == 0 || ( "$profile" == 1 && "$related" == 0 && "$race" == 0 ) ]] || exit 2
 [[ "$related" == 0 || ( "$related" == 1 && "$race" == 0 ) ]] || exit 2
 [[ "$race" == 0 || "$race" == 1 ]] || exit 2
@@ -19,7 +22,7 @@ podman create --pull=never --network=none --name "$container" "$1" true >/dev/nu
 mkdir "$lab/rootfs"
 podman export "$container" | podman unshare tar -xf - -C "$lab/rootfs"
 podman unshare bash -s "$lab" "$here" "$packages" "$(cat /proc/sys/kernel/random/boot_id)" \
-    "$(cat /proc/sys/kernel/random/uuid)" "$provider" "$race" "$related" "$profile" <<'ROOTFS'
+    "$(cat /proc/sys/kernel/random/uuid)" "$provider" "$race" "$related" "$profile" "$enrollment" <<'ROOTFS'
 set -euo pipefail
 lab=$1
 root=$lab/rootfs
@@ -29,6 +32,7 @@ printf '%s\n' "$6" >"$assets/provider"
 if [[ $8 == 1 ]]; then touch "$assets/related"; fi
 if [[ $7 == 1 ]]; then touch "$assets/ssh-race"; fi
 if [[ $9 == 1 ]]; then touch "$assets/profile"; fi
+if [[ ${10} != 0 ]]; then printf '%s\n' "${10}" >"$assets/enrollment"; fi
 repo=$root/var/lib/fic-stage114-repo
 install -d -m 0755 "$repo"
 install -m 0644 "$3"/*.deb "$repo/"
@@ -39,6 +43,9 @@ printf 'deb [trusted=yes] file:/var/lib/fic-stage114-repo ./\n' >"$assets/source
 install -m 0644 "$2/guest.py" "$assets/"
 install -m 0644 "$2/../backend/guest.py" "$assets/backend_fixture.py"
 install -m 0644 "$2/../backend/gui_probe.py" "$assets/"
+if [[ ${10} != 0 ]]; then
+    install -m 0644 "$2/../system/ssh-mixed/"{enrollment,stock_fixture}.py "$assets/"
+fi
 install -m 0644 "$2/../../pam-mfa-d13/unlock_gui_fixture.py" "$assets/"
 printf 'fic-package-smoke\n' >"$root/etc/hostname"
 printf '127.0.0.1 localhost fic-package-smoke\n::1 localhost ip6-localhost\n' >"$root/etc/hosts"
@@ -101,6 +108,8 @@ if [[ "$race" == 1 ]]; then
     grep -aq 'DEB ENABLE with pre-existing SSH authentication PASS' "$output"
     grep -aq 'DEB SSH reapply same generation PASS' "$output"
     grep -aq 'DEB SSH release retry PASS' "$output"
+elif [[ "$enrollment" != 0 ]]; then
+    grep -aq "DEB incident self-enrollment admission PASS" "$output"
 elif [[ "$profile" == 1 ]]; then
     grep -aq 'DEB CLI and GUI profile retirement with re-enrollment PASS' "$output"
 else

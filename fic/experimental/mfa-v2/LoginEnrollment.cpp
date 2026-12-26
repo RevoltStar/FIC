@@ -3,8 +3,12 @@
 #include "LoginEligibility.h"
 #include "Provisioning.h"
 #include "SystemLogin.h"
+#ifdef FIC_MFA_V2_BACKEND
+#include "incident/IncidentAccessGateCore.h"
+#endif
 #ifdef FIC_MFA_V2_SSH
 #include "SshEnrollmentEligibility.h"
+#include "modules/identity_access/pam/PamMfaTopology.h"
 #endif
 
 #include <fic/core/config/MultilineConfigFileHandler.h>
@@ -18,6 +22,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <linux/kd.h>
+#include <string_view>
 #include <sys/ioctl.h>
 #include <sys/stat.h>
 #include <syslog.h>
@@ -108,6 +113,47 @@ private:
     pam_handle_t* handle_;
     MultilineConfigFileHandler messages_;
 };
+
+bool incidentAllowsEnrollment([[maybe_unused]] pam_handle_t* handle,
+                              [[maybe_unused]] const Subject& subject,
+                              [[maybe_unused]] std::string_view expectedService) {
+#ifdef FIC_MFA_V2_BACKEND
+    using namespace fic::incident;
+    const auto mode = IncidentResponseModeResolver::production();
+    if (!mode.proven) {
+        pam_syslog(handle,LOG_NOTICE,"FIC MFA v2 enrollment: incident response mode is unproven");
+        return false;
+    }
+    const void* service = nullptr;
+    const void* remote = nullptr;
+    if (pam_get_item(handle,PAM_SERVICE,&service) != PAM_SUCCESS || !service ||
+        expectedService != static_cast<const char*>(service) ||
+        pam_get_item(handle,PAM_RHOST,&remote) != PAM_SUCCESS) {
+        pam_syslog(handle,LOG_NOTICE,"FIC MFA v2 enrollment: incident access context is unproven");
+        return false;
+    }
+    if (mode.mode == IncidentResponseMode::Active) {
+        const auto decision = decideProductionIncidentAccess(
+            {subject.name,static_cast<const char*>(service),remote ? static_cast<const char*>(remote) : ""},
+            mode);
+        if (decision.disposition != AccessGateDisposition::Pass) {
+            pam_syslog(handle,LOG_NOTICE,"FIC MFA v2 enrollment: incident access denied or unproven");
+            return false;
+        }
+    }
+#endif
+    return true;
+}
+
+int enrollmentDenied(pam_handle_t* handle, bool incidentRejected) {
+    if (!incidentRejected) return PAM_AUTH_ERR;
+    Conversation conversation(handle);
+    if (conversation.load()) {
+        const auto text = conversation.message("incident-denied");
+        if (!text.empty()) (void)pam_error(handle,"%s",text.c_str());
+    }
+    return PAM_PERM_DENIED;
+}
 
 struct ClearProvisioning {
     otp::Provisioning& provisioning;
@@ -275,6 +321,7 @@ int enrollSystemLogin(pam_handle_t* handle, admin::Authority& authority, const a
     const auto& subject = snapshot.record.subject;
     const auto* service = route == Route::LoginPassword ? "login" :
         route == Route::LightDmPassword ? "lightdm" : "gdm-password";
+    bool incidentRejected = false;
     const auto evidence = [&] {
         if (!liveLogin() || !privateInput()) return EnrollmentAuthority{};
         const auto current = authority.read();
@@ -284,13 +331,17 @@ int enrollSystemLogin(pam_handle_t* handle, admin::Authority& authority, const a
             !admin::SystemLogin::covers(authority.root, current.generation, service) ||
             !eligibleLoginAccount(subject) || !liveLogin())
             return EnrollmentAuthority{};
+        incidentRejected = !incidentAllowsEnrollment(handle,subject,service);
+        if (incidentRejected) return EnrollmentAuthority{};
         return EnrollmentAuthority{subject, current.profile, current.facts.lifecycle, current.generation,
                                    Primary{route, true, true, true}};
     };
+    bool admissible;
     {
-        auto lease = pin();
-        if (!lease || evidence().lifecycle != Lifecycle::Applied) return PAM_AUTH_ERR;
+        const auto lease = pin();
+        admissible = lease && evidence().lifecycle == Lifecycle::Applied;
     }
+    if (!admissible) return enrollmentDenied(handle,incidentRejected);
     // The publication gate acquires the lease, then calls evidence under it.
     // Reprove the full route at each gate, including both sides of the receipt.
     MfaEnrollmentFlow flow(store, {authority.barrier, evidence,
@@ -304,13 +355,13 @@ int enrollSystemLogin(pam_handle_t* handle, admin::Authority& authority, const a
         const auto result = flow.begin(token.data);
         if (result != EnrollmentResult::Started) {
             syslog(LOG_NOTICE, "FIC System MFA v2 enrollment start declined (%d)", static_cast<int>(result));
-            return PAM_AUTH_ERR;
+            return enrollmentDenied(handle,incidentRejected);
         }
     }
     if (fido && !conversation.info(conversation.message("confirm-key"))) return PAM_CONV_ERR;
     const auto result = fido ? flow.confirm() : waitForOtp(conversation, flow, initial, subject);
     if (result == EnrollmentResult::Cancelled) return PAM_CONV_ERR;
-    return result == EnrollmentResult::Verified ? PAM_SUCCESS : PAM_AUTH_ERR;
+    return result == EnrollmentResult::Verified ? PAM_SUCCESS : enrollmentDenied(handle,incidentRejected);
 }
 
 }
@@ -328,6 +379,7 @@ int enrollSsh(pam_handle_t* handle, admin::Authority& authority, const admin::St
         capabilities(initial.profile).localDevice || initial.appliedSshGraph.empty())
         return PAM_AUTH_ERR;
     const auto& subject = snapshot.record.subject;
+    bool incidentRejected = false;
     const auto evidence = [&] {
         if (!live()) return EnrollmentAuthority{};
         const auto current = authority.read();
@@ -337,13 +389,17 @@ int enrollSsh(pam_handle_t* handle, admin::Authority& authority, const admin::St
             current.appliedSshGraph != initial.appliedSshGraph ||
             !eligibleSshEnrollment(subject) || !live())
             return EnrollmentAuthority{};
+        incidentRejected = !incidentAllowsEnrollment(handle,subject,mfaSshService);
+        if (incidentRejected) return EnrollmentAuthority{};
         return EnrollmentAuthority{subject,current.profile,current.facts.lifecycle,current.generation,
                                    Primary{primary,true,true,true}};
     };
+    bool admissible;
     {
         const auto lease = pin();
-        if (!lease || evidence().lifecycle != Lifecycle::Applied) return PAM_AUTH_ERR;
+        admissible = lease && evidence().lifecycle == Lifecycle::Applied;
     }
+    if (!admissible) return enrollmentDenied(handle,incidentRejected);
     Conversation conversation(handle);
     if (!conversation.load()) return PAM_CONV_ERR;
     const auto spec = initial.profile.provisioning();
@@ -366,11 +422,11 @@ int enrollSsh(pam_handle_t* handle, admin::Authority& authority, const admin::St
         // The SSH server's existing LoginGraceTime remains an independent,
         // stricter bound when it expires first. Pending data is process-local.
         if (flow.begin(token.data,std::chrono::seconds(60)) != EnrollmentResult::Started)
-            return PAM_AUTH_ERR;
+            return enrollmentDenied(handle,incidentRejected);
     }
     const auto result = waitForOtp(conversation,flow,initial,subject,true);
     if (result == EnrollmentResult::Cancelled) return PAM_CONV_ERR;
-    return result == EnrollmentResult::Verified ? PAM_SUCCESS : PAM_AUTH_ERR;
+    return result == EnrollmentResult::Verified ? PAM_SUCCESS : enrollmentDenied(handle,incidentRejected);
 }
 }
 #endif

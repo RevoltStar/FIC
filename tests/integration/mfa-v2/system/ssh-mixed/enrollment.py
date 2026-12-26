@@ -7,11 +7,11 @@ import pexpect
 from stock_fixture import D, admin, current_step, demand, otp
 
 
-def common_client(user, primary, known):
+def common_client(user, primary, known, key=None):
     args = ["-F","/dev/null","-o",f"UserKnownHostsFile={known}","-o","StrictHostKeyChecking=yes",
             "-o","IdentitiesOnly=yes","-o","ControlMaster=no","-o","NumberOfPasswordPrompts=1",
             "-o",f"PreferredAuthentications={primary},keyboard-interactive"]
-    args += ["-i",str(D/"id")] if primary=="publickey" else ["-o","PubkeyAuthentication=no"]
+    args += ["-i",str(key or D/"id")] if primary=="publickey" else ["-o","PubkeyAuthentication=no"]
     args += ["-l",user,"127.0.0.1","printf 'FICMIXED %s %s\\n' \"$(id -un)\" \"$(id -u)\""]
     return pexpect.spawn("/usr/bin/ssh",args,encoding="utf-8",timeout=75,echo=False,dimensions=(80,160))
 
@@ -122,8 +122,8 @@ def verify_registration(user,uid):
     else:
         raise RuntimeError("Grant still available after durable confirmation")
 
-def enroll(user,primary,password,token,known,factor):
-    client=common_client(user,primary,known)
+def enroll(user,primary,password,token,known,factor,key=None):
+    client=common_client(user,primary,known,key)
     phase="password" if primary=="password" else "readiness"
     try:
         if primary=="password":

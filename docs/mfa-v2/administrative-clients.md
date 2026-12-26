@@ -197,3 +197,9 @@ Production debug logging и journald стенд не использует. Пу�
 самостоятельно. Рекомендации не меняют состояния политик. При отказе
 проверьте фактическую конфигурацию и журнал daemon по
 [контракту 11.5C](production-stage11.md#related-115c).
+
+Для SSH self-enrollment production backend принимает подтверждённые OFF
+и PASSIVE. В ACTIVE требуется разрешение штатного Incident Access Gate
+для текущего пользователя и сервиса. Согласование ACTIVE с verified
+активацией SSH пока ограничивает штатную положительную приёмку.
+[Описание ограничения](production-stage11.md#incident-response-и-self-enrollment-115d3)

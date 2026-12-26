@@ -1145,6 +1145,7 @@ Current OS boot_id: %2
 [prelogin:console][handoff]=Continue to the system DM: Enter or handoff
 [prelogin:console][power]=Restart: reboot; shut down: poweroff
 
+[mfa2:login:incident-denied] = MFA enrollment is restricted by the FIC incident access policy.
 [mfa2:login:token] = Enrollment Token:
 [mfa2:login:secret] = Setup key:
 [mfa2:login:ssh-terminal] = Use a private UTF-8 terminal with dark text on a light background, at least 160 columns by 80 rows.

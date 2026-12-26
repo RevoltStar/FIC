@@ -1285,6 +1285,7 @@ fic-cli policy apply IDENTITY_ACCESS mfa_required
 [mfa2:SystemIntent] = Не удалось записать намерение активации
 [mfa2:Ownership] = Владение не подтверждено
 [mfa2:ReleasePreflight] = Проверка перед снятием защиты не пройдена
+[mfa2:login:incident-denied] = Регистрация MFA ограничена политикой доступа FIC при инциденте.
 [mfa2:login:token] = Токен регистрации:
 [mfa2:login:secret] = Ключ настройки:
 [mfa2:login:ssh-terminal] = Нужен приватный терминал UTF-8 с тёмным текстом на светлом фоне, не менее 160 столбцов и 80 строк.

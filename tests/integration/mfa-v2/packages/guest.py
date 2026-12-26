@@ -331,6 +331,142 @@ def unlock_xfce(previous, before_enable=False):
         cli("grace", "0")  # The independent post-reboot check expects FULL.
 
 
+def prepare_enrollment_subjects(password):
+    key = ASSETS / "id.pub"
+    subjects = []
+    for serial in range(1, 7):
+        user = f"fic-enroll-{serial}"
+        run("useradd", "-m", "-s", "/bin/sh", user)
+        run("chpasswd", input=f"{user}:{password}\n".encode(), stderr=subprocess.DEVNULL)
+        account = pwd.getpwnam(user)
+        ssh_dir = Path(account.pw_dir) / ".ssh"
+        ssh_dir.mkdir(mode=0o700)
+        authorized = ssh_dir / "authorized_keys"
+        authorized.write_bytes(key.read_bytes())
+        authorized.chmod(0o600)
+        for path in (ssh_dir, authorized):
+            os.chown(path, account.pw_uid, account.pw_gid)
+        subjects.append(dict(user=user, uid=account.pw_uid))
+    return iter(subjects)
+
+
+def check_incident_enrollment(password, subjects, scenario):
+    import enrollment
+
+    mode_policy = dict(module="GLOBAL", policy="incident_response_mode")
+    known = ASSETS / "enrollment-known-hosts"
+    host = Path("/etc/ssh/ssh_host_ed25519_key.pub").read_text().split()
+    known.write_text("127.0.0.1 " + " ".join(host[:2]) + "\n")
+    key = ASSETS / "id"
+
+    def new_grant(ttl=300):
+        target = next(subjects)
+        state = admin("status")
+        assert state["lifecycle"] == "Applied", state
+        return target, admin("token-issue", ttl=ttl, uses=1, **target)
+
+    def verify_allowed(mode):
+        gate = request("access_gate_status")
+        assert gate["response_mode_proven"] and gate["response_mode"] == mode, gate
+        assert gate["ordinary_login_allowed"], gate
+        for method in ("password", "publickey"):
+            target, grant = new_grant()
+            enrollment.enroll(target["user"], method, password, grant["token"], known, "HOTP", key)
+            assert any(row["uid"] == target["uid"] and row["state"] == "Confirmed"
+                       for row in admin("list")["entries"])
+            admin("token-status", expected=False, **target)
+        print(f"DEB self-enrollment {mode} password and Ed25519 PASS", flush=True)
+
+    def record(target):
+        uid = str(target["uid"])
+        return tuple((directory / uid).read_bytes() for directory in (RECORDS, RECEIPTS))
+
+    def verify_denied(target, method):
+        # The request uses real primary credentials but must not receive the
+        # readiness or token prompt. Never include the transcript in failures.
+        client = enrollment.common_client(target["user"], method, known, key)
+        try:
+            if method == "password":
+                client.expect(r"(?i)password:")
+                client.sendline(password)
+            if client.expect([pexpect.EOF, r"(?i)ready for SSH enrollment|enrollment token:|FICMIXED"]) != 0:
+                raise RuntimeError(f"{method}: enrollment continued after admission denial")
+            client.close()
+            assert client.exitstatus != 0
+        except pexpect.ExceptionPexpect as error:
+            raise RuntimeError(f"{method}: enrollment denial not observed ({type(error).__name__})") from None
+        finally:
+            client.close(force=True)
+
+    def verify_expired():
+        target, grant = new_grant()
+        before = record(target)
+        assert grant["expires"] - grant["issued"] == 300
+        # The runner has already proved that this is a disposable VM.
+        # Advance only its wall clock so the real PAM worker sees expiry.
+        wall, monotonic = time.time(), time.monotonic()
+        try:
+            time.clock_settime(time.CLOCK_REALTIME, grant["expires"] + 1)
+            verify_denied(target, "publickey")
+            assert record(target) == before
+        finally:
+            time.clock_settime(time.CLOCK_REALTIME, wall + time.monotonic() - monotonic)
+        print("DEB expired enrollment grant preserved PASS", flush=True)
+
+    if scenario == "expiry":
+        verify_expired()
+        print("DEB incident self-enrollment admission PASS", flush=True)
+        return
+    if scenario == "active-first":
+        verify_allowed("ACTIVE")
+        print("DEB incident self-enrollment admission PASS", flush=True)
+        return
+    request("disable_policy", **mode_policy)
+    verify_allowed("OFF")
+    request("enable_policy", **mode_policy)
+    request("apply_policy", **mode_policy)
+    verify_allowed("PASSIVE")
+    # Exercise the actual access socket during the window before a mode
+    # change is reconciled. The current stock incident bridge cannot prove
+    # the MFA-specific SSH service in a complete ACTIVE transition.
+    target, _ = new_grant()
+    before = record(target)
+    config = Path("/opt/fic/config/GLOBAL.conf")
+    passive = config.read_bytes()
+    active = passive.replace(b"incident_response_mode.value=PASSIVE",
+                             b"incident_response_mode.value=ACTIVE")
+    assert active != passive
+    request("incident_raise", value="STANDARD")
+    try:
+        config.write_bytes(active)
+        gate = request("access_gate_status")
+        assert gate["response_mode_proven"] and gate["response_mode"] == "ACTIVE"
+        assert not gate["ordinary_login_allowed"]
+        for method in ("password", "publickey"):
+            verify_denied(target, method)
+            assert record(target) == before
+    finally:
+        config.write_bytes(passive)
+        request("incident_clear")
+    print("DEB ACTIVE denial before reconciliation preserved enrollment grant PASS", flush=True)
+
+    try:
+        config.write_bytes(active)
+        run("systemctl", "kill", "--signal=STOP", "--kill-whom=main", "fic.service")
+        try:
+            for method in ("password", "publickey"):
+                verify_denied(target, method)
+                assert record(target) == before
+        finally:
+            run("systemctl", "kill", "--signal=CONT", "--kill-whom=main", "fic.service")
+    finally:
+        config.write_bytes(passive)
+    print("DEB unavailable incident decision preserved enrollment grant PASS", flush=True)
+
+    verify_expired()
+    print("DEB incident self-enrollment admission PASS", flush=True)
+
+
 def check_profile_change():
     assert admin("status")["lifecycle"] == "Released"
     target = "TOTP" if PROVIDER == "HOTP" else "HOTP"
@@ -746,6 +882,35 @@ def main():
     print("DEB installed CLI OTP registration and terminal QR decode PASS", flush=True)
     if (ASSETS / "profile").exists():
         check_profile_change()
+        return 0
+
+    if (ASSETS / "enrollment").exists():
+        await_state(lambda: not (Path("/run/user") / str(account.pw_uid)).exists(), "TTY runtime still mounted")
+        subjects = prepare_enrollment_subjects(password)
+        prepare_independent_routes()
+        policy_apply("NET", "ssh_use_pam", "yes")
+        scenario = (ASSETS / "enrollment").read_text().strip()
+        if scenario == "active-first":
+            try:
+                request("set_policy_value", module="GLOBAL", policy="incident_response_mode", value="ACTIVE")
+            except AssertionError:
+                status = subprocess.run(["systemctl", "is-active", "ssh.service"],
+                                        capture_output=True, text=True).stdout.strip()
+                print(f"DEB ACTIVE bridge failure SSH state={status}", flush=True)
+                for log in Path("/opt/fic/log").rglob("*.log"):
+                    if log.is_file() and "SSH RuntimeNotReady" in log.read_text(errors="replace")[-65536:]:
+                        print("DEB ACTIVE bridge refused blocked SSH at verified runtime admission", flush=True)
+                        break
+                raise
+            assert request("access_gate_status")["ordinary_login_allowed"]
+            print("DEB ACTIVE bridge ready before MFA PASS", flush=True)
+        cli("enable")
+        check_incident_enrollment(password, subjects, scenario)
+        ssh_session(password, fresh(seed, 1), key=True)
+        print("DEB ordinary MFA SSH after incident enrollment PASS", flush=True)
+        await_state(lambda: subprocess.run(["pgrep", "-x", "sshd-session"],
+                                           capture_output=True).returncode == 1, "SSH still draining")
+        cli("disable")
         return 0
 
     if (ASSETS / "related").exists():

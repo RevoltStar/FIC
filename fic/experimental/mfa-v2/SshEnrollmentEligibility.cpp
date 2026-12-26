@@ -31,16 +31,21 @@ bool noNologin() {
     return std::filesystem::canonical("/var/run",error) == "/run" && !error &&
            missingNologin("/run") && missingNologin("/etc");
 }
-bool passiveIncident() {
+bool experimentalIncidentCompatible() {
+#ifdef FIC_MFA_V2_BACKEND
+    // LoginEnrollment checks the real decision for the bound PAM request.
+    return true;
+#else
     const auto mode = fic::incident::IncidentResponseModeResolver::production();
     return mode.proven && mode.mode == fic::incident::IncidentResponseMode::Passive;
+#endif
 }
 }
 
 bool eligibleSshEnrollment(const Subject& subject) {
     const auto platform = fic::platform::makeBuildPlatformProfile();
     if (platform.id != "debian-13" || platform.pam.configDirectories.empty() ||
-        !subject.uid || !noNologin() || !passiveIncident()) return false;
+        !subject.uid || !noNologin() || !experimentalIncidentCompatible()) return false;
     const std::filesystem::path directory = platform.pam.configDirectories.front();
     const auto service = directory / mfaSshService;
     const auto common = directory / "common-account";
@@ -113,7 +118,7 @@ bool eligibleSshEnrollment(const Subject& subject) {
         ::AtomicFileWriter::targetStateMatches(common,commonBytes.targetState,&detail) &&
         ::AtomicFileWriter::targetStateMatches(session,sessionBytes.targetState,&detail) &&
         ::AtomicFileWriter::targetStateMatches(password,passwordBytes.targetState,&detail) &&
-        noNologin() && passiveIncident();
+        noNologin() && experimentalIncidentCompatible();
 }
 
 }

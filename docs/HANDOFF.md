@@ -21,7 +21,13 @@
   Debian 13 IPC-тест подтвердил отказ при устаревшем плане, сохранение
   совместимых записей и точный отчёт при сбое после отзыва.
   Журналы в `/tmp/fic-115d-profile/` и `/tmp/fic-115d-profile-storage.log`.
-* Направления 11.5D.3 и 11.5D.4 остаются открытыми.
+* 11.5D.3 переиспользует штатный Incident Access Gate. OFF и PASSIVE
+  нативно прошли для SSH password и Ed25519. Проверены отказ gate,
+  недоступный daemon, истечение Grant и обычный MFA-вход.
+  Штатный положительный ACTIVE остаётся заблокирован согласованием
+  остановленного SSH с verified apply `ssh_use_pam` в Incident Response.
+  Логи в `/tmp/fic-115d-enrollment/`.
+* 11.5D.4 — исследование authsucc.
 
 ## Отмена процессов в тестах fic-core
 
