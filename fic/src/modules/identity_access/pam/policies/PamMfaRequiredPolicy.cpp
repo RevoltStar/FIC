@@ -92,6 +92,8 @@ bool PamMfaRequiredPolicy::apply() {
             return refuse("MfaSshPolicy");
         return refuse(fic::mfa::applyDiagnostic(result.detail) ? result.detail : "Authority");
     }
+    if (result.detail == "[mfa2:GraceFallback]")
+        log(LocalizationManager::getLang(result.detail), logLevel::WARN);
 #else
     if (!result.ok) log(result.detail, logLevel::ERROR);
 #endif

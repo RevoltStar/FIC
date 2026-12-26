@@ -1255,6 +1255,7 @@ fic-cli policy apply IDENTITY_ACCESS mfa_required
 [mfa2:RetirementRequired] = Отзовите несовместимую запись UID
 [mfa2:BootstrapRequired] = Перед включением подтвердите локальную регистрацию
 [mfa2:Package] = Пакет не готов
+[mfa2:GraceFallback] = Период Grace отсутствует или некорректен. Для разблокировки требуется полная аутентификация (0 минут).
 [mfa2:Authority] = Операция запрещена в этом состоянии
 [mfa2:LastRegistration] = Нельзя отозвать последнюю активную регистрацию
 [mfa2:InvalidTicket] = Заявка недействительна или истекла

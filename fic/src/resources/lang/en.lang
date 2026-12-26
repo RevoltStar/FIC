@@ -1262,6 +1262,7 @@ fic-cli policy apply IDENTITY_ACCESS mfa_required
 [mfa2:RetirementRequired] = Revoke incompatible entry for UID
 [mfa2:BootstrapRequired] = Confirm a local registration before enabling
 [mfa2:Package] = Package not ready
+[mfa2:GraceFallback] = MFA unlock grace is missing or invalid. Full authentication is required (0 minutes).
 [mfa2:Authority] = Operation not allowed in this state
 [mfa2:LastRegistration] = Cannot revoke last active registration
 [mfa2:InvalidTicket] = Ticket invalid or expired

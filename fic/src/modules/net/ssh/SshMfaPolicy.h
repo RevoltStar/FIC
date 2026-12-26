@@ -14,6 +14,7 @@ struct MfaConfiguration {
     // Missing setting defaults to 0; nullopt is an invalid configured value.
     // Only operations applying Grace require it. mfa_required is the sole enable gate.
     std::optional<std::int64_t> unlockGraceMinutes = 0;
+    bool unlockGraceConfigured = false;
     std::string identityPath, netPath;
     AtomicTargetState identity, net;
     std::map<std::string, std::string> ordinary;

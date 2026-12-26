@@ -4,6 +4,20 @@
 вынесены в отдельный документ. Ссылка на него добавлена в `AGENTS.md`.
 [Правила работы и экономии токенов](agent-workflow.md)
 
+## MFA v2 — этап 11.5D
+
+* База `main` — `700ab0e6`. CI №467 завершился успешно во всех семи jobs.
+* 11.5D.1 включает безопасный fallback Grace в публикацию Applied,
+  с сохранением generation при reapply и предупреждением RU/EN.
+  Debian 13 CTest `pam_mfa_activation_state_tests` прошёл
+  (`/tmp/fic-115d-grace-test.log`).
+* Семь штатных DEB собраны. Оба пакетных прогона Debian 13 KVM с
+  libnss-systemd (HOTP и TOTP) прошли ENABLE, fallback поверх 60 минут,
+  реальную FULL-разблокировку XFCE после reboot и DISABLE.
+  Логи в `/tmp/fic-115d/`, четыре целевых CTest в
+  `/tmp/fic-115d-regressions.log`.
+* Направления 11.5D.2–11.5D.4 остаются открытыми.
+
 ## Отмена процессов в тестах fic-core
 
 * CI №466 на Debian 13 завершил `process_cancellation_tests` аварийно при

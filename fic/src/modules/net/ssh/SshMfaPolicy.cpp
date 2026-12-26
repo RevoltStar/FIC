@@ -83,7 +83,8 @@ MfaConfiguration captureConfiguration() {
     ModuleConfigFileHandler identity("IDENTITY_ACCESS");
     require(identity.loadConfig(), "MFA authoritative IDENTITY_ACCESS configuration load failed");
     require(AtomicFileWriter::targetStateMatches(result.identityPath, result.identity, &error), error);
-    if (identity.hasConfiguredValue("mfa_unlock_grace_period")) {
+    result.unlockGraceConfigured = identity.hasConfiguredValue("mfa_unlock_grace_period");
+    if (result.unlockGraceConfigured) {
         result.unlockGraceMinutes = parseUnlockGracePeriod(
             identity.getPolicyValue("mfa_unlock_grace_period"));
     }

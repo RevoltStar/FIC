@@ -83,17 +83,17 @@ Result applyMfa(const fic::platform::PlatformProfile& platform,
         (void)executables;
         std::string error;
         const auto configuration = fic::ssh::captureMfaConfiguration();
-        if (!configuration.enabled || !configuration.unlockGraceMinutes)
-            throw std::runtime_error("MFA v2 requires authoritative ENABLE and valid Grace");
+        if (!configuration.enabled)
+            throw std::runtime_error("MFA v2 requires authoritative ENABLE");
         if (admission && !admission(error)) throw std::runtime_error(error);
         auto& authority = fic::daemon::mfaV2Authority();
         authority.transition(true,&journal);
         if (!fic::ssh::mfaConfigurationMatches(configuration,error))
             throw std::runtime_error("MFA desired configuration changed during activation");
-        authority.setUnlockGrace(*configuration.unlockGraceMinutes);
         Result result;
         result.ok = result.applied = true;
-        result.detail = "Applied: MFA v2";
+        result.detail = !configuration.unlockGraceConfigured || !configuration.unlockGraceMinutes
+            ? "[mfa2:GraceFallback]" : "Applied: MFA v2";
         return result;
 #else
         std::string error; Locks locks(error);

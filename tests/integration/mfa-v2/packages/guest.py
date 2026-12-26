@@ -440,6 +440,35 @@ def prepare_independent_routes():
     cli("disable")
 
 
+def set_grace_fixture(value):
+    path = Path("/opt/fic/config/IDENTITY_ACCESS.conf")
+    parameter = "mfa_unlock_grace_period.value"
+    lines = [line for line in path.read_text().splitlines()
+             if line.partition("=")[0].strip() != parameter]
+    if value is not None:
+        lines.append(f"{parameter} = {value}")
+    contents = "\n".join(lines) + "\n"
+    path.write_text(contents)
+    return path, parameter
+
+
+def check_grace_fallback():
+    activation = PRODUCT_STATE / "activation"
+    assert "grace=0" in activation.read_text().splitlines()
+    generation = admin("status")["generation"]
+    cli("grace", "60")
+    assert "grace=60" in activation.read_text().splitlines()
+    path, parameter = set_grace_fixture("invalid")
+    cli("enable")
+    assert any(line.partition("=")[0].strip() == parameter and line.partition("=")[2].strip() == "invalid"
+               for line in path.read_text().splitlines())
+    assert "grace=0" in activation.read_text().splitlines()
+    assert admin("status")["generation"] == generation
+    request("set_policy_value", expected=False, module="IDENTITY_ACCESS",
+            policy="mfa_unlock_grace_period", value="61")
+    print("DEB Grace fallback cleared a previous window at the same generation PASS", flush=True)
+
+
 def check_related_policies(generation):
     def applied():
         state = admin("status")
@@ -711,7 +740,13 @@ def main():
         check_ssh_publication_race(password, seed)
         return 0
     if (ASSETS / "related").exists():
+        invalid = "invalid" if PROVIDER == "TOTP" else None
+        path, parameter = set_grace_fixture(invalid)
         cli("enable")
+        configured = [line.partition("=")[2].strip() for line in path.read_text().splitlines()
+                      if line.partition("=")[0].strip() == parameter]
+        assert configured == ([] if invalid is None else [invalid])
+        check_grace_fallback()
     else:
         check_blocked_apply()
         unlock_xfce(dict(seed=seed, password=password), before_enable=True)

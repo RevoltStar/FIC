@@ -191,6 +191,15 @@ void testActivationLifecycle(const std::filesystem::path& root) {
     require(current.state->graphDigest == digestOf("profiles-v2"),
             "a changed graph fingerprint was not recorded");
 
+    // Explicit FULL replaces an old grace window without changing activation.
+    published = store.noteGracePeriod(0);
+    require(published.authoritative, published.detail);
+    current = store.read();
+    require(current.state->graceMinutes == 0 &&
+                current.state->revision == 2 &&
+                current.state->generation == firstGeneration,
+            "FULL did not invalidate the previous grace window");
+
     // A NEW activation (different System MFA transaction identity) always
     // advances the generation, even if the previous record still says applied:
     // this is the failed-release-publication scenario.

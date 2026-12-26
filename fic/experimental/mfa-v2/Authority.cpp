@@ -745,7 +745,11 @@ void Authority::transitionSystem(bool enable, MutationJournal& journal,
                                  const std::function<bool()>& saveDisable) {
     load(journal);
 #ifdef FIC_MFA_V2_BACKEND
-    require(!enable || fic::ssh::captureMfaConfiguration().enabled,"PolicyDisabled");
+    std::optional<fic::ssh::MfaConfiguration> configuration;
+    if (enable) {
+        configuration = fic::ssh::captureMfaConfiguration();
+        require(configuration->enabled,"PolicyDisabled");
+    }
 #endif
     require(journal.activeRecords(systemPolicy).empty(), "UnexpectedOwner");
 #ifdef FIC_MFA_V2_SSH
@@ -819,7 +823,21 @@ void Authority::transitionSystem(bool enable, MutationJournal& journal,
         return;
     }
     const auto state = inspect(journal);
-    if (state.facts.lifecycle == Lifecycle::Applied) return;
+    std::optional<std::int64_t> grace;
+#ifdef FIC_MFA_V2_BACKEND
+    grace = configuration->unlockGraceMinutes.value_or(0);
+    const auto verifyConfiguration = [&] {
+        require(fic::ssh::mfaConfigurationMatches(*configuration,error),"RecoveryRequired");
+    };
+#endif
+    if (state.facts.lifecycle == Lifecycle::Applied) {
+#ifdef FIC_MFA_V2_BACKEND
+        verifyConfiguration();
+        require(state.appliedUnlock.has_value(),"UnlockGraceRequiresAppliedAuthority");
+        published(publication.noteGracePeriod(*grace));
+#endif
+        return;
+    }
     bool canApply = mayChangeProfile(state.facts) || state.facts.lifecycle == Lifecycle::Partial;
 #ifdef FIC_MFA_V2_SSH
     const auto beforeDesired = readValue(root/"desired");
@@ -897,7 +915,10 @@ void Authority::transitionSystem(bool enable, MutationJournal& journal,
         graph = SystemLogin::graph(root,id);
         require(!graph.empty(),"SystemTopology");
     }
-    published(publication.publishApplied(id,digest(state.fingerprint + graph + sshGraph),std::nullopt));
+#ifdef FIC_MFA_V2_BACKEND
+    verifyConfiguration();
+#endif
+    published(publication.publishApplied(id,digest(state.fingerprint + graph + sshGraph),grace));
     require(journal.setStatus(id,MutationStatus::Applied,error),"Journal");
     require(inspect(journal).facts.lifecycle == Lifecycle::Applied,"RecoveryRequired");
 }
