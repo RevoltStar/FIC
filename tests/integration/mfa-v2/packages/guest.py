@@ -395,6 +395,128 @@ def established_commands(password):
     return children
 
 
+def policy_apply(module, policy, value=None, expected=True):
+    ref = dict(module=module, policy=policy)
+    if value is not None:
+        request("set_policy_value", value=value, **ref)
+    request("enable_policy", **ref)
+    request("apply_policy", expected, **ref)
+
+
+def prepare_independent_routes():
+    descriptors = request("policy_list", module="IDENTITY_ACCESS")["policies"]
+    mfa = next(item for item in descriptors if item["policy"] == "mfa_required")
+    assert not mfa["required_dependencies"]
+    assert {d["policy"] for d in mfa["dependencies"] if d["strength"] == "recommended"} == {
+        "disable_autologin", "disable_nopasswdlogin", "mode_and_owner_profiles"}
+    assert request("policy_is_disabled", module="DAC", policy="mode_and_owner_profiles")["disabled"]
+    for ref in RESTRICTIONS:
+        assert request("policy_is_disabled", **ref)["disabled"]
+    listing = run(backend.CLI, "policy", "list", "IDENTITY_ACCESS", capture_output=True).stdout
+    assert b"recommended=OSS:disable_autologin" in listing, "missing CLI recommendation"
+    print("DEB Recommended metadata and disabled policies PASS", flush=True)
+    dm = Path("/etc/lightdm/lightdm.conf")
+    original = dm.read_bytes()
+    try:
+        dm.write_bytes(original + b"\n[Seat:*]\nautologin-user=fic-native\n")
+        cli("enable", expected=1)
+        assert admin("status")["lifecycle"] == "Released"
+        print("DEB real autologin refused PASS", flush=True)
+    finally:
+        dm.write_bytes(original)
+    config = Path("/etc/ssh/sshd_config")
+    mode = config.stat().st_mode & 0o7777
+    try:
+        config.chmod(0o666)
+        refused = subprocess.run([backend.CLI, "mfa", "enable"], capture_output=True, timeout=60,
+                                 env=dict(os.environ, LC_ALL="C.UTF-8"))
+        assert refused.returncode and b"SSH input ownership" in refused.stderr
+        assert admin("status")["lifecycle"] == "Released"
+        print("DEB untrusted sshd_config refused PASS", flush=True)
+    finally:
+        config.chmod(mode)
+    # A safe, more restrictive mode is independent of the DAC profile.
+    config.chmod(0o600)
+    cli("disable")
+
+
+def check_related_policies(generation):
+    def applied():
+        state = admin("status")
+        assert state["lifecycle"] == "Applied" and state["generation"] == generation, state
+        assert state["system"] and state["ssh"]
+
+    applied()
+    config = Path("/etc/ssh/sshd_config")
+    assert config.stat().st_mode & 0o7777 == 0o600
+    original = config.read_bytes()
+    if PROVIDER == "TOTP":
+        dm = Path("/etc/lightdm/lightdm.conf")
+        saved = dm.read_bytes()
+        request("disable_policy", False, module="OSS", policy="disable_autologin")
+        assert dm.read_bytes() == saved and b"# FIC-DM BEGIN" in saved
+        applied()
+        print("DEB unsafe DM release rejected with owner intact PASS", flush=True)
+        quality = Path("/etc/security/pwquality.conf")
+        before = quality.read_bytes()
+        policy_apply("IDENTITY_ACCESS", "password_min_length", "15")
+        assert quality.read_bytes() != before and b"minlen" in quality.read_bytes()
+        applied()
+        request("disable_policy", module="IDENTITY_ACCESS", policy="password_min_length")
+        assert quality.read_bytes() == before
+        applied()
+        print("DEB quality option and release PASS", flush=True)
+        return
+    policy_apply("NET", "ssh_max_auth_tries", "4")
+    assert b"maxauthtries 4" in config.read_bytes().lower()
+    request("apply_policy", module="NET", policy="ssh_max_auth_tries")
+    applied()
+    print("DEB SSH scalar apply and MFA authority PASS", flush=True)
+    request("disable_policy", module="NET", policy="ssh_max_auth_tries")
+    assert config.read_bytes() == original
+    applied()
+    print("DEB SSH scalar release and MFA authority PASS", flush=True)
+    policy_apply("NET", "ssh_port", "2222")
+    applied()
+    assert b"port 2222" in run("sshd", "-T", capture_output=True).stdout.splitlines()
+    request("disable_policy", module="NET", policy="ssh_port")
+    assert config.read_bytes() == original
+    applied()
+    print("DEB SSH Port apply and release PASS", flush=True)
+    request("set_policy_value", False, module="NET", policy="ssh_use_pam", value="no")
+    assert config.read_bytes() == original
+    applied()
+    print("DEB incompatible UsePAM refused PASS", flush=True)
+    dm = Path("/etc/lightdm/lightdm.conf")
+    saved = dm.read_bytes()
+    policy_apply("OSS", "controlled_display_managers", "LIGHTDM")
+    policy_apply("OSS", "disable_autologin")
+    assert b"# FIC-DM BEGIN" in dm.read_bytes()
+    applied()
+    request("disable_policy", module="OSS", policy="disable_autologin")
+    assert dm.read_bytes() == saved
+    applied()
+    print("DEB safe DM suppression release PASS", flush=True)
+    auth = Path("/etc/pam.d/common-auth")
+    baseline = auth.read_bytes()
+    policy_apply("IDENTITY_ACCESS", "enable_authentication_lockout", "authsucc", False)
+    assert auth.read_bytes() == baseline
+    request("disable_policy", module="IDENTITY_ACCESS", policy="enable_authentication_lockout")
+    applied()
+    print("DEB incompatible PAM change refused PASS", flush=True)
+    policy_apply("IDENTITY_ACCESS", "disable_nopasswdlogin")
+    request("disable_policy", module="IDENTITY_ACCESS", policy="disable_nopasswdlogin")
+    applied()
+    print("DEB safe PAM recommendation release PASS", flush=True)
+    policy_apply("NET", "ssh_root_login", "no")
+    assert b"permitrootlogin no" in run("sshd", "-T", capture_output=True).stdout.splitlines()
+    assert config.stat().st_mode & 0o7777 == 0o600
+    applied()
+    cli("enable")
+    applied()
+    print("DEB MFA reapply with ordinary SSH owner PASS", flush=True)
+
+
 def check_blocked_apply():
     # Valid sshd syntax outside the supported MFA closure, never reloaded.
     dropin = Path("/etc/ssh/sshd_config.d/99-fic-fixture.conf")
@@ -512,6 +634,10 @@ def main():
     run("systemctl", "stop", "lightdm.service")
     configure_display()
     run("ssh-keygen", "-A")
+    if (ASSETS / "related").exists():
+        for key in ("rsa", "ecdsa"):
+            for suffix in ("", ".pub"):
+                Path(f"/etc/ssh/ssh_host_{key}_key{suffix}").unlink(missing_ok=True)
     run("systemctl", "start", "ssh.service")
     apt("fic-dick", "fic", "fic-cli", "fic-session-agent", "fic-gui")
     run("systemctl", "is-active", "--quiet", "fic.service")
@@ -565,22 +691,37 @@ def main():
     protected(RUNTIME / f"store-uid-{pwd.getpwnam(USER).pw_uid}.lock", 0o600)
     print("DEB installed CLI OTP registration and terminal QR decode PASS", flush=True)
 
-    request("set_policy_value", module="OSS", policy="controlled_display_managers", value="LIGHTDM")
-    for policy in RESTRICTIONS:
-        for operation in ("enable_policy", "apply_policy"):
-            request(operation, **policy)
+    if (ASSETS / "related").exists():
+        await_state(lambda: not (Path("/run/user") / str(account.pw_uid)).exists(), "TTY runtime still mounted")
+        prepare_independent_routes()
+        if PROVIDER == "TOTP":
+            with Path("/etc/lightdm/lightdm.conf").open("a") as out:
+                out.write("\n[Seat:*]\nautologin-user=fic-native\n")
+            policy_apply("OSS", "controlled_display_managers", "LIGHTDM")
+            policy_apply("OSS", "disable_autologin")
+            policy_apply("IDENTITY_ACCESS", "enable_password_quality")
+    else:
+        request("set_policy_value", module="OSS", policy="controlled_display_managers", value="LIGHTDM")
+        for policy in RESTRICTIONS:
+            for operation in ("enable_policy", "apply_policy"):
+                request(operation, **policy)
     if (ASSETS / "ssh-race").exists():
         # Do not race verified activation with logind unmounting the TTY runtime.
         await_state(lambda: not (Path("/run/user") / str(account.pw_uid)).exists(), "TTY runtime still mounted")
         check_ssh_publication_race(password, seed)
         return 0
-    check_blocked_apply()
-    unlock_xfce(dict(seed=seed, password=password), before_enable=True)
+    if (ASSETS / "related").exists():
+        cli("enable")
+    else:
+        check_blocked_apply()
+        unlock_xfce(dict(seed=seed, password=password), before_enable=True)
     assert stock_nss() == nss
     state = admin("status")
     assert state["lifecycle"] == "Applied" and state["ssh"] is True
     print("DEB System/SSH/LightDM activation Applied PASS", flush=True)
 
+    if (ASSETS / "related").exists():
+        check_related_policies(state["generation"])
     good = fresh(seed, 1)
     now = int(time.time()) // 30
     window = range(now - 4, now + 5) if PROVIDER == "TOTP" else range(1, 16)

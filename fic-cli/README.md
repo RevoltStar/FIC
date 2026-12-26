@@ -120,6 +120,9 @@ fic-cli device check-permanent
 
 ### policy list
 
+Для MFA v2 в Debian 13 строка `IDENTITY_ACCESS:PAM:mfa_required` содержит
+рекомендации `recommended=MODULE:policy`. Эти политики не включаются автоматически.
+
 Печатает список политик для модуля или всех модулей. Без аргумента показывает все модули.
 
 ```bash

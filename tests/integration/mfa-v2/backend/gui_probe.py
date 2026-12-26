@@ -58,6 +58,11 @@ env = dict(os.environ, QT_LINUX_ACCESSIBILITY_ALWAYS_ON="1", LC_ALL="C.UTF-8",
 with subprocess.Popen([executable], env=env) as gui:
     try:
         click(wait_for(lambda node: node.getRoleName() == "page tab" and node.name == identity))
+        if os.path.exists(os.path.join(results, "related")):
+            wait_for(lambda node: "OSS:disable_autologin" in (node.name or "") and
+                     "DAC:mode_and_owner_profiles" in node.name and
+                     "IDENTITY_ACCESS:disable_nopasswdlogin" in node.name)
+            print("GUI displayed MFA recommendations PASS", flush=True)
         click(wait_for(lambda node: node.name == manage and node.getRoleName() == "button"))
         wait_for(lambda node: released in (node.name or "") and node.getRoleName() == "label")
         if sys.argv[4:] in (["blocked"], ["activate"]):

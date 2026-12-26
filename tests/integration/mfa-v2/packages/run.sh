@@ -6,6 +6,8 @@ packages=$(realpath "$2")
 output=$(realpath -m "$3")
 provider=${FIC_MFA_PACKAGE_OTP:-TOTP}
 race=${FIC_MFA_PACKAGE_SSH_RACE:-0}
+related=${FIC_MFA_PACKAGE_RELATED:-0}
+[[ "$related" == 0 || ( "$related" == 1 && "$race" == 0 ) ]] || exit 2
 [[ "$race" == 0 || "$race" == 1 ]] || exit 2
 [[ "$provider" == TOTP || "$provider" == HOTP ]] || exit 2
 lab=$(mktemp -d "${FIC_MFA_PACKAGE_TMPDIR:-/tmp}/fic-stage114.XXXXXXXX")
@@ -15,13 +17,14 @@ podman create --pull=never --network=none --name "$container" "$1" true >/dev/nu
 mkdir "$lab/rootfs"
 podman export "$container" | podman unshare tar -xf - -C "$lab/rootfs"
 podman unshare bash -s "$lab" "$here" "$packages" "$(cat /proc/sys/kernel/random/boot_id)" \
-    "$(cat /proc/sys/kernel/random/uuid)" "$provider" "$race" <<'ROOTFS'
+    "$(cat /proc/sys/kernel/random/uuid)" "$provider" "$race" "$related" <<'ROOTFS'
 set -euo pipefail
 lab=$1
 root=$lab/rootfs
 assets=$root/var/lib/fic-stage114
 install -d -m 0700 "$assets"
 printf '%s\n' "$6" >"$assets/provider"
+if [[ $8 == 1 ]]; then touch "$assets/related"; fi
 if [[ $7 == 1 ]]; then touch "$assets/ssh-race"; fi
 repo=$root/var/lib/fic-stage114-repo
 install -d -m 0755 "$repo"

@@ -4,23 +4,24 @@
 вынесены в отдельный документ. Ссылка на него добавлена в `AGENTS.md`.
 [Правила работы и экономии токенов](agent-workflow.md)
 
-## MFA v2 — граница активации Debian 13 (11.5B)
+## MFA v2 — совместимость политик Debian 13 (11.5C)
 
-* База `main` — `0f9cc18a`. [Контракт и приёмка](mfa-v2/production-stage11.md#live-115b).
-  Applied подтверждает защиту новых аутентификаций. Ранее начатые попытки
-  могут использовать прежние правила. Действующие сеансы сохраняются.
-  Перезагрузка рекомендована в CLI/GUI после подтверждённого ENABLE.
-* Удалены эвристики состояния PAM-транзакций при ENABLE. Не восстанавливать
-  их при reapply или восстановлении Partial. Проверка параметров работающего
-  управляемого TigerVNC сохранена в ManagedVnc. Verified restart SSH,
-  KillMode, проверка mount namespace и полный SSH drain для RELEASE сохранены.
-* Сборка семи DEB и manifest в `/tmp/fic-115b-simple/`. Прошли 27 CTest
-  (`ctest.log`) и MutationJournal под обычным UID (`journal.log`).
-* Нативная приёмка Debian 13 KVM прошла со штатным libnss-systemd.
-  В том же каталоге `totp.log` и `hotp.log` подтверждают SSH/GUI ENABLE,
-  новые входы, restart/reboot и RELEASE, `ssh.log` — ENABLE при начатом
-  SSH-входе, `vnc.log` — дополнительный прогон XRDP и TigerVNC.
-  Полная матрица провайдеров, DM и удалённых маршрутов остаётся для 11.5E.
+* База `main` — `52e21fac`. [Контракт и приёмка](mfa-v2/production-stage11.md#related-115c).
+  DAC, запреты автологина и nopasswdlogin рекомендованы. Проверяется
+  фактическая конфигурация. RELEASE не должен восстанавливать обход MFA.
+* Обычные SSH-политики используют verified adapter и обновляют подтверждение
+  публикации в MutationJournal. Общая authority проверяет оба графа при
+  прежнем generation. Смена PAM-топологии и authsucc остаются ограничены.
+* Сохраняется [граница 11.5B](mfa-v2/production-stage11.md#live-115b).
+  Applied защищает новые попытки. Начатые ранее могут завершиться по старым
+  правилам, сеансы сохраняются. Не возвращать эвристики процессов при ENABLE.
+  Verified restart, проверки TigerVNC и drain SSH для RELEASE сохраняются.
+* В `/tmp/fic-115c-final/` сборка семи DEB и manifest, 36 целевых CTest
+  (`ctest4.log`), MutationJournal под обычным UID (`journal.log`) и отдельный
+  тест владения empty-password (`empty.log`) прошли.
+* Debian 13 KVM со штатным libnss-systemd — `ssh5.log` (HOTP) и `pam5.log`
+  (TOTP) прошли с reboot, TTY, SSH, LightDM, XFCE unlock и DISABLE.
+* Полная матрица провайдеров, DM и удалённых маршрутов остаётся для 11.5E.
 
 ## MFA v2 — production DEB Debian 13 (11.4)
 
