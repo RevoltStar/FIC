@@ -671,3 +671,47 @@ ACTIVE и при недоступном daemon отказ не изменил Gr
 Четыре целевых регрессии enrollment и Incident Access Gate, ещё два
 CTests режима и переходов Incident Response, проверки пути и упаковки
 прошли.
+
+### Ограничение authsucc (11.5D.4)
+
+Production MFA v2 по-прежнему поддерживает `preauth_required` и
+`preauth_requisite`. Для `authsucc` сохраняется отказ. Смена стратегии
+при действующем владельце MFA требует RELEASE.
+
+В исходниках Debian PAM 1.7.0-5 `authsucc` сбрасывает tally сразу после
+успешной собственной проверки. Он не получает итог незавершённой PAM auth
+цепочки. Вариант с account entry point относится к действующей схеме
+preauth. Он не реализует ту же auth-топологию во всех маршрутах, в том числе
+в разблокировке. [Документация Debian trixie](https://manpages.debian.org/trixie/libpam-runtime/pam_faillock.8.en.html)
+
+* Ранний сброс после пароля или в первой SSH PAM-транзакции происходит до
+  обязательного OTP. Вариант не подходит для password + OTP и не покрывает
+  Ed25519 + OTP.
+* Отложенный сброс после OTP возможен в изолированном SSH-стеке.
+  [Прежний прототип с OpenSSH](../native-mfa-d13/compatibility-followup/prototype/authsucc-post-otp.json)
+  подтвердил сохранение tally при неверном OTP и сброс при успехе.
+  Это свидетельство относится к прототипу, который предшествовал production
+  MFA v2.
+* В совместном System/SSH прототипе остаётся поздний
+  `deny_empty_password_login`. После сброса он всё ещё может завершить PAM
+  auth отказом. Потребовалось бы согласовать порядок и владение
+  самостоятельным guard и слотом authsucc на всех локальных ветвях.
+  [Совместный отказ](../native-mfa-d13/compatibility-followup/prototype/authsucc-joint-refusal.json)
+* В текущем production коде `factorRules` умеет проецировать кандидат с
+  `authsucc` после фактора. Этого недостаточно для совместной публикации.
+  `projectLockerPrimary` отклоняет стратегию, SSH admission отказывает,
+  а проверка SSH-владельца в MutationJournal принимает только две стратегии
+  preauth. Замена условий допуска потребовала бы связать отдельные SSH
+  стадии, графы входа и разблокировки и символьное доказательство с общим
+  lifecycle, включая reapply и RELEASE. Сторонний или локальный guard
+  нельзя молча переместить или снять ради этой композиции.
+
+Этап завершён по варианту B. Production-политики PAM, tally и сериализация
+владения для authsucc сохранены. Повторно проверены целевые регрессии
+верификатора PAM, топологий System и зависимости SSH. Предыдущая нативная
+приёмка отказа используется как историческое доказательство.
+[Артефакты отказа](../native-mfa-d13/compatibility-followup/acceptance/authsucc-refusal/)
+[System-only ownership](../native-mfa-d13/system-only-faillock/)
+
+Шесть целевых CTest на Debian 13 прошли.
+Журнал сохранён в `/tmp/fic-115d-authsucc-tests.log`.
