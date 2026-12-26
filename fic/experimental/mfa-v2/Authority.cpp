@@ -792,8 +792,11 @@ void Authority::transitionSystem(bool enable, MutationJournal& journal,
             "BootstrapRequired");
     auto id = state.generation;
 #ifdef FIC_MFA_V2_SSH
-    if (sshPresent && !fic::ssh::applyExperimentalSshMfa(journal,sshIntent(root,id,beforeDesired,true),error))
-        throw Failure{mfaPreflightReason(error,"SshPreflight")};
+    const char* stage = "preview";
+    if (sshPresent && !fic::ssh::applyExperimentalSshMfa(journal,sshIntent(root,id,beforeDesired,true),error,&stage)) {
+        const auto failure = classifyPreflight(error, "SshPreflight", "SSH preview rejected at indicated stage");
+        throw Failure{logPreflight("SshMfaPolicy", stage, "sshd", failure)};
+    }
 #endif
     if (!id) {
         const char* reason = nullptr;

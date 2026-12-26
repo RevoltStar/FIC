@@ -1150,7 +1150,7 @@ void testEmptyUnixPasswordPaths() {
 }
 
 void testMfaPreflightReasons() {
-    using fic::identity::pam::mfa_v2::admin::mfaPreflightReason;
+    using namespace fic::identity::pam::mfa_v2::admin;
     for (const auto& [detail, expected] : std::vector<std::pair<std::string, std::string>>{
              {"SSH sessions or authentication children are still present", "MfaSshSessions"},
              {"unsupported SSH directive or Match context", "MfaSshDirective"},
@@ -1166,8 +1166,42 @@ void testMfaPreflightReasons() {
              {"missing or untrusted PAM module: pam_fic_factor.so", "MfaComponent"},
              {"installed sshd PAM service untrusted", "MfaPam"},
              {"journal changed", "Journal"}, {"unproven owner", "Ownership"},
+             {"SSH MFA journal ownership unproven", "Ownership"},
+             {"SSH MFA faillock strategy unproven: unknown", "MfaFaillock"},
+             {"unsupported NSS passwd route for MFA: systemd can overlap the SSSD namespace", "MfaPasswd"},
+             {"unexpected MFA PAM include directive", "MfaPam"},
+             {"SSH drop-in changed during classification", "SshPreflight"},
+             {"cannot read /etc/ssh/sshd_config", "SshPreflight"},
+             {"Include path changed while reading", "SshPreflight"},
+             {"module list changed", "SshPreflight"},
+             {"SSH executable mappings are restricted to canonical PAM module directories", "SshPreflight"},
+             {"PAM include cycle detected at service: module", "SshPreflight"},
+             {"MFA plan requires an active SSH service", "MfaSshListener"},
+             {"PAM module does not support authsucc", "SshPreflight"},
+             {"RecoveryRequired: another SSH transaction is pending", "SshPreflight"},
+             {"journal owner ExecStart pam_fic_example.so", "SshPreflight"},
+             {"prefix: unsupported SSH directive or Match context", "SshPreflight"},
+             {"conditional SSH MFA directive: usepam extra", "SshPreflight"},
              {"unrecognized private diagnostic", "SshPreflight"}})
-        require(mfaPreflightReason(detail, "SshPreflight") == expected, "unexpected MFA failure code");
+        require(classifyPreflight(detail, "SshPreflight", "preview rejected").code == expected,
+                "unexpected MFA failure code: " + detail);
+
+    const auto pam = classifyPreflight("unsupported effective login account stack", "MfaPam", "unknown");
+    require(preflightMessage("SystemLogin", "topology", "login", pam) ==
+            "FIC MFA v2 preflight component=SystemLogin stage=topology service=login code=MfaPam "
+            "cause=unsupported effective login account stack", "lost service-specific PAM failure");
+    const auto ssh = classifyPreflight("SSH drop-in source differs", "SshPreflight", "unknown");
+    require(ssh.cause == "SSH drop-in source differs" && std::string(ssh.code) == "SshPreflight",
+            "generic client failure lost a safe SSH diagnostic");
+    for (const auto& input : {"unknown exception: PRIVATE", "SSH MFA faillock strategy unproven: PRIVATE",
+            "missing or untrusted PAM module: pam_fic_factor.so\nPRIVATE",
+            "conditional SSH MFA directive: usepam\nPRIVATE", "unsupported MFA authentication rule: PRIVATE",
+            "/etc/pam.d/PRIVATE:42: unsupported or malformed PAM rule"}) {
+        const auto message = preflightMessage("SystemLogin", "topology", "sudo",
+            classifyPreflight(input, "MfaPam", "graph unproven"));
+        require(message.find("PRIVATE") == message.npos && message.find('\n') == message.npos,
+                "untrusted diagnostic reached the journal");
+    }
 }
 
 void testMfaAuthenticationPaths() {

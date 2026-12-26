@@ -88,7 +88,10 @@ fic::platform::PlatformProfile platform() {
 
 #ifdef FIC_MFA_V2_DM
 std::optional<std::string> displayManagerGraph(
-    const std::vector<std::string>& services, bool beforePublish, std::string& error) {
+    const std::vector<std::string>& services, bool beforePublish, std::string& error,
+    std::string& failedService, const char*& stage) {
+    stage = "inventory";
+    failedService = "display-manager";
     const auto profile = platform();
     const fic::platform::PlatformExecutableResolver executables(profile.executables);
     // Native SDDM workers exhausted the deadline during systemctl's offline
@@ -108,6 +111,8 @@ std::optional<std::string> displayManagerGraph(
     for (const auto& [manager, state] : snapshot.managers) {
         if (!state.installed && !state.selected && !state.running) continue;
         const auto route = routes.find(manager);
+        if (route != routes.end()) failedService = route->second;
+        else failedService = "display-manager";
         if (beforePublish && state.running) {
             error = "running display manager";
             return {};
@@ -121,12 +126,15 @@ std::optional<std::string> displayManagerGraph(
     }
     for (const auto& [manager, service] : routes) {
         if (bool(std::count(services.begin(),services.end(),service)) != snapshot.managers.at(manager).installed) {
+            failedService = service;
             error = manager + " package and PAM scope disagree";
             return {};
         }
     }
     if (managers.empty()) return std::string{};
 
+    failedService = "display-manager";
+    stage = "lock-directory";
     const auto product = fic::core::FicProductPaths::production();
     const auto lock = product.runtimeDir/"display-manager-config.lock";
     const int parent = fic::core::openRootControlledDirectory(lock.parent_path(),error);
@@ -138,13 +146,24 @@ std::optional<std::string> displayManagerGraph(
         return std::filesystem::symlink_status(path,ec).type() == std::filesystem::file_type::not_found;
     };
     const bool virgin = missing(product.mutationJournalFile) && missing(journal.witnessPath());
+    stage = "journal";
     if (!(virgin ? journal.load(error) : journal.validatePersistentStateReadOnly(error))) return {};
     const DisplayManagerConfigTransaction transaction(executables,profile.displayManager,lock.string());
     PamNopasswdloginTransaction passwordLogin(productionNopasswdloginOptions(profile.pam),journal);
-    if (!passwordLogin.verifyDisabled(error)) return {};
+    stage = "nopasswdlogin";
+    if (!passwordLogin.verifyDisabled(error)) {
+        for (const auto& service : services)
+            if (error.find(service + ": apply disable_nopasswdlogin before MFA.") == 0) {
+                failedService = service;
+                break;
+            }
+        return {};
+    }
     std::string graph;
     for (const auto& manager : managers) {
         std::string digest;
+        failedService = routes.at(manager);
+        stage = "password-route";
         if (!transaction.provePasswordRoute(manager,journal,digest,error)) return {};
         graph += digest;
         if (manager == "GDM") {
@@ -515,11 +534,14 @@ std::string prove(const std::string& service, const std::string& candidate, std:
         if (service == "kde" && !resources.empty()) {
             for (const auto* module : {"pam_nologin.so","pam_succeed_if.so"}) {
                 const auto read = readFile(Path("/usr/lib/" FIC_SYSTEM_MULTIARCH "/security")/module);
-                if (read.status != SecureStateReadStatus::Proven) return {};
+                if (read.status != SecureStateReadStatus::Proven) {
+                    detail = "untrusted PAM module";
+                    return {};
+                }
                 resources += fic::core::ContentDigest::sha256Hex(read.content);
             }
         }
-        if (resources.empty()) return {};
+        if (resources.empty()) { detail = "locker resources unavailable"; return {}; }
         return fic::core::ContentDigest::sha256Hex(
             resources + projection->local + '\0' + projection->domain.value_or(""));
     }
@@ -705,54 +727,66 @@ bool SystemLogin::owns(const rollback::MutationRecord& owner) {
 
 namespace {
 bool preflightRoutes(const std::vector<std::string>& services, const char*& reason) {
+    const auto reject = [&](const char* stage, const std::string& service, PreflightFailure failure) {
+        reason = logPreflight("SystemLogin", stage, service, failure);
+        return false;
+    };
     reason = "MfaComponent";
 #ifdef FIC_MFA_V2_BACKEND
     const auto modules = platform().pam.moduleDirectories;
-    if (modules.size() != 1) return false;
+    if (modules.size() != 1)
+        return reject("module-directory", "login", {reason, "expected exactly one PAM module directory"});
     const auto path = modules.front()/"pam_fic_factor.so";
     std::string error;
     if (!fic::incident::PamIncidentAccessGateVerifier::proveRequiredService(platform().pam,"login",error)) {
-        reason = "MfaIncident";
-        syslog(LOG_NOTICE,"FIC System MFA v2 incident account gate: %s",error.c_str());
-        return false;
+        return reject("incident-account", "login", classifyPreflight(error, "MfaIncident",
+            "required incident account gate could not be verified"));
     }
     const int parent = fic::core::openRootControlledDirectory(path.parent_path(),error);
-    if (parent < 0) return false;
+    if (parent < 0) return reject("module-directory", "login", {reason, "untrusted pam_fic_factor.so directory"});
     close(parent);
     fic::core::SecureStateFileExpectation expected;
     expected.owner = expected.group = 0;
     expected.exactMode = 0644;
     expected.requireSingleLink = true;
-    if (fic::core::readSecureFileBounded(path,expected,16*1024*1024).status != SecureStateReadStatus::Proven)
-        return false;
+    const auto status = fic::core::readSecureFileBounded(path,expected,16*1024*1024).status;
+    if (status != SecureStateReadStatus::Proven)
+        return reject("factor-module", "login", {reason, status == SecureStateReadStatus::Missing
+            ? "pam_fic_factor.so missing" : "pam_fic_factor.so metadata or contents unproven"});
 #endif
 #ifdef FIC_MFA_V2_DM
     reason = "MfaVnc";
 #ifdef FIC_MFA_V2_VNC
     if (std::count(services.begin(),services.end(),"tigervnc")) {
         const auto configuration = readManagedVncConfiguration();
-        if (!configuration) return false;
+        if (!configuration) return reject("configuration", "tigervnc", {reason, "managed VNC configuration unproven"});
         std::error_code error;
         const auto pidFile = "/run/tigervncsession-" + configuration->display + ".pid";
         if (std::filesystem::symlink_status(pidFile,error).type() != std::filesystem::file_type::not_found)
-            return false;
+            return reject("quiescence", "tigervnc", {reason, "session PID file absence unproven"});
     }
 #else
     if (!managedTigerVncAbsent()) {
-        syslog(LOG_NOTICE,"FIC System MFA v2 preflight: managed TigerVNC authentication is unproven");
-        return false;
+        return reject("inventory", "tigervnc", {reason, "managed TigerVNC absence unproven"});
     }
 #endif
-    std::string managerError;
-    if (!displayManagerGraph(services,true,managerError)) {
-        reason = managerError == "running display manager" ? "MfaDmRunning" : "MfaDm";
+    std::string managerError, managerService;
+    const char* stage = nullptr;
+    reason = "MfaDm";
+    if (!displayManagerGraph(services,true,managerError,managerService,stage)) {
+        const auto failure = classifyPreflight(managerError,
+            managerError == "running display manager" ? "MfaDmRunning" : "MfaDm",
+            std::string_view(stage) == "nopasswdlogin" ? "passwordless PAM route not proven disabled" :
+            "display manager prerequisite unproven");
+        reason = logPreflight("DisplayManager", stage, managerService, failure);
         return false;
     }
     if (std::count(services.begin(),services.end(),"xrdp-sesman")) {
         std::error_code error;
         const auto socket = std::filesystem::symlink_status("/run/xrdp/sockdir/sesman.socket",error);
         reason = "MfaXrdp";
-        if (socket.type() != std::filesystem::file_type::not_found) return false;
+        if (socket.type() != std::filesystem::file_type::not_found)
+            return reject("quiescence", "xrdp-sesman", {reason, "sesman socket absence unproven"});
     }
 #endif
     for (const auto& service : services) {
@@ -760,13 +794,16 @@ bool preflightRoutes(const std::vector<std::string>& services, const char*& reas
         auto current = readFile(serviceFile(service));
         if (current.status == SecureStateReadStatus::Missing && (service == "polkit-1" || service == "kde"))
             current = readFile(service == "kde" ? vendorKde : vendorPolkit);
-        if (current.status != SecureStateReadStatus::Proven) return false;
+        if (current.status != SecureStateReadStatus::Proven)
+            return reject("service-read", service, {reason, current.status == SecureStateReadStatus::Missing
+                ? "PAM service missing" : "PAM service metadata or contents unproven"});
         const auto candidate = projectService(current.content,service);
-        std::string detail = "missing canonical common-auth include or unsupported baseline";
-        if (!candidate || prove(service,*candidate,detail).empty()) {
-            reason = mfaPreflightReason(detail,"MfaPam");
-            return false;
-        }
+        if (!candidate) return reject("projection", service,
+            {"MfaPam", "missing canonical common-auth include or unsupported baseline"});
+        std::string detail;
+        if (prove(service,*candidate,detail).empty())
+            return reject("topology", service, classifyPreflight(detail, "MfaPam",
+                "projected PAM service graph could not be verified"));
     }
     return true;
 }
@@ -777,6 +814,7 @@ bool SystemLogin::preflight(const char*& reason) {
     try {
         return preflightRoutes(installedRoutes(), reason);
     } catch (const std::exception&) {
+        logPreflight("SystemLogin", "routes", "system", {reason, "service inspection raised an exception"});
         return false;
     }
 }
@@ -805,10 +843,13 @@ std::string SystemLogin::graph(const Path& root, std::uint64_t id, const std::st
     const auto installedXrdp = std::filesystem::exists("/usr/sbin/xrdp") ||
         std::filesystem::exists("/usr/sbin/xrdp-sesman");
     if (bool(std::count(services->begin(),services->end(),"xrdp-sesman")) != installedXrdp) return {};
-    std::string managerError;
-    const auto managers = displayManagerGraph(*services,false,managerError);
+    std::string managerError, managerService;
+    const char* stage = nullptr;
+    const auto managers = displayManagerGraph(*services,false,managerError,managerService,stage);
     if (!managers) {
-        syslog(LOG_NOTICE, "FIC Display Manager MFA v2 graph: %s", managerError.c_str());
+        const auto failure = classifyPreflight(managerError, "MfaDm", "display manager graph unproven");
+        syslog(LOG_NOTICE, "FIC MFA v2 graph component=DisplayManager stage=%s service=%s cause=%s",
+               stage, managerService.c_str(), std::string(failure.cause).c_str());
         return {};
     }
     graph = *managers;

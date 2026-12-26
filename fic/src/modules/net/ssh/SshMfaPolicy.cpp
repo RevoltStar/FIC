@@ -242,7 +242,10 @@ void proveSshMfaUninstallReleased(const MutationJournal& journal,
 }
 
 static bool applySshMfaImpl(MutationJournal& ownership, const MfaConfiguration& desired,
-                           const ExperimentalSshMfaIntent* experimental, std::string& diagnostic) {
+                           const ExperimentalSshMfaIntent* experimental, std::string& diagnostic,
+                           const char** preflightStage = nullptr) {
+    const auto stage = [&](const char* name) { if (preflightStage) *preflightStage = name; };
+    stage("policy-authority");
     const auto proveDesired = [&](std::string& error) {
         return experimental ? (experimental->systemGeneration || experimental->previewOnly) &&
                               experimental->proveDesired && experimental->proveDesired(error)
@@ -266,6 +269,7 @@ static bool applySshMfaImpl(MutationJournal& ownership, const MfaConfiguration& 
                     journal->proveCurrentSshMfaAuthority(error),
                     "SSH MFA policy configuration or journal changed: " + error);
         };
+        stage("authority-recheck");
         recheck();
         for (const auto& record : journal->records())
             if (record.isActive() && record.policy != policy && record.undo.backend == MutationBackend::Ssh)
@@ -273,10 +277,12 @@ static bool applySshMfaImpl(MutationJournal& ownership, const MfaConfiguration& 
                         (!std::holds_alternative<UndoRemoveSshManagedPolicy>(record.undo.payload) ||
                          !sshTransitionPending(std::get<UndoRemoveSshManagedPolicy>(record.undo.payload))),
                         "RecoveryRequired: another SSH transaction is pending");
+        stage("ssh-config-read");
         const auto main = platform.ssh.configPath.string();
         SshConfigFileHandler config(main);
         require(config.loadConfig() && config.loadSnapshot(), "SSH main configuration unavailable");
         const auto before = *config.loadSnapshot();
+        stage("ownership");
         const auto active = journal->activeRecords(policy);
         const bool alreadyOwned = !active.empty();
         require(!experimental || experimental->systemGeneration || !alreadyOwned,
@@ -289,10 +295,12 @@ static bool applySshMfaImpl(MutationJournal& ownership, const MfaConfiguration& 
                 ? (proof ? std::optional<SshMfaReference>(proof->reference) : std::nullopt)
                 : requiredMfaForOperation(*journal, path, generation);
             require(reference.has_value(), "SSH MFA journal ownership unproven");
+            stage("reference");
             auto request = Adapter::captureReference({}, digest(before.content),
                 SshActivationIntent::ConfigurationRelease, &*reference);
             std::string mixedProfile;
             if (experimental && reference->requirement.sssd) {
+                stage("mixed-identity");
                 require(bool(experimental->admitMixedIdentity),"experimental mixed identity admission unavailable");
                 mixedProfile = experimental->admitMixedIdentity();
                 const auto& prior = proof->owner.runtimeFacts;
@@ -300,11 +308,15 @@ static bool applySshMfaImpl(MutationJournal& ownership, const MfaConfiguration& 
                         prior.at("mixed_identity_profile") == mixedProfile,
                         "experimental mixed identity profile changed or is unproven; release required");
             }
+            stage("service-admission");
             const auto admission = Adapter::admitMfaPlan(request);
+            stage("session-drain");
             if (experimental) proveSshChildrenDrained(admission.service);
             if (experimental && experimental->previewOnly) {
+                stage("release-preview");
                 const auto preview = Adapter::validateReleasePlan(request, admission, before.content);
                 require(preview.success(),preview.diagnostic);
+                stage("authority-recheck");
                 recheck();
                 return true;
             }
@@ -323,26 +335,37 @@ static bool applySshMfaImpl(MutationJournal& ownership, const MfaConfiguration& 
             }
             return true;
         }
+        stage("ssh-config-plan");
         require(planSshMfaManagedBlock(config.lines(), false, true, error), error);
         const auto planned = config.pendingContent();
+        stage("pam-requirement");
         auto requirement = discoverRequirement(platform);
         if (experimental) requirement.factor = SshPamFactor::ExperimentalV2;
         (void)strategy(requirement); // compatibility gate before adapter admission or journal prepare
+        stage("pam-sources");
         const auto pam = Adapter::captureMfaPamSources(requirement);
+        stage("input-closure");
         auto baseline = Adapter::captureFirstMfaReference({}, digest(before.content), pam);
         std::string mixedProfile;
         if (experimental && requirement.sssd) {
+            stage("mixed-identity");
             require(bool(experimental->admitMixedIdentity),"experimental mixed identity admission unavailable");
             mixedProfile = experimental->admitMixedIdentity();
             require(!mixedProfile.empty(),"experimental SSH MFA v2: mixed identity admission failed");
         }
+        stage("service-admission");
         const auto admission = Adapter::admitMfaPlan(baseline);
+        stage("session-drain");
         if (experimental) proveSshChildrenDrained(admission.service);
+        stage("pam-candidate");
         PamSshMfaCandidate candidate;
         require(buildDebian13SshMfaCandidate(platform, requirement.sssd, requirement.faillock, candidate, error, requirement.factor), error);
+        stage("plan-validation");
         const auto preflight = Adapter::validateMfaPlan(baseline, admission, planned, requirement, &candidate);
         require(preflight.success(), preflight.diagnostic);
+        stage("authority-recheck");
         recheck();
+        stage("ssh-config-recheck");
         require(AtomicFileWriter::targetStateMatches(main, before, &error), error);
         if (experimental && experimental->previewOnly) return true;
         UndoReleaseSshMfa plan;
@@ -433,8 +456,8 @@ bool applySshMfa(MutationJournal& journal, const MfaConfiguration& desired, std:
     return applySshMfaImpl(journal, desired, nullptr, error);
 }
 bool applyExperimentalSshMfa(MutationJournal& journal, const ExperimentalSshMfaIntent& intent,
-                             std::string& error) {
-    return applySshMfaImpl(journal, {}, &intent, error);
+                             std::string& error, const char** preflightStage) {
+    return applySshMfaImpl(journal, {}, &intent, error, preflightStage);
 }
 std::optional<ExperimentalSshMfaProof> experimentalSshMfaReference(
     MutationJournal& journal, std::uint64_t generation, std::string& error) {

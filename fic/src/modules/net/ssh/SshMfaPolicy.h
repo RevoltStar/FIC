@@ -59,7 +59,8 @@ struct ExperimentalSshMfaProof {
     fic::service::ssh::SshMfaReference reference;
     fic::rollback::UndoReleaseSshMfa owner;
 };
-bool applyExperimentalSshMfa(fic::rollback::MutationJournal&, const ExperimentalSshMfaIntent&, std::string&);
+bool applyExperimentalSshMfa(fic::rollback::MutationJournal&, const ExperimentalSshMfaIntent&, std::string&,
+                             const char** preflightStage = nullptr);
 std::optional<ExperimentalSshMfaProof> experimentalSshMfaReference(
     fic::rollback::MutationJournal&, std::uint64_t, std::string&);
 SshRollbackResult releaseExperimentalSshMfa(fic::rollback::MutationJournal&, const ExperimentalSshMfaIntent&);
