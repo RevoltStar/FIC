@@ -13,28 +13,37 @@
   маршрутах. RELEASE сохраняет полный SSH drain. LightDM GTK может держать
   PAM уже на запросе имени. После завершения попытки повторить ENABLE.
 * `5ed16c6f` исправляет terminator heredoc в CI-правиле установки opt-in
-  worker. `4cd67ebc` добавляет `login`, `su`/`su-l`, `sudo`/`sudo-i` и
-  `polkit-1` в барьер публикации: незавершённый разговор отклоняет ENABLE и
-  policy apply кодом `MfaAuthPending` в preflight и повторной проверке после
-  публикации. Для `login`, `su`, `sudo` незавершённой считается
-  аутентификация без дочернего процесса (util-linux `login` и `su` форкаются
-  после успеха и держат PAM handle до конца сеанса), для
-  `polkit-agent-helper-1` — любой процесс. Открытые сеансы и выполняющиеся
-  команды не блокируются и не завершаются. До исправления разговор,
-  остановленный на запросе пароля, завершался без второго фактора на всех
-  четырёх маршрутах.
+  worker (CI №463: `build-and-test (debian-13)` больше не падает). `4cd67ebc`
+  добавляет `login`, `su`/`su-l`, `sudo`/`sudo-i` и `polkit-1` в барьер
+  публикации: незавершённый разговор отклоняет ENABLE и policy apply кодом
+  `MfaAuthPending` в preflight и повторной проверке после публикации.
+  Открытые сеансы и выполняющиеся команды не блокируются и не завершаются.
+* Критерий завершённой аутентификации обоснован исходниками штатных бинарников
+  Debian 13, а не наличием потомка вообще: `login` и `su` форкаются один раз
+  после `pam_open_session`, поэтому у них достаточен любой потомок; `sudo`
+  форкает askpass-помощника ещё во время `pam_authenticate`, поэтому для него
+  принимается только потомок с тем же exe и той же cmdline (монитор
+  `exec_pty()`) или сам процесс-монитор своего родителя; `polkit-agent-helper-1`
+  всегда считается незавершённой аутентификацией. Kernel-признаков
+  (`pam_loginuid`, `pam_systemd`) для `su`/`sudo`/`polkit-1` нет, а
+  `/dev/ptmx` и timestamp `sudo` подделываются вызывающим.
 * В `/tmp/a115b/` находятся семь DEB (`accepted/`), manifest, 26 CTest
   (`check.log`) и MutationJournal под обычным UID (`journal.log`).
   Финальные пакетные циклы TOTP и HOTP прошли целиком с reboot и DISABLE
   (`totp-final.log`, `hotp-final.log`, код выхода обоих runner 0).
   Гонка SSH с Partial и повтором проверена целиком (`race-verified.log`).
   SDDM, GDM, XRDP, TigerVNC проверены на промежуточных штатных пакетах.
-* Follow-up 11.5B в `/tmp/a115b-fix/`: `debs/` собран из `4cd67ebc`,
-  `before2.log` (обход до исправления), `after5.log` (отказ и успешный повтор
-  для всех четырёх маршрутов, сохранение открытого TTY и команд, отказ при
-  гонке), `pkg-totp6.log` (штатный пакетный runner, `REBOOT_PASS`, `RC=0`,
-  pending `login`/`su`/`sudo`; шаг `polkit-1` печатает пропуск, так как
-  пакетный образ не устанавливает `pkexec`). Единичные тесты: 4/4 PASS.
+* Follow-up 11.5B в `/tmp/a115b-fix/`: `before2.log`, `after5.log`,
+  `pkg-totp6.log`. Follow-up критерия `sudo`/askpass в `/tmp/a115c/`:
+  `markers.log` и `sudo.log` (измерения признаков), `askpass-before.log`
+  (обход через `sudo -A` на DEB из `4cd67ebc`), `askpass-after2.log` (отказ
+  для pending `login`, `su`, `sudo`, `sudo -A`, `polkit-1`; успешный повтор;
+  открытый TTY и выполняющиеся `sudo`/`su` не блокируются; гонка отклоняется),
+  `pkg-totp.log` (штатный пакетный runner с новым шагом `sudoaskpass`,
+  `REBOOT_PASS`, `RC=0`). Единичные тесты: 4/4 PASS.
+* Ограничения локального барьера: `agetty -n` (простаивающий `login`),
+  `Defaults !use_pty`, `sudoedit` и `Defaults askpass` в sudoers — монитор-форка
+  нет, такие процессы блокируют ENABLE (fail-closed).
 * Mixed SSSD и enrollment прошли на отдельном стенде этапа 9.
   Полная матрица 11.5E, включая mixed на DEB и нативный FIDO, остаётся
   отдельно. Проверка событий mount namespace сохраняется, при таком отказе

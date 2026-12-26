@@ -421,6 +421,20 @@ def pending_local(kind):
                        capture_output=True, timeout=30)
         child = pexpect.spawn("runuser", ["-u", USER, "--", "/usr/bin/sudo", "/usr/bin/true"],
                               encoding="utf-8", timeout=30, echo=False)
+    elif kind == "sudoaskpass":
+        helper = Path("/usr/local/bin/askpass-hold")
+        if not helper.exists():
+            helper.write_text("#!/bin/sh\nsleep 300\n")
+            helper.chmod(0o755)
+        subprocess.run(["runuser", "-u", USER, "--", "/usr/bin/sudo", "-k"],
+                       capture_output=True, timeout=30)
+        child = pexpect.spawn("runuser", ["-u", USER, "--", "/usr/bin/env",
+                                          "SUDO_ASKPASS=/usr/local/bin/askpass-hold",
+                                          "/usr/bin/sudo", "-A", "/usr/bin/true"],
+                              encoding="utf-8", timeout=30, echo=False)
+        time.sleep(2)
+        assert child.isalive(), "sudo askpass helper did not stay pending"
+        return lambda: child.close(force=True)
     elif kind == "su":
         child = pexpect.spawn("runuser", ["-u", USER, "--", "/usr/bin/su", "-c", "/usr/bin/true", USER],
                               encoding="utf-8", timeout=30, echo=False)
@@ -451,8 +465,9 @@ def check_local_pending():
                                        capture_output=True).returncode == 1,
                 "SSH still draining before local pending check", timeout=30)
     for kind, service in (("login", "login"), ("su", "su"), ("sudo", "sudo"),
-                          ("polkit", "polkit-1")):
-        if kind in ("sudo", "su") and not Path(f"/usr/bin/{kind}").exists():
+                          ("sudoaskpass", "sudo"), ("polkit", "polkit-1")):
+        binary = "/usr/bin/sudo" if kind == "sudoaskpass" else f"/usr/bin/{kind}"
+        if kind in ("sudo", "sudoaskpass", "su") and not Path(binary).exists():
             print("DEB stock", kind, "absent, pending check skipped", flush=True)
             continue
         if kind == "polkit" and not Path("/usr/libexec/polkit-agent-helper-1").exists():
