@@ -25,6 +25,8 @@
 
 #ifdef FIC_MFA_V2_DM
 #include "modules/identity_access/pam/PamConfiguration.h"
+#include "modules/identity_access/pam/MfaAdmissionWorkers.h"
+#include "modules/identity_access/pam/PamRootDmCatalog.h"
 #include "modules/identity_access/pam/PamNopasswdloginPackageProof.h"
 #include "modules/oss/display_manager/DisplayManagerConfigTransaction.h"
 #include <fic/core/process/ProcessExecutor.h>
@@ -88,7 +90,7 @@ fic::platform::PlatformProfile platform() {
 
 #ifdef FIC_MFA_V2_DM
 std::optional<std::string> displayManagerGraph(
-    const std::vector<std::string>& services, bool beforePublish, std::string& error,
+    const std::vector<std::string>& services, std::string& error,
     std::string& failedService, const char*& stage) {
     stage = "inventory";
     failedService = "display-manager";
@@ -113,10 +115,6 @@ std::optional<std::string> displayManagerGraph(
         const auto route = routes.find(manager);
         if (route != routes.end()) failedService = route->second;
         else failedService = "display-manager";
-        if (beforePublish && state.running) {
-            error = "running display manager";
-            return {};
-        }
         if (route == routes.end() || !state.configurationSupported || !state.installed ||
             !std::count(services.begin(),services.end(),route->second)) {
             error = "unsupported or uncovered display manager: " + manager;
@@ -726,6 +724,98 @@ bool SystemLogin::owns(const rollback::MutationRecord& owner) {
 }
 
 namespace {
+#ifdef FIC_MFA_V2_DM
+// Debian Linux-PAM loads the stack while the service file is open. An
+// old conversation keeps its modules mapped until pam_end. Inspect fds
+// first, then mappings, both on the same proc directory. Do not copy
+// mappings or descriptor targets into diagnostics.
+bool graphicalWorkersReady(const std::vector<std::string>& services, const char*& reason) {
+    std::map<std::string,std::string> routes;
+    for (const auto& service : services) {
+        if (const auto* dm = rootDmRoute(service)) routes.emplace(dm->worker,service);
+        if (service == "kde") routes.emplace("/usr/lib/" FIC_SYSTEM_MULTIARCH "/libexec/kscreenlocker_greet",service);
+        if (service == "xfce4-screensaver") routes.emplace("/usr/libexec/xfce4-screensaver-dialog",service);
+        if (service == "xrdp-sesman") routes.emplace("/usr/lib/" FIC_SYSTEM_MULTIARCH "/xrdp/xrdp-sesexec",service);
+        if (service == "tigervnc") routes.emplace("/usr/bin/Xtigervnc",service);
+    }
+    if (routes.empty()) return true;
+    std::vector<std::string> workers;
+    for (const auto& route : routes) workers.push_back(route.first);
+#ifdef FIC_MFA_V2_VNC
+    const auto vnc = routes.count("/usr/bin/Xtigervnc") ? readManagedVncConfiguration() : std::nullopt;
+    bool managedServer = false;
+#endif
+    std::string service = "graphical";
+    const auto clear = admission::inspectWorkers(workers, [&](const auto& exe, const auto& pid, const Path& task) {
+        service = routes.at(exe);
+#ifdef FIC_MFA_V2_VNC
+        if (service == "tigervnc") {
+            if (!vnc) return false;
+            std::ifstream args(task/"cmdline", std::ios::binary);
+            std::string argument;
+            if (!std::getline(args,argument,'\0') || !std::getline(args,argument,'\0')) return false;
+            if (argument != vnc->display) return true; // Other displays are not managed.
+            struct stat owner{};
+            if (managedServer || ::stat(task.c_str(),&owner) ||
+                !proveManagedVncPeer(std::stoi(pid),owner.st_uid,vnc->owner)) return false;
+            managedServer = true;
+        }
+#endif
+        const bool dm = rootDmRoute(service);
+        // Only the three fixed DM login templates require pam_loginuid.
+        // Never use the desktop owner's audit identity for a VNC client.
+        if (dm && admission::auditSession(task,true)) return true;
+        if (service == "xrdp-sesman") {
+            // sesexec forks the display only after successful authentication
+            // and session setup. A reconnect uses a separate login worker.
+            std::ifstream children(task/"task"/pid/"children");
+            std::string child;
+            while (children >> child) {
+                std::error_code ec;
+                if (std::filesystem::equivalent(Path("/proc")/child/"exe","/usr/lib/xorg/Xorg",ec) && !ec)
+                    return true;
+            }
+        }
+        for (const auto& fd : std::filesystem::directory_iterator(task/"fd")) {
+            std::error_code ec;
+            const auto target = std::filesystem::read_symlink(fd.path(),ec);
+            if (ec == std::errc::no_such_file_or_directory) continue;
+            if (ec || (service == "kde" && target == vendorKde) ||
+                target == serviceFile(service) || target == serviceFile(service).string()+" (deleted)")
+                return false;
+        }
+        std::ifstream maps(task/"maps");
+        bool readable = false;
+        for (std::string line; std::getline(maps,line);) {
+            readable = true;
+            const auto slash = line.rfind('/');
+            if (slash == line.npos) continue;
+            const std::string name = dm ? "pam_loginuid.so" : "pam_unix.so";
+            const auto file = line.substr(slash+1);
+            // Even a mapped MFA module cannot identify the handle that
+            // owns it. Fail closed on ambiguous concurrent conversations.
+            if (file == name || file == name + " (deleted)") return false;
+        }
+        return readable && maps.eof();
+    });
+#ifdef FIC_MFA_V2_VNC
+    if (clear && routes.count("/usr/bin/Xtigervnc") && !managedServer) {
+        std::error_code ec;
+        if (!vnc || std::filesystem::symlink_status("/run/tigervncsession-" + vnc->display + ".pid",ec)
+                        .type() != std::filesystem::file_type::not_found) {
+            reason = logPreflight("SystemLogin", "worker-drain", "tigervnc",
+                {"MfaVnc", "managed VNC launcher without verified server"});
+            return false;
+        }
+    }
+#endif
+    if (clear) return true;
+    reason = logPreflight("SystemLogin", "worker-drain", service,
+        {"MfaGraphicalPending", "previous PAM transaction or unproven worker state"});
+    return false;
+}
+#endif
+
 bool preflightRoutes(const std::vector<std::string>& services, const char*& reason) {
     const auto reject = [&](const char* stage, const std::string& service, PreflightFailure failure) {
         reason = logPreflight("SystemLogin", stage, service, failure);
@@ -760,10 +850,6 @@ bool preflightRoutes(const std::vector<std::string>& services, const char*& reas
     if (std::count(services.begin(),services.end(),"tigervnc")) {
         const auto configuration = readManagedVncConfiguration();
         if (!configuration) return reject("configuration", "tigervnc", {reason, "managed VNC configuration unproven"});
-        std::error_code error;
-        const auto pidFile = "/run/tigervncsession-" + configuration->display + ".pid";
-        if (std::filesystem::symlink_status(pidFile,error).type() != std::filesystem::file_type::not_found)
-            return reject("quiescence", "tigervnc", {reason, "session PID file absence unproven"});
     }
 #else
     if (!managedTigerVncAbsent()) {
@@ -773,21 +859,15 @@ bool preflightRoutes(const std::vector<std::string>& services, const char*& reas
     std::string managerError, managerService;
     const char* stage = nullptr;
     reason = "MfaDm";
-    if (!displayManagerGraph(services,true,managerError,managerService,stage)) {
+    if (!displayManagerGraph(services,managerError,managerService,stage)) {
         const auto failure = classifyPreflight(managerError,
-            managerError == "running display manager" ? "MfaDmRunning" : "MfaDm",
+            "MfaDm",
             std::string_view(stage) == "nopasswdlogin" ? "passwordless PAM route not proven disabled" :
             "display manager prerequisite unproven");
         reason = logPreflight("DisplayManager", stage, managerService, failure);
         return false;
     }
-    if (std::count(services.begin(),services.end(),"xrdp-sesman")) {
-        std::error_code error;
-        const auto socket = std::filesystem::symlink_status("/run/xrdp/sockdir/sesman.socket",error);
-        reason = "MfaXrdp";
-        if (socket.type() != std::filesystem::file_type::not_found)
-            return reject("quiescence", "xrdp-sesman", {reason, "sesman socket absence unproven"});
-    }
+    if (!graphicalWorkersReady(services,reason)) return false;
 #endif
     for (const auto& service : services) {
         reason = "MfaComponent";
@@ -845,7 +925,7 @@ std::string SystemLogin::graph(const Path& root, std::uint64_t id, const std::st
     if (bool(std::count(services->begin(),services->end(),"xrdp-sesman")) != installedXrdp) return {};
     std::string managerError, managerService;
     const char* stage = nullptr;
-    const auto managers = displayManagerGraph(*services,false,managerError,managerService,stage);
+    const auto managers = displayManagerGraph(*services,managerError,managerService,stage);
     if (!managers) {
         const auto failure = classifyPreflight(managerError, "MfaDm", "display manager graph unproven");
         syslog(LOG_NOTICE, "FIC MFA v2 graph component=DisplayManager stage=%s service=%s cause=%s",
@@ -900,6 +980,11 @@ bool SystemLogin::activate(const Path& root, std::uint64_t id) {
 #endif
     for (const auto& service : *services)
         if (!activateService(root,id,service)) return false;
+#ifdef FIC_MFA_V2_DM
+    // Close the admission-to-publication race, also on Partial recovery.
+    const char* reason = nullptr;
+    if (!graphicalWorkersReady(*services,reason)) return false;
+#endif
     return enabled(root,id);
 }
 

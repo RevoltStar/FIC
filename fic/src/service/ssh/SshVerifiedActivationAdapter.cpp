@@ -913,7 +913,7 @@ SshReleaseAdmission releaseAdmissionImpl(const SshVerifiedActivationRequest& req
 SshReleaseAdmission SshVerifiedActivationAdapter::releaseAdmission(const SshVerifiedActivationRequest& request) {
     const std::lock_guard<std::mutex> lock(receiptMutex);return releaseAdmissionImpl(request);
 }
-SshReleaseAdmission SshVerifiedActivationAdapter::admitMfaPlan(SshVerifiedActivationRequest& request) {
+SshReleaseAdmission SshVerifiedActivationAdapter::admitMfaPlan(SshVerifiedActivationRequest& request, bool preserveSessions) {
     const std::lock_guard<std::mutex> lock(receiptMutex);
     if (!detail::inputProfile().debian13 || request.intent != SshActivationIntent::ConfigurationRelease)
         unsupported("MFA plan admission requires an explicit Debian 13 transition");
@@ -925,6 +925,8 @@ SshReleaseAdmission SshVerifiedActivationAdapter::admitMfaPlan(SshVerifiedActiva
     request.observedMetadata = metadata;
     auto admission = releaseAdmissionImpl(request);
     if (admission.offline) unsupported("MFA plan requires an active SSH service");
+    if (preserveSessions && value(admission.service, "KillMode") != "process")
+        unsupported("SSH MFA requires KillMode=process");
     return admission;
 }
 static SshConfigurationValidationResult validateProjectedPlan(

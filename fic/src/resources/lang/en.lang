@@ -1293,7 +1293,9 @@ fic-cli policy apply IDENTITY_ACCESS mfa_required
 [mfa2:MfaPasswd] = NSS preflight failed. Unsupported passwd source order.
 [mfa2:MfaShadow] = NSS preflight failed. Unsupported shadow source order.
 [mfa2:MfaNss] = NSS preflight failed. Missing, ambiguous or untrusted passwd/shadow configuration.
-[mfa2:MfaSshSessions] = SSH preflight blocked by active SSH sessions or authentication workers.
+[mfa2:MfaSshPending] = SSH authentication is in progress or worker identity cannot be verified. Finish the login attempt and retry.
+[mfa2:MfaGraphicalPending] = Graphical authentication is in progress or its state cannot be verified. Finish the login attempt and retry.
+[mfa2:MfaSshSessions] = DISABLE was saved. Close SSH sessions and login attempts before detaching PAM protection, then retry disable.
 [mfa2:MfaSshPolicy] = An enabled SSH policy disables UsePAM or PubkeyAuthentication required by MFA.
 [mfa2:MfaSshDirective] = SSH preflight rejected an unsupported sshd_config directive or Match condition.
 [mfa2:MfaSshInclude] = SSH preflight rejected the Include chain or its file boundaries.
@@ -1310,7 +1312,7 @@ fic-cli policy apply IDENTITY_ACCESS mfa_required
 [mfa2:MfaAutologin] = Display manager preflight cannot verify disable_autologin.
 [mfa2:MfaNopasswd] = PAM preflight cannot verify disable_nopasswdlogin.
 [mfa2:MfaIncident] = PAM login account stack lacks a proven incident gate.
-[mfa2:MfaVnc] = Cannot verify TigerVNC configuration or stopped state.
+[mfa2:MfaVnc] = Cannot verify the configuration or runtime state of the managed TigerVNC server.
 [mfa2:MfaXrdp] = XRDP sesman socket is still present or cannot be checked.
 
 [mfa2:reapply] = Reapply

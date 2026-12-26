@@ -1,5 +1,6 @@
 #include "SystemLoginTopology.h"
 #include "PreflightReason.h"
+#include "modules/identity_access/pam/MfaAdmissionWorkers.h"
 #include "modules/identity_access/pam/PamNopasswdloginPackageProof.h"
 #include "modules/identity_access/pam/PamNopasswdloginTransaction.h"
 #include "modules/identity_access/pam/PamNopasswdloginFragment.h"
@@ -1149,9 +1150,25 @@ void testEmptyUnixPasswordPaths() {
     }
 }
 
+void testMfaWorkerIdentity(const fs::path& task) {
+    using fic::identity::pam::admission::auditSession;
+    writeFile(task/"loginuid", "4294967295");
+    require(!auditSession(task,false), "missing audit session accepted");
+    writeFile(task/"sessionid", "4294967295");
+    require(auditSession(task,false) && !auditSession(task,true), "listener mistaken for a session");
+    writeFile(task/"loginuid", "0");
+    require(!auditSession(task,true) && !auditSession(task,false), "partial audit identity accepted");
+    writeFile(task/"sessionid", "42");
+    require(auditSession(task,true) && !auditSession(task,false), "root session mistaken for listener");
+    writeFile(task/"sessionid", "4294967296");
+    require(!auditSession(task,true), "invalid audit session accepted");
+}
+
 void testMfaPreflightReasons() {
     using namespace fic::identity::pam::mfa_v2::admin;
     for (const auto& [detail, expected] : std::vector<std::pair<std::string, std::string>>{
+             {"SSH authentication in progress or worker identity unproven", "MfaSshPending"},
+             {"SSH MFA requires KillMode=process", "MfaSshUnit"},
              {"SSH sessions or authentication children are still present", "MfaSshSessions"},
              {"unsupported SSH directive or Match context", "MfaSshDirective"},
              {"conditional SSH MFA directive: usepam", "MfaSshDirective"},
@@ -2049,6 +2066,7 @@ int main(int argc, char** argv) {
         testNopasswdloginTransaction(root);
         testNopasswdloginFragment();
         testRuleSuppressionProof(root);
+        testMfaWorkerIdentity(root/"audit-task");
         testMfaPreflightReasons();
         testMfaAuthenticationPaths();
         testSystemMfaV2AuthenticationPaths();

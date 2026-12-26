@@ -21,6 +21,7 @@ inline PreflightFailure classifyPreflight(std::string_view detail, const char* f
     const auto prefix = [&](std::string_view text) {
         return detail.substr(0, text.size()) == text;
     };
+    if (detail == "SSH authentication in progress or worker identity unproven") return {"MfaSshPending", detail};
     if (detail == "SSH sessions or authentication children are still present")
         return {"MfaSshSessions", detail};
     if (oneOf({"unsupported SSH directive or Match context", "invalid SSH directive",
@@ -44,7 +45,7 @@ inline PreflightFailure classifyPreflight(std::string_view detail, const char* f
                "SSH listener identity unavailable", "MFA plan requires an active SSH service",
                "experimental SSH MFA listener set is empty"}))
         return {"MfaSshListener", detail};
-    if (oneOf({"SSH v1 launch environment/drop-ins unsupported", "exactly one ExecStart is required",
+    if (oneOf({"SSH MFA requires KillMode=process", "SSH v1 launch environment/drop-ins unsupported", "exactly one ExecStart is required",
                "SSH v1 requires stock platform ExecStart/Pre and no extra execution hooks",
                "unsupported SSH EnvironmentFile", "untrusted SSH EnvironmentFile", "unsupported SSH drop-in list",
                "unsupported SSH drop-in path", "unsupported SSH drop-in size/content",

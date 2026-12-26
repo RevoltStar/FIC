@@ -145,6 +145,9 @@ Json parse(const std::string& op, const Json& fields, Json j) try {
         if (code != "DurabilityUnknown" &&
             (op == "enable" || op == "disable" || op == "unlock-grace-period") &&
             j.value("saved", false) && !j.value("applied", false)) {
+            // disable_policy returns a PolicyMutationResult, without apply rows.
+            if (op == "disable" && code == "failed to disable mfa_required: MfaSshSessions")
+                throw Error{"SavedNotApplied", {}, "MfaSshSessions"};
             if (j.contains("results") && j["results"].is_array()) {
                 for (const auto& result : j["results"]) {
                     if (!result.is_object() || result.value("module", "") != "IDENTITY_ACCESS" ||

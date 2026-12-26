@@ -77,7 +77,7 @@ public:
     static SshReleaseAdmission releaseAdmission(const SshVerifiedActivationRequest&);
     // Bind metadata to already authorized byte references for a Debian 13
     // MFA transition. No source is discovered or enrolled by this method.
-    static SshReleaseAdmission admitMfaPlan(SshVerifiedActivationRequest&);
+    static SshReleaseAdmission admitMfaPlan(SshVerifiedActivationRequest&, bool preserveSessions = false);
     // Read-only platform input capture. Caller MUST first prove journal/managed
     // ownership and supply the expected main-file digest. Foreign root-owned
     // configuration is referenced, never enrolled as policy ownership.

@@ -55,6 +55,7 @@ void contracts() {
                 {{"api_version", 1}, {"ok", false}, {"message", "apply failed"},
                  {"saved", true}, {"applied", false}});
     for (const std::string cause : {"MfaPasswd", "MfaShadow", "MfaSshSessions", "MfaDmRunning",
+                                    "MfaSshPending", "MfaGraphicalPending",
                                     "Partial", "Journal", "UnknownSecret"}) {
         const Json diagnostic{{"message", "[mfa2:" + cause + "] untrusted suffix"}};
         const Json result{{"module", "IDENTITY_ACCESS"}, {"policy", "mfa_required"},
@@ -68,6 +69,16 @@ void contracts() {
             CHECK(e.cause == (cause == "UnknownSecret" ? "" : cause));
             if (!e.cause.empty())
                 for (bool ru : {false, true}) CHECK(translations(ru).contains("[mfa2:" + cause + "]"));
+        }
+    }
+    for (const std::string suffix : {"", " untrusted"}) {
+        try {
+            parse("disable", Json::object(), {{"api_version", 1}, {"ok", false},
+                  {"message", "failed to disable mfa_required: MfaSshSessions" + suffix},
+                  {"saved", true}, {"applied", false}});
+            CHECK(false);
+        } catch (const Error& e) {
+            CHECK(e.code == "SavedNotApplied" && e.cause == (suffix.empty() ? "MfaSshSessions" : ""));
         }
     }
     expectError("DurabilityUnknown",

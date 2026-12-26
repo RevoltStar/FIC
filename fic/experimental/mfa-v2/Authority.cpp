@@ -743,9 +743,11 @@ void Authority::transitionSystem(bool enable, MutationJournal& journal,
                 intent = sshIntent(root,id,"DISABLE");
                 return true;
             };
+            bool sshBusy = false;
             operations.releaseSsh = [&](std::string& detail) {
                 const auto result = fic::ssh::releaseExperimentalSshMfa(journal,intent.value());
                 detail = result.message;
+                sshBusy = detail == "SSH sessions or authentication children are still present";
                 return result.ok || result.nothingToDo;
             };
             operations.acknowledgeSsh = [&](std::string& detail) {
@@ -757,6 +759,9 @@ void Authority::transitionSystem(bool enable, MutationJournal& journal,
                     journal.setStatus(id,MutationStatus::RolledBack,detail);
             };
             const auto result = runMfaDisable(operations);
+            if (!result.ok && result.saved && sshBusy)
+                throw Failure{logPreflight("SshMfaPolicy","release-drain","sshd",
+                    {"MfaSshSessions","SSH sessions or authentication children are still present"})};
             require(result.ok,result.saved ? "RecoveryRequired" : "ReleasePreflight");
             return;
         }
