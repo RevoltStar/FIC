@@ -224,7 +224,7 @@ jobs:
           for rules in Path("build-ssh-mfa-v2/tests").rglob("cmake_install.cmake"):
               if "file(INSTALL" in rules.read_text():
                   raise SystemExit(f"{rules}: test-only install rules")
-          PYTHON
+          PY
 
   compiler-warnings:
     name: compiler-warnings
