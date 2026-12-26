@@ -1220,7 +1220,7 @@ fic-cli policy apply IDENTITY_ACCESS mfa_required
 [mfa2:QR] = QR unavailable. Use manual setup.
 [mfa2:TTY] = A private controlling terminal is required.
 [mfa2:refresh] = Check status and registrations before retrying.
-[mfa2:ActivationNotice] = MFA was applied successfully. Previously opened user sessions may lack a verified second factor. A reboot is recommended to end those sessions.
+[mfa2:ActivationNotice] = MFA was applied successfully. Existing user sessions and authentication attempts started before MFA was applied may still use the previous login rules. A reboot is recommended to end those sessions and login attempts.
 [mfa2:ActivationUnconfirmed] = MFA activation could not be confirmed. Check the MFA status.
 [mfa2:done] = Operation completed
 [mfa2:blocked] = Check lifecycle, selected record, key count and pending operations.
@@ -1293,9 +1293,6 @@ fic-cli policy apply IDENTITY_ACCESS mfa_required
 [mfa2:MfaPasswd] = NSS preflight failed. Unsupported passwd source order.
 [mfa2:MfaShadow] = NSS preflight failed. Unsupported shadow source order.
 [mfa2:MfaNss] = NSS preflight failed. Missing, ambiguous or untrusted passwd/shadow configuration.
-[mfa2:MfaSshPending] = SSH authentication is in progress or worker identity cannot be verified. Finish the login attempt and retry.
-[mfa2:MfaGraphicalPending] = Graphical authentication is in progress or its state cannot be verified. Finish the login attempt and retry.
-[mfa2:MfaAuthPending] = Local authentication is in progress or its state cannot be verified. Finish the login attempt and retry.
 [mfa2:MfaSshSessions] = DISABLE was saved. Close SSH sessions and login attempts before detaching PAM protection, then retry disable.
 [mfa2:MfaSshPolicy] = An enabled SSH policy disables UsePAM or PubkeyAuthentication required by MFA.
 [mfa2:MfaSshDirective] = SSH preflight rejected an unsupported sshd_config directive or Match condition.
@@ -1308,13 +1305,11 @@ fic-cli policy apply IDENTITY_ACCESS mfa_required
 [mfa2:MfaMixed] = SSH preflight cannot prove local and SSSD identity separation.
 [mfa2:MfaAuthsucc] = SSH MFA is incompatible with faillock authsucc.
 [mfa2:MfaFaillock] = Cannot verify the PAM faillock strategy or slots.
-[mfa2:MfaDmRunning] = System PAM publication blocked by a running display manager.
 [mfa2:MfaDm] = Cannot verify the installed display managers and PAM routes.
 [mfa2:MfaAutologin] = Display manager preflight cannot verify disable_autologin.
 [mfa2:MfaNopasswd] = PAM preflight cannot verify disable_nopasswdlogin.
 [mfa2:MfaIncident] = PAM login account stack lacks a proven incident gate.
 [mfa2:MfaVnc] = Cannot verify the configuration or runtime state of the managed TigerVNC server.
-[mfa2:MfaXrdp] = XRDP sesman socket is still present or cannot be checked.
 
 [mfa2:reapply] = Reapply
 [mfa2:StatusAfterChange] = The policy was applied. Current MFA status could not be read.

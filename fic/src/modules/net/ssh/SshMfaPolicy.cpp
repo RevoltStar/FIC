@@ -2,7 +2,6 @@
 #include "modules/identity_access/pam/PamUnlockGraceDecision.h"
 
 #include "modules/identity_access/pam/PamMfaTopology.h"
-#include "modules/identity_access/pam/MfaAdmissionWorkers.h"
 #include "modules/net/ssh/SshConfigTransaction.h"
 #include "modules/net/ssh/SshConfigSyntax.h"
 #include "modules/net/ssh/SshManagedBlock.h"
@@ -33,25 +32,6 @@ using Requirement = SshVerifiedActivationRequest::MfaRequirement;
 constexpr char servicePath[] = "/etc/pam.d/fic-sshd-mfa";
 constexpr char slotPath[] = "/etc/pam.d/fic-mfa-ssh-auth";
 const PolicyRef policy{"NET", "SshEdit", sshMfaPolicy};
-// The stock listener exits on verified restart. A pre-auth session can
-// survive as an orphan, so inspect it again after listener replacement.
-// RELEASE retains the stricter check before it detaches dedicated files.
-void proveSshEnableBoundary(const std::map<std::string, std::string>& service) {
-    const auto& main = service.at("MainPID");
-    bool seen = false;
-    const bool clear = admission::inspectWorkers(
-        {"/usr/sbin/sshd", "/usr/lib/openssh/sshd-session", "/usr/lib/openssh/sshd-auth"},
-        [&](const std::string& binary, const auto& pid, const auto& task) {
-            if (binary == "/usr/sbin/sshd") {
-                if (pid != main || !admission::auditSession(task,false)) return false;
-                seen = true;
-                return true;
-            }
-            return binary == "/usr/lib/openssh/sshd-session" && admission::auditSession(task,true);
-        });
-    if (!clear || !seen) throw std::runtime_error("SSH authentication in progress or worker identity unproven");
-}
-
 void proveSshChildrenDrained(const std::map<std::string, std::string>&);
 
 void require(bool condition, const std::string& error) {
@@ -330,8 +310,6 @@ static bool applySshMfaImpl(MutationJournal& ownership, const MfaConfiguration& 
             }
             stage("service-admission");
             const auto admission = Adapter::admitMfaPlan(request, experimental != nullptr);
-            stage("session-drain");
-            if (experimental) proveSshEnableBoundary(admission.service);
             if (experimental && experimental->previewOnly) {
                 stage("release-preview");
                 const auto preview = Adapter::validateReleasePlan(request, admission, before.content);
@@ -343,9 +321,6 @@ static bool applySshMfaImpl(MutationJournal& ownership, const MfaConfiguration& 
             recheck();
             const auto result = Adapter::releaseConfiguration(request, admission);
             require(result.success(), result.diagnostic);
-            if (experimental) {
-                proveSshEnableBoundary(result.runtimeEvidence);
-            }
             recheck();
             if (experimental) {
                 auto facts = result.observedFacts();
@@ -375,8 +350,6 @@ static bool applySshMfaImpl(MutationJournal& ownership, const MfaConfiguration& 
         }
         stage("service-admission");
         const auto admission = Adapter::admitMfaPlan(baseline, experimental != nullptr);
-        stage("session-drain");
-        if (experimental) proveSshEnableBoundary(admission.service);
         stage("pam-candidate");
         PamSshMfaCandidate candidate;
         require(buildDebian13SshMfaCandidate(platform, requirement.sssd, requirement.faillock, candidate, error, requirement.factor), error);
@@ -462,10 +435,6 @@ static bool applySshMfaImpl(MutationJournal& ownership, const MfaConfiguration& 
         if (!mixedProfile.empty()) facts.emplace("mixed_identity_profile",mixedProfile);
         require(AtomicFileWriter::targetStateMatches(main, *written.installedState, &error) &&
                 journal->commitSshMfaEnable(id, facts, error), error);
-        // Record the verified listener even if an old login raced the restart.
-        // This leaves a retryable SSH owner. System authority must still wait
-        // for the worker barrier before it can publish Applied.
-        if (experimental) proveSshEnableBoundary(result.runtimeEvidence);
         return true;
     } catch (const std::exception& failure) {
         std::string error;

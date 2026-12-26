@@ -92,7 +92,8 @@ timeout --kill-after=5 750 qemu-system-x86_64 -accel "${FIC_MFA_PACKAGE_ACCEL:-k
     </dev/null 2>&1 | sed -uE 's/[[:xdigit:]]{32,}|[A-Z2-7]{32}/[redacted]/g' >"$output"
 grep -aE 'FIC_STAGE114|DEB .* PASS' "$output"
 if [[ "$race" == 1 ]]; then
-    grep -aq 'DEB SSH Partial retry same generation PASS' "$output"
+    grep -aq 'DEB ENABLE with pre-existing SSH authentication PASS' "$output"
+    grep -aq 'DEB SSH reapply same generation PASS' "$output"
     grep -aq 'DEB SSH release retry PASS' "$output"
 else
     grep -aq FIC_STAGE114_REBOOT_PASS "$output"

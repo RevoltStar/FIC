@@ -21,9 +21,6 @@ inline PreflightFailure classifyPreflight(std::string_view detail, const char* f
     const auto prefix = [&](std::string_view text) {
         return detail.substr(0, text.size()) == text;
     };
-    if (detail == "SSH authentication in progress or worker identity unproven") return {"MfaSshPending", detail};
-    if (detail == "unfinished local PAM conversation or unproven worker state")
-        return {"MfaAuthPending", detail};
     if (detail == "SSH sessions or authentication children are still present")
         return {"MfaSshSessions", detail};
     if (oneOf({"unsupported SSH directive or Match context", "invalid SSH directive",

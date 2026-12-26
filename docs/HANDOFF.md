@@ -4,50 +4,23 @@
 вынесены в отдельный документ. Ссылка на него добавлена в `AGENTS.md`.
 [Правила работы и экономии токенов](agent-workflow.md)
 
-## MFA v2 — действующие службы Debian 13 (11.5B)
+## MFA v2 — граница активации Debian 13 (11.5B)
 
-* База `main` — `783b5978`. Сохранены NSS и безопасная диагностика 11.5A.
-  [Контракт и матрица](mfa-v2/production-stage11.md#live-115b).
-* `db7dc953` добавляет уведомление CLI/GUI после подтверждённого ENABLE.
-  `5ff24cc8` различает сеансы и незавершённые попытки в SSH и графических
-  маршрутах. RELEASE сохраняет полный SSH drain. LightDM GTK может держать
-  PAM уже на запросе имени. После завершения попытки повторить ENABLE.
-* `5ed16c6f` исправляет terminator heredoc в CI-правиле установки opt-in
-  worker (CI №463: `build-and-test (debian-13)` больше не падает). `4cd67ebc`
-  добавляет `login`, `su`/`su-l`, `sudo`/`sudo-i` и `polkit-1` в барьер
-  публикации: незавершённый разговор отклоняет ENABLE и policy apply кодом
-  `MfaAuthPending` в preflight и повторной проверке после публикации.
-  Открытые сеансы и выполняющиеся команды не блокируются и не завершаются.
-* Критерий завершённой аутентификации обоснован исходниками штатных бинарников
-  Debian 13, а не наличием потомка вообще: `login` и `su` форкаются один раз
-  после `pam_open_session`, поэтому у них достаточен любой потомок; `sudo`
-  форкает askpass-помощника ещё во время `pam_authenticate`, поэтому для него
-  принимается только потомок с тем же exe и той же cmdline (монитор
-  `exec_pty()`) или сам процесс-монитор своего родителя; `polkit-agent-helper-1`
-  всегда считается незавершённой аутентификацией. Kernel-признаков
-  (`pam_loginuid`, `pam_systemd`) для `su`/`sudo`/`polkit-1` нет, а
-  `/dev/ptmx` и timestamp `sudo` подделываются вызывающим.
-* В `/tmp/a115b/` находятся семь DEB (`accepted/`), manifest, 26 CTest
-  (`check.log`) и MutationJournal под обычным UID (`journal.log`).
-  Финальные пакетные циклы TOTP и HOTP прошли целиком с reboot и DISABLE
-  (`totp-final.log`, `hotp-final.log`, код выхода обоих runner 0).
-  Гонка SSH с Partial и повтором проверена целиком (`race-verified.log`).
-  SDDM, GDM, XRDP, TigerVNC проверены на промежуточных штатных пакетах.
-* Follow-up 11.5B в `/tmp/a115b-fix/`: `before2.log`, `after5.log`,
-  `pkg-totp6.log`. Follow-up критерия `sudo`/askpass в `/tmp/a115c/`:
-  `markers.log` и `sudo.log` (измерения признаков), `askpass-before.log`
-  (обход через `sudo -A` на DEB из `4cd67ebc`), `askpass-after2.log` (отказ
-  для pending `login`, `su`, `sudo`, `sudo -A`, `polkit-1`; успешный повтор;
-  открытый TTY и выполняющиеся `sudo`/`su` не блокируются; гонка отклоняется),
-  `pkg-totp.log` (штатный пакетный runner с новым шагом `sudoaskpass`,
-  `REBOOT_PASS`, `RC=0`). Единичные тесты: 4/4 PASS.
-* Ограничения локального барьера: `agetty -n` (простаивающий `login`),
-  `Defaults !use_pty`, `sudoedit` и `Defaults askpass` в sudoers — монитор-форка
-  нет, такие процессы блокируют ENABLE (fail-closed).
-* Mixed SSSD и enrollment прошли на отдельном стенде этапа 9.
-  Полная матрица 11.5E, включая mixed на DEB и нативный FIDO, остаётся
-  отдельно. Проверка событий mount namespace сохраняется, при таком отказе
-  нельзя предполагать автоматическое восстановление одним reapply.
+* База `main` — `0f9cc18a`. [Контракт и приёмка](mfa-v2/production-stage11.md#live-115b).
+  Applied подтверждает защиту новых аутентификаций. Ранее начатые попытки
+  могут использовать прежние правила. Действующие сеансы сохраняются.
+  Перезагрузка рекомендована в CLI/GUI после подтверждённого ENABLE.
+* Удалены эвристики состояния PAM-транзакций при ENABLE. Не восстанавливать
+  их при reapply или восстановлении Partial. Проверка параметров работающего
+  управляемого TigerVNC сохранена в ManagedVnc. Verified restart SSH,
+  KillMode, проверка mount namespace и полный SSH drain для RELEASE сохранены.
+* Сборка семи DEB и manifest в `/tmp/fic-115b-simple/`. Прошли 27 CTest
+  (`ctest.log`) и MutationJournal под обычным UID (`journal.log`).
+* Нативная приёмка Debian 13 KVM прошла со штатным libnss-systemd.
+  В том же каталоге `totp.log` и `hotp.log` подтверждают SSH/GUI ENABLE,
+  новые входы, restart/reboot и RELEASE, `ssh.log` — ENABLE при начатом
+  SSH-входе, `vnc.log` — дополнительный прогон XRDP и TigerVNC.
+  Полная матрица провайдеров, DM и удалённых маршрутов остаётся для 11.5E.
 
 ## MFA v2 — production DEB Debian 13 (11.4)
 

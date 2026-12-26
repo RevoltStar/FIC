@@ -65,12 +65,13 @@ with subprocess.Popen([executable], env=env) as gui:
             click(wait_for(lambda node: node.name == action and node.getRoleName() == "button"))
             click(wait_for(lambda node: node.name == "Yes" and node.getRoleName() == "button"))
             if sys.argv[4] == "activate":
-                wait_for(lambda node: "A reboot is recommended" in (node.name or ""), timeout=90)
+                wait_for(lambda node: "authentication attempts started before MFA was applied" in (node.name or "")
+                         and "A reboot is recommended" in node.name, timeout=90)
                 print("GUI displayed confirmed MFA activation notice PASS", flush=True)
                 sys.exit(0)
-            wait_for(lambda node: "Graphical authentication is in progress" in (node.name or "") and
+            wait_for(lambda node: "SSH preflight rejected" in (node.name or "") and
                      "configuration was saved" in node.name and "revoke" not in node.name)
-            print("GUI displayed saved state and pending authentication PASS", flush=True)
+            print("GUI displayed saved state and unsupported SSH directive PASS", flush=True)
         click(wait_for(lambda node: node.name == registrations and node.getRoleName() == "page tab"))
         time.sleep(0.7)
         window = subprocess.check_output(

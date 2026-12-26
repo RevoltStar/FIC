@@ -13,6 +13,7 @@ struct ManagedVncConfiguration {
 };
 
 std::optional<ManagedVncConfiguration> readManagedVncConfiguration();
+bool verifyManagedVncServer(const ManagedVncConfiguration& configuration);
 std::optional<std::string> proveManagedVncPeer(pid_t peer, uid_t serverUid,const std::string& user);
 
 } // namespace fic::identity::pam::mfa_v2

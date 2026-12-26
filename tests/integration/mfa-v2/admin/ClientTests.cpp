@@ -28,6 +28,10 @@ void contracts() {
     CHECK(confirmedActivation(state));
     for (auto key : {"ActivationNotice", "ActivationUnconfirmed"})
         for (bool ru : {false,true}) CHECK(translations(ru).contains(std::string("[mfa2:") + key + "]"));
+    CHECK(translations(true).at("[mfa2:ActivationNotice]").get<std::string>().find(
+              "начатые до применения MFA попытки аутентификации") != std::string::npos);
+    CHECK(translations(false).at("[mfa2:ActivationNotice]").get<std::string>().find(
+              "authentication attempts started before MFA was applied") != std::string::npos);
     for (auto name : {"Partial","Released","RecoveryRequired","Unavailable","Releasing"}) {
         state["lifecycle"] = name;
         CHECK(!confirmedActivation(state));
@@ -54,8 +58,7 @@ void contracts() {
     expectError("SavedNotApplied",
                 {{"api_version", 1}, {"ok", false}, {"message", "apply failed"},
                  {"saved", true}, {"applied", false}});
-    for (const std::string cause : {"MfaPasswd", "MfaShadow", "MfaSshSessions", "MfaDmRunning",
-                                    "MfaSshPending", "MfaGraphicalPending", "MfaAuthPending",
+    for (const std::string cause : {"MfaPasswd", "MfaShadow", "MfaSshSessions",
                                     "Partial", "Journal", "UnknownSecret"}) {
         const Json diagnostic{{"message", "[mfa2:" + cause + "] untrusted suffix"}};
         const Json result{{"module", "IDENTITY_ACCESS"}, {"policy", "mfa_required"},

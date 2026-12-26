@@ -4,6 +4,8 @@
 #include <fic/core/fs/SecureStateFile.h>
 #include <fic/core/integrity/ContentDigest.h>
 #include <fcntl.h>
+#include <linux/magic.h>
+#include <sys/vfs.h>
 #include <systemd/sd-login.h>
 #include <pwd.h>
 #include <sys/stat.h>
@@ -121,6 +123,45 @@ std::optional<ManagedVncConfiguration> readManagedVncConfiguration() {
         ContentDigest::sha256Hex(*unit) + ContentDigest::sha256Hex(*starter) +
         ContentDigest::sha256Hex(*server) + ContentDigest::sha256Hex(*launcher));
     return ManagedVncConfiguration{display,owner,allowed,digest,std::move(users)};
+}
+
+// Only the managed display's launch configuration matters here. Existing
+// client conversations do not participate in activation.
+bool verifyManagedVncServer(const ManagedVncConfiguration& configuration) {
+    namespace fs = std::filesystem;
+    struct statfs proc{};
+    if (::statfs("/proc", &proc) || proc.f_type != PROC_SUPER_MAGIC) return false;
+    bool found = false;
+    for (const auto& entry : fs::directory_iterator("/proc")) {
+        const auto pid = entry.path().filename().string();
+        if (pid.find_first_not_of("0123456789") != pid.npos) continue;
+        const int fd = ::open(entry.path().c_str(), O_DIRECTORY|O_CLOEXEC|O_NOFOLLOW|O_PATH);
+        if (fd < 0) {
+            if (errno == ENOENT) continue;
+            return false;
+        }
+        struct Close { int fd; ~Close() { ::close(fd); } } closeTask{fd};
+        const auto task = fs::path("/proc/self/fd") / std::to_string(fd);
+        std::error_code ec;
+        const auto exe = fs::read_symlink(task/"exe",ec);
+        if (ec == std::errc::no_such_file_or_directory || ec == std::errc::no_such_process) continue;
+        if (ec) return false;
+        if (exe == "/usr/bin/Xtigervnc (deleted)") return false;
+        if (exe != "/usr/bin/Xtigervnc") continue;
+        struct stat running{}, installed{}, owner{};
+        if (::stat("/usr/bin/Xtigervnc", &installed) || ::fstatat(fd, "exe", &running, 0) ||
+            running.st_dev != installed.st_dev || running.st_ino != installed.st_ino) return false;
+        std::ifstream args(task/"cmdline", std::ios::binary);
+        std::string argument;
+        if (!std::getline(args,argument,'\0') || !std::getline(args,argument,'\0')) return false;
+        if (argument != configuration.display) continue;
+        if (found || ::fstat(fd,&owner) ||
+            !proveManagedVncPeer(std::stoi(pid),owner.st_uid,configuration.owner)) return false;
+        found = true;
+    }
+    std::error_code ec;
+    return found || fs::symlink_status("/run/tigervncsession-" + configuration.display + ".pid",ec)
+                        .type() == fs::file_type::not_found;
 }
 
 std::optional<std::string> proveManagedVncPeer(pid_t peer, uid_t serverUid,const std::string& user) {

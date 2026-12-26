@@ -213,20 +213,7 @@ def unlock_xfce(previous, before_enable=False):
         run("xdotool", "key", "Return", env=display)
 
     await_state(lambda: "Prompt greeter" in contents(), "LightDM username prompt unavailable")
-    if before_enable:
-        result = subprocess.run([backend.CLI, "mfa", "enable"], capture_output=True, timeout=60)
-        assert result.returncode and b"Graphical authentication is in progress" in result.stderr, result.stderr[:280]
-        if PROVIDER == "HOTP":
-            run("dbus-run-session", "--", "xvfb-run", "-a", "-s", "-screen 0 1280x900x24",
-                "python3", str(ASSETS / "gui_probe.py"), "en", "/usr/bin/fic-gui", str(ASSETS), "blocked")
-            cli("disable")
-            assert admin("status")["desired"] == "DISABLE"
-        journal = run("journalctl", "-b", "-u", "fic", "-o", "cat", capture_output=True).stdout
-        assert b"[mfa2:MfaGraphicalPending]" in journal and b"[mfa2:MfaSshPending]" in journal
-        assert b"component=SystemLogin stage=worker-drain service=lightdm code=MfaGraphicalPending cause=" in journal
-        assert b"component=SshMfaPolicy stage=session-drain service=sshd code=MfaSshPending cause=" in journal
-        print("DEB old LightDM conversation refused and journal diagnostics PASS", flush=True)
-    else:
+    if not before_enable:
         factor = fresh(previous["seed"], 5)
     enter(USER)
     await_state(lambda: "Prompt greeter" in contents().split(f"username '{USER}'")[-1] and
@@ -281,10 +268,15 @@ def unlock_xfce(previous, before_enable=False):
                 "/usr/bin/fic-gui", "/tmp", "activate")
         else:
             running = established_commands(previous["password"])
+            attempt = pexpect.spawn("runuser", ["-u", USER, "--", "/usr/bin/su", "-c", "/usr/bin/true", USER],
+                                    encoding="utf-8", timeout=30, echo=False)
             try:
+                attempt.expect(r"(?i)password")
                 activate_live()
+                print("DEB ENABLE with pre-existing su authentication PASS", flush=True)
                 assert all(child.isalive() for child in running), "running command was terminated"
             finally:
+                attempt.close(force=True)
                 for child in running:
                     child.close(force=True)
             print("DEB running sudo and su commands preserved after ENABLE PASS", flush=True)
@@ -363,140 +355,27 @@ def check_ssh_publication_race(password, seed):
         return run("systemctl", "show", "ssh", "-p", "MainPID", "--value", capture_output=True).stdout.strip()
 
     first = listener()
-    with subprocess.Popen([backend.CLI, "mfa", "enable"], stdout=subprocess.PIPE, stderr=subprocess.PIPE) as apply:
-        # The dedicated file is installed before the verified restart.
-        # Fail the test if we miss the old listener on a fast VM.
-        deadline = time.monotonic() + 30
-        while not Path("/etc/pam.d/fic-sshd-mfa").exists():
-            assert apply.poll() is None and time.monotonic() < deadline
-            time.sleep(.002)
-        attempt = pending_ssh()
-        try:
-            attempt.expect("(?i)password:")
-            assert listener() == first
-            output, _ = apply.communicate(timeout=90)
-            assert apply.returncode and b"A reboot is recommended" not in output
-            assert listener() != first and attempt.isalive()
-            state = admin("status")
-            assert state["lifecycle"] == "Partial"
-            print("DEB old SSH conversation survived restart, activation Partial PASS", flush=True)
-        finally:
-            attempt.close(force=True)
-    time.sleep(2)
+    attempt = pending_ssh()
+    try:
+        attempt.expect("(?i)password:")
+        assert listener() == first
+        assert b"authentication attempts started before MFA was applied" in cli("enable")
+        current = listener()
+        assert current not in (b"", b"0", first)
+        state = admin("status")
+        assert state["lifecycle"] == "Applied" and state["system"] and state["ssh"]
+        print("DEB ENABLE with pre-existing SSH authentication PASS", flush=True)
+    finally:
+        attempt.close(force=True)
     assert b"A reboot is recommended" in cli("enable")
     current = admin("status")
     assert current["lifecycle"] == "Applied" and current["generation"] == state["generation"]
-    print("DEB SSH Partial retry same generation PASS", flush=True)
+    print("DEB SSH reapply same generation PASS", flush=True)
     ssh_session(password, fresh(seed, 1), key=True, check_release=True)
     time.sleep(2)
     cli("disable")
     assert admin("status")["lifecycle"] == "Released"
     print("DEB SSH release retry PASS", flush=True)
-
-
-def pending_local(kind):
-    """Leave a real stock authentication at its password prompt."""
-    if kind == "login":
-        peer = open("/dev/ttyS2", "r+b", buffering=0)
-        line = open("/dev/ttyS1", "r+b", buffering=0)
-        tty.setraw(peer.fileno())
-        for stream in (peer, line):
-            termios.tcflush(stream.fileno(), termios.TCIOFLUSH)
-        process = subprocess.Popen(["/usr/bin/setsid", "-c", "/usr/bin/login", USER],
-                                   stdin=line, stdout=line, stderr=line,
-                                   env={"LANG": "C", "TERM": "vt100", "PATH": "/usr/bin:/bin"})
-        console = fdspawn(os.dup(peer.fileno()), encoding="utf-8", timeout=30)
-
-        def close():
-            if process.poll() is None:
-                process.terminate()
-                process.wait(timeout=10)
-            console.close()
-            for stream in (peer, line):
-                stream.close()
-        console.expect(r"(?i)password:")
-        return close
-    if kind == "sudo":
-        subprocess.run(["runuser", "-u", USER, "--", "/usr/bin/sudo", "-k"],
-                       capture_output=True, timeout=30)
-        child = pexpect.spawn("runuser", ["-u", USER, "--", "/usr/bin/sudo", "/usr/bin/true"],
-                              encoding="utf-8", timeout=30, echo=False)
-    elif kind == "sudoaskpass":
-        helper = Path("/usr/local/bin/askpass-hold")
-        if not helper.exists():
-            helper.write_text("#!/bin/sh\nsleep 300\n")
-            helper.chmod(0o755)
-        subprocess.run(["runuser", "-u", USER, "--", "/usr/bin/sudo", "-k"],
-                       capture_output=True, timeout=30)
-        child = pexpect.spawn("runuser", ["-u", USER, "--", "/usr/bin/env",
-                                          "SUDO_ASKPASS=/usr/local/bin/askpass-hold",
-                                          "/usr/bin/sudo", "-A", "/usr/bin/true"],
-                              encoding="utf-8", timeout=30, echo=False)
-        time.sleep(2)
-        assert child.isalive(), "sudo askpass helper did not stay pending"
-        return lambda: child.close(force=True)
-    elif kind == "su":
-        child = pexpect.spawn("runuser", ["-u", USER, "--", "/usr/bin/su", "-c", "/usr/bin/true", USER],
-                              encoding="utf-8", timeout=30, echo=False)
-    else:
-        child = pexpect.spawn("runuser", ["-u", USER, "--", "/usr/bin/pkexec", "/usr/bin/true"],
-                              encoding="utf-8", timeout=40, echo=False)
-    child.expect(r"(?i)password")
-    return lambda: child.close(force=True)
-
-
-def await_local_refusal(arguments):
-    """The SSH preview may stay unavailable right after a drop-in change."""
-    end = time.monotonic() + 60
-    while True:
-        result = subprocess.run([backend.CLI, *arguments], capture_output=True, timeout=60)
-        output = (result.stdout + result.stderr).decode()
-        if "Local authentication is in progress" in output:
-            return result, output
-        assert "SSH preflight failed" in output, output[:500]
-        assert time.monotonic() < end, output[:500] + run(
-            "journalctl", "-b", "-u", "fic", "-o", "cat", capture_output=True).stdout.decode()[-1500:]
-        time.sleep(2)
-
-
-def check_local_pending():
-    """A conversation started before ENABLE must not complete without MFA."""
-    await_state(lambda: subprocess.run(["pgrep", "-x", "sshd-session"],
-                                       capture_output=True).returncode == 1,
-                "SSH still draining before local pending check", timeout=30)
-    for kind, service in (("login", "login"), ("su", "su"), ("sudo", "sudo"),
-                          ("sudoaskpass", "sudo"), ("polkit", "polkit-1")):
-        binary = "/usr/bin/sudo" if kind == "sudoaskpass" else f"/usr/bin/{kind}"
-        if kind in ("sudo", "sudoaskpass", "su") and not Path(binary).exists():
-            print("DEB stock", kind, "absent, pending check skipped", flush=True)
-            continue
-        if kind == "polkit" and not Path("/usr/libexec/polkit-agent-helper-1").exists():
-            print("DEB polkit helper absent, pending check skipped", flush=True)
-            continue
-        if kind == "polkit":
-            subprocess.run(["systemctl", "start", "polkit.service"], capture_output=True)
-        close = pending_local(kind)
-        try:
-            for args in (["mfa", "enable"], ["policy", "apply", "IDENTITY_ACCESS", "mfa_required"]):
-                result, output = await_local_refusal(args)
-                assert result.returncode, output[:500]
-                assert "A reboot is recommended" not in output
-                if args[0] == "mfa":
-                    assert "configuration was saved" in output
-                    ru = subprocess.run([backend.CLI, *args], capture_output=True, timeout=60,
-                                        env=dict(os.environ, LC_ALL="ru_RU.UTF-8"))
-                    assert ru.returncode and "Не завершена локальная аутентификация" in ru.stderr.decode()
-            journal = run("journalctl", "-b", "-u", "fic", "-o", "cat", capture_output=True).stdout
-            assert b"[mfa2:MfaAuthPending]" in journal
-            assert ("component=SystemLogin stage=worker-drain service=" + service +
-                    " code=MfaAuthPending cause=").encode() in journal
-            print("DEB pending", kind, "authentication refused and journal diagnostics PASS", flush=True)
-        finally:
-            close()
-        time.sleep(1)
-        status = admin("status")
-        assert status["lifecycle"] == "Released" and status["desired"] == "ENABLE"
-        assert not status["system"] and not status["ssh"] and status["generation"] == 0
 
 
 def established_commands(password):
@@ -517,38 +396,33 @@ def established_commands(password):
 
 
 def check_blocked_apply():
-    # A real pre-auth sshd-session still has the old listener configuration.
-    attempt = pending_ssh()
-    try:
-        attempt.expect("(?i)password:")
-        for args in (["mfa", "enable"], ["policy", "apply", "IDENTITY_ACCESS", "mfa_required"]):
-            result = subprocess.run([backend.CLI, *args], capture_output=True, timeout=60)
-            output = (result.stdout + result.stderr).decode()
-            assert result.returncode and "SSH authentication is in progress" in output and "revoke" not in output, output[:500]
-            assert "A reboot is recommended" not in output
-            if args[0] == "mfa":
-                assert "configuration was saved" in output
-                ru = subprocess.run([backend.CLI, *args], capture_output=True, timeout=60,
-                                    env=dict(os.environ, LC_ALL="ru_RU.UTF-8"))
-                assert ru.returncode and "Не завершена аутентификация SSH" in ru.stderr.decode()
-            print("DEB", args[0], "pending SSH diagnostic PASS", flush=True)
-    finally:
-        attempt.close(force=True)
-    time.sleep(1)
-    status = admin("status")
-    assert status["lifecycle"] == "Released" and status["desired"] == "ENABLE"
-    assert not status["system"] and not status["ssh"] and status["generation"] == 0
     # Valid sshd syntax outside the supported MFA closure, never reloaded.
     dropin = Path("/etc/ssh/sshd_config.d/99-fic-fixture.conf")
     with dropin.open("x") as handle:
         handle.write("Banner none\n")
     try:
+        for locale, message in (("C.UTF-8", "SSH preflight rejected"),
+                                ("ru_RU.UTF-8", "Проверка sshd_config отклонила")):
+            result = subprocess.run([backend.CLI, "mfa", "enable"], capture_output=True, timeout=60,
+                                    env=dict(os.environ, LC_ALL=locale))
+            assert result.returncode and message in result.stderr.decode(), result.stderr[:280]
+            assert b"A reboot is recommended" not in result.stdout + result.stderr
+        status = admin("status")
+        assert status["lifecycle"] == "Released" and status["desired"] == "ENABLE"
+        assert not status["system"] and not status["ssh"] and status["generation"] == 0
+        if PROVIDER == "HOTP":
+            run("dbus-run-session", "--", "xvfb-run", "-a", "-s", "-screen 0 1280x900x24",
+                "python3", str(ASSETS / "gui_probe.py"), "en", "/usr/bin/fic-gui", str(ASSETS), "blocked")
         result = subprocess.run([backend.CLI, "policy", "apply", "IDENTITY_ACCESS", "mfa_required"],
                                 capture_output=True, timeout=60)
         assert result.returncode and b"MfaSshDirective" in result.stdout + result.stderr
-        print("DEB unsupported sshd directive refused PASS", flush=True)
+        journal = run("journalctl", "-b", "-u", "fic", "-o", "cat", capture_output=True).stdout
+        assert b"component=SshMfaPolicy stage=input-closure service=sshd code=MfaSshDirective cause=" in journal
+        print("DEB unsupported sshd directive refused with RU/EN and journal diagnostics PASS", flush=True)
     finally:
         dropin.unlink()
+    cli("disable")
+    assert admin("status")["desired"] == "DISABLE"
 
 
 def activate_live():
@@ -573,7 +447,9 @@ def activate_live():
                 if line.startswith(b"result="):
                     break
                 lines.append(line)
-            assert line.strip() == b"result=0" and b"A reboot is recommended" in b"".join(lines), lines[:6]
+            output = b"".join(lines)
+            assert line.strip() == b"result=0" and b"A reboot is recommended" in output, lines[:6]
+            assert b"authentication attempts started before MFA was applied" in output
             other.stdin.write(b"still connected\n")
             other.stdin.flush()
             assert other.stdout.readline() == b"still connected\n"
@@ -699,7 +575,6 @@ def main():
         check_ssh_publication_race(password, seed)
         return 0
     check_blocked_apply()
-    check_local_pending()
     unlock_xfce(dict(seed=seed, password=password), before_enable=True)
     assert stock_nss() == nss
     state = admin("status")
