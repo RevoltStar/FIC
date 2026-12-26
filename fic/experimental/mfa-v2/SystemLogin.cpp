@@ -819,7 +819,8 @@ bool graphicalWorkersReady(const std::vector<std::string>& services, const char*
 // Stock local authentication holds the parsed PAM stack from pam_start until
 // pam_end, so a conversation started before publication keeps the previous
 // module list. Inspect only the named stock binaries; established sessions,
-// running commands and their login/su/sudo parents must stay admitted.
+// running commands and the login/su parents or the sudo monitor that hold the
+// handle must stay admitted.
 bool localAuthenticationReady(const std::vector<std::string>& services, const char*& reason) {
     std::map<std::string,std::string> routes;
     for (const auto& service : services) {

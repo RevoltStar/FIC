@@ -1164,26 +1164,60 @@ void testMfaWorkerIdentity(const fs::path& task) {
     require(!auditSession(task,true), "invalid audit session accepted");
 }
 
-void testMfaLocalAuthState(const fs::path& task) {
+void testMfaLocalAuthState(const fs::path& root) {
     using fic::identity::pam::admission::localAuthEstablished;
+    const auto commandLine = [](std::initializer_list<const char*> parts) {
+        std::string text;
+        for (const char* part : parts) { text += part; text += '\0'; }
+        return text;
+    };
+    const fs::path proc = root/"proc";
+    const fs::path task = proc/"4242";
+    const fs::path child = proc/"4243";
     fs::create_directories(task/"task"/"4242");
+    fs::create_directories(child);
     writeFile(task/"task"/"4242"/"children", "\n");
     // The polkit helper exists only while its one conversation runs.
-    require(!localAuthEstablished("polkit-1",task,"4242"), "polkit helper admitted while authenticating");
-    // login, su and sudo keep the handle for the target session or command;
-    // their child appears only after successful authentication and session setup.
-    require(!localAuthEstablished("login",task,"4242"), "login conversation admitted before fork");
-    require(!localAuthEstablished("su",task,"4242"), "su conversation admitted before fork");
-    require(!localAuthEstablished("sudo",task,"4242"), "sudo conversation admitted before fork");
+    require(!localAuthEstablished("polkit-1",task,"4242",proc), "polkit helper admitted while authenticating");
+    // login and su fork once, after pam_open_session, so any child is post-auth.
+    require(!localAuthEstablished("login",task,"4242",proc), "login conversation admitted before fork");
+    require(!localAuthEstablished("su",task,"4242",proc), "su conversation admitted before fork");
+    require(!localAuthEstablished("sudo",task,"4242",proc), "sudo conversation admitted before fork");
     writeFile(task/"task"/"4242"/"children", "4243\n");
-    require(localAuthEstablished("login",task,"4242"), "established login parent rejected");
-    require(localAuthEstablished("su",task,"4242"), "established su parent rejected");
-    require(localAuthEstablished("sudo",task,"4242"), "running sudo command rejected");
-    require(!localAuthEstablished("polkit-1",task,"4242"), "polkit helper admitted");
-    fs::remove_all(task/"task");
-    require(!localAuthEstablished("login",task,"4242"), "missing children file admitted");
-    require(!localAuthEstablished("su",task,"4242"), "missing children file admitted");
-    require(!localAuthEstablished("sudo",task,"4242"), "missing children file admitted");
+    require(localAuthEstablished("login",task,"4242",proc), "established login parent rejected");
+    require(localAuthEstablished("su",task,"4242",proc), "established su parent rejected");
+    require(!localAuthEstablished("polkit-1",task,"4242",proc), "polkit helper admitted");
+    // sudo also forks its askpass helper during authentication. Only the
+    // monitor copy of sudo keeps the parent's executable and command line.
+    const auto parentLine = commandLine({"sudo","-A","/bin/sleep","60"});
+    writeFile(task/"cmdline", parentLine);
+    fs::create_symlink("/usr/bin/sudo", task/"exe");
+    fs::create_symlink("/usr/bin/dash", child/"exe");
+    writeFile(child/"cmdline", commandLine({"dash","/usr/local/bin/askpass","[sudo] password: "}));
+    require(!localAuthEstablished("sudo",task,"4242",proc), "sudo askpass helper admitted as monitor");
+    fs::remove(child/"exe");
+    fs::create_symlink("/usr/bin/sudo", child/"exe");
+    writeFile(child/"cmdline", commandLine({"sudo","[sudo] password: "}));
+    require(!localAuthEstablished("sudo",task,"4242",proc), "sudo askpass exec admitted as monitor");
+    writeFile(child/"cmdline", parentLine);
+    require(localAuthEstablished("sudo",task,"4242",proc), "sudo monitor fork rejected");
+    // The monitor is itself a sudo process with the command as its child.
+    const fs::path monitor = proc/"4244";
+    fs::create_directories(monitor/"task"/"4244");
+    writeFile(monitor/"task"/"4244"/"children", "4245\n");
+    writeFile(monitor/"cmdline", parentLine);
+    fs::create_symlink("/usr/bin/sudo", monitor/"exe");
+    writeFile(monitor/"stat", "4244 (sudo) S 4242 4244 4244 0 -1 4194304\n");
+    fs::create_directories(proc/"4245");
+    fs::create_symlink("/usr/bin/sleep", proc/"4245"/"exe");
+    writeFile(proc/"4245"/"cmdline", commandLine({"/usr/bin/sleep","60"}));
+    require(localAuthEstablished("sudo",monitor,"4244",proc), "sudo monitor rejected as pending");
+    writeFile(monitor/"stat", "4244 (sudo) S 1 4244 4244 0 -1 4194304\n");
+    require(!localAuthEstablished("sudo",monitor,"4244",proc), "orphan sudo child admitted");
+    fs::remove_all(proc);
+    require(!localAuthEstablished("login",task,"4242",proc), "missing children file admitted");
+    require(!localAuthEstablished("su",task,"4242",proc), "missing children file admitted");
+    require(!localAuthEstablished("sudo",task,"4242",proc), "missing children file admitted");
 }
 
 void testMfaPreflightReasons() {

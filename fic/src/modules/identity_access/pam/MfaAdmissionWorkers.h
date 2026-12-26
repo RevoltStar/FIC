@@ -4,6 +4,8 @@
 #include <vector>
 #include <cstdint>
 #include <fstream>
+#include <iterator>
+#include <sstream>
 #include <fcntl.h>
 #include <linux/magic.h>
 #include <sys/stat.h>
@@ -25,17 +27,84 @@ inline bool auditSession(const std::filesystem::path& task, bool established) {
 }
 
 // Stock local authentication owns its parsed PAM stack from pam_start until
-// pam_end. The polkit helper exists only for one conversation and exits with
-// its result. util-linux login, su and sudo keep the handle while the target
-// session or command runs: they fork that child only after successful
-// authentication and session setup. A process without a child is therefore
-// still inside the conversation.
+// pam_end, so only a conversation that already passed pam_authenticate and
+// pam_open_session may be admitted. Debian 13 gives no kernel marker for su,
+// sudo or the polkit helper: pam_loginuid is only in the login, lightdm and
+// sshd stacks, and audit identity is inherited from the caller anyway. The
+// observable boundary is therefore the first fork the stock binary performs
+// after pam_open_session:
+//   * util-linux 2.41.5 login forks once, in loginpam_session() after
+//     pam_open_session();
+//   * util-linux 2.41.5 su forks once, in create_watching_parent() after
+//     supam_open_session();
+//   * sudo 1.9.16p2 also forks its askpass helper while pam_authenticate is
+//     still running, so a child alone proves nothing there. exec_pty() forks
+//     the monitor copy of sudo itself after pam_open_session: a child with the
+//     parent's executable and command line is that monitor. The askpass child
+//     is an exec of a helper with a different command line;
+//   * polkit-agent-helper-1 exists only for one conversation.
+inline std::string readCommandLine(const std::filesystem::path& task) {
+    std::ifstream file(task/"cmdline", std::ios::binary);
+    return std::string(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
+}
+
+inline bool sameExecutableAndCommandLine(const std::filesystem::path& left,
+                                         const std::filesystem::path& right) {
+    namespace fs = std::filesystem;
+    std::error_code error;
+    const auto exe = fs::read_symlink(left/"exe", error);
+    if (error) return false;
+    const auto other = fs::read_symlink(right/"exe", error);
+    if (error || other != exe) return false;
+    const auto line = readCommandLine(left);
+    return !line.empty() && line == readCommandLine(right);
+}
+
+// Pin another task directory from the same proc root across inspection.
+struct PinnedTask {
+    int fd = -1;
+    std::filesystem::path path;
+
+    PinnedTask(const std::filesystem::path& proc, const std::string& pid) {
+        if (pid.empty()) return;
+        fd = ::open((proc/pid).c_str(), O_DIRECTORY|O_CLOEXEC|O_NOFOLLOW|O_PATH);
+        if (fd >= 0) path = std::filesystem::path("/proc/self/fd") / std::to_string(fd);
+    }
+    ~PinnedTask() { if (fd >= 0) ::close(fd); }
+    PinnedTask(const PinnedTask&) = delete;
+    PinnedTask& operator=(const PinnedTask&) = delete;
+    explicit operator bool() const { return fd >= 0; }
+};
+
+inline std::string parentPid(const std::filesystem::path& task) {
+    std::ifstream file(task/"stat");
+    std::string line;
+    if (!std::getline(file, line)) return {};
+    const auto close = line.rfind(')');
+    if (close == std::string::npos) return {};
+    std::istringstream fields(line.substr(close + 1));
+    std::string state, parent;
+    return (fields >> state >> parent) ? parent : std::string{};
+}
+
 inline bool localAuthEstablished(const std::string& service, const std::filesystem::path& task,
-                                 const std::string& pid) {
+                                 const std::string& pid,
+                                 const std::filesystem::path& proc = "/proc") {
     if (service == "polkit-1") return false;
-    std::ifstream children(task/"task"/pid/"children");
-    std::string child;
-    return bool(children >> child);
+    std::ifstream file(task/"task"/pid/"children");
+    const std::vector<std::string> children{std::istream_iterator<std::string>(file),
+                                            std::istream_iterator<std::string>()};
+    if (service != "sudo") return !children.empty();
+    // sudo forks its askpass helper while pam_authenticate is still running.
+    // exec_pty() forks the monitor copy of sudo itself after pam_open_session:
+    // the monitor keeps the parent's executable and command line and forks the
+    // command, so both the sudo parent and the monitor are post-auth.
+    for (const auto& child : children) {
+        const PinnedTask pinned(proc, child);
+        if (pinned && sameExecutableAndCommandLine(task, pinned.path)) return true;
+    }
+    const PinnedTask parent(proc, parentPid(task));
+    return parent && sameExecutableAndCommandLine(task, parent.path);
 }
 
 // Pin each proc directory across inspection (including PID reuse). Only
