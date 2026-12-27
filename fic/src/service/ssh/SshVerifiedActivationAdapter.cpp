@@ -642,6 +642,11 @@ std::map<std::string,std::string> SshVerifiedActivationAdapter::serviceAdmission
     if(altService())return detail::AltSshServiceFlow::combined(ready,deadline);
     return ready.properties;
 }
+void SshVerifiedActivationAdapter::prepareIncidentRestoreProbe() {
+    if (!detail::inputProfile().debian13)
+        unsupported("Incident SSH restore probe requires Debian 13");
+    detail::UbuntuSshSocketFlow::prepareRuntimeDirectory();
+}
 void SshVerifiedActivationAdapter::prepareRuntimeProbe(const SshVerifiedActivationRequest& request) {
     if(!ubuntuSocket()&&!altService())return;
     if(request.expectedService!=serviceAdmission())throw d::Failure(ActivationStatus::InterferenceDetected,"SSH launch changed before runtime probe");

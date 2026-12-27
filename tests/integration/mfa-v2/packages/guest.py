@@ -6,6 +6,8 @@ import os
 from pathlib import Path
 import pwd
 import secrets
+import socket
+import stat
 import struct
 import subprocess
 import sys
@@ -168,6 +170,19 @@ def await_state(check, stage, timeout=45):
             return result
         time.sleep(0.2)
     raise RuntimeError(stage)
+
+
+def await_ssh_runtime_cleanup():
+    def drained():
+        return subprocess.run(["pgrep", "-x", "sshd-session"], capture_output=True).returncode == 1
+
+    def user_mounts_released():
+        return not any((Path("/run/user") / str(account.pw_uid)).is_mount()
+                       for account in pwd.getpwall()
+                       if account.pw_name == USER or account.pw_name.startswith("fic-enroll-"))
+
+    await_state(drained, "SSH still draining")
+    await_state(user_mounts_released, "logind still cleaning up SSH session mounts")
 
 
 def configure_display():
@@ -417,8 +432,21 @@ def check_incident_enrollment(password, subjects, scenario):
         verify_expired()
         print("DEB incident self-enrollment admission PASS", flush=True)
         return
-    if scenario == "active-first":
+    if scenario in ("active-first", "active-after"):
         verify_allowed("ACTIVE")
+        if scenario == "active-after":
+            target, _ = new_grant()
+            before = record(target)
+            request("incident_raise", value="STANDARD")
+            try:
+                assert not request("access_gate_status")["ordinary_login_allowed"]
+                for method in ("password", "publickey"):
+                    verify_denied(target, method)
+                    assert record(target) == before
+            finally:
+                request("incident_clear")
+            assert request("access_gate_status")["ordinary_login_allowed"]
+            print("DEB managed ACTIVE denial retained Grant and receipt PASS", flush=True)
         print("DEB incident self-enrollment admission PASS", flush=True)
         return
     request("disable_policy", **mode_policy)
@@ -427,8 +455,8 @@ def check_incident_enrollment(password, subjects, scenario):
     request("apply_policy", **mode_policy)
     verify_allowed("PASSIVE")
     # Exercise the actual access socket during the window before a mode
-    # change is reconciled. The current stock incident bridge cannot prove
-    # the MFA-specific SSH service in a complete ACTIVE transition.
+    # change is reconciled. This fixture isolates the gate from listener
+    # reconciliation, which is covered under managed ACTIVE separately.
     target, _ = new_grant()
     before = record(target)
     config = Path("/opt/fic/config/GLOBAL.conf")
@@ -465,6 +493,111 @@ def check_incident_enrollment(password, subjects, scenario):
 
     verify_expired()
     print("DEB incident self-enrollment admission PASS", flush=True)
+
+
+def check_incident_ssh_negative():
+    mode = dict(module="GLOBAL", policy="incident_response_mode")
+    pam = {}
+    for service in ("sshd", "common-account"):
+        path = Path("/etc/pam.d") / service
+        original = path.read_bytes()
+        changed = b"".join(line for line in original.splitlines(keepends=True)
+                           if b"pam_fic_access.so" not in line or line.lstrip().startswith(b"#"))
+        if changed != original:
+            pam[path] = (original, changed)
+    assert pam
+    try:
+        for path, (_, changed) in pam.items():
+            path.write_bytes(changed)
+        response = request("set_policy_value", expected=False, value="ACTIVE", **mode)
+        assert "incident account gate is absent" in response["message"], response
+        assert request("access_gate_status")["response_mode"] == "PASSIVE"
+        run("systemctl", "is-active", "--quiet", "ssh.service")
+    finally:
+        for path, (original, _) in pam.items():
+            path.write_bytes(original)
+    print("DEB missing Incident PAM gate prevented ACTIVE before SSH stop PASS", flush=True)
+
+    run("systemctl", "stop", "ssh.service")
+    request("set_policy_value", expected=False, value="ACTIVE", **mode)
+    result = subprocess.run(["systemctl", "is-active", "ssh.service"],
+                            text=True, capture_output=True)
+    assert result.stdout.strip() == "inactive", result.stdout
+    print("DEB administrator-stopped SSH remained inactive PASS", flush=True)
+    print("DEB incident self-enrollment admission PASS", flush=True)
+
+
+def check_incident_ssh_recovery(password, seed, generation, receipt_fault):
+    config = Path("/etc/ssh/sshd_config")
+    mode = stat.S_IMODE(config.stat().st_mode)
+
+    def listener_active():
+        return subprocess.run(["systemctl", "is-active", "--quiet", "ssh.service"]).returncode == 0
+
+    assert listener_active()
+    initial = run("systemctl", "show", "-p", "InvocationID", "--value", "ssh.service",
+                  capture_output=True).stdout.strip()
+    try:
+        config.chmod(mode | 0o022)
+        await_state(lambda: not listener_active(), "Incident SSH guard did not stop drifted listener",
+                    timeout=65)
+        assert not request("access_gate_status")["ordinary_login_allowed"]
+        if receipt_fault:
+            journal = Path("/opt/fic/db/mutation-journal.json")
+            previous = journal.read_bytes()
+            fic_pid = run("systemctl", "show", "-p", "MainPID", "--value", "fic.service",
+                          capture_output=True).stdout.strip().decode()
+            assert os.readlink("/proc/self/ns/mnt") == os.readlink(f"/proc/{fic_pid}/ns/mnt")
+            run("mount", "--bind", str(journal), str(journal))
+            try:
+                config.chmod(mode)
+
+                def publication_failed():
+                    messages = run("journalctl", "-b", "-u", "fic.service", "--no-pager", "-o", "cat",
+                                   capture_output=True).stdout
+                    return any(b"runtime not confirmed: could not replace" in line and
+                               b"mutation-journal.json: Device or resource busy" in line
+                               for line in messages.splitlines())
+
+                await_state(publication_failed, "SSH runtime receipt publication failure was not observed",
+                            timeout=65)
+                await_state(lambda: not listener_active(), "SSH remained active after failed receipt")
+                assert not request("access_gate_status")["ordinary_login_allowed"]
+                assert journal.read_bytes() == previous
+                print("DEB ACTIVE SSH receipt publication failure retained containment PASS", flush=True)
+            finally:
+                run("umount", str(journal))
+        else:
+            with socket.socket(socket.AF_INET6, socket.SOCK_STREAM) as occupied:
+                occupied.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)
+                occupied.bind(("::", 22))
+                occupied.listen()
+                config.chmod(mode)
+
+                def start_failed():
+                    messages = run("journalctl", "-b", "-u", "ssh.service", "--no-pager", "-o", "cat",
+                                   capture_output=True).stdout
+                    return b"Cannot bind any address" in messages
+
+                await_state(start_failed, "SSH failed start was not observed", timeout=65)
+                assert not listener_active()
+                assert not request("access_gate_status")["ordinary_login_allowed"]
+                print("DEB ACTIVE SSH start failure retained containment PASS", flush=True)
+    finally:
+        config.chmod(mode)
+    await_state(listener_active, "Incident SSH guard did not restore listener", timeout=65)
+
+    def restored():
+        return request("access_gate_status")["ordinary_login_allowed"]
+
+    await_state(restored, "Incident SSH recovery did not restore Ready", timeout=65)
+    current = run("systemctl", "show", "-p", "InvocationID", "--value", "ssh.service",
+                  capture_output=True).stdout.strip()
+    assert initial and current and initial != current
+    status = admin("status")
+    assert status["lifecycle"] == "Applied" and status["generation"] == generation, status
+    ssh_session(password, fresh(seed, 1), key=True)
+    print("DEB ACTIVE SSH guard recovered new listener and MFA receipt without reapply PASS", flush=True)
 
 
 def check_profile_change():
@@ -787,6 +920,20 @@ def main():
         assert nss == previous["nss"]
         run("systemctl", "start", "fic.service")
         assert BOOT_ID.read_text() != previous["boot"]
+        if previous.get("incident_active"):
+            status = admin("status")
+            assert status["lifecycle"] == "Applied" and status["generation"] == previous["generation"], status
+            gate = request("access_gate_status")
+            assert gate["response_mode"] == "ACTIVE" and gate["ordinary_login_allowed"], gate
+            ssh_session(previous["password"], fresh(previous["seed"], 4), key=True)
+            print("DEB ACTIVE reboot restored MFA generation and SSH PASS", flush=True)
+            await_ssh_runtime_cleanup()
+            cli("disable")
+            assert admin("status")["lifecycle"] == "Released"
+            gate = request("access_gate_status")
+            assert gate["response_mode"] == "ACTIVE" and gate["ordinary_login_allowed"], gate
+            print("DEB DISABLE MFA retained ACTIVE Incident Access Gate PASS", flush=True)
+            return 0
         assert admin("status")["generation"] == previous["generation"]
         assert str(pwd.getpwnam(USER).pw_uid) in cli("list", USER).decode()
         protected(RUNTIME / "store.lock", 0o600)
@@ -890,27 +1037,73 @@ def main():
         prepare_independent_routes()
         policy_apply("NET", "ssh_use_pam", "yes")
         scenario = (ASSETS / "enrollment").read_text().strip()
+        if scenario == "negative":
+            check_incident_ssh_negative()
+            return 0
+        mode_policy = dict(module="GLOBAL", policy="incident_response_mode")
+
+        def set_mode(mode):
+            request("set_policy_value", value=mode, **mode_policy)
+            gate = request("access_gate_status")
+            assert gate["response_mode"] == mode and gate["ordinary_login_allowed"], gate
+
         if scenario == "active-first":
-            try:
-                request("set_policy_value", module="GLOBAL", policy="incident_response_mode", value="ACTIVE")
-            except AssertionError:
-                status = subprocess.run(["systemctl", "is-active", "ssh.service"],
-                                        capture_output=True, text=True).stdout.strip()
-                print(f"DEB ACTIVE bridge failure SSH state={status}", flush=True)
-                for log in Path("/opt/fic/log").rglob("*.log"):
-                    if log.is_file() and "SSH RuntimeNotReady" in log.read_text(errors="replace")[-65536:]:
-                        print("DEB ACTIVE bridge refused blocked SSH at verified runtime admission", flush=True)
-                        break
-                raise
-            assert request("access_gate_status")["ordinary_login_allowed"]
+            set_mode("ACTIVE")
+            assert admin("status")["lifecycle"] == "Released"
             print("DEB ACTIVE bridge ready before MFA PASS", flush=True)
-        cli("enable")
+        enabled = subprocess.run([backend.CLI, "mfa", "enable"], env=dict(os.environ, LC_ALL="C.UTF-8"),
+                                 capture_output=True, text=True, timeout=130)
+        assert not enabled.returncode, enabled.stderr[:800]
+        generation = admin("status")["generation"]
+        if scenario in ("active-after", "recovery", "receipt-fault"):
+            set_mode("ACTIVE")
+            assert admin("status")["generation"] == generation
+            print("DEB ACTIVE bridge retained existing MFA generation PASS", flush=True)
+        if scenario in ("recovery", "receipt-fault"):
+            check_incident_ssh_recovery(password, seed, generation, scenario == "receipt-fault")
+            request("disable_policy", **mode_policy)
+            gate = request("access_gate_status")
+            assert gate["response_mode"] == "OFF" and gate["ordinary_login_allowed"], gate
+            state = admin("status")
+            assert state["lifecycle"] == "Applied" and state["generation"] == generation, state
+            cli("enable")
+            assert admin("status")["generation"] == generation
+            print("DEB ACTIVE to OFF and repeated MFA apply retained generation PASS", flush=True)
+            return 0
         check_incident_enrollment(password, subjects, scenario)
-        ssh_session(password, fresh(seed, 1), key=True)
-        print("DEB ordinary MFA SSH after incident enrollment PASS", flush=True)
-        await_state(lambda: subprocess.run(["pgrep", "-x", "sshd-session"],
-                                           capture_output=True).returncode == 1, "SSH still draining")
+        if scenario in ("active-first", "active-after"):
+            ssh_session(password, fresh(seed, 1))
+            ssh_session(password, fresh(seed, 2), key=True)
+            accepted = {otp(seed, counter) for counter in range(32)}
+            wrong = next(f"{code:06d}" for code in range(33) if f"{code:06d}" not in accepted)
+            ssh_session(password, wrong, key=True, denied=True)
+            print("DEB ACTIVE ordinary MFA password and Ed25519 PASS", flush=True)
+            await_ssh_runtime_cleanup()
+            set_mode("PASSIVE")
+            assert admin("status")["lifecycle"] == "Applied"
+            set_mode("ACTIVE")
+            assert admin("status")["generation"] == generation
+            if scenario == "active-after":
+                run("systemctl", "restart", "fic.service")
+                status = admin("status")
+                assert status["lifecycle"] == "Applied" and status["generation"] == generation, status
+                assert request("access_gate_status")["ordinary_login_allowed"]
+                ssh_session(password, fresh(seed, 3), key=True)
+                print("DEB ACTIVE daemon restart restored MFA generation and SSH PASS", flush=True)
+                STATE.write_text(json.dumps(dict(nss=nss, boot=BOOT_ID.read_text(), generation=generation,
+                                                password=password, seed=seed, incident_active=True)))
+                STATE.chmod(0o600)
+                return 42
+        else:
+            ssh_session(password, fresh(seed, 1), key=True)
+            print("DEB ordinary MFA SSH after incident enrollment PASS", flush=True)
+        await_ssh_runtime_cleanup()
         cli("disable")
+        if scenario in ("active-first", "active-after"):
+            assert admin("status")["lifecycle"] == "Released"
+            gate = request("access_gate_status")
+            assert gate["response_mode"] == "ACTIVE" and gate["ordinary_login_allowed"], gate
+            print("DEB DISABLE MFA retained ACTIVE Incident Access Gate PASS", flush=True)
         return 0
 
     if (ASSETS / "related").exists():

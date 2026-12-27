@@ -52,9 +52,12 @@
 #include "daemon/UninstallRollback.h"
 #include "modules/net/ssh/SshRollback.h"
 #include "modules/net/ssh/SshMfaPolicy.h"
+#include "modules/net/ssh/SshConfigFile.h"
+#include <fic/core/integrity/ContentDigest.h>
 #include "modules/identity_access/pam/PamMfaCoordinator.h"
 #ifdef FIC_MFA_V2_BACKEND
 #include "daemon/MfaV2Backend.h"
+#include "SystemLogin.h"
 #include "Administration.h"
 #endif
 #include "modules/identity_access/pam/MfaEnrollment.h"
@@ -450,11 +453,198 @@ struct IncidentPrerequisiteResult {
     std::string diagnostic;
 };
 
+#ifdef FIC_MFA_V2_BACKEND
+namespace {
+using IncidentSshRoute = fic::incident::SshIncidentPamRoute;
+using IncidentSshBridge = fic::incident::SshIncidentPamBridgeVerifier;
+using IncidentSshAdapter = fic::service::ssh::SshVerifiedActivationAdapter;
+
+struct IncidentSshPlan {
+    fic::service::ssh::SshVerifiedActivationRequest inputs;
+    std::string managerEnvironment;
+    std::uint64_t generation{};
+    IncidentSshRoute route = IncidentSshRoute::Stock;
+};
+
+std::uint64_t incidentSshGeneration(fic::rollback::MutationJournal& journal) {
+    using fic::identity::pam::mfa_v2::admin::SystemLogin;
+    if (journal.activeRecords({"NET","SshEdit","ssh_mfa_required"}).empty()) return 0;
+    const auto system = journal.activeRecords(SystemLogin::policy);
+    if (system.size() != 1 || !SystemLogin::owns(system.front()))
+        throw std::runtime_error("System owner for the SSH MFA Incident route is unproven");
+    return system.front().id;
+}
+
+std::optional<IncidentSshPlan> captureIncidentSshPlan(
+    const fic::platform::PlatformProfile& platform,
+    const fic::platform::PlatformExecutableResolver& executables, std::string& error) {
+    try {
+        auto* journal = fic::rollback::DaemonMutationJournal::instance().tryGet(error);
+        if (!journal) return std::nullopt;
+        IncidentSshPlan plan;
+        plan.generation = incidentSshGeneration(*journal);
+        if (plan.generation) {
+            const auto proof = fic::ssh::experimentalSshMfaReference(*journal,plan.generation,error);
+            if (!proof) return std::nullopt;
+            plan.route = IncidentSshRoute::VerifiedMfa;
+            plan.inputs = IncidentSshAdapter::captureReference({},proof->owner.targetSshSha256,
+                fic::service::ssh::SshActivationIntent::ConfigurationRelease,&proof->reference);
+        } else {
+            SshConfigFileHandler config(platform.ssh.configPath.string());
+            if (!config.loadConfig() || !config.loadSnapshot()) {
+                error = "SSH configuration snapshot unavailable";
+                return std::nullopt;
+            }
+            plan.inputs = IncidentSshAdapter::captureReference({},
+                fic::core::ContentDigest::sha256Hex(config.loadSnapshot()->content),
+                fic::service::ssh::SshActivationIntent::ConfigurationRelease);
+        }
+        const char* service = plan.generation ? "fic-sshd-mfa" : "sshd";
+        if (!fic::incident::PamIncidentAccessGateVerifier::proveRequiredService(platform.pam,service,error))
+            return std::nullopt;
+        if (!IncidentSshBridge::proveFuture(platform.ssh,executables,error,{},plan.route,
+                                            &plan.managerEnvironment))
+            return std::nullopt;
+        return plan;
+    } catch (const std::exception& failure) {
+        error = failure.what();
+    } catch (const fic::identity::pam::mfa_v2::admin::Failure& failure) {
+        error = failure.reason;
+    }
+    return std::nullopt;
+}
+
+bool sameIncidentSshPlan(const IncidentSshPlan& before, const IncidentSshPlan& after) {
+    return before.generation == after.generation && before.route == after.route &&
+        before.managerEnvironment == after.managerEnvironment &&
+        IncidentSshAdapter::sameInputGeneration(before.inputs,after.inputs,false);
+}
+
+bool restoreIncidentSsh(
+    const fic::platform::PlatformProfile& platform,
+    const fic::platform::PlatformExecutableResolver& executables,
+    bool proveUnchangedListener, std::string& error,
+    const IncidentSshPlan* prepared = nullptr) {
+    auto& guard = incidentSshGuard();
+    if (!guard.load(platform.ssh,error)) return false;
+    const bool restoring = guard.ownsBlock();
+    if (!restoring) {
+        if (!proveUnchangedListener) return true;
+        try {
+            auto* journal = fic::rollback::DaemonMutationJournal::instance().tryGet(error);
+            if (!journal) return false;
+            const auto generation = incidentSshGeneration(*journal);
+            if (generation) {
+                using namespace fic::identity::pam::mfa_v2;
+                const auto state = fic::daemon::mfaV2Authority().read();
+                if (state.facts.lifecycle != Lifecycle::Applied || state.generation != generation) {
+                    error = "SSH MFA runtime receipt is unproven";
+                    return false;
+                }
+            }
+            return IncidentSshBridge::proveCurrent(platform.ssh,executables,error,{},{},
+                generation ? IncidentSshRoute::VerifiedMfa : IncidentSshRoute::Stock);
+        } catch (const std::exception& failure) {
+            error = failure.what();
+        } catch (const fic::identity::pam::mfa_v2::admin::Failure& failure) {
+            error = failure.reason;
+        }
+        return false;
+    }
+    if (!guard.resetFailedOwnedUnits(platform.ssh,executables,error)) return false;
+    try {
+        IncidentSshAdapter::prepareIncidentRestoreProbe();
+    } catch (const std::exception& failure) {
+        error = failure.what();
+        return false;
+    }
+    const auto plan = captureIncidentSshPlan(platform,executables,error);
+    if (!plan) return false;
+    if (prepared && !sameIncidentSshPlan(*prepared,*plan)) {
+        error = "SSH inputs changed after ACTIVE preparation";
+        return false;
+    }
+    const auto verify = [&](std::string& detail) {
+        const auto current = captureIncidentSshPlan(platform,executables,detail);
+        if (!current) return false;
+        if (!sameIncidentSshPlan(*plan,*current)) {
+            detail = "SSH restoration inputs changed";
+            return false;
+        }
+        if (plan->generation) {
+            using namespace fic::identity::pam::mfa_v2;
+            auto& authority = fic::daemon::mfaV2Authority();
+            try {
+                auto* journal = fic::rollback::DaemonMutationJournal::instance().tryGet(detail);
+                if (!journal) return false;
+                authority.transition(true,journal);
+                const auto state = authority.read();
+                if (state.facts.lifecycle != Lifecycle::Applied || state.generation != plan->generation) {
+                    detail = "SSH MFA runtime receipt is unproven";
+                    return false;
+                }
+            } catch (const admin::Failure& failure) {
+                detail = std::string("SSH MFA runtime receipt refresh failed: ") + failure.reason;
+                return false;
+            }
+            const auto verified = captureIncidentSshPlan(platform,executables,detail);
+            if (!verified || !sameIncidentSshPlan(*plan,*verified)) {
+                if (detail.empty()) detail = "SSH inputs changed during MFA runtime receipt refresh";
+                return false;
+            }
+        }
+        std::string environment;
+        if (!IncidentSshBridge::proveCurrent(platform.ssh,executables,detail,{},{},plan->route,&environment))
+            return false;
+        if (environment != plan->managerEnvironment) {
+            detail = "systemd manager environment changed during SSH restoration";
+            return false;
+        }
+        return true;
+    };
+    return guard.restore(platform.ssh,executables,error,{},verify);
+}
+
+std::optional<IncidentSshPlan> prepareIncidentSshPolicy(PolicyRegistry& registry,
+    const fic::platform::PlatformProfile& platform,
+    const fic::platform::PlatformExecutableResolver& executables, std::string& error) {
+    const auto* policy = registry.findPolicy({"NET","SshEdit","ssh_use_pam"});
+    if (!policy || !policy->isEnabled()) {
+        error = "ACTIVE requires enabled ssh_use_pam";
+        return std::nullopt;
+    }
+    SshRuntimeOptions options;
+    options.configPath = platform.ssh.configPath;
+    options.includeBasePath = platform.ssh.includeBasePath;
+    options.serviceUnits = platform.ssh.serviceUnits;
+    options.requireTrustedInputs = true;
+    SshRuntime runtime(options,executables);
+    const auto usePam = runtime.policyValueCompliance("UsePAM","yes");
+    if (usePam.compliance == SshCompliance::Unknown) {
+        error = "UsePAM configuration is unproven: " + usePam.error;
+        return std::nullopt;
+    }
+    if (usePam.compliance != SshCompliance::Compliant) {
+        const auto summary = applyPolicy(registry,"NET","ssh_use_pam");
+        if (!isPolicyApplySuccessful(summary,"NET","ssh_use_pam")) {
+            error = "verified ssh_use_pam apply failed before stopping SSH";
+            return std::nullopt;
+        }
+    }
+    return captureIncidentSshPlan(platform,executables,error);
+}
+} // namespace
+#endif
+
 IncidentPrerequisiteResult recomputeAccessReadiness(
     PolicyRegistry& policyRegistry,
     const fic::platform::PlatformProfile& platform,
     const fic::platform::PlatformExecutableResolver& executables,
-    bool forceContainment = false) {
+    bool forceContainment = false
+#ifdef FIC_MFA_V2_BACKEND
+    , const IncidentSshPlan* prepared = nullptr
+#endif
+    ) {
     auto& sshGuard = incidentSshGuard();
     static bool activeEstablished = false;
     static std::string lastFailure;
@@ -465,7 +655,11 @@ IncidentPrerequisiteResult recomputeAccessReadiness(
         // look like an already-established ACTIVE mode.
         lastReconciledResponseMode() = mode.mode;
         std::string error;
+#ifdef FIC_MFA_V2_BACKEND
+        if (!restoreIncidentSsh(platform,executables,false,error)) {
+#else
         if (!sshGuard.restore(platform.ssh, executables, error)) {
+#endif
             daemonReadiness().set(fic::incident::DaemonReadinessState::Degraded);
             return {false, "FIC SSH block cleanup failed: " + error};
         }
@@ -497,6 +691,14 @@ IncidentPrerequisiteResult recomputeAccessReadiness(
         {"NET", "SshEdit", "ssh_use_pam"});
     bool proven = sshPolicy != nullptr && sshPolicy->isEnabled();
     if (!proven) error = "ACTIVE requires enabled ssh_use_pam";
+#ifdef FIC_MFA_V2_BACKEND
+    if (proven && !mode.proven) {
+        error = "ACTIVE response mode is unproven";
+        proven = false;
+    }
+    if (proven) proven = fic::incident::PamIncidentAccessGateVerifier::prove(platform.pam,error);
+    if (proven) proven = restoreIncidentSsh(platform,executables,true,error,prepared);
+#else
     if (proven && !activeEstablished) {
         const PolicyApplySummary summary = applyPolicy(
             policyRegistry, "GLOBAL", "incident_response_mode");
@@ -520,6 +722,7 @@ IncidentPrerequisiteResult recomputeAccessReadiness(
             : fic::incident::SshIncidentPamBridgeVerifier::activate(
                   platform.ssh, executables, error);
     }
+#endif
     if (!proven) {
         activeEstablished = false;
         std::string blockError;
@@ -1708,6 +1911,9 @@ std::string handle_client_packet(
                  daemonReadiness().state() !=
                      fic::incident::DaemonReadinessState::Ready)))));
         bool preflightFailed = false;
+#ifdef FIC_MFA_V2_BACKEND
+        std::optional<IncidentSshPlan> preparedSsh;
+#endif
         const auto readinessBeforePreflight = daemonReadiness().state();
         if (enteringActive)
             daemonReadiness().set(fic::incident::DaemonReadinessState::Applying);
@@ -1715,6 +1921,12 @@ std::string handle_client_packet(
         response = fic::incident::runGuardedModeMutation<json>(
             enteringActive,
             [&](std::string& detail) {
+#ifdef FIC_MFA_V2_BACKEND
+                if (before.proven && before.mode != fic::incident::IncidentResponseMode::Active) {
+                    preparedSsh = prepareIncidentSshPolicy(policyRegistry,platform,executables,detail);
+                    if (!preparedSsh) return false;
+                }
+#endif
                 return incidentSshGuard().block(
                     platform.ssh, executables, detail);
             },
@@ -1730,8 +1942,13 @@ std::string handle_client_packet(
                 if (before.proven && before.mode !=
                     fic::incident::IncidentResponseMode::Active) {
                     std::string cleanupError;
+#ifdef FIC_MFA_V2_BACKEND
+                    if (restoreIncidentSsh(platform,executables,false,cleanupError,
+                                           preparedSsh ? &*preparedSsh : nullptr)) {
+#else
                     if (incidentSshGuard().restore(
                             platform.ssh, executables, cleanupError)) {
+#endif
                         daemonReadiness().set(readinessBeforePreflight);
                     } else {
                         daemonReadiness().set(fic::incident::DaemonReadinessState::Degraded);
@@ -1781,7 +1998,11 @@ std::string handle_client_packet(
                     "; containment reconciliation skipped after failed registry rebuild";
             } else {
                 const auto readiness = recomputeAccessReadiness(
-                    policyRegistry, platform, executables, recoverySaved);
+                    policyRegistry, platform, executables, recoverySaved
+#ifdef FIC_MFA_V2_BACKEND
+                    , preparedSsh ? &*preparedSsh : nullptr
+#endif
+                    );
                 const bool modePolicyTouched =
                     request.value("module", "") == "GLOBAL" &&
                     request.value("policy", "") == "incident_response_mode";

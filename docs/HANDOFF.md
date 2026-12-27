@@ -4,6 +4,34 @@
 вынесены в отдельный документ. Ссылка на него добавлена в `AGENTS.md`.
 [Правила работы и экономии токенов](agent-workflow.md)
 
+## MFA v2 — 11.5D.3C
+
+* База `59258d42`. Debian 13 проверяет UsePAM до управляемой остановки, связывает
+  эффективный PAM-маршрут с владельцем SSH MFA и подтверждает новый
+  listener существующим verified reapply. Запись владения остановкой
+  сохраняется до проверки и публикации receipt.
+* Архитектурный разбор предыдущего блокера в
+  [11.5D.3B](mfa-v2/incident-ssh-11-5d3b.md). Новый контракт описан в
+  [production-stage11.md](mfa-v2/production-stage11.md).
+* Пакетные прогоны `active-after-opt.log` и `active-first-cleanup.log`
+  подтвердили оба порядка активации, обе цепочки SSH
+  self-enrollment, обычные входы password/Ed25519 + HOTP, отказ при
+  Incident STANDARD, restart, reboot и DISABLE в ACTIVE. Тест ждёт
+  завершения очистки mount namespace после выхода из SSH перед повторным
+  переходом в ACTIVE.
+* `recovery.log` подтвердил новый listener и вход с MFA после реальной
+  остановки по drift, переход ACTIVE → OFF и повторный apply с прежней
+  generation. `negative.log` подтвердил отказ при отсутствии account gate
+  и сохранение остановки SSH администратором.
+* `start-final.log` и `receipt-final.log` подтвердили отказ при занятом
+  порте и атомарной замене файла журнала с `EBUSY`. После устранения
+  обоих отказов SSH и MFA вернулись с прежней generation без ручного
+  reapply. `active-first-opt.log` зафиксировал отказ verified activation
+  при изменении mount namespace и компенсирующую остановку SSH.
+* Полная сборка Debian 13. CTest без root-зависимых тестов: 261 прошёл,
+  11 пропущено. В отдельном root-контейнере прошли 10 тестов группы
+  storage/DM. Журналы сборки, CTest и Debian 13 KVM в `/tmp/fic-115d3c/`.
+
 ## MFA v2 — исследование 11.5D.3B
 
 * База `87389082`. Debian 13 KVM воспроизвела остановку SSH и отказ ACTIVE
@@ -12,9 +40,8 @@
   из-за новой идентичности listener. Ручной verified reapply в PASSIVE
   восстановил Applied и реальный Ed25519 + HOTP при прежней generation.
 * [Разбор](mfa-v2/incident-ssh-11-5d3b.md) описывает несовместимость
-  verified apply с остановкой и отдельный контракт PAM-сервиса MFA.
-  Production-код сохранён. Штатный ACTIVE с MFA и обе цепочки
-  self-enrollment в этом режиме остаются открытыми.
+  verified apply с остановкой и отдельный контракт PAM-сервиса MFA
+  в версии до 11.5D.3C.
 * Логи Debian 13 в `/tmp/fic-115d3b/`. Собраны целевые тесты. Восемь
   CTest прошли в основном запуске, MutationJournal прошёл под обычным UID.
 

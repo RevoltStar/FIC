@@ -21,18 +21,24 @@ struct SshPamBridgeReadinessResult {
 // ACTIVE supports only the package-declared systemd OpenSSH launch topology.
 // It proves the future recipe and effective configuration; it never treats
 // /proc/PID/cmdline or /proc/PID/environ as historical execve evidence.
+enum class SshIncidentPamRoute { Stock, VerifiedMfa };
+
 class SshIncidentPamBridgeVerifier {
 public:
     static bool proveFuture(
         const platform::SshPlatformConfig& platform,
         const platform::PlatformExecutableResolver& executables,
-        std::string& error, SshCommandRunner runner = {});
+        std::string& error, SshCommandRunner runner = {},
+        SshIncidentPamRoute route = SshIncidentPamRoute::Stock,
+        std::string* managerEnvironment = nullptr);
 
     static bool proveCurrent(
         const platform::SshPlatformConfig& platform,
         const platform::PlatformExecutableResolver& executables,
         std::string& error, SshCommandRunner runner = {},
-        SshMainProcessVerifier processVerifier = {});
+        SshMainProcessVerifier processVerifier = {},
+        SshIncidentPamRoute route = SshIncidentPamRoute::Stock,
+        std::string* managerEnvironment = nullptr);
 
     // After proving the future recipe, restart only already-active canonical
     // services and verify the resulting active executable and configuration.

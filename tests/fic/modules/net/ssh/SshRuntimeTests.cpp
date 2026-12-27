@@ -828,6 +828,22 @@ void testNarrowIncidentSshBridge() {
                 platform, tree.executables(), error, runner),
             "ambiguous Include must fail closed");
     tree.write("sshd_config", "UsePAM yes\nPAMServiceName sshd\n");
+    using Route = fic::incident::SshIncidentPamRoute;
+    tree.write("sshd_config", "UsePAM yes\nPAMServiceName fic-sshd-mfa\n");
+    effective = "usepam yes\npamservicename fic-sshd-mfa\n";
+    require(fic::incident::SshIncidentPamBridgeVerifier::proveFuture(
+                platform, tree.executables(), error, runner, Route::VerifiedMfa),
+            "verified MFA route must use the dedicated PAM service: " + error);
+    require(!fic::incident::SshIncidentPamBridgeVerifier::proveFuture(
+                platform, tree.executables(), error, runner),
+            "unowned dedicated SSH service must not be accepted as stock");
+    tree.write("sshd_config",
+               "UsePAM yes\nPAMServiceName fic-sshd-mfa\nMatch User alice\n PAMServiceName sshd\n");
+    require(!fic::incident::SshIncidentPamBridgeVerifier::proveFuture(
+                platform, tree.executables(), error, runner, Route::VerifiedMfa),
+            "MFA route must reject a conditional PAM service override");
+    tree.write("sshd_config", "UsePAM yes\nPAMServiceName sshd\n");
+    effective = "usepam yes\npamservicename sshd\n";
     managerEnvironment = "LANG=$'C.UTF-8'\n";
     require(!fic::incident::SshIncidentPamBridgeVerifier::proveFuture(
                 platform, tree.executables(), error, runner),
@@ -973,6 +989,39 @@ void testSshAccessContainmentOwnership() {
     require(guard.block(platform, tree.executables(), error, transitionalRunner) &&
             !serviceActive && stops == 5 && guard.ownsBlock(),
             "transitional SSH listener must be stopped: " + error);
+
+    bool serviceFailed = false;
+    const auto failStart = [&](const std::string& path, const std::vector<std::string>& args,
+                               const ProcessOptions& options) {
+        if (args.back() == "ssh.service") {
+            if (args.front() == "start") { serviceFailed = true; return ProcessResult{}; }
+            if (args.front() == "show" && serviceFailed) return success("ActiveState=failed\n");
+            if (args.front() == "reset-failed") { serviceFailed = false; return success(); }
+        }
+        return runner(path,args,options);
+    };
+    bool verifyCalled = false;
+    require(!guard.restore(platform,tree.executables(),error,failStart,
+        [&](std::string&) { verifyCalled = true; return true; }) &&
+        !verifyCalled && !serviceActive && !socketActive && guard.ownsBlock(),
+        "failed start must retain ownership and undo a partially restored listener");
+    require(serviceFailed && guard.resetFailedOwnedUnits(platform,tree.executables(),error,failStart) &&
+            !serviceFailed && !serviceActive && guard.ownsBlock(),
+        "resetting a failed owned start must preserve stop ownership and leave SSH inactive");
+    require(!guard.restore(platform,tree.executables(),error,runner,
+        [&](std::string& detail) {
+            fic::incident::SshAccessContainmentBackend persisted(witness);
+            require(serviceActive && persisted.load(platform,detail) && persisted.ownsBlock(),
+                    "restore cleared stop ownership before verified receipt");
+            detail = "injected receipt publication failure";
+            return false;
+        }) && !serviceActive && guard.ownsBlock() &&
+        error == "injected receipt publication failure",
+        "failed post-start verification must re-stop the listener and retain ownership");
+    require(guard.restore(platform,tree.executables(),error,runner,
+        [&](std::string&) { return serviceActive; }) &&
+        serviceActive && !guard.ownsBlock(),
+        "successful verification must release stop ownership");
 }
 
 void testInitiallyFailedServiceIsNotOwned() {
@@ -984,7 +1033,7 @@ void testInitiallyFailedServiceIsNotOwned() {
     platform.serviceUnits = {"ssh.service"};
     platform.socketUnits = {"ssh.socket"};
     bool socketActive = true;
-    int serviceStarts = 0;
+    int serviceStarts = 0, serviceResets = 0;
     const auto runner = [&](const std::string&, const std::vector<std::string>& args,
                             const ProcessOptions&) {
         const bool socket = args.back() == "ssh.socket";
@@ -994,6 +1043,7 @@ void testInitiallyFailedServiceIsNotOwned() {
                                    : "failed\n"));
         if (socket && args.front() == "stop") socketActive = false;
         if (!socket && args.front() == "start") ++serviceStarts;
+        if (!socket && args.front() == "reset-failed") ++serviceResets;
         if (socket && args.front() == "start") socketActive = true;
         return success();
     };
@@ -1002,9 +1052,10 @@ void testInitiallyFailedServiceIsNotOwned() {
     require(guard.block(platform, tree.executables(), error, runner) &&
                 !socketActive && guard.ownsBlock(),
             "active SSH socket must be blocked beside failed service");
-    require(guard.restore(platform, tree.executables(), error, runner) &&
-                socketActive && serviceStarts == 0,
-            "originally failed SSH service must not be owned or started");
+    require(guard.resetFailedOwnedUnits(platform, tree.executables(), error, runner) &&
+                guard.restore(platform, tree.executables(), error, runner) &&
+                socketActive && serviceStarts == 0 && serviceResets == 0,
+            "originally failed SSH service must not be reset or started");
 }
 
 void testDeactivatingServiceIsNotOwned() {

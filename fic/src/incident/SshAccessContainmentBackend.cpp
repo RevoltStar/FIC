@@ -321,10 +321,32 @@ bool SshAccessContainmentBackend::block(
     return true;
 }
 
-bool SshAccessContainmentBackend::restore(
+bool SshAccessContainmentBackend::resetFailedOwnedUnits(
     const platform::SshPlatformConfig& platform,
     const platform::PlatformExecutableResolver& executables,
     std::string& error, SshCommandRunner runner) {
+    if (!load(platform, error)) return false;
+    if (!ownsBlock()) return true;
+    std::filesystem::path systemctl;
+    if (!executables.resolve(platform::ExecutableId::Systemctl, systemctl, error))
+        return false;
+    runner = commandRunner(std::move(runner));
+    for (const auto* owned : {&sockets_, &services_})
+        for (const auto& [unit, state] : *owned) {
+            if (state != StopState::Stopped) continue;
+            std::string current;
+            if (!unitState(systemctl.string(), unit, runner, current, error)) return false;
+            if (current == "failed" &&
+                !change(systemctl.string(), "reset-failed", unit, runner, error)) return false;
+        }
+    return true;
+}
+
+bool SshAccessContainmentBackend::restore(
+    const platform::SshPlatformConfig& platform,
+    const platform::PlatformExecutableResolver& executables,
+    std::string& error, SshCommandRunner runner,
+    const std::function<bool(std::string&)>& verifyRestored) {
     if (!load(platform, error)) return false;
     if (services_.empty() && sockets_.empty()) {
         error.clear();
@@ -344,6 +366,58 @@ bool SshAccessContainmentBackend::restore(
     if (!executables.resolve(platform::ExecutableId::Systemctl, systemctl, error))
         return false;
     runner = commandRunner(std::move(runner));
+    if (verifyRestored) {
+        const auto startOwned = [&](const StopMap& owned) {
+            for (const auto& [unit, state] : owned) {
+                std::string current;
+                if (!unitState(systemctl.string(), unit, runner, current, error)) return false;
+                if (current == "inactive") {
+                    if (!change(systemctl.string(), "start", unit, runner, error)) return false;
+                } else if (current != "active") {
+                    error = "SSH restore state is unproven: " + unit + "=" + current;
+                    return false;
+                }
+            }
+            return true;
+        };
+        const auto stillActive = [&](const StopMap& owned) {
+            for (const auto& [unit, state] : owned) {
+                std::string current;
+                if (!unitState(systemctl.string(), unit, runner, current, error)) return false;
+                if (current != "active") {
+                    error = "SSH listener stopped during restoration verification: " + unit;
+                    return false;
+                }
+            }
+            return true;
+        };
+        bool verified = false;
+        try {
+            verified = startOwned(sockets_) && startOwned(services_) && verifyRestored(error) &&
+                       stillActive(sockets_) && stillActive(services_);
+        } catch (const std::exception& failure) {
+            error = failure.what();
+        }
+        if (verified) {
+            auto recoveredServices = services_;
+            auto recoveredSockets = sockets_;
+            services_.clear();
+            sockets_.clear();
+            if (save(error)) return true;
+            services_ = std::move(recoveredServices);
+            sockets_ = std::move(recoveredSockets);
+        }
+        if (error.empty()) error = "restored SSH verification failed";
+        // Keep the witness while compensating. A failed start can already
+        // have exposed a listener, so check every unit in the owned set.
+        for (const auto* owned : {&sockets_, &services_})
+            for (const auto& [unit, state] : *owned) {
+                std::string stopError;
+                if (!change(systemctl.string(), "stop", unit, runner, stopError))
+                    error += "; SSH recovery stop failed: " + stopError;
+            }
+        return false;
+    }
     const auto restoreMap = [&](StopMap& owned) {
         while (!owned.empty()) {
             const auto unit = owned.begin()->first;

@@ -102,6 +102,9 @@ public:
     static bool sameAuthorizedPortGeneration(const SshVerifiedActivationRequest& before,
         const SshVerifiedActivationRequest& after,const std::map<std::string,AtomicTargetState>& installed);
     static void prepareRuntimeProbe(const SshVerifiedActivationRequest&);
+    // Caller has established Incident Response stop ownership. Prepare only
+    // the stock privilege separation directory needed by sshd -T.
+    static void prepareIncidentRestoreProbe();
     static SshVerifiedActivationResult activate(const SshVerifiedActivationRequest&);
     // Recheck the current launch and pinned inputs without changing sshd.
     // Requires an already successful activation receipt; not an activation.

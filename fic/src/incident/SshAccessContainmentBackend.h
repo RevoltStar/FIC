@@ -6,6 +6,7 @@
 #include <fic/core/fs/AtomicFileWriter.h>
 
 #include <filesystem>
+#include <functional>
 #include <map>
 #include <optional>
 #include <string>
@@ -28,9 +29,13 @@ public:
     bool block(const platform::SshPlatformConfig& platform,
                const platform::PlatformExecutableResolver& executables,
                std::string& error, SshCommandRunner runner = {});
+    bool resetFailedOwnedUnits(const platform::SshPlatformConfig& platform,
+                              const platform::PlatformExecutableResolver& executables,
+                              std::string& error, SshCommandRunner runner = {});
     bool restore(const platform::SshPlatformConfig& platform,
                  const platform::PlatformExecutableResolver& executables,
-                 std::string& error, SshCommandRunner runner = {});
+                 std::string& error, SshCommandRunner runner = {},
+                 const std::function<bool(std::string&)>& verifyRestored = {});
     bool ownsBlock() const { return !services_.empty() || !sockets_.empty(); }
 
 private:

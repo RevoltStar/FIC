@@ -211,7 +211,8 @@ bool inspect(const platform::SshPlatformConfig& platform,
              const platform::PlatformExecutableResolver& executables,
              const SshCommandRunner& runner, bool current,
              Topology& topology, std::string& error,
-             const SshMainProcessVerifier& processVerifier) {
+             const SshMainProcessVerifier& processVerifier,
+             SshIncidentPamRoute route = SshIncidentPamRoute::Stock) {
     if (platform.serviceUnits.empty() || platform.socketUnits.empty() ||
         platform.optionVariable.empty()) {
         error = "SSH package topology is not declared";
@@ -327,9 +328,10 @@ bool inspect(const platform::SshPlatformConfig& platform,
     SshRuntime runtime(options, executables, runner);
     if (!runtime.verifyPolicyValue("UsePAM", "yes", error)) return false;
     std::string detail;
-    if (runtime.verifyPolicyValue("PAMServiceName", "sshd", detail)) {
+    const bool mfa = route == SshIncidentPamRoute::VerifiedMfa;
+    if (runtime.verifyPolicyValue("PAMServiceName", mfa ? "fic-sshd-mfa" : "sshd", detail)) {
         // Includes and Match branches have been audited by SshRuntime.
-    } else if (detail.find("does not contain parameter PAMServiceName") !=
+    } else if (!mfa && detail.find("does not contain parameter PAMServiceName") !=
                std::string::npos) {
         ProcessOptions clean;
         clean.clearEnvironment = true;
@@ -359,20 +361,26 @@ bool inspect(const platform::SshPlatformConfig& platform,
 bool SshIncidentPamBridgeVerifier::proveFuture(
     const platform::SshPlatformConfig& platform,
     const platform::PlatformExecutableResolver& executables,
-    std::string& error, SshCommandRunner runner) {
+    std::string& error, SshCommandRunner runner, SshIncidentPamRoute route,
+    std::string* managerEnvironment) {
     Topology topology;
-    return inspect(platform, executables, commandRunner(std::move(runner)),
-                   false, topology, error, {});
+    if (!inspect(platform, executables, commandRunner(std::move(runner)),
+                 false, topology, error, {}, route)) return false;
+    if (managerEnvironment) *managerEnvironment = std::move(topology.managerEnvironment);
+    return true;
 }
 
 bool SshIncidentPamBridgeVerifier::proveCurrent(
     const platform::SshPlatformConfig& platform,
     const platform::PlatformExecutableResolver& executables,
     std::string& error, SshCommandRunner runner,
-    SshMainProcessVerifier processVerifier) {
+    SshMainProcessVerifier processVerifier, SshIncidentPamRoute route,
+    std::string* managerEnvironment) {
     Topology topology;
-    return inspect(platform, executables, commandRunner(std::move(runner)),
-                   true, topology, error, processVerifier);
+    if (!inspect(platform, executables, commandRunner(std::move(runner)),
+                 true, topology, error, processVerifier, route)) return false;
+    if (managerEnvironment) *managerEnvironment = std::move(topology.managerEnvironment);
+    return true;
 }
 
 bool SshIncidentPamBridgeVerifier::activate(

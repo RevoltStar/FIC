@@ -9,8 +9,12 @@ race=${FIC_MFA_PACKAGE_SSH_RACE:-0}
 related=${FIC_MFA_PACKAGE_RELATED:-0}
 profile=${FIC_MFA_PACKAGE_PROFILE:-0}
 enrollment=${FIC_MFA_PACKAGE_ENROLLMENT:-0}
-[[ "$enrollment" == 0 || ( ( "$enrollment" == 1 || "$enrollment" == active-first || "$enrollment" == expiry ) && "$profile" == 0 && "$related" == 0 &&
-    "$race" == 0 && "$provider" == HOTP ) ]] || exit 2
+case "$enrollment" in
+    0) ;;
+    1|active-first|active-after|negative|recovery|receipt-fault|expiry)
+        [[ "$profile" == 0 && "$related" == 0 && "$race" == 0 && "$provider" == HOTP ]] || exit 2 ;;
+    *) exit 2 ;;
+esac
 [[ "$profile" == 0 || ( "$profile" == 1 && "$related" == 0 && "$race" == 0 ) ]] || exit 2
 [[ "$related" == 0 || ( "$related" == 1 && "$race" == 0 ) ]] || exit 2
 [[ "$race" == 0 || "$race" == 1 ]] || exit 2
@@ -108,6 +112,12 @@ if [[ "$race" == 1 ]]; then
     grep -aq 'DEB ENABLE with pre-existing SSH authentication PASS' "$output"
     grep -aq 'DEB SSH reapply same generation PASS' "$output"
     grep -aq 'DEB SSH release retry PASS' "$output"
+elif [[ "$enrollment" == recovery || "$enrollment" == receipt-fault ]]; then
+    fault='start failure'
+    if [[ "$enrollment" == receipt-fault ]]; then fault='receipt publication failure'; fi
+    grep -aFq "DEB ACTIVE SSH $fault retained containment PASS" "$output"
+    grep -aq 'DEB ACTIVE SSH guard recovered new listener and MFA receipt without reapply PASS' "$output"
+    grep -aq 'DEB ACTIVE to OFF and repeated MFA apply retained generation PASS' "$output"
 elif [[ "$enrollment" != 0 ]]; then
     grep -aq "DEB incident self-enrollment admission PASS" "$output"
 elif [[ "$profile" == 1 ]]; then

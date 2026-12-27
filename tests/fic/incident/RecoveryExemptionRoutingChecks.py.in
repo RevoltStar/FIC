@@ -1,10 +1,15 @@
 from pathlib import Path
+import re
+
 root = Path(__file__).resolve().parents[3]
 main = (root / 'fic/src/main.cpp').read_text()
 registration = (root / 'fic/src/daemon/main_function.cpp').read_text()
 assert 'std::make_unique<GLOBAL_lock_exempt_fic_members>()' in registration
 assert 'const bool needsContainment = forceContainment ||' in main
-assert 'policyRegistry, platform, executables, recoverySaved)' in main
+assert re.search(
+    r'recomputeAccessReadiness\(\s*policyRegistry, platform, executables, recoverySaved'
+    r'(?:\s*#ifdef FIC_MFA_V2_BACKEND\s*, preparedSsh \? &\*preparedSsh : nullptr\s*#endif)?'
+    r'\s*\)', main)
 assert 'enteringActive || modePolicyTouched || recoverySaved ||' in main
 assert 'response["saved"] = true' in main
 assert 'response["applied"] = recoveryVerified && response.value("ok", false)' in main
