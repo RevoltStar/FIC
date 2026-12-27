@@ -40,6 +40,14 @@ Debian строки passwd и shadow с files systemd, сравнивает SHA2
 переписывает nsswitch.conf. По умолчанию используется TOTP. Для прогона
 с HOTP задайте FIC_MFA_PACKAGE_OTP=HOTP перед вызовом run.sh.
 
+С 11.5E.1 чистый образ также устанавливает `libpam-wtmpdb` и `wtmpdb`.
+Runner проверяет сформированные apt правила `pam_wtmpdb` и
+`pam_systemd` в `common-session` и сравнивает SHA256 файла при ENABLE,
+reboot и DISABLE. Проверяются записи реальных сессий TTY и LightDM,
+а для SSH с PTY фиксируются отдельно нативная запись OpenSSH и
+дополнительная запись PAM при действующей MFA. Для прогона нужен
+пересобранный образ.
+
 В обоих режимах проверяется отказ при неподдерживаемой директиве SSH
 в тестовом drop-in, в том числе сообщения CLI RU/EN, policy apply и
 диагностика daemon. Drop-in удаляется до публикации. Вход в XFCE

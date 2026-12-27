@@ -1817,6 +1817,35 @@ void testSystemLoginTopology(bool managedOnly = false) {
     require(!proof(), "non-stock pam_systemd placement admitted");
     writeFile(pam / "common-session", session + "session optional pam_systemd.so class=greeter\n");
     require(!proof(), "non-stock pam_systemd arguments admitted");
+
+    const std::string wtmpdb = "session optional pam_wtmpdb.so skip_if=sshd\n";
+    const std::string systemd = "session optional pam_systemd.so\n";
+    writeFile(pam / "common-session", session + wtmpdb);
+    require(!proof(), "missing pam_wtmpdb module admitted");
+    const auto wtmpdbModule = modules / "pam_wtmpdb.so";
+    writeFile(wtmpdbModule, "isolated wtmpdb module-byte fixture");
+    const auto withWtmpdb = proof();
+    require(withWtmpdb && withWtmpdb->digest != original->digest, error);
+    writeFile(wtmpdbModule, "updated wtmpdb module-byte fixture");
+    const auto updatedWtmpdb = proof();
+    require(updatedWtmpdb && updatedWtmpdb->digest != withWtmpdb->digest,
+            "pam_wtmpdb module bytes missing from digest");
+    writeFile(pam / "common-session", session + wtmpdb + systemd);
+    const auto combinedSession = proof();
+    require(combinedSession && combinedSession->digest != withSystemd->digest, error);
+    for (const auto& unexpected : {
+            wtmpdb + session, session + wtmpdb + wtmpdb, session + systemd + wtmpdb,
+            session + "session required pam_wtmpdb.so skip_if=sshd\n",
+            session + "session optional pam_wtmpdb.so\n",
+            session + "session optional pam_wtmpdb.so skip_if=fic-sshd-mfa\n"}) {
+        writeFile(pam / "common-session", unexpected);
+        require(!proof(), "non-stock pam_wtmpdb rule admitted");
+    }
+    writeFile(pam / "common-session", session + wtmpdb);
+    fs::remove(wtmpdbModule);
+    fs::create_symlink("pam_permit.so", wtmpdbModule);
+    require(!proof(), "symlink pam_wtmpdb module admitted");
+    fs::remove(wtmpdbModule);
     writeFile(pam / "common-session", session);
 
     writeFile(modules / "pam_fic_factor.so", "modified module bytes");
@@ -2007,6 +2036,12 @@ void testSystemLoginTopology(bool managedOnly = false) {
     candidate.replace(candidate.find(include), include.size(), *mixed);
     const auto mixedProof = verifySystemLoginTopology(platform, nss, error, &candidate);
     require(mixedProof && mixedProof->loginOnly, error);
+    writeFile(modules / "pam_wtmpdb.so", "isolated wtmpdb module-byte fixture");
+    writeFile(modules / "pam_systemd.so", "isolated systemd module-byte fixture");
+    writeFile(pam / "common-session", session + "session optional pam_sss.so\n"
+            "session optional pam_wtmpdb.so skip_if=sshd\n"
+            "session optional pam_systemd.so\n");
+    require(verifySystemLoginTopology(platform, nss, error, &candidate).has_value(), error);
     for (const auto& order : {"files systemd sss", "files sss systemd", "files systemd"}) {
         writeFile(nss, std::string("passwd: ") + order + "\nshadow: files\n");
         require(!verifySystemLoginTopology(platform, nss, error, &candidate), "mixed UserDB admitted");

@@ -4,6 +4,28 @@
 вынесены в отдельный документ. Ссылка на него добавлена в `AGENTS.md`.
 [Правила работы и экономии токенов](agent-workflow.md)
 
+## MFA v2 — 11.5E.1
+
+* База `0ae287c9`. System Login допускает точное правило Debian
+  `session optional pam_wtmpdb.so skip_if=sshd`, отдельно и перед
+  `pam_systemd.so`. Оба модуля входят в существующее доказательство
+  доверенности и digest. Пакетный образ устанавливает профиль через apt.
+* Штатные DEB `1.0.2~alpha`. На чистой Debian 13 KVM с `libpam-wtmpdb`
+  подтверждены активация, TTY, SSH password/Ed25519, LightDM, restart,
+  reboot и DISABLE с HOTP и TOTP. `kvm-accounting.log` и
+  `kvm-totp-retry.log` завершились с кодом 0. Целевые и статические
+  CTest прошли 9 из 9.
+* `kvm-accounting.log` подтвердил записи TTY и LightDM. Штатный SSH
+  записывает одну строку PTY, обе цепочки SSH MFA — также строку
+  `ssh` от `fic-sshd-mfa`. Предложение по устранению дубля в
+  [production-stage11.md](mfa-v2/production-stage11.md).
+* На `192.168.1.170` отказ session stack исчез. ENABLE остановился
+  на отдельной проверке password stack из-за штатного для установленного
+  GNOME Keyring правила `password optional pam_gnome_keyring.so`.
+  MFA в `Released`, исходная регистрация TOTP `admsys` подтверждена,
+  тестовый пользователь и регистрация удалены.
+* Журналы в `/tmp/fic-115e1/`.
+
 ## MFA v2 — закрытие 11.5D (follow-up 11.5D.3C)
 
 * База `4487e7d9`. Follow-up устраняет три дефекта ревью: ложные инциденты
@@ -32,7 +54,7 @@
   `incident_apply_routing_static_checks`, `firewall_static_checks` (обновлена
   под новый admission-колбэк), полный CTest и отдельный non-root прогон
   `mutation_journal_tests`.
-* 11.5D закрыт. 11.5E и 11.6 не начаты.
+* 11.5D закрыт.
 
 ## MFA v2 — 11.5D.3C
 

@@ -717,13 +717,17 @@ std::optional<SystemLoginTopology> verifySystemLoginTopology(
                                "session optional pam_umask.so\n"
                                "session required pam_unix.so\n" +
                                std::string(stock.sssd ? "session optional pam_sss.so\n" : "")}};
-    // Debian's libpam-systemd appends this session hook via pam-auth-update.
-    // Keep the session envelope closed and bind the module bytes below.
-    bool sessionMatches = match(session, directory, loginSession);
-    if (!sessionMatches) {
-        loginSession.back().second += "session optional pam_systemd.so\n";
-        sessionMatches = match(session, directory, loginSession);
-    }
+    // Both stock interactive additions have priority 0 in pam-auth-update,
+    // which sorts tied profile names in descending order.
+    constexpr char systemd[] = "session optional pam_systemd.so\n";
+    constexpr char wtmpdb[] = "session optional pam_wtmpdb.so skip_if=sshd\n";
+    const auto baseSession = loginSession.back().second;
+    const std::string suffixes[]{"", systemd, wtmpdb, std::string(wtmpdb) + systemd};
+    const bool sessionMatches = std::any_of(std::begin(suffixes), std::end(suffixes),
+        [&](const std::string& suffix) {
+            loginSession.back().second = baseSession + suffix;
+            return match(session, directory, loginSession);
+        });
     if (!sessionMatches)
         return fail("unsupported effective login session stack");
     if (!matchPassword(password,directory,platform.pam,*passwordPolicies,stock.sssd,inputs,error))

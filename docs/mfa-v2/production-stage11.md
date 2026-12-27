@@ -820,3 +820,50 @@ receipt (`mfaV2Authority().transition`), но не условия ACTIVE. Вос
 (`MAX_ADMIN_CONNECTIONS`, `FIRST_PACKET_TIMEOUT`), поэтому опрос в стенде
 повторяет запрос при сбросе соединения. Журналы в
 `/tmp/fic-115d3c-followup/`.
+
+### Штатный libpam-wtmpdb в Debian 13 (11.5E.1)
+
+System login допускает штатное интерактивное правило
+`session optional pam_wtmpdb.so skip_if=sshd` в `common-session` после
+первичных правил. Совместное присутствие с `pam_systemd.so` проверяется
+в порядке `pam-auth-update`. Сохраняются варианты без обоих дополнений
+и с каждым из них отдельно. Права и байты `pam_wtmpdb.so` входят в
+существующее доказательство System PAM.
+
+SSH verifier сравнивает эффективные правила session штатного
+`sshd` и выделенного сервиса и закрепляет байты модулей. Для графических
+маршрутов MFA v2 штатный `common-session` входит в снимок источников.
+Пакетный образ устанавливает `libpam-wtmpdb` через apt и проверяет
+неизменность сформированного `common-session`.
+
+На Debian 13.8 VM с исходной регистрацией `admsys` ENABLE прошёл
+проверку session stack и остановился на отдельном ограничении password
+stack. В штатном для установленного GNOME Keyring `common-password`
+присутствует `password optional pam_gnome_keyring.so` после
+`pam_permit.so`. Это правило выходит за рамки принимаемого password
+профиля. На ВМ сохранены оба пакетных правила, проверены состояние
+`Released` и подтверждённая регистрация `admsys`.
+
+Debian включил собственный учёт сеансов OpenSSH и добавил
+`skip_if=sshd` в PAM-профиль, чтобы штатный SSH с PTY записывался
+один раз. `skip_if` сопоставляет имя PAM-сервиса.
+[Debian Bug #1102643](https://bugs.debian.org/1102643)
+
+На чистой Debian 13 KVM с production DEB `1.0.2~alpha` штатный SSH
+записал одну строку `pts/1`. При password + OTP и Ed25519 + OTP с
+`PAMServiceName=fic-sshd-mfa` появились две завершённые записи на сеанс:
+`pts/1` от OpenSSH и `ssh` с PAM service `fic-sshd-mfa`. В wtmpdb
+также подтверждены записи `login` на `ttyS1` и `lightdm` на `tty7`.
+Пакетные прогоны с HOTP и TOTP подтвердили TTY, оба SSH-маршрута,
+LightDM, restart, reboot и DISABLE. Хеш `common-session` сохранился
+на всём жизненном цикле.
+
+Минимальный вариант для отдельного исправления — переопределить только
+штатный hook в принадлежащей FIC session-проекции `fic-sshd-mfa` на
+`skip_if=sshd,fic-sshd-mfa` при доказанном нативном учёте OpenSSH.
+Вариант требует точного доказательства этой проекции и приёмки
+одной записи PTY на сеанс. Общий профиль Debian останется источником
+правил для TTY и графических входов. В 11.5E.1 учёт SSH сохранён в
+наблюдаемом виде.
+
+Журналы сборки, CTest и нативных проверок в `/tmp/fic-115e1/`.

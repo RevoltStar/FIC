@@ -70,6 +70,19 @@ def stock_nss():
     return digest
 
 
+def stock_wtmpdb():
+    package = run("dpkg-query", "-W", "-f", "${Status} ${Version}", "libpam-wtmpdb",
+                  capture_output=True).stdout.decode()
+    assert package.startswith("install ok installed ")
+    contents = Path("/etc/pam.d/common-session").read_bytes()
+    rules = [line.split() for line in contents.splitlines() if not line.lstrip().startswith(b"#")]
+    assert [rule for rule in rules if b"pam_wtmpdb.so" in rule] == [
+        [b"session", b"optional", b"pam_wtmpdb.so", b"skip_if=sshd"]]
+    assert [b"session", b"optional", b"pam_systemd.so"] in rules
+    print("DEB stock libpam-wtmpdb and libpam-systemd PAM hooks present", flush=True)
+    return hashlib.sha256(contents).hexdigest()
+
+
 PROVIDER = (ASSETS / "provider").read_text().strip()
 assert PROVIDER in ("HOTP", "TOTP")
 
@@ -84,6 +97,7 @@ def fresh(seed, counter):
 
 
 def login_tty(password, factor=None, denied=False):
+    before = len(wtmp_records())
     stage = "password prompt"
     with open("/dev/ttyS2", "r+b", buffering=0) as peer, open("/dev/ttyS1", "r+b", buffering=0) as line:
         tty.setraw(peer.fileno())
@@ -115,14 +129,42 @@ def login_tty(password, factor=None, denied=False):
             if process.poll() is None:
                 process.terminate()
                 process.wait(timeout=10)
+    if not denied:
+        prove_wtmp_session(before, "login", "ttyS1", closed=True)
 
 
-def ssh_session(password, factor, key=False, denied=False, check_release=False):
+def wtmp_records():
+    output = run("wtmpdb", "last", "-j", "-S", "-n", "200", capture_output=True).stdout
+    return [entry for entry in json.loads(output)["entries"] if entry["user"] == USER]
+
+
+def wtmp_records_since(before):
+    records = wtmp_records()
+    return records[:len(records) - before] if len(records) > before else []
+
+
+def prove_wtmp_session(before, service, terminal=None, closed=False):
+    def accounted():
+        return [entry for entry in wtmp_records_since(before)
+                if entry["service"].strip() == service and
+                (terminal is None or entry["tty"] == terminal) and
+                (entry["logout"] != "still logged in") == closed]
+
+    records = await_state(accounted, f"missing wtmpdb {service} session")
+    assert len(records) == 1, records
+    print(f"DEB wtmpdb {service} PASS {records[0]['tty']}", flush=True)
+
+
+def ssh_session(password, factor, key=False, denied=False, check_release=False, accounting=False):
     remote = """printf 'FIC_PACKAGE_SSH_SESSION=%s\\n' "$(id -u)" """
+    if accounting:
+        before = len(wtmp_records())
+        remote += '; tty'
     if check_release:
         remote += '; read reply && echo "$reply"'
     session = pexpect.spawn("ssh", [
         "-F", "/dev/null", "-S", "none",
+        *(["-tt"] if accounting else []),
         "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null",
         "-o", "NumberOfPasswordPrompts=1", "-o", "IdentitiesOnly=yes",
         *(["-i", str(ASSETS / "id"), "-o", "PreferredAuthentications=publickey,keyboard-interactive"]
@@ -135,9 +177,10 @@ def ssh_session(password, factor, key=False, denied=False, check_release=False):
         if not key:
             session.expect(r"(?i)password:")
             session.sendline(password)
-        stage = "OTP prompt"
-        session.expect(r"(?i)(verification|one.time|otp).*:")
-        session.sendline(factor)
+        if factor is not None:
+            stage = "OTP prompt"
+            session.expect(r"(?i)(verification|one.time|otp).*:")
+            session.sendline(factor)
         stage = "SSH session outcome"
         if denied:
             session.expect("Permission denied")
@@ -146,6 +189,9 @@ def ssh_session(password, factor, key=False, denied=False, check_release=False):
             assert session.exitstatus == 255
             return
         session.expect(r"FIC_PACKAGE_SSH_SESSION=[0-9]+")
+        if accounting:
+            session.expect(r"/dev/(pts/[0-9]+)")
+            tty = session.match[1]
         if check_release:
             result = subprocess.run([backend.CLI, "mfa", "disable"], capture_output=True, timeout=60)
             assert result.returncode and b"Close SSH sessions" in result.stderr, result.stderr[:240]
@@ -156,8 +202,24 @@ def ssh_session(password, factor, key=False, denied=False, check_release=False):
         session.expect(pexpect.EOF)
         session.close()
         assert session.exitstatus == 0
+        if accounting:
+            def closed_records():
+                added = wtmp_records_since(before)
+                if added and all(entry["logout"] != "still logged in" for entry in added):
+                    return added
+
+            records = await_state(closed_records, "missing closed wtmpdb SSH records")
+            routes = [(entry["tty"], entry["service"].strip()) for entry in records]
+            assert routes.count((tty, "")) == 1, routes
+            others = [route for route in routes if route != (tty, "")]
+            assert not others or (factor is not None and
+                                  others == [("ssh", "fic-sshd-mfa")]), routes
+            name = ("MFA" if factor is not None else "stock") + (" Ed25519" if key else " password")
+            print(f"DEB wtmpdb {name} PASS {routes}", flush=True)
     except pexpect.ExceptionPexpect:
-        output = (session.before or "").replace(password, "[password]").replace(factor, "[factor]")
+        output = (session.before or "").replace(password, "[password]")
+        if factor is not None:
+            output = output.replace(factor, "[factor]")
         raise RuntimeError(f"native SSH failed at {stage}: {output[-300:]!r}") from None
     finally:
         session.close(force=True)
@@ -229,6 +291,7 @@ EndSection
 
 
 def unlock_xfce(previous, before_enable=False):
+    before = len(wtmp_records())
     run("systemctl", "start", "lightdm.service")
     log = Path("/var/log/lightdm/lightdm.log")
     display = dict(os.environ, DISPLAY=":0", XAUTHORITY="/run/lightdm/root/:0")
@@ -261,6 +324,7 @@ def unlock_xfce(previous, before_enable=False):
         return None
 
     original = await_state(session_id, "LightDM did not create an XFCE user session")
+    prove_wtmp_session(before, "lightdm")
     print("DEB LightDM opened XFCE session before ENABLE" if before_enable else "DEB LightDM MFA session PASS", flush=True)
     pid = await_state(lambda: subprocess.run(["pgrep", "-n", "-u", USER, "-x", "xfce4-session"],
                                              capture_output=True).stdout, "XFCE session process missing")
@@ -1018,9 +1082,10 @@ def activate_live():
 
 def main():
     nss = stock_nss()
+    wtmpdb = stock_wtmpdb()
     if STATE.exists():
         previous = json.loads(STATE.read_text())
-        assert nss == previous["nss"]
+        assert nss == previous["nss"] and wtmpdb == previous["wtmpdb"]
         run("systemctl", "start", "fic.service")
         assert BOOT_ID.read_text() != previous["boot"]
         if previous.get("incident_followup"):
@@ -1072,7 +1137,7 @@ def main():
             await_state(lambda: subprocess.run(["pgrep", "-x", "sshd-session"],
                                                capture_output=True).returncode == 1, "SSH still draining")
         cli("disable")
-        assert stock_nss() == nss
+        assert stock_nss() == nss and stock_wtmpdb() == wtmpdb
         assert admin("status")["lifecycle"] == "Released"
         login_tty(previous["password"])
         run("ssh", "-F", "/dev/null", "-S", "none", "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null",
@@ -1184,7 +1249,7 @@ def main():
         if scenario == "followup-mfa":
             check_incident_startup(generation)
             check_incident_periodic(generation)
-            STATE.write_text(json.dumps(dict(nss=nss, boot=BOOT_ID.read_text(), generation=generation,
+            STATE.write_text(json.dumps(dict(nss=nss, wtmpdb=wtmpdb, boot=BOOT_ID.read_text(), generation=generation,
                                             password=password, seed=seed, incident_followup=True,
                                             registrations=admin("list")["entries"])))
             STATE.chmod(0o600)
@@ -1220,7 +1285,7 @@ def main():
                 assert request("access_gate_status")["ordinary_login_allowed"]
                 ssh_session(password, fresh(seed, 3), key=True)
                 print("DEB ACTIVE daemon restart restored MFA generation and SSH PASS", flush=True)
-                STATE.write_text(json.dumps(dict(nss=nss, boot=BOOT_ID.read_text(), generation=generation,
+                STATE.write_text(json.dumps(dict(nss=nss, wtmpdb=wtmpdb, boot=BOOT_ID.read_text(), generation=generation,
                                                 password=password, seed=seed, incident_active=True)))
                 STATE.chmod(0o600)
                 return 42
@@ -1264,9 +1329,11 @@ def main():
         assert configured == ([] if invalid is None else [invalid])
         check_grace_fallback()
     else:
+        ssh_session(password, None, key=True, accounting=True)
+        await_ssh_runtime_cleanup()
         check_blocked_apply()
         unlock_xfce(dict(seed=seed, password=password), before_enable=True)
-    assert stock_nss() == nss
+    assert stock_nss() == nss and stock_wtmpdb() == wtmpdb
     state = admin("status")
     assert state["lifecycle"] == "Applied" and state["ssh"] is True
     print("DEB System/SSH/LightDM activation Applied PASS", flush=True)
@@ -1285,9 +1352,9 @@ def main():
     print("DEB wrong factor refused by real TTY PASS", flush=True)
     ssh_error = None
     try:
-        ssh_session(password, fresh(seed, 2))
+        ssh_session(password, fresh(seed, 2), accounting=True)
         print(f"DEB SSH password + {PROVIDER} PASS", flush=True)
-        ssh_session(password, fresh(seed, 3), key=True)
+        ssh_session(password, fresh(seed, 3), key=True, accounting=True)
         print(f"DEB SSH Ed25519 + {PROVIDER} PASS", flush=True)
         print("DEB real MFA SSH session PASS", flush=True)
         ssh_session(password, wrong, denied=True)
@@ -1299,7 +1366,7 @@ def main():
     assert admin("status")["generation"] == state["generation"]
     assert b"confirmed" in cli("list", USER)
     print("DEB daemon restart and preserved registration PASS", flush=True)
-    STATE.write_text(json.dumps(dict(nss=nss, boot=BOOT_ID.read_text(), generation=state["generation"],
+    STATE.write_text(json.dumps(dict(nss=nss, wtmpdb=wtmpdb, boot=BOOT_ID.read_text(), generation=state["generation"],
                                     password=password, seed=seed, rp=rp, ssh_error=ssh_error)))
     STATE.chmod(0o600)
     return 42
