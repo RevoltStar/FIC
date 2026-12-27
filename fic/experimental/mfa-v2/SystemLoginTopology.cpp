@@ -360,12 +360,17 @@ bool matchPassword(const PamEffectiveStack& stack, const Path& directory,
             "password [success=1 perm_denied=ignore default=die] pam_localuser.so\n"
             "password requisite pam_pwquality.so retry=3 local_users_only\n");
     const auto appendPrimary = [&](bool useAuthtok) {
+        // Debian's Password-Final hook follows the complete primary stack.
+        // The exact match still checks the source, control and arguments.
+        const bool keyring = !stack.entries.empty() &&
+            stack.entries.back().rule.module == "pam_gnome_keyring.so";
         expected.emplace_back("common-password",
             std::string(sssd ? "password [success=2 default=ignore] pam_unix.so obscure" :
                                "password [success=1 default=ignore] pam_unix.so obscure") +
             (useAuthtok ? " use_authtok try_first_pass yescrypt\n" : " yescrypt\n") +
             (sssd ? "password sufficient pam_sss.so use_authtok\n" : "") +
-            "password requisite pam_deny.so\npassword required pam_permit.so\n");
+            "password requisite pam_deny.so\npassword required pam_permit.so\n" +
+            std::string(keyring ? "password optional pam_gnome_keyring.so\n" : ""));
     };
     appendPrimary(quality);
     if (!match(stack,directory,expected)) {

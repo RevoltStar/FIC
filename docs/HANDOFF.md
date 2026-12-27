@@ -4,6 +4,29 @@
 вынесены в отдельный документ. Ссылка на него добавлена в `AGENTS.md`.
 [Правила работы и экономии токенов](agent-workflow.md)
 
+## MFA v2 — follow-up 11.5E.1
+
+* База `d67625d6`. System Login принимает точный Debian `Password-Final`
+  GNOME Keyring в конце `common-password` и продолжает закреплять байты
+  модуля и проверять отсутствие обхода Password Quality/History.
+  Пакетный образ устанавливает GNOME Keyring и словарь CrackLib через apt.
+* Штатные DEB `1.0.2~alpha` собраны, целевые CTest прошли 9 из 9.
+  В отдельной Debian 13 KVM с TOTP прошли сохранённый ENABLE,
+  смена пароля, TTY, SSH password/Ed25519 с PTY и без PTY,
+  LightDM/XFCE, restart, reboot и DISABLE. В отдельном полном прогоне
+  XFCE FULL unlock получил `denied FULL`.
+  `wtmpdb` при MFA содержит две записи на соединение с PTY и одну
+  без PTY. Исключение по имени `fic-sshd-mfa` потеряло бы единственную
+  запись без PTY, поэтому поведение учёта сохранено.
+* `192.168.1.170` подтвердила исходную регистрацию TOTP `admsys` и
+  штатный SSH с PTY и без PTY до ENABLE. После запуска пакетного
+  прогона VirtualBox зафиксировал `GURU_MEDITATION` и `Stuck` для
+  `Debian13`. Итог применения и состояние временной регистрации после
+  аварии остаются непроверенными. Состояние VM сохранено для диагностики.
+* Журналы сборки, CTest, VirtualBox и отдельных KVM-прогонов в
+  `/tmp/fic-115e1-keyring/`. Результаты приёмки описаны в
+  [production-stage11.md](mfa-v2/production-stage11.md).
+
 ## MFA v2 — 11.5E.1
 
 * База `0ae287c9`. System Login допускает точное правило Debian
@@ -15,15 +38,8 @@
   reboot и DISABLE с HOTP и TOTP. `kvm-accounting.log` и
   `kvm-totp-retry.log` завершились с кодом 0. Целевые и статические
   CTest прошли 9 из 9.
-* `kvm-accounting.log` подтвердил записи TTY и LightDM. Штатный SSH
-  записывает одну строку PTY, обе цепочки SSH MFA — также строку
-  `ssh` от `fic-sshd-mfa`. Предложение по устранению дубля в
-  [production-stage11.md](mfa-v2/production-stage11.md).
-* На `192.168.1.170` отказ session stack исчез. ENABLE остановился
-  на отдельной проверке password stack из-за штатного для установленного
-  GNOME Keyring правила `password optional pam_gnome_keyring.so`.
-  MFA в `Released`, исходная регистрация TOTP `admsys` подтверждена,
-  тестовый пользователь и регистрация удалены.
+* На `192.168.1.170` отказ session stack исчез. Следующую ошибку
+  password stack устраняет описанный выше follow-up.
 * Журналы в `/tmp/fic-115e1/`.
 
 ## MFA v2 — закрытие 11.5D (follow-up 11.5D.3C)

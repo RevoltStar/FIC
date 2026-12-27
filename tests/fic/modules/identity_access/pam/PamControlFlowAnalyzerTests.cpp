@@ -970,19 +970,21 @@ void testForeignFaillockScope(const fs::path& root) {
 // G1 positive: producer proven, history non-bypassable, token produced on
 // every successful path before the history rule.
 void testPasswordFlowPositive(const fs::path& root) {
-    const auto analysis = analyzePasswordFlowFixture(
-        root,
+    const std::string enforced =
         "password requisite pam_pwquality.so retry=3\n"
         "password requisite pam_pwhistory.so use_authtok\n"
-        "password required pam_unix.so use_authtok\n");
-    require(analysis.violations.empty(),
-            "G1 positive flow reported violations");
-    require(analysis.qualityNonBypassable,
-            "G1: quality bypassability not disproven");
-    require(analysis.historyNonBypassable,
-            "G1: history bypassability not disproven");
-    require(analysis.historyAlwaysHasTokenProducer,
-            "G1: token producer invariant not proven");
+        "password required pam_unix.so use_authtok\n";
+    for (const auto* suffix : {"", "password optional pam_gnome_keyring.so\n"}) {
+        const auto analysis = analyzePasswordFlowFixture(root, enforced + suffix);
+        require(analysis.violations.empty(),
+                "G1 positive flow reported violations");
+        require(analysis.qualityNonBypassable,
+                "G1: quality bypassability not disproven");
+        require(analysis.historyNonBypassable,
+                "G1: history bypassability not disproven");
+        require(analysis.historyAlwaysHasTokenProducer,
+                "G1: token producer invariant not proven");
+    }
 }
 
 // G2 producer bypass: quality textually before history, but an earlier
@@ -1752,10 +1754,11 @@ void testSystemLoginTopology(bool managedOnly = false) {
         "session optional pam_umask.so\n"
         "session required pam_unix.so\n";
     writeFile(pam / "common-session", session);
-    writeFile(pam / "common-password",
-              "password [success=1 default=ignore] pam_unix.so obscure yescrypt\n"
-              "password requisite pam_deny.so\n"
-              "password required pam_permit.so\n");
+    const std::string password =
+        "password [success=1 default=ignore] pam_unix.so obscure yescrypt\n"
+        "password requisite pam_deny.so\n"
+        "password required pam_permit.so\n";
+    writeFile(pam / "common-password", password);
 
     std::string error;
     const auto proof = [&] { return verifySystemLoginTopology(platform, nss, error); };
@@ -1801,6 +1804,30 @@ void testSystemLoginTopology(bool managedOnly = false) {
     }
     const auto original = proof();
     require(original.has_value(), error);
+
+    const std::string keyring = "password optional pam_gnome_keyring.so\n";
+    const auto keyringModule = modules / "pam_gnome_keyring.so";
+    writeFile(pam / "common-password", password + keyring);
+    require(!proof(), "missing GNOME Keyring module admitted");
+    writeFile(keyringModule, "isolated GNOME Keyring module-byte fixture");
+    const auto withPasswordKeyring = proof();
+    require(withPasswordKeyring && withPasswordKeyring->digest != original->digest, error);
+    writeFile(keyringModule, "updated GNOME Keyring module-byte fixture");
+    const auto updatedKeyring = proof();
+    require(updatedKeyring && updatedKeyring->digest != withPasswordKeyring->digest,
+            "GNOME Keyring bytes missing from digest");
+    for (const auto& invalid : {keyring + password, password + keyring + keyring,
+             password + "password required pam_gnome_keyring.so\n",
+             password + "password optional pam_gnome_keyring.so use_authtok\n"}) {
+        writeFile(pam / "common-password", invalid);
+        require(!proof(), "non-stock GNOME Keyring hook admitted");
+    }
+    writeFile(pam / "common-password", password + keyring);
+    fs::remove(keyringModule);
+    fs::create_symlink("pam_permit.so", keyringModule);
+    require(!proof(), "symlink GNOME Keyring module admitted");
+    fs::remove(keyringModule);
+    writeFile(pam / "common-password", password);
 
     writeFile(pam / "common-session", session + "session optional pam_systemd.so\n");
     require(!proof(), "missing pam_systemd module admitted");

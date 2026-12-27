@@ -9,6 +9,7 @@ race=${FIC_MFA_PACKAGE_SSH_RACE:-0}
 related=${FIC_MFA_PACKAGE_RELATED:-0}
 profile=${FIC_MFA_PACKAGE_PROFILE:-0}
 enrollment=${FIC_MFA_PACKAGE_ENROLLMENT:-0}
+keyring=${FIC_MFA_PACKAGE_KEYRING_CHECK:-0}
 case "$enrollment" in
     0) ;;
     1|active-first|active-after|negative|recovery|receipt-fault|expiry|followup-mfa|followup-stock)
@@ -19,6 +20,8 @@ esac
 [[ "$related" == 0 || ( "$related" == 1 && "$race" == 0 ) ]] || exit 2
 [[ "$race" == 0 || "$race" == 1 ]] || exit 2
 [[ "$provider" == TOTP || "$provider" == HOTP ]] || exit 2
+[[ "$keyring" == 0 || ( "$keyring" == 1 && "$provider" == TOTP && "$race" == 0 &&
+    "$related" == 0 && "$profile" == 0 && "$enrollment" == 0 ) ]] || exit 2
 lab=$(mktemp -d "${FIC_MFA_PACKAGE_TMPDIR:-/tmp}/fic-stage114.XXXXXXXX")
 container=fic-stage114-$$
 trap 'podman rm -f "$container" >/dev/null 2>&1 || :; podman unshare rm -rf -- "$lab"' EXIT
@@ -26,7 +29,7 @@ podman create --pull=never --network=none --name "$container" "$1" true >/dev/nu
 mkdir "$lab/rootfs"
 podman export "$container" | podman unshare tar -xf - -C "$lab/rootfs"
 podman unshare bash -s "$lab" "$here" "$packages" "$(cat /proc/sys/kernel/random/boot_id)" \
-    "$(cat /proc/sys/kernel/random/uuid)" "$provider" "$race" "$related" "$profile" "$enrollment" <<'ROOTFS'
+    "$(cat /proc/sys/kernel/random/uuid)" "$provider" "$race" "$related" "$profile" "$enrollment" "$keyring" <<'ROOTFS'
 set -euo pipefail
 lab=$1
 root=$lab/rootfs
@@ -37,6 +40,7 @@ if [[ $8 == 1 ]]; then touch "$assets/related"; fi
 if [[ $7 == 1 ]]; then touch "$assets/ssh-race"; fi
 if [[ $9 == 1 ]]; then touch "$assets/profile"; fi
 if [[ ${10} != 0 ]]; then printf '%s\n' "${10}" >"$assets/enrollment"; fi
+if [[ ${11} == 1 ]]; then touch "$assets/keyring-check"; fi
 repo=$root/var/lib/fic-stage114-repo
 install -d -m 0755 "$repo"
 install -m 0644 "$3"/*.deb "$repo/"
@@ -132,5 +136,11 @@ elif [[ "$profile" == 1 ]]; then
     grep -aq 'DEB CLI and GUI profile retirement with re-enrollment PASS' "$output"
 else
     grep -aq FIC_STAGE114_REBOOT_PASS "$output"
+fi
+if [[ "$keyring" == 1 ]]; then
+    grep -aFq 'DEB separately saved ENABLE applied PASS' "$output"
+    grep -aFq 'DEB passwd with GNOME Keyring and active MFA PASS' "$output"
+    grep -aFq 'DEB wtmpdb MFA password no PTY PASS' "$output"
+    grep -aFq 'DEB wtmpdb MFA Ed25519 no PTY PASS' "$output"
 fi
 grep -aq FIC_STAGE114_RC=0 "$output"

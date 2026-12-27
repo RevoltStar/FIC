@@ -858,12 +858,47 @@ Debian включил собственный учёт сеансов OpenSSH и 
 LightDM, restart, reboot и DISABLE. Хеш `common-session` сохранился
 на всём жизненном цикле.
 
-Минимальный вариант для отдельного исправления — переопределить только
-штатный hook в принадлежащей FIC session-проекции `fic-sshd-mfa` на
-`skip_if=sshd,fic-sshd-mfa` при доказанном нативном учёте OpenSSH.
-Вариант требует точного доказательства этой проекции и приёмки
-одной записи PTY на сеанс. Общий профиль Debian останется источником
-правил для TTY и графических входов. В 11.5E.1 учёт SSH сохранён в
-наблюдаемом виде.
-
 Журналы сборки, CTest и нативных проверок в `/tmp/fic-115e1/`.
+
+### GNOME Keyring и граница учёта SSH (follow-up 11.5E.1)
+
+System Login принимает пакетный `Password-Final` GNOME Keyring в виде
+`password optional pam_gnome_keyring.so` только после штатного
+`pam_permit.so` в `common-password`. Дополнение проверяется тем же
+сравнением эффективного стека. Правило и байты модуля входят в отпечаток
+System PAM. Проверка успешных путей смены пароля сохраняет требования
+к `pam_pwquality`, `pam_pwhistory` и передаче токена `pam_unix`.
+
+В Debian 13 пакетный профиль `gnome-keyring` добавляет только password
+hook. Графические auth/session-правила с `pam_gnome_keyring` живут
+в сервисах DM и уже входят в штатные шаблоны MFA v2. Пакетный образ
+устанавливает GNOME Keyring через apt. Стенд сверяет `common-password`
+и меняет пароль через штатный `passwd` при действующей MFA.
+
+OpenSSH открывает PAM-сеанс до обработки SSH-каналов и запроса PTY.
+Параметр `skip_if` сопоставляет только имя PAM-сервиса. Поэтому
+`skip_if=sshd,fic-sshd-mfa` применялся бы также к соединениям без
+PTY. [OpenSSH Debian](https://sources.debian.org/src/openssh/1:10.0p1-7%2Bdeb13u4/sshd-session.c/#L2820)
+[pam_wtmpdb(8)](https://manpages.debian.org/trixie/libpam-wtmpdb/pam_wtmpdb.8.en.html)
+
+Нативный прогон на Debian 13 KVM подтвердил, что с MFA пароль и Ed25519
+дают одинаковый результат. Соединение с PTY записывают OpenSSH (`pts/1`)
+и PAM (`ssh`, сервис `fic-sshd-mfa`). Соединение без PTY записывает
+только PAM. До ENABLE штатный SSH с ключом даёт одну запись для PTY
+и ноль для сеанса без PTY. После DISABLE восстановились те же значения.
+Записи TTY и LightDM сохранились.
+
+Общее исключение `fic-sshd-mfa` потеряло бы единственную запись сеанса
+без PTY. Поэтому FIC сохраняет PAM-проекцию и учёт в текущем виде.
+Для устранения дубля потребуется учёт всех сеансов со стороны OpenSSH
+или доверенный признак PTY к моменту записи. Существующий контракт
+`MutationJournal` и системный `common-session` сохраняются.
+
+Целевой пакетный прогон TOTP подтвердил отдельное сохранение и применение
+ENABLE, смену пароля, TTY, SSH, вход LightDM/XFCE, сохранение регистрации
+при restart, а также reboot и DISABLE с исходными `common-password` и
+`common-session`. В полном прогоне отдельная проверка FULL unlock XFCE
+получила `denied FULL`. На исходной `192.168.1.170` из-за аварии VirtualBox
+удалось проверить исходную регистрацию `admsys` и SSH до ENABLE.
+Журналы находятся в `/tmp/fic-115e1-keyring/` (`kvm-native.log`,
+`kvm.log`, `virtualbox.log`).

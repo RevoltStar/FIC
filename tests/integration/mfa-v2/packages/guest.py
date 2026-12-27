@@ -83,7 +83,42 @@ def stock_wtmpdb():
     return hashlib.sha256(contents).hexdigest()
 
 
+def stock_keyring():
+    contents = Path("/etc/pam.d/common-password").read_bytes()
+    rules = [line.split() for line in contents.splitlines() if not line.lstrip().startswith(b"#")]
+    assert [rule for rule in rules if b"pam_gnome_keyring.so" in rule] == [
+        [b"password", b"optional", b"pam_gnome_keyring.so"]]
+    return hashlib.sha256(contents).hexdigest()
+
+
+def change_password(password):
+    updated = "Fic-Updated-" + secrets.token_hex(14)
+    stage = "current password prompt"
+    with pexpect.spawn("runuser", ["-u", USER, "--", "/usr/bin/passwd"], encoding="utf-8",
+                       env=dict(os.environ, LC_ALL="C"), echo=False, timeout=30) as child:
+        try:
+            child.expect(r"(?i)current password:")
+            child.sendline(password)
+            stage = "new password prompt"
+            child.expect(r"(?i)new password:")
+            child.sendline(updated)
+            stage = "confirmation prompt"
+            child.expect(r"(?i)retype new password:")
+            child.sendline(updated)
+            stage = "password change result"
+            child.expect("password updated successfully")
+            child.expect(pexpect.EOF)
+            child.close()
+            assert child.exitstatus == 0
+        except pexpect.ExceptionPexpect:
+            output = (child.before or "").replace(password, "[password]").replace(updated, "[password]")
+            raise RuntimeError(f"native passwd failed at {stage}: {output[-300:]!r}") from None
+    print("DEB passwd with GNOME Keyring and active MFA PASS", flush=True)
+    return updated
+
+
 PROVIDER = (ASSETS / "provider").read_text().strip()
+KEYRING_CHECK = (ASSETS / "keyring-check").exists()
 assert PROVIDER in ("HOTP", "TOTP")
 
 
@@ -155,16 +190,17 @@ def prove_wtmp_session(before, service, terminal=None, closed=False):
     print(f"DEB wtmpdb {service} PASS {records[0]['tty']}", flush=True)
 
 
-def ssh_session(password, factor, key=False, denied=False, check_release=False, accounting=False):
+def ssh_session(password, factor, key=False, denied=False, check_release=False, accounting=False,
+                pty=True):
     remote = """printf 'FIC_PACKAGE_SSH_SESSION=%s\\n' "$(id -u)" """
     if accounting:
         before = len(wtmp_records())
-        remote += '; tty'
+        remote += '; LC_ALL=C tty || test "$?" -eq 1'
     if check_release:
         remote += '; read reply && echo "$reply"'
     session = pexpect.spawn("ssh", [
         "-F", "/dev/null", "-S", "none",
-        *(["-tt"] if accounting else []),
+        *(["-tt" if pty else "-T"] if accounting else []),
         "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null",
         "-o", "NumberOfPasswordPrompts=1", "-o", "IdentitiesOnly=yes",
         *(["-i", str(ASSETS / "id"), "-o", "PreferredAuthentications=publickey,keyboard-interactive"]
@@ -190,8 +226,11 @@ def ssh_session(password, factor, key=False, denied=False, check_release=False, 
             return
         session.expect(r"FIC_PACKAGE_SSH_SESSION=[0-9]+")
         if accounting:
-            session.expect(r"/dev/(pts/[0-9]+)")
-            tty = session.match[1]
+            if pty:
+                session.expect(r"/dev/(pts/[0-9]+)")
+                tty = session.match[1]
+            else:
+                session.expect_exact("not a tty")
         if check_release:
             result = subprocess.run([backend.CLI, "mfa", "disable"], capture_output=True, timeout=60)
             assert result.returncode and b"Close SSH sessions" in result.stderr, result.stderr[:240]
@@ -208,14 +247,18 @@ def ssh_session(password, factor, key=False, denied=False, check_release=False, 
                 if added and all(entry["logout"] != "still logged in" for entry in added):
                     return added
 
-            records = await_state(closed_records, "missing closed wtmpdb SSH records")
+            records = (await_state(closed_records, "missing closed wtmpdb SSH records")
+                       if pty or factor is not None else wtmp_records_since(before))
             routes = [(entry["tty"], entry["service"].strip()) for entry in records]
-            assert routes.count((tty, "")) == 1, routes
-            others = [route for route in routes if route != (tty, "")]
-            assert not others or (factor is not None and
-                                  others == [("ssh", "fic-sshd-mfa")]), routes
+            pam_record = ("ssh", "fic-sshd-mfa")
+            if pty:
+                assert routes.count((tty, "")) == 1, routes
+                extras = [route for route in routes if route != (tty, "")]
+                assert not extras or (factor is not None and extras == [pam_record]), routes
+            else:
+                assert routes == ([pam_record] if factor is not None else []), routes
             name = ("MFA" if factor is not None else "stock") + (" Ed25519" if key else " password")
-            print(f"DEB wtmpdb {name} PASS {routes}", flush=True)
+            print(f"DEB wtmpdb {name} {'PTY' if pty else 'no PTY'} PASS {routes}", flush=True)
     except pexpect.ExceptionPexpect:
         output = (session.before or "").replace(password, "[password]")
         if factor is not None:
@@ -326,6 +369,16 @@ def unlock_xfce(previous, before_enable=False):
     original = await_state(session_id, "LightDM did not create an XFCE user session")
     prove_wtmp_session(before, "lightdm")
     print("DEB LightDM opened XFCE session before ENABLE" if before_enable else "DEB LightDM MFA session PASS", flush=True)
+    if KEYRING_CHECK:
+        if before_enable:
+            await_state(lambda: not (Path("/run/user") / str(pwd.getpwnam("lightdm").pw_uid)).exists(),
+                        "greeter runtime directory still present")
+            reply = request("enable_policy", module="IDENTITY_ACCESS", policy="mfa_required")
+            assert reply["saved"] and not reply["applied"]
+            assert admin("status")["lifecycle"] == "Released"
+            request("apply_policy", module="IDENTITY_ACCESS", policy="mfa_required")
+            print("DEB separately saved ENABLE applied PASS", flush=True)
+        return
     pid = await_state(lambda: subprocess.run(["pgrep", "-n", "-u", USER, "-x", "xfce4-session"],
                                              capture_output=True).stdout, "XFCE session process missing")
     session_env = dict(item.split(b"=", 1) for item in
@@ -1083,9 +1136,11 @@ def activate_live():
 def main():
     nss = stock_nss()
     wtmpdb = stock_wtmpdb()
+    keyring = stock_keyring()
     if STATE.exists():
         previous = json.loads(STATE.read_text())
         assert nss == previous["nss"] and wtmpdb == previous["wtmpdb"]
+        assert keyring == previous["keyring"]
         run("systemctl", "start", "fic.service")
         assert BOOT_ID.read_text() != previous["boot"]
         if previous.get("incident_followup"):
@@ -1138,10 +1193,11 @@ def main():
                                                capture_output=True).returncode == 1, "SSH still draining")
         cli("disable")
         assert stock_nss() == nss and stock_wtmpdb() == wtmpdb
+        assert stock_keyring() == keyring
         assert admin("status")["lifecycle"] == "Released"
         login_tty(previous["password"])
-        run("ssh", "-F", "/dev/null", "-S", "none", "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null",
-            "-o", "BatchMode=yes", "-i", str(ASSETS / "id"), f"{USER}@127.0.0.1", "true")
+        for pty in (True, False):
+            ssh_session(previous["password"], None, key=True, accounting=True, pty=pty)
         print("DEB DISABLE and restored password-only TTY and key-only SSH PASS", flush=True)
         apt("fic-gui-system-qt", "fic-gui-")
         check_gui(False)
@@ -1161,6 +1217,9 @@ def main():
                 Path(f"/etc/ssh/ssh_host_{key}_key{suffix}").unlink(missing_ok=True)
     run("systemctl", "start", "ssh.service")
     apt("fic-dick", "fic", "fic-cli", "fic-session-agent", "fic-gui")
+    # Installing FIC may also enable Debian's libpam-pwquality profile.
+    # Compare the stack as it stands before MFA changes.
+    keyring = stock_keyring()
     run("systemctl", "is-active", "--quiet", "fic.service")
     assert Path("/var/lib/fic-lifecycle/status").read_text() == "INSTALLED\n"
     assert admin("status")["lifecycle"] == "Released"
@@ -1207,10 +1266,16 @@ def main():
         os.chown(path, account.pw_uid, account.pw_gid)
     # Several real factor attempts in one minute, including deliberate failures.
     cli("profile", PROVIDER, "--limit", "10")
-    seed = backend.cli_enroll(USER, PROVIDER).hex()
+    if KEYRING_CHECK:
+        enrollment = admin("create", user=USER, uid=account.pw_uid)
+        seed = enrollment["seed_hex"]
+        admin("confirm", ticket=enrollment["ticket"], answer=fresh(seed, 0))
+    else:
+        seed = backend.cli_enroll(USER, PROVIDER).hex()
     assert any(row.get("user") == USER and row["state"] == "Confirmed" for row in admin("list")["entries"])
     protected(RUNTIME / f"store-uid-{pwd.getpwnam(USER).pw_uid}.lock", 0o600)
-    print("DEB installed CLI OTP registration and terminal QR decode PASS", flush=True)
+    print("DEB administrative TOTP registration PASS" if KEYRING_CHECK else
+          "DEB installed CLI OTP registration and terminal QR decode PASS", flush=True)
     if (ASSETS / "profile").exists():
         check_profile_change()
         return 0
@@ -1249,7 +1314,8 @@ def main():
         if scenario == "followup-mfa":
             check_incident_startup(generation)
             check_incident_periodic(generation)
-            STATE.write_text(json.dumps(dict(nss=nss, wtmpdb=wtmpdb, boot=BOOT_ID.read_text(), generation=generation,
+            STATE.write_text(json.dumps(dict(nss=nss, wtmpdb=wtmpdb, keyring=stock_keyring(),
+                                            boot=BOOT_ID.read_text(), generation=generation,
                                             password=password, seed=seed, incident_followup=True,
                                             registrations=admin("list")["entries"])))
             STATE.chmod(0o600)
@@ -1285,7 +1351,8 @@ def main():
                 assert request("access_gate_status")["ordinary_login_allowed"]
                 ssh_session(password, fresh(seed, 3), key=True)
                 print("DEB ACTIVE daemon restart restored MFA generation and SSH PASS", flush=True)
-                STATE.write_text(json.dumps(dict(nss=nss, wtmpdb=wtmpdb, boot=BOOT_ID.read_text(), generation=generation,
+                STATE.write_text(json.dumps(dict(nss=nss, wtmpdb=wtmpdb, keyring=stock_keyring(),
+                                                boot=BOOT_ID.read_text(), generation=generation,
                                                 password=password, seed=seed, incident_active=True)))
                 STATE.chmod(0o600)
                 return 42
@@ -1329,7 +1396,8 @@ def main():
         assert configured == ([] if invalid is None else [invalid])
         check_grace_fallback()
     else:
-        ssh_session(password, None, key=True, accounting=True)
+        for pty in (True, False):
+            ssh_session(password, None, key=True, accounting=True, pty=pty)
         await_ssh_runtime_cleanup()
         check_blocked_apply()
         unlock_xfce(dict(seed=seed, password=password), before_enable=True)
@@ -1340,6 +1408,9 @@ def main():
 
     if (ASSETS / "related").exists():
         check_related_policies(state["generation"])
+    else:
+        assert stock_keyring() == keyring
+        password = change_password(password)
     good = fresh(seed, 1)
     now = int(time.time()) // 30
     window = range(now - 4, now + 5) if PROVIDER == "TOTP" else range(1, 16)
@@ -1356,6 +1427,9 @@ def main():
         print(f"DEB SSH password + {PROVIDER} PASS", flush=True)
         ssh_session(password, fresh(seed, 3), key=True, accounting=True)
         print(f"DEB SSH Ed25519 + {PROVIDER} PASS", flush=True)
+        if PROVIDER == "TOTP":
+            ssh_session(password, fresh(seed, 0), accounting=True, pty=False)
+            ssh_session(password, fresh(seed, 0), key=True, accounting=True, pty=False)
         print("DEB real MFA SSH session PASS", flush=True)
         ssh_session(password, wrong, denied=True)
         print("DEB SSH password with wrong OTP refused PASS", flush=True)
@@ -1366,7 +1440,8 @@ def main():
     assert admin("status")["generation"] == state["generation"]
     assert b"confirmed" in cli("list", USER)
     print("DEB daemon restart and preserved registration PASS", flush=True)
-    STATE.write_text(json.dumps(dict(nss=nss, wtmpdb=wtmpdb, boot=BOOT_ID.read_text(), generation=state["generation"],
+    STATE.write_text(json.dumps(dict(nss=nss, wtmpdb=wtmpdb, keyring=stock_keyring(),
+                                    boot=BOOT_ID.read_text(), generation=state["generation"],
                                     password=password, seed=seed, rp=rp, ssh_error=ssh_error)))
     STATE.chmod(0o600)
     return 42
