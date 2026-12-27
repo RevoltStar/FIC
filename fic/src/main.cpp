@@ -451,6 +451,7 @@ bool& registryRebuildFailedThisRequest() {
 struct IncidentPrerequisiteResult {
     bool ready = false;
     std::string diagnostic;
+    bool sshPrerequisiteFailed = false;
 };
 
 #ifdef FIC_MFA_V2_BACKEND
@@ -477,7 +478,8 @@ std::uint64_t incidentSshGeneration(fic::rollback::MutationJournal& journal) {
 
 std::optional<IncidentSshPlan> captureIncidentSshPlan(
     const fic::platform::PlatformProfile& platform,
-    const fic::platform::PlatformExecutableResolver& executables, std::string& error) {
+    const fic::platform::PlatformExecutableResolver& executables, std::string& error,
+    bool active) {
     try {
         auto* journal = fic::rollback::DaemonMutationJournal::instance().tryGet(error);
         if (!journal) return std::nullopt;
@@ -499,12 +501,13 @@ std::optional<IncidentSshPlan> captureIncidentSshPlan(
                 fic::core::ContentDigest::sha256Hex(config.loadSnapshot()->content),
                 fic::service::ssh::SshActivationIntent::ConfigurationRelease);
         }
-        const char* service = plan.generation ? "fic-sshd-mfa" : "sshd";
-        if (!fic::incident::PamIncidentAccessGateVerifier::proveRequiredService(platform.pam,service,error))
-            return std::nullopt;
-        if (!IncidentSshBridge::proveFuture(platform.ssh,executables,error,{},plan.route,
-                                            &plan.managerEnvironment))
-            return std::nullopt;
+        if (active) {
+            const char* service = plan.generation ? "fic-sshd-mfa" : "sshd";
+            if (!fic::incident::PamIncidentAccessGateVerifier::proveRequiredService(platform.pam,service,error) ||
+                !IncidentSshBridge::proveFuture(platform.ssh,executables,error,{},plan.route,
+                                                &plan.managerEnvironment))
+                return std::nullopt;
+        }
         return plan;
     } catch (const std::exception& failure) {
         error = failure.what();
@@ -523,13 +526,13 @@ bool sameIncidentSshPlan(const IncidentSshPlan& before, const IncidentSshPlan& a
 bool restoreIncidentSsh(
     const fic::platform::PlatformProfile& platform,
     const fic::platform::PlatformExecutableResolver& executables,
-    bool proveUnchangedListener, std::string& error,
+    bool active, std::string& error,
     const IncidentSshPlan* prepared = nullptr) {
     auto& guard = incidentSshGuard();
     if (!guard.load(platform.ssh,error)) return false;
     const bool restoring = guard.ownsBlock();
     if (!restoring) {
-        if (!proveUnchangedListener) return true;
+        if (!active) return true;
         try {
             auto* journal = fic::rollback::DaemonMutationJournal::instance().tryGet(error);
             if (!journal) return false;
@@ -553,19 +556,26 @@ bool restoreIncidentSsh(
     }
     if (!guard.resetFailedOwnedUnits(platform.ssh,executables,error)) return false;
     try {
+        if (!active) {
+            auto* journal = fic::rollback::DaemonMutationJournal::instance().tryGet(error);
+            if (!journal) return false;
+            if (!incidentSshGeneration(*journal))
+                return guard.restore(platform.ssh,executables,error,{},
+                                     [](std::string&) { return true; });
+        }
         IncidentSshAdapter::prepareIncidentRestoreProbe();
     } catch (const std::exception& failure) {
         error = failure.what();
         return false;
     }
-    const auto plan = captureIncidentSshPlan(platform,executables,error);
+    const auto plan = captureIncidentSshPlan(platform,executables,error,active);
     if (!plan) return false;
-    if (prepared && !sameIncidentSshPlan(*prepared,*plan)) {
+    if (active && prepared && !sameIncidentSshPlan(*prepared,*plan)) {
         error = "SSH inputs changed after ACTIVE preparation";
         return false;
     }
     const auto verify = [&](std::string& detail) {
-        const auto current = captureIncidentSshPlan(platform,executables,detail);
+        const auto current = captureIncidentSshPlan(platform,executables,detail,active);
         if (!current) return false;
         if (!sameIncidentSshPlan(*plan,*current)) {
             detail = "SSH restoration inputs changed";
@@ -587,12 +597,13 @@ bool restoreIncidentSsh(
                 detail = std::string("SSH MFA runtime receipt refresh failed: ") + failure.reason;
                 return false;
             }
-            const auto verified = captureIncidentSshPlan(platform,executables,detail);
+            const auto verified = captureIncidentSshPlan(platform,executables,detail,active);
             if (!verified || !sameIncidentSshPlan(*plan,*verified)) {
                 if (detail.empty()) detail = "SSH inputs changed during MFA runtime receipt refresh";
                 return false;
             }
         }
+        if (!active) return true;
         std::string environment;
         if (!IncidentSshBridge::proveCurrent(platform.ssh,executables,detail,{},{},plan->route,&environment))
             return false;
@@ -631,7 +642,7 @@ std::optional<IncidentSshPlan> prepareIncidentSshPolicy(PolicyRegistry& registry
             return std::nullopt;
         }
     }
-    return captureIncidentSshPlan(platform,executables,error);
+    return captureIncidentSshPlan(platform,executables,error,true);
 }
 } // namespace
 #endif
@@ -679,13 +690,13 @@ IncidentPrerequisiteResult recomputeAccessReadiness(
         daemonReadiness().set(fic::incident::DaemonReadinessState::Applying);
         if (!sshGuard.block(platform.ssh, executables, error)) {
             daemonReadiness().set(fic::incident::DaemonReadinessState::Degraded);
-            return {false, "ACTIVE SSH preflight block failed: " + error};
+            return {false, "ACTIVE SSH preflight block failed: " + error, true};
         }
     }
     lastReconciledResponseMode() = fic::incident::IncidentResponseMode::Active;
     if (!sshGuard.load(platform.ssh, error)) {
         daemonReadiness().set(fic::incident::DaemonReadinessState::Degraded);
-        return {false, "ACTIVE SSH ownership is unproven: " + error};
+        return {false, "ACTIVE SSH ownership is unproven: " + error, true};
     }
     const Policy* sshPolicy = policyRegistry.findPolicy(
         {"NET", "SshEdit", "ssh_use_pam"});
@@ -741,7 +752,7 @@ IncidentPrerequisiteResult recomputeAccessReadiness(
             NotifyUser::notify_user("fic-incident", diagnostic,
                                     notifyLevel::ERROR);
         }
-        return {false, diagnostic};
+        return {false, diagnostic, true};
     }
     const bool needsContainment = forceContainment || !activeEstablished ||
         daemonReadiness().state() == fic::incident::DaemonReadinessState::Degraded ||
@@ -796,6 +807,12 @@ bool run_daemon_apply_all_pass(
     const fic::daemon::DeviceStartupReadiness* startupDevice = nullptr
 ) {
     if (!policyRegistry.operational()) return false;
+#ifdef FIC_MFA_V2_BACKEND
+    const bool reconcileSshFirst =
+        daemonReadiness().state() != fic::incident::DaemonReadinessState::Ready &&
+        fic::incident::IncidentResponseModeResolver::production().mode ==
+            fic::incident::IncidentResponseMode::Active;
+#endif
     fic::incident::DaemonReadiness::ScopedApplying applying(daemonReadiness());
     if (registryReloadFailed != nullptr) {
         *registryReloadFailed = false;
@@ -819,26 +836,39 @@ bool run_daemon_apply_all_pass(
         write_audit_log(event);
         return false;
     }
-    PolicyExecutionPlanner::OwnExecutor startupAdmission;
-    if (startupDevice && !startupDevice->ready()) {
-        startupAdmission = [&](const PolicyRef& ref, Policy&) -> std::optional<PolicyApplyResult> {
+#ifdef FIC_MFA_V2_BACKEND
+    std::optional<IncidentPrerequisiteResult> restored;
+    if (reconcileSshFirst) {
+        restored = recomputeAccessReadiness(policyRegistry, platform, executables);
+        daemonReadiness().set(fic::incident::DaemonReadinessState::Applying);
+    }
+#endif
+    const auto admission = [&](const PolicyRef& ref, Policy&) -> std::optional<PolicyApplyResult> {
+        const std::string* failure = nullptr;
+#ifdef FIC_MFA_V2_BACKEND
+        if (restored && restored->sshPrerequisiteFailed &&
+            ref == PolicyRef{"NET", "SshEdit", "ssh_use_pam"}) {
+            failure = &restored->diagnostic;
+        }
+#endif
+        if (startupDevice && !startupDevice->ready() && ref.moduleName == "DC" &&
+            ref.policyName != "permanent_device_missing_severity" &&
+            ref.policyName != "static_device_present_severity" &&
+            ref.policyName != "device_block_failed_severity") {
             // Detector severity settings are not udev configuration: they only
             // validate their own configured value, so they are applied even
             // while the device daemon is not ready.
-            if (ref.moduleName != "DC" ||
-                ref.policyName == "permanent_device_missing_severity" ||
-                ref.policyName == "static_device_present_severity" ||
-                ref.policyName == "device_block_failed_severity")
-                return std::nullopt;
-            PolicyApplyResult result{ref.moduleName, ref.submoduleName, ref.policyName,
-                PolicyApplyStatus::Failed, startupDevice->diagnostic};
-            result.failureOrigin = PolicyFailureOrigin::ExecutionInfrastructureFailure;
-            result.ownApplyAttempted = false;
-            return result;
-        };
-    }
+            failure = &startupDevice->diagnostic;
+        }
+        if (!failure) return std::nullopt;
+        PolicyApplyResult result{ref.moduleName, ref.submoduleName, ref.policyName,
+                                 PolicyApplyStatus::Failed, *failure};
+        result.failureOrigin = PolicyFailureOrigin::ExecutionInfrastructureFailure;
+        result.ownApplyAttempted = false;
+        return result;
+    };
     const PolicyApplySummary summary = applyAllPoliciesExceptModule(
-        policyRegistry, "FIREWALL", std::move(startupAdmission));
+        policyRegistry, "FIREWALL", admission);
     const auto policyOk = [&](const std::string& name) {
         for (const auto& result : summary.getResults())
             if (result.moduleName == "OSS" && result.policyName == name)

@@ -100,6 +100,7 @@ bool SshAccessContainmentBackend::load(
         error = "invalid SSH block witness identity";
         return false;
     }
+    if (!confirmWitnessAbsence(error)) return false;
     fic::core::SecureStateFileExpectation expected;
     expected.owner = options_.owner;
     expected.group = options_.group;
@@ -177,18 +178,29 @@ bool SshAccessContainmentBackend::load(
     return true;
 }
 
+bool SshAccessContainmentBackend::confirmWitnessAbsence(std::string& error) {
+    if (!witnessRemovalPending_) return true;
+    if (!AtomicFileWriter::ensureTargetAbsentDurableIfCurrentState(options_.path.string(), &error)) {
+        error = "SSH block witness removal is not durable: " + error;
+        return false;
+    }
+    witnessRemovalPending_ = false;
+    return true;
+}
+
 bool SshAccessContainmentBackend::save(std::string& error) {
     if (services_.empty() && sockets_.empty()) {
         if (!witnessState_) return true;
         AtomicRemoveResult removed;
-        if (!AtomicFileWriter::removeIfCurrentState(
-                options_.path.string(), *witnessState_, &error, &removed) ||
-            !removed.removed || !removed.durabilityConfirmed) {
+        AtomicFileWriter::removeIfCurrentState(
+            options_.path.string(), *witnessState_, &error, &removed);
+        if (!removed.removed) {
             error = "SSH block witness removal is unproven: " + error;
             return false;
         }
         witnessState_.reset();
-        return true;
+        witnessRemovalPending_ = !removed.durabilityConfirmed;
+        return confirmWitnessAbsence(error);
     }
     std::string content = "fic-ssh-block-v1\nboot=" + options_.bootId + "\n";
     const auto append = [&](const StopMap& map, const char* kind) {
@@ -232,7 +244,9 @@ bool SshAccessContainmentBackend::block(
         return false;
     runner = commandRunner(std::move(runner));
     if (!load(platform, error)) {
-        emergencyStop(systemctl.string(), platform, runner);
+        // A verified recovery already brought the units up. Until the
+        // unlink is durable, a new stop would have no durable owner.
+        if (!witnessRemovalPending_) emergencyStop(systemctl.string(), platform, runner);
         return false;
     }
     std::set<std::string> freshServices, freshSockets;
@@ -399,13 +413,11 @@ bool SshAccessContainmentBackend::restore(
             error = failure.what();
         }
         if (verified) {
-            auto recoveredServices = services_;
-            auto recoveredSockets = sockets_;
             services_.clear();
             sockets_.clear();
-            if (save(error)) return true;
-            services_ = std::move(recoveredServices);
-            sockets_ = std::move(recoveredSockets);
+            // Verification succeeded. A failure to retire the witness
+            // must not undo the now-proven listener.
+            return save(error);
         }
         if (error.empty()) error = "restored SSH verification failed";
         // Keep the witness while compensating. A failed start can already

@@ -4,6 +4,36 @@
 вынесены в отдельный документ. Ссылка на него добавлена в `AGENTS.md`.
 [Правила работы и экономии токенов](agent-workflow.md)
 
+## MFA v2 — закрытие 11.5D (follow-up 11.5D.3C)
+
+* База `4487e7d9`. Follow-up устраняет три дефекта ревью: ложные инциденты
+  при управляемой остановке SSH, избыточные требования при выходе из ACTIVE и
+  потерю владения при отказе fsync после удаления witness. Контракт описан в
+  [production-stage11.md](mfa-v2/production-stage11.md), разбор 11.5D.3B — в
+  [incident-ssh-11-5d3b.md](mfa-v2/incident-ssh-11-5d3b.md).
+* P1.1: в ACTIVE проход применяет SSH-барьер (`recomputeAccessReadiness`) до
+  зависимых политик; `NET/SshEdit/ssh_use_pam` отмечается инфраструктурным
+  отказом только при реальном отказе SSH-предусловия после восстановления.
+  `PolicyIncidentReporter` и Dependency не менялись.
+* P1.2: `restoreIncidentSsh()`/`captureIncidentSshPlan()` разделяют требования
+  по режиму. OFF/PASSIVE без MFA восстанавливает только службы с записью
+  владения; при generation ≠ 0 сохраняются проверки MFA и обновление runtime
+  receipt; условия ACTIVE (Incident account gate, bridge, systemd environment)
+  не требуются.
+* P2.1: `SshAccessContainmentBackend` различает отказ удаления и удаление без
+  подтверждённой долговечности (`witnessRemovalPending_`,
+  `confirmWitnessAbsence`), `load()` подтверждает отсутствие до новых
+  притязаний, `block()` не делает компенсирующую остановку в этом состоянии.
+  Контракт `AtomicFileWriter` не менялся.
+* Регрессии 11.5D.3C и follow-up в `/tmp/fic-115d3c-followup/`:
+  `final3-stock.log`, `final3-mfa.log`, `baseline-*.log` (воспроизведение
+  дефектов до исправления), `full-build.log`, `full-ctest.log`,
+  `baseline-witness.log`. Тесты: `ssh_runtime_tests`,
+  `incident_apply_routing_static_checks`, `firewall_static_checks` (обновлена
+  под новый admission-колбэк), полный CTest и отдельный non-root прогон
+  `mutation_journal_tests`.
+* 11.5D закрыт. 11.5E и 11.6 не начаты.
+
 ## MFA v2 — 11.5D.3C
 
 * База `59258d42`. Debian 13 проверяет UsePAM до управляемой остановки, связывает

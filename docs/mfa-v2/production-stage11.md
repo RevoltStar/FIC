@@ -768,3 +768,55 @@ listener и вход с MFA при прежней generation. Restart daemon, re
 ручного reapply. Отдельно зафиксирована компенсирующая остановка при
 отказе verified activation из-за изменения mount namespace.
 Журналы в `/tmp/fic-115d3c/`.
+
+### Follow-up 11.5D.3C: ложные инциденты, выход из ACTIVE и долговечность witness
+
+Ревью `4487e7d9` выявило три дефекта. Все три подтверждены на коде до
+исправления и воспроизведены тестами.
+
+**P1.1. Ложные инциденты при управляемой остановке SSH.** В ACTIVE preflight
+Incident Response сам останавливает SSH, а зависимые политики применялись,
+пока listener ещё не восстановлен. Отказ `ssh_use_pam` и зависящих политик
+попадал в `PolicyIncidentReporter` до восстановления. Теперь при
+`readiness != Ready` и режиме ACTIVE проход `run_daemon_apply_all_pass`
+сначала выполняет `recomputeAccessReadiness()`, то есть штатную остановку и
+восстановление SSH, и только затем применяет политики. Admission-колбэк
+отмечает `NET/SshEdit/ssh_use_pam` как инфраструктурный отказ только если
+SSH-предусловие действительно не подтвердилось после восстановления; итог
+оценивается после завершения предусмотренного восстановления. Реальный отказ
+применения или восстановления по-прежнему доходит до `PolicyIncidentReporter`
+и настроенной реакции. Сам репортёр и механизм Dependency не менялись.
+
+**P1.2. Избыточные требования при выходе из ACTIVE.** `restoreIncidentSsh()`
+через `captureIncidentSshPlan()` требовал условия, относящиеся только к
+ACTIVE: PAM Incident account gate для `sshd`/`fic-sshd-mfa`, будущее
+подтверждение bridge и совпадение окружения systemd. Поэтому переход
+Degraded ACTIVE → OFF/PASSIVE при нарушенной Incident PAM-топологии не
+завершался. Теперь требования разделены по режиму: в ACTIVE они прежние;
+в OFF/PASSIVE при generation = 0 (MFA выключена) достаточно записи владения
+остановкой; при generation ≠ 0 сохраняются проверки MFA и обновление runtime
+receipt (`mfaV2Authority().transition`), но не условия ACTIVE. Восстанавливаются
+только службы с доказанной записью остановки.
+
+**P2.1. Потеря владения при отказе fsync после удаления witness.** `save()`
+считал отказ удаления и удаление без подтверждённой долговечности одним
+результатом, а `restore()` при ошибке возвращал карты владения, из-за чего
+последующий `block()` мог остановить SSH без долговечной записи владельца.
+Теперь различаются `removed` и `durabilityConfirmed` существующего
+`AtomicRemoveResult`: при удалённом, но не подтверждённом witness
+выставляется `witnessRemovalPending_`, `confirmWitnessAbsence()` через
+`AtomicFileWriter::ensureTargetAbsentDurableIfCurrentState()` повторяет
+проверку; `load()` подтверждает отсутствие до любых новых притязаний на
+владение, `block()` в этом состоянии не делает компенсирующую остановку,
+а успешно проверенный listener остаётся запущенным. Повтор после устранения
+отказа не запускает и не останавливает SSH. Контракт `AtomicFileWriter` не
+менялся.
+
+Регрессии: `ssh_runtime_tests` (отказ удаления witness и отказ fsync после
+удаления, повтор), `incident_apply_routing_static_checks`,
+`firewall_static_checks` (форма admission-колбэка) и нативные сценарии
+пакетного runner `followup-stock`/`followup-mfa`. Во время длинного прохода
+с SSH-барьером admin socket может закрыть поставленные в очередь соединения
+(`MAX_ADMIN_CONNECTIONS`, `FIRST_PACKET_TIMEOUT`), поэтому опрос в стенде
+повторяет запрос при сбросе соединения. Журналы в
+`/tmp/fic-115d3c-followup/`.

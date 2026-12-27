@@ -42,10 +42,12 @@ private:
     enum class StopState { Intent, Stopped };
     using StopMap = std::map<std::string, StopState>;
     bool save(std::string& error);
+    bool confirmWitnessAbsence(std::string& error);
     WitnessOptions options_;
     StopMap services_;
     StopMap sockets_;
     std::optional<AtomicTargetState> witnessState_;
+    bool witnessRemovalPending_ = false;
 };
 
 } // namespace fic::incident

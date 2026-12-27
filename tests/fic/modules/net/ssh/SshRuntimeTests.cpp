@@ -1285,6 +1285,62 @@ void testWitnessDurabilityFailureNeverReportsReversibleBlock() {
             "undurable intent may not authorize blind restore after restart");
 }
 
+void testVerifiedRestoreWitnessRemovalFailures(bool afterUnlink) {
+    TemporaryTree tree;
+    using Guard = fic::incident::SshAccessContainmentBackend;
+    Guard::WitnessOptions witness{tree.root / "incident-ssh-block", "test-boot",
+                                  ::geteuid(), ::getegid(), 0700};
+    fic::platform::SshPlatformConfig platform;
+    platform.serviceUnits = {"ssh.service"};
+    bool active = true;
+    int starts = 0;
+    const auto runner = [&](const std::string&, const std::vector<std::string>& args,
+                            const ProcessOptions&) {
+        if (args.front() == "show")
+            return success(std::string("ActiveState=") + (active ? "active\n" : "inactive\n"));
+        if (args.front() == "start") { active = true; ++starts; }
+        if (args.front() == "stop") active = false;
+        return success();
+    };
+    struct HookReset {
+        ~HookReset() {
+            AtomicFileWriter::setRemovePreunlinkHookForTests({});
+            AtomicFileWriter::setDirectoryFsyncHookForTests({});
+        }
+    } reset;
+    Guard guard(witness);
+    std::string error;
+    const auto verify = [](std::string&) { return true; };
+    const auto saved = witness.path.string() + ".saved";
+    require(guard.block(platform, tree.executables(), error, runner), error);
+    if (!afterUnlink) {
+        AtomicFileWriter::setRemovePreunlinkHookForTests([&](const std::string& path) {
+            std::filesystem::rename(path, saved);
+        });
+        require(!guard.restore(platform, tree.executables(), error, runner, verify) &&
+                active && starts == 1 && std::filesystem::exists(saved),
+                "refused removal must preserve verified listener and not report success");
+        AtomicFileWriter::setRemovePreunlinkHookForTests({});
+        std::filesystem::rename(saved, witness.path);
+        require(guard.restore(platform, tree.executables(), error, runner, verify) &&
+                active && starts == 1 && !std::filesystem::exists(witness.path), error);
+        return;
+    }
+    AtomicFileWriter::setDirectoryFsyncHookForTests([&](const std::string& path) {
+        return path != witness.path.string();
+    });
+    require(!guard.restore(platform, tree.executables(), error, runner, verify) &&
+            active && starts == 1 && !std::filesystem::exists(witness.path),
+            "undurable unlink must leave the verified listener active");
+    require(!guard.restore(platform, tree.executables(), error, runner, verify) &&
+            !guard.block(platform, tree.executables(), error, runner) && active,
+            "unconfirmed absence must not be reported or cause an ownerless stop");
+    AtomicFileWriter::setDirectoryFsyncHookForTests({});
+    require(guard.restore(platform, tree.executables(), error, runner, verify) &&
+            active && starts == 1 && !guard.ownsBlock(),
+            "absence must be confirmed on retry without starting or stopping SSH: " + error);
+}
+
 void testUntrustedAndStaleWitness() {
     TemporaryTree tree;
     fic::incident::SshAccessContainmentBackend::WitnessOptions witness{
@@ -1400,6 +1456,8 @@ int main() {
         {"crash ambiguity", testWitnessCrashAmbiguity},
         {"partial stop ownership", testPartialStopKeepsCompletedAndAmbiguousOwnershipSeparate},
         {"witness durability failure", testWitnessDurabilityFailureNeverReportsReversibleBlock},
+        {"refused witness unlink", [] { testVerifiedRestoreWitnessRemovalFailures(false); }},
+        {"undurable witness unlink", [] { testVerifiedRestoreWitnessRemovalFailures(true); }},
         {"untrusted and stale witness", testUntrustedAndStaleWitness},
         {"externally restored unit", testExternallyRestoredUnitDoesNotRestart}
     };

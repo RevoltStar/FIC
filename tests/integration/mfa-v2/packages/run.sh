@@ -11,7 +11,7 @@ profile=${FIC_MFA_PACKAGE_PROFILE:-0}
 enrollment=${FIC_MFA_PACKAGE_ENROLLMENT:-0}
 case "$enrollment" in
     0) ;;
-    1|active-first|active-after|negative|recovery|receipt-fault|expiry)
+    1|active-first|active-after|negative|recovery|receipt-fault|expiry|followup-mfa|followup-stock)
         [[ "$profile" == 0 && "$related" == 0 && "$race" == 0 && "$provider" == HOTP ]] || exit 2 ;;
     *) exit 2 ;;
 esac
@@ -118,6 +118,14 @@ elif [[ "$enrollment" == recovery || "$enrollment" == receipt-fault ]]; then
     grep -aFq "DEB ACTIVE SSH $fault retained containment PASS" "$output"
     grep -aq 'DEB ACTIVE SSH guard recovered new listener and MFA receipt without reapply PASS' "$output"
     grep -aq 'DEB ACTIVE to OFF and repeated MFA apply retained generation PASS' "$output"
+elif [[ "$enrollment" == followup-mfa ]]; then
+    grep -aFq 'DEB healthy startup with SSH failure reactions enabled PASS' "$output"
+    grep -aFq 'DEB periodic apply after owned SSH stop PASS' "$output"
+    grep -aFq 'DEB real SSH recovery failure triggered configured STANDARD PASS' "$output"
+    grep -aFq 'DEB reboot retained unlocked ACTIVE, generation and registrations PASS' "$output"
+    grep -aFq 'DEB exit from Degraded ACTIVE with gate drift mfa=True PASS' "$output"
+elif [[ "$enrollment" == followup-stock ]]; then
+    grep -aFq 'DEB exit from Degraded ACTIVE with gate drift mfa=False PASS' "$output"
 elif [[ "$enrollment" != 0 ]]; then
     grep -aq "DEB incident self-enrollment admission PASS" "$output"
 elif [[ "$profile" == 1 ]]; then

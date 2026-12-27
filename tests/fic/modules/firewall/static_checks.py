@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 from pathlib import Path
+import re
 import sys
 
 
@@ -48,7 +49,7 @@ def main():
     require(
         "reconcileFirewall" in daemon
         and "run_daemon_apply_all_pass" in daemon
-        and 'applyAllPoliciesExceptModule(\n        policyRegistry, "FIREWALL", std::move(startupAdmission))' in daemon,
+        and re.search(r'applyAllPoliciesExceptModule\(\s*policyRegistry, "FIREWALL", admission\)', daemon),
         "daemon startup/periodic pass does not reconcile FIREWALL",
     )
     process_options = (
