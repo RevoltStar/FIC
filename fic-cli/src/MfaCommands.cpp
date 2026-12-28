@@ -176,6 +176,8 @@ void print(const Json& row) {
         if (row.at("profile").at("provider") == "FIDO") std::cout << text("remote");
     }
     std::cout << "\n";
+    if (row.value("kde_fingerprint_restricted",false))
+        std::cout << text("KdeFingerprintRestricted") << "\n";
 }
 void run(std::vector<std::string> a) {
     if (a.empty() || a[0] != "mfa") throw Error{"help"};

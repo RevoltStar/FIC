@@ -76,7 +76,7 @@ RUN apt-get update -qq \
 
 FROM fido AS kde-locker
 RUN apt-get update -qq \
- && apt-get install -y --no-install-recommends plasma-desktop plasma-workspace kwin-x11 \
+ && apt-get install -y --no-install-recommends plasma-desktop plasma-workspace kwin-x11 libpam-fprintd pamtester \
  && apt-get purge -y libpam-sss \
  && rm -rf /var/lib/apt/lists/*
 

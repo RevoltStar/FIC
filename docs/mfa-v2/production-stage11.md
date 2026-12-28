@@ -902,3 +902,67 @@ ENABLE, смену пароля, TTY, SSH, вход LightDM/XFCE, сохране
 удалось проверить исходную регистрацию `admsys` и SSH до ENABLE.
 Журналы находятся в `/tmp/fic-115e1-keyring/` (`kvm-native.log`,
 `kvm.log`, `virtualbox.log`).
+
+### Штатный KDE Plasma с libpam-fprintd (11.5E.2)
+
+В Debian 13 `libkscreenlocker6` поставляет отдельный PAM-сервис
+`kde-fingerprint`. Наличие `pam_fprintd.so` само по себе совместимо
+с MFA. FIC доказывает, что этот сервис не может разблокировать KDE,
+независимо от наличия сканера или зарегистрированных отпечатков.
+[Профили KDE в Debian](https://lists.debian.org/debian-release/2025/06/msg00773.html)
+
+При новой System MFA activation FIC проверяет штатный predecessor
+`/usr/lib/pam.d/kde-fingerprint` и публикует
+`/etc/pam.d/kde-fingerprint` с единственным правилом
+`auth requisite pam_deny.so` до публикации парольного locker `kde`.
+System authority связывает override с inode и точными байтами из
+существующего witness, а также проверяет доверенность и digest
+`pam_deny.so`. Обе операции входят в существующий System owner
+MutationJournal. При DISABLE обратный порядок снимает парольную
+проекцию перед удалением принадлежащего FIC запрета. Восстановление
+использует тот же CAS и подтверждение долговечности, что и другие
+System PAM overrides.
+
+Если точный deny-профиль уже установлен администратором, FIC
+фиксирует его для runtime proof без перезаписи и сохраняет при
+DISABLE. Другой локальный профиль вызывает отказ до публикации.
+Пакетные профили, глобальный стек и административный контракт
+`kde-smartcard` сохраняются. Для старой уже действующей активации
+без fingerprint override остаётся прежнее доказательство отсутствия
+альтернативы. При повторной активации после DISABLE применяется
+новая схема. CLI и GUI показывают локализованное предупреждение
+при действующей System MFA с ограничением fingerprint unlock.
+
+Штатные DEB `1.0.2~alpha` проверены на исходной Debian 13.8 VM
+после переноса диска из VirtualBox в QEMU/libvirt. До замены пакетов
+журнал подтвердил исходный отказ `SystemLogin service=kde`. С новым
+пакетом и установленным `libpam-fprintd 1.94.5-2` прошли ENABLE,
+повторный apply и restart с generation 2. В Plasma Wayland и X11
+SDDM создал активный пользовательский сеанс. Реальный locker отклонил
+неверный пароль и неверный TOTP и вернул тот же сеанс после FULL.
+Вызов PAM-сервиса `kde-fingerprint` вернул `PAM_AUTH_ERR` без
+conversation. Физический сканер в VM не проверялся.
+
+Проверены два административных предшественника. Пользовательский
+PAM-профиль со своим комментарием вызвал отказ ENABLE и сохранил
+байты и inode. Точный запрет прошёл ENABLE и DISABLE с сохранением
+inode. В отдельной изолированной Debian 13 VM без `libpam-fprintd`
+прошли ENABLE, deny отдельного сервиса, SDDM, FULL unlock Plasma
+Wayland с HOTP, отрицательные попытки, Grace и DISABLE.
+
+Первый reboot на исходной VM сохранил generation 2 и запрет
+fingerprint. DISABLE вернул исходные контрольные суммы PAM.
+При повторной проверке с generation 6 startup завершился
+`RecoveryRequired`: финальная verified activation SSH получила
+`CleanupFailed` при снятии временного mount каталога PAM-модулей
+(`umount2 EBUSY` после пяти секунд). Это оставило System и SSH
+owners действующими и вызвало отказ по authority на TTY.
+Следующая штатная загрузка восстановила authority на том же
+generation 6. Штатный `fic-cli mfa disable` вернул `Released`,
+снял оба KDE override и сохранил контрольные суммы PAM и ранее
+существовавшие регистрации. Повторный reboot с SSH остаётся
+нестабильным. Механизм cleanup SSH не входит в изменение 11.5E.2.
+
+Сборка, CTest, повторный запуск без пакета и диагностика SSH
+находятся в `/tmp/fic-115e2/`. Нативные результаты с исходной VM
+находятся в `/var/tmp/fic-115e2-live/`.

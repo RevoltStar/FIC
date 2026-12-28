@@ -1311,6 +1311,8 @@ fic-cli policy apply IDENTITY_ACCESS mfa_required
 [mfa2:MfaSshUnit] = SSH unit launch settings, environment or drop-ins are outside the supported profile.
 [mfa2:SshPreflight] = SSH preflight failed. Cannot verify the sshd configuration or listener.
 [mfa2:MfaPam] = PAM preflight failed. The authentication or account stack is unsupported.
+[mfa2:MfaKdeFingerprintProfile] = The KDE fingerprint unlock profile is incompatible with MFA. FIC preserves the local PAM configuration.
+[mfa2:KdeFingerprintRestricted] = KDE fingerprint unlock is unavailable while MFA is active. Use your password and second factor.
 [mfa2:MfaComponent] = PAM preflight failed. A required service or module is missing or untrusted.
 [mfa2:MfaMixed] = SSH preflight cannot prove local and SSSD identity separation.
 [mfa2:MfaAuthsucc] = SSH MFA is incompatible with faillock authsucc.

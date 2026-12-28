@@ -40,9 +40,9 @@ using fic::core::SecureStateReadStatus;
 const Path login = "/etc/pam.d/login";
 const Path nss = "/etc/nsswitch.conf";
 const Path vendorPolkit = "/usr/lib/pam.d/polkit-1";
-constexpr std::array<std::string_view,12> routes{
+constexpr std::array<std::string_view,13> routes{
     "login", "su", "sudo", "sudo-i", "polkit-1", "lightdm", "sddm", "gdm-password",
-    "xfce4-screensaver", "kde", "xrdp-sesman", "tigervnc"
+    "xfce4-screensaver", "kde", "kde-fingerprint", "xrdp-sesman", "tigervnc"
 };
 const Path vendorKde = "/usr/lib/pam.d/kde";
 #ifdef FIC_MFA_V2_DM
@@ -71,7 +71,10 @@ std::vector<std::string> installedRoutes() {
 #endif
 #ifdef FIC_MFA_V2_UNLOCK
     if (std::filesystem::exists("/usr/bin/xfce4-screensaver")) result.emplace_back("xfce4-screensaver");
-    if (std::filesystem::exists(vendorKde)) result.emplace_back("kde");
+    if (std::filesystem::exists(vendorKde)) {
+        result.emplace_back("kde-fingerprint");
+        result.emplace_back("kde");
+    }
 #endif
 #ifdef FIC_MFA_V2_VNC
     if (!managedTigerVncAbsent()) result.emplace_back("tigervnc");
@@ -383,34 +386,35 @@ constexpr std::string_view xfceProjected =
     "auth [success=ok default=die] pam_fic_unlock_v2.so transaction\n"
     "auth optional pam_gnome_keyring.so\n";
 
-// Debian trixie libkscreenlocker6 6.3.5-1. Bind the projection to the
-// packaged predecessor and admit only unavailable alternative providers.
+// Debian trixie libkscreenlocker6 6.3.5-1.
 constexpr std::string_view kdeBaselineHash =
     "31443948fe5c2c0c1a9670578925bdd6e19a7678066a6d468089af10c0714353";
+constexpr std::string_view fingerprintBaselineHash =
+    "a7e7b0d00197dc8920d9841968675e851661443701cdeb86bc10bb657db64b3e";
+constexpr std::string_view smartcardBaselineHash =
+    "a82b6eac82c3d89a6a3343c5179e6dda5f874a05d2db50e71ca5ec0ebe6fc32f";
+constexpr std::string_view denyKdeAlternative = "auth requisite pam_deny.so\n";
 
-bool kdeAlternativesUnavailable() {
-    const auto absent = [](const Path& path) {
-        std::error_code error;
-        return std::filesystem::symlink_status(path,error).type() == std::filesystem::file_type::not_found;
-    };
-    for (const auto& [service, module, hash] :
-         std::array<std::tuple<const char*,const char*,const char*>,2>{{
-        {"kde-fingerprint", "pam_fprintd.so", "a7e7b0d00197dc8920d9841968675e851661443701cdeb86bc10bb657db64b3e"},
-        {"kde-smartcard", "pam_sss.so", "a82b6eac82c3d89a6a3343c5179e6dda5f874a05d2db50e71ca5ec0ebe6fc32f"}
-    }}) {
-        const auto vendor = readFile(vendorKde.parent_path()/service);
-        if (vendor.status != SecureStateReadStatus::Proven ||
-            fic::core::ContentDigest::sha256Hex(vendor.content) != hash) return false;
-        const auto override = readFile(serviceFile(service));
-        // A deployment may explicitly deny the stock smartcard route while
-        // keeping pam_sss available for password authentication. This file
-        // remains outside System MFA ownership.
-        if (std::string_view(service) == "kde-smartcard" && override.status == SecureStateReadStatus::Proven &&
-            override.content == "auth requisite pam_deny.so\n") continue;
-        if (override.status != SecureStateReadStatus::Missing ||
-            !absent(Path("/usr/lib/" FIC_SYSTEM_MULTIARCH "/security")/module)) return false;
-    }
-    return true;
+bool vendorServiceMatches(const std::string& service, std::string_view hash) {
+    const auto vendor = readFile(vendorKde.parent_path()/service);
+    return vendor.status == SecureStateReadStatus::Proven &&
+        fic::core::ContentDigest::sha256Hex(vendor.content) == hash;
+}
+
+bool unavailableKdeModule(const std::string& service, const char* module) {
+    if (readFile(serviceFile(service)).status != SecureStateReadStatus::Missing) return false;
+    std::error_code error;
+    return std::filesystem::symlink_status(Path("/usr/lib/" FIC_SYSTEM_MULTIARCH "/security")/module,
+                                           error).type() == std::filesystem::file_type::not_found;
+}
+
+bool kdeSmartcardUnavailable() {
+    const std::string service = "kde-smartcard";
+    if (!vendorServiceMatches(service,smartcardBaselineHash)) return false;
+    const auto local = readFile(serviceFile(service));
+    // The administrator may deny smartcard unlock while keeping password SSSD.
+    return (local.status == SecureStateReadStatus::Proven && local.content == denyKdeAlternative) ||
+        unavailableKdeModule(service,"pam_sss.so");
 }
 
 std::optional<std::string> projectKde(const std::string& source) {
@@ -449,11 +453,18 @@ std::string lockerResources() {
 }
 #endif
 
-std::optional<std::string> projectService(const std::string& source, const std::string& service) {
+std::optional<std::string> projectService(const std::string& source, const std::string& service,
+                                          [[maybe_unused]] bool create = false) {
 #ifdef FIC_MFA_V2_UNLOCK
     if (service == "xfce4-screensaver")
         return source == xfceBaseline ? std::optional(std::string(xfceProjected)) : std::nullopt;
     if (service == "kde") return projectKde(source);
+    if (service == "kde-fingerprint") {
+        const bool supported = create ? fic::core::ContentDigest::sha256Hex(source) == fingerprintBaselineHash
+                                      : source == denyKdeAlternative;
+        if (!supported) return {};
+        return std::string(denyKdeAlternative);
+    }
 #endif
 #ifdef FIC_MFA_V2_VNC
     if (service == "tigervnc") {
@@ -514,13 +525,22 @@ std::string prove(const std::string& service, const std::string& candidate, std:
     }
 #endif
 #ifdef FIC_MFA_V2_UNLOCK
+    if (service == "kde-fingerprint") {
+        const auto module = readFile(Path("/usr/lib/" FIC_SYSTEM_MULTIARCH "/security")/"pam_deny.so");
+        if (candidate != denyKdeAlternative || !vendorServiceMatches(service,fingerprintBaselineHash) ||
+            module.status != SecureStateReadStatus::Proven) {
+            detail = "unsupported KDE fingerprint service or untrusted deny module";
+            return {};
+        }
+        return fic::core::ContentDigest::sha256Hex(candidate + module.content);
+    }
     if (service == "xfce4-screensaver" || service == "kde") {
         const auto projection = projectLockerPrimary(platform());
         const auto vendor = service == "kde" ? readFile(vendorKde) : fic::core::SecureStateReadResult{};
         const auto kde = service == "kde" && vendor.status == SecureStateReadStatus::Proven
             ? projectKde(vendor.content) : std::nullopt;
         const bool matching = service == "kde"
-            ? kde && *kde == candidate && kdeAlternativesUnavailable()
+            ? kde && *kde == candidate && kdeSmartcardUnavailable()
             : candidate == xfceProjected;
         if (!matching || !projection) {
             detail = "unsupported private locker envelope or alternative provider";
@@ -632,13 +652,19 @@ std::optional<std::vector<std::string>> scope(const Path& root, std::uint64_t id
     return scope;
 }
 
+std::optional<Path> vendorService(const std::string& service) {
+    if (service == "polkit-1") return vendorPolkit;
+    if (service == "kde" || service == "kde-fingerprint") return vendorKde.parent_path()/service;
+    return {};
+}
+
 bool activateService(const Path& root, std::uint64_t id, const std::string& service) {
     const auto target = serviceFile(service);
     const auto receipt = witness(root,id,service);
     const auto current = readFile(target);
-    const bool create = current.status == SecureStateReadStatus::Missing &&
-        (service == "polkit-1" || service == "kde");
-    const auto original = create ? readFile(service == "kde" ? vendorKde : vendorPolkit) : current;
+    const auto vendor = vendorService(service);
+    const bool create = current.status == SecureStateReadStatus::Missing && vendor.has_value();
+    const auto original = create ? readFile(*vendor) : current;
     if (original.status != SecureStateReadStatus::Proven) return false;
     const auto prior = loadWitness(receipt);
     std::string detail;
@@ -647,12 +673,18 @@ bool activateService(const Path& root, std::uint64_t id, const std::string& serv
             !prove(service,current.content,detail).empty() &&
             AtomicFileWriter::ensureTargetDurableIfCurrentState(target,current.targetState);
     }
-    const auto candidate = projectService(original.content,service);
+    const auto candidate = projectService(original.content,service,create);
     const auto source = create ? 0 : persistentInode(current.targetState);
     if (!candidate || prove(service,*candidate,detail).empty()) return false;
     if (prior && (prior->at("original") != original.content || publishedBytes(*prior) != candidate ||
                   prior->at("source") != source)) return false;
     if (!prior && readFile(receipt,true).status != SecureStateReadStatus::Missing) return false;
+    if (!create && *candidate == current.content) {
+        // Record the existing deny rule for runtime proof without replacing it.
+        return AtomicFileWriter::ensureTargetDurableIfCurrentState(target,current.targetState) &&
+            saveWitness(receipt, {{"original",original.content}, {"published",*candidate},
+                                  {"source",source}, {"target",source}});
+    }
     AtomicWriteOptions options;
     if (create) {
         options.createIfMissing = options.exclusiveCreate = true;
@@ -676,11 +708,13 @@ bool deactivateService(const Path& root, std::uint64_t id, const std::string& se
     const auto receipt = readFile(path,true);
     const auto current = readFile(target);
     const auto prior = loadWitness(path);
-    const bool mayCreate = service == "polkit-1" || service == "kde";
+    const bool mayCreate = vendorService(service).has_value();
     const bool created = mayCreate && prior && prior->at("source") == 0;
     if (mayCreate && current.status == SecureStateReadStatus::Missing &&
         (created || receipt.status == SecureStateReadStatus::Missing))
         return AtomicFileWriter::ensureTargetAbsentDurableIfCurrentState(target);
+    if (service == "kde-fingerprint" && receipt.status == SecureStateReadStatus::Missing)
+        return true; // No publication was attempted for this service.
     if (current.status != SecureStateReadStatus::Proven) return false;
     if (receipt.status == SecureStateReadStatus::Missing) {
 #ifdef FIC_MFA_V2_UNLOCK
@@ -780,12 +814,16 @@ bool preflightRoutes(const std::vector<std::string>& services, const char*& reas
     for (const auto& service : services) {
         reason = "MfaComponent";
         auto current = readFile(serviceFile(service));
-        if (current.status == SecureStateReadStatus::Missing && (service == "polkit-1" || service == "kde"))
-            current = readFile(service == "kde" ? vendorKde : vendorPolkit);
+        const auto vendor = vendorService(service);
+        const bool create = current.status == SecureStateReadStatus::Missing && vendor.has_value();
+        if (create) current = readFile(*vendor);
         if (current.status != SecureStateReadStatus::Proven)
             return reject("service-read", service, {reason, current.status == SecureStateReadStatus::Missing
                 ? "PAM service missing" : "PAM service metadata or contents unproven"});
-        const auto candidate = projectService(current.content,service);
+        const auto candidate = projectService(current.content,service,create);
+        if (!candidate && service == "kde-fingerprint")
+            return reject("projection", service, {"MfaKdeFingerprintProfile",
+                "unrecognized vendor profile or conflicting local KDE fingerprint service"});
         if (!candidate) return reject("projection", service,
             {"MfaPam", "missing canonical common-auth include or unsupported baseline"});
         std::string detail;
@@ -821,6 +859,17 @@ std::string SystemLogin::graph(const Path& root, std::uint64_t id, const std::st
     for (const auto* service : {"xfce4-screensaver","kde"})
         if (std::count(services->begin(),services->end(),service) !=
             std::count(installed.begin(),installed.end(),service)) return {};
+    const bool hasKde = std::count(services->begin(),services->end(),"kde") != 0;
+    if (std::count(services->begin(),services->end(),"kde-fingerprint")) {
+        if (!hasKde) return {};
+    } else if (hasKde) {
+        // Older activations can retain their original graph only while the
+        // original unavailability proof still holds.
+        if (!vendorServiceMatches("kde-fingerprint",fingerprintBaselineHash) ||
+            !unavailableKdeModule("kde-fingerprint","pam_fprintd.so")) return {};
+    }
+#else
+    if (std::count(services->begin(),services->end(),"kde-fingerprint")) return {};
 #endif
 #ifdef FIC_MFA_V2_DM
 #ifdef FIC_MFA_V2_VNC
@@ -911,7 +960,16 @@ bool SystemLogin::deactivate(const Path& root, std::uint64_t id) {
 
 bool SystemLogin::covers(const Path& root, std::uint64_t id, const std::string& service) {
     const auto services = scope(root,id);
-    return services && std::count(services->begin(), services->end(), service == "su-l" ? "su" : service);
+    return service != "kde-fingerprint" && services &&
+        std::count(services->begin(), services->end(), service == "su-l" ? "su" : service);
+}
+bool SystemLogin::restrictsKdeFingerprint(const Path& root, std::uint64_t id) {
+#ifdef FIC_MFA_V2_UNLOCK
+    const auto services = scope(root,id);
+    return services && std::count(services->begin(),services->end(),"kde-fingerprint");
+#else
+    return false;
+#endif
 }
 #ifdef FIC_MFA_V2_UNLOCK
 std::optional<std::string> SystemLogin::unlockEnvelope(

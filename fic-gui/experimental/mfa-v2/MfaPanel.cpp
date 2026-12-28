@@ -227,11 +227,13 @@ class Panel : public QWidget {
             if (afterEnable)
                 message->setText(trKey(confirmedActivation(state) ? "ActivationNotice" : "ActivationUnconfirmed"));
             auto p = state.at("profile");
+            const auto notice = state.value("kde_fingerprint_restricted",false)
+                ? "\n" + trKey("KdeFingerprintRestricted") : QString{};
             summary->setText(describe(state, {"desired", "lifecycle", "system", "ssh", "generation",
                                               "available", "editable"}) +
                              "\n" +
                              describe(p, {"provider", "algorithm", "digits", "period", "window", "lookahead",
-                                          "limit", "interval"}));
+                                          "limit", "interval"}) + notice);
             profile->load(p);
             send(this, "list", {}, [this](Reply list) {
                 if (!list.error.code.empty())

@@ -1,4 +1,5 @@
 #include "Administration.h"
+#include "SystemLogin.h"
 #include <fic/ipc/FicIpcClient.h>
 #include <set>
 
@@ -241,7 +242,13 @@ Json Administration::execute(const Peer& actor, const Json& j, Json& fields, con
     fields["provider"] = encode(state.profile).at("provider");
     if (op == "status") {
         schema(j,{});
-        return success(state.describe());
+        auto status = state.describe();
+#ifdef FIC_MFA_V2_UNLOCK
+        if (state.facts.lifecycle == Lifecycle::Applied &&
+            SystemLogin::restrictsKdeFingerprint(auth.root,state.generation))
+            status["kde_fingerprint_restricted"] = true;
+#endif
+        return success(std::move(status));
     }
     MfaSubjectStore store(auth.paths,state.profile);
     if (op == "list") {

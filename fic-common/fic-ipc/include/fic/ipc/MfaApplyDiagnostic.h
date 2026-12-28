@@ -10,7 +10,7 @@ inline bool applyDiagnostic(const std::string& code) {
         "MfaSshResource", "MfaSshDirective", "MfaSshInclude", "MfaSshListener", "MfaSshUnit",
         "MfaSshPolicy", "MfaAutologin", "MfaNopasswd", "Authority", "MfaSshSessions",
         "MfaPasswd", "MfaShadow", "MfaNss", "MfaAuthsucc", "MfaFaillock",
-        "MfaMixed", "MfaComponent", "MfaPam", "MfaDm", "MfaIncident", "MfaVnc",
+        "MfaMixed", "MfaComponent", "MfaPam", "MfaKdeFingerprintProfile", "MfaDm", "MfaIncident", "MfaVnc",
         "SshPreflight", "Journal", "Ownership", "BootstrapRequired", "RecoveryRequired",
         "SystemIntent", "Busy", "Store", "Partial", "ConfigInvalid", "DurabilityUnknown"};
     return codes.count(code) != 0;

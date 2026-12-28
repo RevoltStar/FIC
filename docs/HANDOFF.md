@@ -4,6 +4,29 @@
 вынесены в отдельный документ. Ссылка на него добавлена в `AGENTS.md`.
 [Правила работы и экономии токенов](agent-workflow.md)
 
+## MFA v2 — 11.5E.2
+
+* База `e14d2ca5`. System Login допускает Debian KDE с `libpam-fprintd`.
+  При новой активации MutationJournal владеет локальным deny override
+  `kde-fingerprint`. Точный административный deny сохраняется по тому же
+  inode, конфликтующий профиль отклоняется до публикации. Контракт
+  `kde-smartcard` сохраняется. CLI и GUI показывают предупреждение RU/EN.
+* На исходной Debian 13.8 VM, перенесённой в QEMU/libvirt
+  (`192.168.122.74`), штатные DEB подтвердили ENABLE, повторный apply,
+  restart, PAM отказ в обходном сервисе, вход SDDM и FULL unlock Plasma
+  Wayland и X11. На обоих типах сеансов неверный пароль и неверный TOTP
+  оставляли экран заблокированным. Проверены отказ для нестандартной
+  административной конфигурации и сохранение точной deny конфигурации.
+* Изолированная VM без пакета прошла ENABLE, PAM deny, SDDM, KDE FULL
+  unlock и DISABLE. Первый reboot исходной VM сохранил generation 2 и
+  DISABLE восстановил штатный PAM. При повторном reboot generation 6
+  получен отдельный сбой SSH verified activation (`umount2 EBUSY`).
+  Следующая загрузка вернула generation 6 в `Applied`, штатный DISABLE
+  подтвердил `Released`, исходные контрольные суммы PAM и регистрации.
+* Сборка и девять целевых CTest в `/tmp/fic-115e2/`. Нативные журналы
+  исходной VM в `/var/tmp/fic-115e2-live/`. См.
+  [контракт и матрицу 11.5E.2](mfa-v2/production-stage11.md#штатный-kde-plasma-с-libpam-fprintd-115e2).
+
 ## MFA v2 — follow-up 11.5E.1
 
 * База `d67625d6`. System Login принимает точный Debian `Password-Final`

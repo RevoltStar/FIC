@@ -586,6 +586,48 @@ def require_release(baseline):
            "release did not restore the PAM predecessor")
 
 
+KDE_FINGERPRINT = Path("/etc/pam.d/kde-fingerprint")
+KDE_VENDOR_FINGERPRINT = Path("/usr/lib/pam.d/kde-fingerprint")
+KDE_DENY = b"auth requisite pam_deny.so\n"
+
+
+def check_kde_fingerprint_admission(baseline):
+    with KDE_FINGERPRINT.open("xb") as local:
+        local.write(b"# Administrative profile\n" + KDE_DENY)
+    original = KDE_FINGERPRINT.read_bytes()
+    try:
+        try:
+            admin("enable")
+        except RuntimeError as error:
+            demand(str(error) == "enable: MfaKdeFingerprintProfile", str(error))
+        else:
+            raise RuntimeError("custom KDE fingerprint profile was admitted")
+        demand(KDE_FINGERPRINT.read_bytes() == original and ROUTE.read_bytes() == baseline,
+               "failed admission changed an administrative or greeter profile")
+
+        KDE_FINGERPRINT.write_bytes(KDE_DENY)
+        inode = KDE_FINGERPRINT.stat().st_ino
+        enable()
+        require_release(baseline)
+        demand(KDE_FINGERPRINT.read_bytes() == KDE_DENY and KDE_FINGERPRINT.stat().st_ino == inode,
+               "activation or release replaced the administrative deny profile")
+        print("KDE FINGERPRINT ADMIN_PROFILE PASS", flush=True)
+    finally:
+        KDE_FINGERPRINT.unlink()
+
+
+def check_kde_fingerprint_blocked():
+    demand(KDE_FINGERPRINT.read_bytes() == KDE_DENY, "KDE fingerprint deny rule missing")
+    demand(admin("status").get("kde_fingerprint_restricted") is True, "missing KDE fingerprint notice")
+    attempt = sp.run(("pamtester", "kde-fingerprint", USER, "authenticate"),
+                     input=b"", capture_output=True, timeout=5)
+    demand(attempt.returncode == 1 and b"Authentication failure" in attempt.stderr,
+           "the effective KDE fingerprint PAM service did not return PAM_AUTH_ERR")
+    installed = sp.run(("dpkg-query", "-W", "-f=${db:Status-Status}", "libpam-fprintd"),
+                       capture_output=True).stdout == b"installed"
+    print(f"KDE FINGERPRINT DENIED PASS libpam-fprintd installed={installed}", flush=True)
+
+
 def checkpoint_reboot(password, seed, generation, baseline):
     descriptor = os.open(REBOOT_STATE, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
     with os.fdopen(descriptor, "w") as stream:
@@ -2787,6 +2829,7 @@ def main():
     Path("/run/fic").mkdir(mode=0o755, exist_ok=True)
     (ADMIN_ROOT / "ipc").mkdir(parents=True, mode=0o755)
     baseline = ROUTE.read_bytes()
+    fingerprint_vendor = KDE_VENDOR_FINGERPRINT.read_bytes() if kde else None
     run(DAEMON, "init", str(ADMIN_ROOT))
     process = sp.Popen([DAEMON, "serve", str(ADMIN_ROOT)])
     try:
@@ -2797,6 +2840,7 @@ def main():
             with virtual_key("FIDO"):
                 enroll_virtual_key(uid)
                 enable()
+                check_kde_fingerprint_blocked()
                 verify_kde_unlock(password,None)
         elif factor in ("FIDO", "FIDO_ENROLL", "U2F", "LOCK_FIDO", "LOCK_U2F", "LOCK_FIDO_GRACE"):
             verify_fido(password, "U2F" if factor in ("U2F", "LOCK_U2F") else "FIDO", uid,
@@ -2814,6 +2858,8 @@ def main():
             enrollment = admin("create", user=enrolled_user, uid=pwd.getpwnam(enrolled_user).pw_uid)
             seed = enrollment["seed_hex"]
             admin("confirm", ticket=enrollment["ticket"], answer=otp(seed, registered_step))
+            if kde:
+                check_kde_fingerprint_admission(baseline)
             generation = enable()
             if grace:
                 admin("unlock-grace-period", minutes=1)
@@ -2829,6 +2875,7 @@ def main():
                        "daemon restart changed LightDM authority")
                 print("LIGHTDM DAEMON_RESTART PASS", flush=True)
             if kde:
+                check_kde_fingerprint_blocked()
                 demand(b"pam_fic_unlock_v2.so" in Path("/etc/pam.d/kde").read_bytes(),
                        "KDE bridge was not published")
                 verify_kde_unlock(password, seed, grace, managed=managed_locker, keep_activation=bool(domain),
@@ -2862,6 +2909,9 @@ def main():
         require_release(baseline)
         if kde:
             demand(not Path("/etc/pam.d/kde").exists(), "KDE vendor override survived release")
+            demand(not KDE_FINGERPRINT.exists() and KDE_VENDOR_FINGERPRINT.read_bytes() == fingerprint_vendor,
+                   "release did not restore the vendor fingerprint service")
+            demand(not admin("status").get("kde_fingerprint_restricted"), "KDE restriction notice survived release")
         if MANAGER == "sddm":
             sddm_input(password)
         else:

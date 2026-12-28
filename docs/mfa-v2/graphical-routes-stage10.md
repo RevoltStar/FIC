@@ -319,7 +319,9 @@ KDE override устанавливается поверх пакетного pred
 административный override до publication и при runtime proof. Файл
 `kde-smartcard` принадлежит администратору. FIC сохраняет его и файлы
 сторонних провайдеров при ENABLE, reapply и DISABLE.
-Fingerprint сохраняет исходное требование отсутствия модуля и override.
+Этап 11.5E.2 допускает установленный `libpam-fprintd` через управляемый
+запрет только маршрута KDE fingerprint unlock.
+[Контракт 11.5E.2](production-stage11.md#штатный-kde-plasma-с-libpam-fprintd-115e2)
 
 Debian 13 QEMU с полным ядром подтвердил реальную блокировку XFCE
 и разблокировку HOTP. Неверный пароль и неверный HOTP сохранили
