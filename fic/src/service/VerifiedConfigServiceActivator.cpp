@@ -7,6 +7,8 @@
 #include <fic/core/runtime/FicRuntimePaths.h>
 #include <algorithm>
 #include <cerrno>
+#include <charconv>
+#include <cstdio>
 #include <cstring>
 #include <fcntl.h>
 #include <fstream>
@@ -15,6 +17,7 @@
 #include <sys/file.h>
 #include <sys/mount.h>
 #include <sys/syscall.h>
+#include <sys/sysmacros.h>
 #include <linux/mount.h>
 #include <sys/random.h>
 #include <unistd.h>
@@ -102,6 +105,70 @@ void requireSameSnapshot(const std::map<std::string, struct stat>& expected,
     }
 }
 struct OwnedMount { std::string path; Identity expected; bool mounted = false; };
+
+// Read proc metadata only. Following fd or map_files links could take extra
+// references to the very mount being diagnosed. A maps match identifies
+// snapshot bytes, but cannot distinguish bind mounts of the same inode.
+std::string busyMountEvidence(const OwnedMount& mount, const std::string& ns,
+                              std::chrono::steady_clock::time_point deadline) {
+    namespace fs = std::filesystem;
+    constexpr unsigned maxEntries = 4096, maxFindings = 8;
+    unsigned entries = 0, findings = 0;
+    bool confirmed = false;
+    std::string evidence = " mount_id=" + std::to_string(mount.expected.mount) + " mount_ns=" + ns;
+    const auto withinBudget = [&] {
+        return entries < maxEntries && findings < maxFindings && std::chrono::steady_clock::now() < deadline;
+    };
+    const auto record = [&](const std::string& pid, const std::string& reference) {
+        evidence += " [" + reference + " pid=" + pid + "]";
+        ++findings;
+    };
+    std::error_code procError;
+    for (fs::directory_iterator process("/proc", procError), end;
+         process != end && !procError && withinBudget(); process.increment(procError)) {
+        const auto pid = process->path().filename().string();
+        if (pid.find_first_not_of("0123456789") != std::string::npos) continue;
+        ++entries;
+        std::error_code fdError;
+        for (fs::directory_iterator fd(process->path() / "fdinfo", fdError);
+             fd != end && !fdError && withinBudget(); fd.increment(fdError)) {
+            ++entries;
+            std::ifstream info(fd->path());
+            std::string line;
+            // The kernel provides mnt_id in the fixed fdinfo header.
+            for (unsigned header = 0; header < 4 && std::getline(info, line); ++header) {
+                if (line.compare(0, 8, "mnt_id:\t") != 0) continue;
+                std::uint64_t id = 0;
+                const auto* last = line.data() + line.size();
+                const auto parsed = std::from_chars(line.data() + 8, last, id);
+                if (parsed.ec == std::errc{} && parsed.ptr == last && id == mount.expected.mount) {
+                    record(pid, "confirmed:fd=" + fd->path().filename().string());
+                    confirmed = true;
+                }
+                break;
+            }
+        }
+        if (!withinBudget()) break;
+        std::ifstream maps(process->path() / "maps");
+        std::string line;
+        while (withinBudget() && std::getline(maps, line)) {
+            ++entries;
+            unsigned deviceMajor = 0, deviceMinor = 0;
+            unsigned long long inode = 0;
+            if (std::sscanf(line.c_str(), "%*s %*s %*s %x:%x %llu", &deviceMajor, &deviceMinor, &inode) != 3 ||
+                !inode || deviceMajor != major(mount.expected.device) || deviceMinor != minor(mount.expected.device))
+                continue;
+            if (S_ISDIR(mount.expected.mode) || inode == mount.expected.inode) {
+                record(pid, "potential:mapping");
+                break;
+            }
+        }
+    }
+    evidence += confirmed ? " holders=confirmed" : findings ? " holders=potential" : " holders=insufficient";
+    if (!withinBudget() || procError) evidence += " scan=limited";
+    return evidence;
+}
+
 void requireExecutableSourceMount(std::uint64_t mountId, const std::vector<MountRecord>& records) {
     const auto source = std::find_if(records.begin(), records.end(),
         [mountId](const auto& record) { return record.id == mountId; });
@@ -128,6 +195,8 @@ struct Operation {
         std::vector<bool> busy(mounts.size(), false);
         std::vector<unsigned> attempts(mounts.size(), 0);
         std::vector<std::string> errors(mounts.size());
+        std::vector<std::string> evidence(mounts.size());
+        auto evidenceRemaining = std::chrono::steady_clock::duration(std::chrono::milliseconds(100));
         auto pause = std::chrono::milliseconds(20);
         bool first = true;
         do {
@@ -162,7 +231,20 @@ struct Operation {
                     ++attempts[index];
                     const int rc = injected ? -1 : ::umount2(pinned.c_str(), 0);
                     const int error = rc ? (injected ? injected : errno) : 0; // Save immediately.
-                    if (rc && error == EBUSY) { busy[index] = true; continue; }
+                    if (rc && error == EBUSY) {
+                        if (!busy[index]) {
+                            const auto sampleStart = std::chrono::steady_clock::now();
+                            try {
+                                evidence[index] = busyMountEvidence(*it, ns, std::min(
+                                    deadline, sampleStart + std::min(evidenceRemaining,
+                                        std::chrono::steady_clock::duration(std::chrono::milliseconds(40)))));
+                            } catch (...) {} // Evidence cannot change cleanup handling.
+                            evidenceRemaining = std::max(std::chrono::steady_clock::duration::zero(),
+                                evidenceRemaining - (std::chrono::steady_clock::now() - sampleStart));
+                        }
+                        busy[index] = true;
+                        continue;
+                    }
                     busy[index] = false;
                     if (rc) { errno = error; cleanupOsFailure("ordinary umount"); }
                     it->mounted = false;
@@ -192,7 +274,7 @@ struct Operation {
         // Preserve reverse cleanup diagnostic order, independently of the round
         // in which a target failed. Transient EBUSY never becomes a final error.
         for (std::size_t index = 0; index < errors.size(); ++index) if (!errors[index].empty()) {
-            result.cleanupErrors.push_back(errors[index]);
+            result.cleanupErrors.push_back(errors[index] + evidence[index]);
             result.residualPaths.push_back(mounts[mounts.size() - 1 - index].path);
         }
         if (!name.empty() && result.cleanupErrors.empty() && ::unlinkat(base.get(), name.c_str(), AT_REMOVEDIR)) {

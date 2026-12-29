@@ -1,9 +1,11 @@
 // Included by the existing disposable systemd native fixture only.
+#include <sys/mman.h>
+
 // Child actor closes every inherited descriptor except its barrier and held file.
 struct CleanupHolder {
     d::Fd control;
     pid_t child = -1;
-    explicit CleanupHolder(const std::string& path) {
+    explicit CleanupHolder(const std::string& path, bool mapping = false) {
         int pair[2]; require(::socketpair(AF_UNIX, SOCK_SEQPACKET|SOCK_CLOEXEC, 0, pair) == 0, "holder socketpair");
         child = ::fork(); require(child >= 0, "holder fork");
         if (!child) {
@@ -15,12 +17,20 @@ struct CleanupHolder {
                 if (fd > 2 && fd != pair[1] && fd != file) inherited.push_back(fd);
             }
             for (int fd : inherited) ::close(fd);
+            void* mapped = nullptr;
+            if (mapping) {
+                mapped = ::mmap(nullptr, 1, PROT_READ, MAP_PRIVATE, file, 0);
+                if (mapped == MAP_FAILED) ::_exit(82);
+                ::close(file);
+            }
             sendPacket(pair[1], "HELD");
             pollfd p{pair[1], POLLIN, 0};
             if (::poll(&p, 1, 15000) <= 0) ::_exit(81);
             const auto delay = std::stoul(receive(pair[1]));
             ::usleep(delay * 1000);
-            ::close(file); ::close(pair[1]); ::_exit(0);
+            if (mapping) ::munmap(mapped, 1);
+            else ::close(file);
+            ::close(pair[1]); ::_exit(0);
         }
         ::close(pair[1]); control = d::Fd(pair[0]);
         require(receive(control.get()) == "HELD", "holder open barrier");
@@ -37,10 +47,11 @@ void cleanupRetryCases() {
     const auto before = configurationDigest();
     // A retry hook is called only after the first real kernel EBUSY. Release
     // starts at that barrier, so the initial failure cannot race the timer.
-    for (unsigned scenario = 0; scenario < 5; ++scenario) {
+    for (unsigned scenario = 0; scenario < 6; ++scenario) {
         const bool multi = scenario == 1 || scenario == 2;
-        const bool persistent = scenario == 2;
-        const bool primaryFailure = scenario >= 3;
+        const bool mapping = scenario == 5;
+        const bool persistent = scenario == 2 || mapping;
+        const bool primaryFailure = scenario == 3 || scenario == 4;
         std::unique_ptr<CleanupHolder> oneHolder, dirHolder;
         std::map<std::size_t, unsigned> calls;
         std::chrono::steady_clock::time_point cleanupStart;
@@ -48,7 +59,7 @@ void cleanupRetryCases() {
         hooks.checkpoint = [&](d::TestPhase phase, const std::string&) {
             if (phase != d::TestPhase::BeforeCleanup) return;
             cleanupStart = std::chrono::steady_clock::now();
-            oneHolder = std::make_unique<CleanupHolder>(root + "/one.conf");
+            oneHolder = std::make_unique<CleanupHolder>(root + "/one.conf", mapping);
             if (multi) dirHolder = std::make_unique<CleanupHolder>(root + "/dropins/a.conf");
         };
         hooks.fault = [&](const std::string& action, std::size_t index) {
@@ -75,6 +86,13 @@ void cleanupRetryCases() {
             require(activationDiagnostic(result).find("retry deadline exhausted; attempts=") != std::string::npos, "deadline diagnostic absent");
             require(result.residualPaths.size()==1 && result.cleanupErrors.size()==1 && result.residualPaths[0]==root+"/one.conf", "persistent busy residual/duplicate diagnostic");
             require(result.cleanupErrors[0].find("stage=umount2")!=std::string::npos && result.cleanupErrors[0].find("errno=16 ")!=std::string::npos, "persistent errno/stage");
+            const auto& diagnostic = result.cleanupErrors[0];
+            require(diagnostic.find(" mount_id=") != std::string::npos &&
+                    diagnostic.find(" mount_ns=" + d::namespaceIdentity(::getpid())) != std::string::npos &&
+                    diagnostic.find(" pid=" + std::to_string(oneHolder->child) + "]") != std::string::npos &&
+                    diagnostic.find(mapping ? "potential:mapping" : "confirmed:fd=") != std::string::npos &&
+                    diagnostic.find(mapping ? " holders=potential" : " holders=confirmed") != std::string::npos,
+                    "holder evidence mismatch: " + diagnostic);
             if(primaryFailure)require(activationDiagnostic(result).find("primaryStatus=TimedOut status=CleanupFailed")!=std::string::npos && !result.diagnostic.empty(), "primary timeout diagnostic lost");
             if (multi) require(calls[0] > 2 && calls[0] < calls[1], "other mount never got retries");
         } else {
@@ -88,7 +106,19 @@ void cleanupRetryCases() {
         std::cout << "RETRY_EVIDENCE " << Json{{"scenario",scenario},{"kernel_ebusy",true},{"elapsed_ms",ms},
             {"calls",calls},{"status",activationStatusName(result.status)},{"primary",activationStatusName(result.primaryStatus)},
             {"residual",result.residualPaths}}.dump() << std::endl;
-        oneHolder.reset(); dirHolder.reset(); manualCleanup(); clean(before);
+        oneHolder.reset(); dirHolder.reset();
+        if (mapping) {
+            const auto retry = activate(request());
+            require(retry.status == ActivationStatus::ResidualMounts &&
+                    retry.residualPaths == result.residualPaths,
+                    "released reference must not permit adoption of the residual mount");
+        }
+        manualCleanup(); clean(before);
+        if (mapping) {
+            const auto retry = activate(request());
+            require(retry.success(), "activation failed after verified fixture cleanup");
+            clean(before);
+        }
         if (primaryFailure) active();
         pass("cleanup retry real FD scenario " + std::to_string(scenario));
     }

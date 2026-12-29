@@ -4,6 +4,24 @@
 вынесены в отдельный документ. Ссылка на него добавлена в `AGENTS.md`.
 [Правила работы и экономии токенов](agent-workflow.md)
 
+## MFA v2 — SSH cleanup EBUSY 11.5E.3C
+
+* База `eb31f01a`. Verified activation дополняет cleanup error
+  идентификаторами mount и namespace, точным совпадением FD и
+  возможным совпадением mapping. Замер укладывается в существующий
+  retry budget. Исторический спонтанный держатель неизвестен.
+* На Debian 13 KVM общий нативный набор verified activation прошёл
+  223 проверки без пропусков. Покрыты обычный cleanup, короткое и
+  длительное удержание, замена identity и повторная активация после
+  снятия остатка испытательным стендом. Целевые CTest прошли 2 из 2.
+* Periodic apply, ручной reapply и restart daemon оставили тот же mount
+  и `RecoveryRequired`. После обычного unmount доказанного остатка
+  в изолированной VM ручной reapply восстановил `Applied` и обновил
+  SSH receipt при прежней generation и регистрации. Реальные TTY и SSH
+  с MFA прошли в той же загрузке.
+* [Выводы о восстановлении](mfa-v2/production-stage11.md#диагностика-ebusy-при-verified-activation-ssh-115e3c).
+  Журналы в `/tmp/fic-115e3c/`.
+
 ## MFA v2 — синхронизация XFCE fixture 11.5E.3B
 
 * База `67474d40`. Пакетный fixture и XFCE fixture этапа 10
