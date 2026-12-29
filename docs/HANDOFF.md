@@ -4,6 +4,25 @@
 вынесены в отдельный документ. Ссылка на него добавлена в `AGENTS.md`.
 [Правила работы и экономии токенов](agent-workflow.md)
 
+## MFA v2 — итоговая приёмка 11.5E.4
+
+* База `b20fbc5c`. Штатные DEB `1.0.2~alpha` собраны один раз из ревизии,
+  manifest PASS. На пакетном стенде B+C (Debian 13 с OpenSSH, LightDM/XFCE,
+  nss files systemd, libpam-wtmpdb, GNOME Keyring) прошли TOTP, HOTP,
+  KEYRING_CHECK, RELATED (TOTP и HOTP), PROFILE, ENROLLMENT и SSH_RACE:
+  `FIC_STAGE114_RC=0`. Подтверждённых production-дефектов нет.
+* Исправлен дефект fixture FX-01: `unlock_xfce()` для TOTP мог взять шаг,
+  уже израсходованный TTY-логином после reboot; production корректно отклонял
+  replay (expected). `fresh()` запоминает шаг в `TOTP_STEP`, LightDM ждёт
+  следующий шаг.
+* NOT TESTED: конфигурации A, D, E, F, G (минимальная без SSH/DM, KDE/SDDM,
+  GNOME/GDM, LDAP/SSSD, XRDP/TigerVNC), новый вход sudo/su с MFA, polkit,
+  faillock, FIDO (CTAP1/CTAP2), Grace двух сеансов одного UID, отсутствие
+  секретов в диагностике, физические A6/A7. Полная готовность к эксплуатации
+  по этим маршрутам не подтверждена.
+* [Матрица, дефекты и журналы](mfa-v2/acceptance-stage11-5e4.md).
+  Журналы в `/tmp/acc4/`.
+
 ## MFA v2 — follow-up 11.5E.3D
 
 * База `24b8a4d5`. XFCE ждёт свежий шаг TOTP при закрытом

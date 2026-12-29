@@ -1155,3 +1155,25 @@ identity также проверены. Журналы `lock-totp.log`,
 `FIC_STAGE114_RC=0`. Включены отрицательная проверка генератора,
 смена пароля через `passwd`, TTY, SSH, LightDM, проверки после
 reboot и DISABLE. Журнал `package-totp-final.log`.
+
+### Итоговая приёмка 11.5E.4
+
+Ревизия `b20fbc5c`, штатные DEB `1.0.2~alpha` собраны один раз из ревизии,
+manifest PASS. [Матрица приёмки](acceptance-stage11-5e4.md): на пакетном
+стенде B+C (Debian 13 с OpenSSH, LightDM/XFCE, nss files systemd,
+`libpam-wtmpdb`, GNOME Keyring) подтверждены TOTP и HOTP — жизненный цикл,
+TTY, SSH password и publickey, LightDM, XFCE unlock и Grace,
+административные сценарии (CLI, GUI, административный IPC, self-enrollment,
+Enrollment Grant, смена профиля), RELATED, PROFILE, ENROLLMENT и SSH_RACE.
+Все прогоны завершились `FIC_STAGE114_RC=0`; production-дефектов не найдено.
+
+Исправлен дефект тестового fixture FX-01: в reboot-фазе `unlock_xfce()` для
+TOTP мог выбрать шаг, уже израсходованный `login_tty(... fresh(...))`, и
+production корректно отклонял replay. Теперь `fresh()` запоминает шаг в
+`TOTP_STEP`, а LightDM ждёт следующий шаг.
+
+NOT TESTED (в этом сеансе не выполнялись): конфигурации A, D, E, F, G
+(минимальная без SSH/DM, KDE/SDDM, GNOME/GDM, LDAP/SSSD, XRDP/TigerVNC),
+новый вход `sudo`/`su` с MFA, polkit, faillock, FIDO (CTAP1/CTAP2), изоляция
+Grace двух сеансов одного UID, отсутствие секретов в диагностике, физические
+A6/A7.

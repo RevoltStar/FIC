@@ -173,15 +173,18 @@ PROVIDER = (ASSETS / "provider").read_text().strip()
 KEYRING_CHECK = (ASSETS / "keyring-check").exists()
 DELAYED_HELPER = ASSETS / "delayed-unlock-helper"
 assert PROVIDER in ("HOTP", "TOTP")
+TOTP_STEP = None
 
 
 def fresh(seed, counter):
+    global TOTP_STEP
     if PROVIDER == "HOTP":
         return otp(seed, counter)
     # Confirmation and each successful verification consume a time step.
     # Wait before opening the conversation, outside PAM timeouts.
     time.sleep(30 - time.time() % 30 + .3)
-    return otp(seed, int(time.time()) // 30)
+    TOTP_STEP = int(time.time()) // 30
+    return otp(seed, TOTP_STEP)
 
 
 def login_tty(password, factor=None, denied=False):
@@ -400,7 +403,10 @@ def unlock_xfce(previous, before_enable=False):
 
     await_state(lambda: "Prompt greeter" in contents(), "LightDM username prompt unavailable")
     if not before_enable and PROVIDER == "TOTP":
-        await_state(lambda: time.time() % 30 < 3, "fresh LightDM TOTP interval unavailable", timeout=32)
+        # Each successful verification consumes a step. The LightDM login must
+        # not reuse the step already spent by the preceding TTY login.
+        await_state(lambda: TOTP_STEP is None or int(time.time()) // 30 > TOTP_STEP,
+                    "fresh LightDM TOTP step unavailable", timeout=62)
     enter(USER)
     await_state(lambda: "Prompt greeter" in contents().split(f"username '{USER}'")[-1] and
                 f"username '{USER}'" in contents(), "LightDM password prompt unavailable")
