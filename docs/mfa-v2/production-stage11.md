@@ -1177,3 +1177,22 @@ NOT TESTED (в этом сеансе не выполнялись): конфиг�
 новый вход `sudo`/`su` с MFA, polkit, faillock, FIDO (CTAP1/CTAP2), изоляция
 Grace двух сеансов одного UID, отсутствие секретов в диагностике, физические
 A6/A7.
+
+### Продолжение приёмки 11.5E.4B
+
+Ревизия production-кода `b20fbc5c`, DEB переиспользованы (SHA256 совпали).
+Пакетный fixture расширен режимом `FIC_MFA_PACKAGE_EXTRA=1|priv` (HOTP)
+([матрица](acceptance-stage11-5e4.md)): подтверждены rate limiting 3/60 с
+отдельно от replay, отсутствие seed и пароля в `/opt/fic/log/**`, повторный
+ENABLE после DISABLE с сохранённой регистрацией, новый `sudo`/`su` с HOTP
+(верный код принимается, неверный отклоняется). Оба прогона
+`FIC_STAGE114_RC=0`; регрессия режима `PROFILE` — `RC=0`. Журналы в
+`/var/tmp/fic-115e4-logs/`.
+
+Остаются NOT TESTED: A/D/E/F/G (минимальная без SSH/DM, KDE/SDDM, GNOME/GDM,
+LDAP/SSSD, XRDP/TigerVNC), polkit (в образе нет `pkexec`/`polkitd`), FIDO,
+faillock, DAC-сценарии, регистрация через GUI, Password History, изоляция
+Grace двух сеансов одного UID (ACC-50), физические A6/A7. Маршруты D/E/F/G
+покрываются только экспериментальными стендами, которые устанавливают
+тестовый daemon/PAM из opt-in CMake-сборки; адаптация этих стендов на
+штатные DEB не выполнена.

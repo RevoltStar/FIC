@@ -4,6 +4,21 @@
 вынесены в отдельный документ. Ссылка на него добавлена в `AGENTS.md`.
 [Правила работы и экономии токенов](agent-workflow.md)
 
+## MFA v2 — продолжение приёмки 11.5E.4B
+
+* База `147728c6` (11.5E.4A). Ревизия production-кода та же (`b20fbc5c`),
+  DEB переиспользованы (SHA256 совпали, пересборки не было). Полные журналы
+  в постоянном каталоге `/var/tmp/fic-115e4-logs/`.
+* Пакетный fixture расширен режимом `FIC_MFA_PACKAGE_EXTRA=1|priv` (HOTP):
+  rate limiting 3/60 с отдельно от replay, отсутствие seed и пароля в
+  `/opt/fic/log/**`, повторный ENABLE после DISABLE, новый `sudo`/`su` с HOTP.
+  Оба прогона `FIC_STAGE114_RC=0`; регрессия режима `PROFILE` — `RC=0`.
+* ACC-21, ACC-29b, ACC-31, ACC-53 → PASS. ACC-24b (регистрация через GUI) и
+  ACC-48b (Password History) → NOT TESTED.
+* NOT TESTED с блокерами: A/D/E/F/G (KDE/SDDM, GDM, SSSD, XRDP, TigerVNC),
+  FIDO, faillock, DAC, polkit (в образе нет `pkexec`/`polkitd`), ACC-50.
+  Подробности и попытки — в [матрице](mfa-v2/acceptance-stage11-5e4.md).
+
 ## MFA v2 — итоговая приёмка 11.5E.4
 
 * База `b20fbc5c`. Штатные DEB `1.0.2~alpha` собраны один раз из ревизии,

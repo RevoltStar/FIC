@@ -1252,6 +1252,90 @@ def activate_live():
     print("DEB fresh key without OTP rejected PASS", flush=True)
 
 
+def check_privilege(seed, password):
+    """New sudo and su authentication with HOTP through production PAM."""
+    assert PROVIDER == "HOTP", "privilege scenario requires HOTP"
+    assert admin("status")["lifecycle"] == "Released"
+    cli("enable")
+    assert admin("status")["lifecycle"] == "Applied"
+    accepted = {otp(seed, counter) for counter in range(1, 16)}
+    wrong = next(f"{code:06d}" for code in range(len(accepted) + 1) if f"{code:06d}" not in accepted)
+
+    def attempt(argv, factor, marker, denied=False):
+        child = pexpect.spawn("runuser", ["-u", USER, "--", *argv], encoding="utf-8",
+                              env=dict(os.environ, LC_ALL="C"), timeout=40)
+        try:
+            child.expect(r"(?i)password")
+            child.sendline(password)
+            child.expect(r"(?i)(verification|one\.time|otp).*:")
+            child.sendline(factor)
+            outcome = child.expect([marker, r"(?i)authentication failure",
+                                    r"(?i)sorry, try again", r"(?i)incorrect password"])
+            assert (outcome != 0) == denied, outcome
+            if not denied:
+                child.expect(pexpect.EOF)
+                child.close()
+                assert child.exitstatus == 0, child.exitstatus
+        finally:
+            if child.isalive():
+                child.close(force=True)
+
+    attempt(["/usr/bin/sudo", "-k", "/usr/bin/id"], otp(seed, 1), r"uid=0\(root\)")
+    print("DEB sudo accepted HOTP PASS", flush=True)
+    attempt(["/usr/bin/sudo", "-k", "/usr/bin/id"], wrong, r"uid=0\(root\)", denied=True)
+    print("DEB sudo refused wrong HOTP PASS", flush=True)
+    attempt(["/usr/bin/su", "-c", "/usr/bin/id", USER], otp(seed, 2), r"uid=1000\(")
+    print("DEB su accepted HOTP PASS", flush=True)
+    attempt(["/usr/bin/su", "-c", "/usr/bin/id", USER], wrong, r"uid=1000\(", denied=True)
+    print("DEB su refused wrong HOTP PASS", flush=True)
+    cli("disable")
+    assert admin("status")["lifecycle"] == "Released"
+
+
+def check_extra(seed, password):
+    """Rate limiting, log hygiene and repeated ENABLE after DISABLE (HOTP)."""
+    assert PROVIDER == "HOTP", "extra scenario requires HOTP"
+    status = admin("status")
+    assert status["lifecycle"] == "Released" and status["profile"]["limit"] == 3, status
+    cli("enable")
+    assert admin("status")["lifecycle"] == "Applied"
+    accepted = {otp(seed, counter) for counter in range(1, 16)}
+    wrong = next(f"{code:06d}" for code in range(len(accepted) + 1) if f"{code:06d}" not in accepted)
+    first = time.monotonic()
+    for _ in range(3):
+        login_tty(password, wrong, denied=True)
+    print("DEB rate limit accepted three charged HOTP attempts PASS", flush=True)
+    good = otp(seed, 1)
+    login_tty(password, good, denied=True)
+    print("DEB rate limit refused fresh HOTP within interval PASS", flush=True)
+    remaining = 61 - (time.monotonic() - first)
+    if remaining > 0:
+        time.sleep(remaining)
+    login_tty(password, good)
+    print("DEB rate limit accepted fresh HOTP after interval PASS", flush=True)
+    leaked = []
+    for path in sorted(Path("/opt/fic/log").glob("**/*")):
+        if not path.is_file():
+            continue
+        text = path.read_text(errors="replace").lower()
+        if seed.lower() in text:
+            leaked.append((str(path), "seed"))
+        if password.lower() in text:
+            leaked.append((str(path), "password"))
+    assert not leaked, leaked
+    print("DEB audit and daemon logs contain no seed or password PASS", flush=True)
+    cli("disable")
+    assert admin("status")["lifecycle"] == "Released"
+    assert any(row.get("user") == USER and row["state"] == "Confirmed"
+               for row in admin("list")["entries"])
+    cli("enable")
+    assert admin("status")["lifecycle"] == "Applied"
+    login_tty(password, otp(seed, 2))
+    print("DEB repeated ENABLE after DISABLE kept registration PASS", flush=True)
+    cli("disable")
+    assert admin("status")["lifecycle"] == "Released"
+
+
 def main():
     if DELAYED_HELPER.exists():
         Path("/run/fic-115e3a-delay").touch()
@@ -1389,7 +1473,8 @@ def main():
     for path in (folder, key):
         os.chown(path, account.pw_uid, account.pw_gid)
     # Several real factor attempts in one minute, including deliberate failures.
-    cli("profile", PROVIDER, "--limit", "10")
+    extra_mode = ((ASSETS / "extra").read_text().strip() or "1") if (ASSETS / "extra").exists() else ""
+    cli("profile", PROVIDER, "--limit", "3" if extra_mode == "1" else "10")
     if KEYRING_CHECK:
         enrollment = admin("create", user=USER, uid=account.pw_uid)
         seed = enrollment["seed_hex"]
@@ -1401,6 +1486,12 @@ def main():
     protected(RUNTIME / f"store-uid-{pwd.getpwnam(USER).pw_uid}.lock", 0o600)
     print("DEB administrative TOTP registration PASS" if KEYRING_CHECK else
           "DEB installed CLI OTP registration and terminal QR decode PASS", flush=True)
+    if (ASSETS / "extra").exists():
+        if (ASSETS / "extra").read_text().strip() == "priv":
+            check_privilege(seed, password)
+        else:
+            check_extra(seed, password)
+        return 0
     if (ASSETS / "profile").exists():
         check_profile_change()
         return 0

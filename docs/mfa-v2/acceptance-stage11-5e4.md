@@ -1,9 +1,11 @@
 # Приёмка MFA v2 на Debian 13 — этап 11.5E.4
 
-Итоговая комплексная нативная приёмка на штатных DEB. Предыдущий принятый
-этап — 11.5E.3D (`24b8a4d5`). Проверяемая ревизия —
-`b20fbc5c9e8f04cae843512b381e71d6eaa1dae4` (`fix(mfa): address stage 11.5E
-stability follow-up`), `main == origin/main`, рабочее дерево чистое.
+Итоговая комплексная нативная приёмка на штатных DEB. Этап разделён на
+11.5E.4A (коммит `147728c6`) и 11.5E.4B (продолжение). Предыдущий принятый
+этап — 11.5E.3D (`b20fbc5c`, база `24b8a4d5`). Проверяемая ревизия
+production-кода — `b20fbc5c9e8f04cae843512b381e71d6eaa1dae4`
+(`fix(mfa): address stage 11.5E stability follow-up`), `main == origin/main`;
+после неё production-код не изменялся.
 
 ## Артефакты проверяемой ревизии
 
@@ -83,8 +85,8 @@ GDM (Wayland/Xorg); **F** — Debian 13 с LDAP/SSSD; **G** — Debian 13 с XRD
 | ACC-17 | C | TOTP | LightDM | то же для TOTP (после исправления FX-01) | `DEB LightDM MFA session PASS` | PASS | `pkg-totp-fix1.log` |
 | ACC-18 | C | HOTP | XFCE unlock | блокировка, FULL unlock исходного сеанса privileged helper, отказ replay/неверного пароля/неверного OTP, Grace PASSWORD только после FULL | `DEB installed privileged helper unlocked the original XFCE session PASS`, `DEB XFCE replay denied PASS`, `DEB XFCE wrong password denied PASS`, `DEB XFCE wrong OTP denied PASS`, `DEB Grace PASSWORD only after FULL on pre-existing XFCE session PASS` | PASS | `pkg-hotp.log` |
 | ACC-19 | C | TOTP | XFCE unlock | то же для TOTP | те же проверки PASS | PASS | `pkg-totp-fix1.log` |
-| ACC-20 | B+C | HOTP/TOTP | sudo / su | сохранение работающих `sudo`/`su` команд и начатой до ENABLE `su`-аутентификации | `DEB running sudo and su commands preserved after ENABLE PASS`, `DEB ENABLE with pre-existing su authentication PASS` (только сохранение) | PASS (частично) | `pkg-hotp.log`, `pkg-totp-fix1.log` |
-| ACC-21 | B+C | — | sudo/su (новый вход с MFA) | MFA-аутентификация нового вызова `sudo`/`su` | пакетный fixture такого сценария не содержит; экспериментальный стенд `system/privilege.py` в этом сеансе не запускался | NOT TESTED | — |
+| ACC-20 | B+C | HOTP/TOTP | sudo / su (сохранение) | сохранение работающих `sudo`/`su` команд и начатой до ENABLE `su`-аутентификации | `DEB running sudo and su commands preserved after ENABLE PASS`, `DEB ENABLE with pre-existing su authentication PASS` | PASS | `pkg-hotp.log`, `pkg-totp-fix1.log` |
+| ACC-21 | B+C | HOTP | sudo / su (новый вход) | MFA-аутентификация нового вызова `sudo -k id` и `su -c id`: верный и неверный HOTP | `DEB sudo accepted HOTP PASS`, `DEB sudo refused wrong HOTP PASS`, `DEB su accepted HOTP PASS`, `DEB su refused wrong HOTP PASS` | PASS | `pkg-extra-priv.log` |
 | ACC-22 | B+C | — | polkit | MFA-аутентификация polkit (`pkexec`, штатный текстовый агент) | пакетный fixture polkit не проверяет; экспериментальный стенд `system/privilege.py --polkit` не запускался | NOT TESTED | — |
 
 ### Администрирование MFA
@@ -92,14 +94,16 @@ GDM (Wayland/Xorg); **F** — Debian 13 с LDAP/SSSD; **G** — Debian 13 с XRD
 | ID | Конфигурация ОС | Провайдер | Маршрут | Проверяемое поведение | Фактический результат | Статус | Журнал |
 |---|---|---|---|---|---|---|---|
 | ACC-23 | B+C | HOTP/TOTP | CLI | регистрация через `fic-cli`, terminal QR | `DEB installed CLI OTP registration and terminal QR decode PASS` (HOTP и TOTP) | PASS | `pkg-hotp.log`, `pkg-totp-fix1.log` |
-| ACC-24 | B+C | HOTP/TOTP | GUI | штатный `fic-gui` открывает панель MFA v2; bundled и system Qt | `DEB installed GUI opened the MFA v2 panel PASS`, `DEB bundled Qt GUI smoke PASS`, `DEB system Qt GUI smoke PASS` | PASS | `pkg-hotp.log`, `pkg-totp-fix1.log` |
+| ACC-24 | B+C | HOTP/TOTP | GUI (панель) | штатный `fic-gui` открывает панель MFA v2; bundled и system Qt | `DEB installed GUI opened the MFA v2 panel PASS`, `DEB bundled Qt GUI smoke PASS`, `DEB system Qt GUI smoke PASS` | PASS | `pkg-hotp.log`, `pkg-totp-fix1.log` |
+| ACC-24b | B+C | — | GUI (регистрация) | фактическая регистрация фактора через GUI | `gui_probe.py` выполняет только открытие панели и смену профиля; регистрация GUI не проверялась | NOT TESTED | — |
 | ACC-25 | B+C | TOTP | административный IPC | регистрация через административный API | `DEB administrative TOTP registration PASS` | PASS | `pkg-totp-keyring.log` |
 | ACC-26 | B+C | HOTP | self-enrollment | SSH self-enrollment по паролю и Ed25519 в OFF и PASSIVE; отказ ACTIVE сохраняет Grant и receipt; недоступное решение Incident сохраняет Grant | `DEB self-enrollment OFF password and Ed25519 PASS`, `DEB self-enrollment PASSIVE password and Ed25519 PASS`, `DEB ACTIVE denial before reconciliation preserved enrollment grant PASS`, `DEB unavailable incident decision preserved enrollment grant PASS`, `DEB incident self-enrollment admission PASS` | PASS | `pkg-enrollment.log` |
 | ACC-27 | B+C | HOTP | Enrollment Grant | истечение срока Grant (300 с) сохраняет запись | `DEB expired enrollment grant preserved PASS` | PASS | `pkg-enrollment.log` |
 | ACC-28 | B+C | HOTP | отзыв и профиль | отзыв регистрации и смена глобального профиля через CLI и GUI с повторной регистрацией | `DEB CLI and GUI profile retirement with re-enrollment PASS` | PASS | `pkg-profile.log` |
-| ACC-29 | B+C | HOTP/TOTP | replay и rate limit | отказ replay кода в XFCE, отказ неверного OTP в SSH и TTY, лимит попыток профиля | `DEB XFCE replay denied PASS`, `DEB SSH password with wrong OTP refused PASS`, `DEB wrong factor refused by real TTY PASS` | PASS | `pkg-hotp.log`, `pkg-totp-fix1.log` |
+| ACC-29 | B+C | HOTP/TOTP | replay protection | отказ replay уже использованного кода и неверного фактора в XFCE, SSH и TTY | `DEB XFCE replay denied PASS`, `DEB SSH password with wrong OTP refused PASS`, `DEB wrong factor refused by real TTY PASS` | PASS | `pkg-hotp.log`, `pkg-totp-fix1.log` |
+| ACC-29b | B+C | HOTP | rate limiting | лимит 3 попытки / 60 с: три попытки исчерпывают окно, свежий верный код в окне отклоняется, после окна — принимается | `DEB rate limit accepted three charged HOTP attempts PASS`, `DEB rate limit refused fresh HOTP within interval PASS`, `DEB rate limit accepted fresh HOTP after interval PASS` | PASS | `pkg-extra-hotp.log` |
 | ACC-30 | B+C | HOTP/TOTP | RU/EN сообщения | отказ неподдерживаемой SSH-директивы с сообщениями CLI RU/EN и диагностикой journal | `DEB unsupported sshd directive refused with RU/EN and journal diagnostics PASS` | PASS | `pkg-hotp.log`, `pkg-totp-fix1.log` |
-| ACC-31 | B+C | HOTP/TOTP | секреты в диагностике | отсутствие секретов в диагностике и аудите | отдельной проверки в пакетном fixture нет; предыдущие этапы проверяли отсутствие секретов в PAM-диалоге и audit | NOT TESTED | — |
+| ACC-31 | B+C | HOTP | секреты в диагностике и аудите | отсутствие seed и пароля в файлах `/opt/fic/log/**` (audit, daemon, lock log) | `DEB audit and daemon logs contain no seed or password PASS` (сканировались hex-seed и пароль; короткие OTP-коды не сканировались) | PASS | `pkg-extra-hotp.log` |
 
 ### Прочие конфигурации ОС, провайдеры и маршруты
 
@@ -113,7 +117,8 @@ GDM (Wayland/Xorg); **F** — Debian 13 с LDAP/SSSD; **G** — Debian 13 с XRD
 | ACC-45 | G | HOTP/TOTP | управляемый TigerVNC | вход через TLSPlain TigerVNC | только экспериментальный стенд (`VNC_HOTP`, `LOCK_JOINT_VNC`); в этом сеансе не запускался | NOT TESTED | — |
 | ACC-46 | B+C | FIDO (CTAP1/U2F, CTAP2) | все маршруты | вход виртуальными ключами и штатный отказ на неподдерживающих маршрутах | виртуальный эмулятор требует сборки `virtual-fido` и экспериментального стенда `fido/`; в этом сеансе не запускался | NOT TESTED | — |
 | ACC-47 | B+C | — | faillock (managed стратегии) | взаимодействие MFA с `preauth_required`/`preauth_requisite` | только экспериментальные стенды `system/faillock.py` (HOTP); сочетание managed-faillock и TOTP не запускалось и ранее | NOT TESTED | — |
-| ACC-48 | B+C | HOTP/TOTP | Password Quality/History | качество и история паролей вместе с MFA | частично: `DEB rejected weak generated password before passwd PASS`, `DEB passwd with GNOME Keyring and active MFA PASS`, `DEB quality option and release PASS` (TOTP related) | PASS (частично) | `pkg-totp-fix1.log`, `pkg-related-totp-fix1.log` |
+| ACC-48 | B+C | HOTP/TOTP | Password Quality | отказ слабого пароля, смена пароля с GNOME Keyring при MFA, изменение числового параметра Password Quality и release | `DEB rejected weak generated password before passwd PASS`, `DEB passwd with GNOME Keyring and active MFA PASS`, `DEB quality option and release PASS` | PASS | `pkg-totp-fix1.log`, `pkg-related-totp-fix1.log` |
+| ACC-48b | B+C | — | Password History | история паролей вместе с MFA | пакетный fixture не содержит сценария Password History; отдельный стенд не запускался | NOT TESTED | — |
 | ACC-49 | B+C | — | DAC | пересечение MFA с DAC-политиками | пакетный fixture проверяет только рекомендованные метаданные политик; отдельные DAC-сценарии не запускались | NOT TESTED | — |
 | ACC-50 | B+C | — | Grace двух графических сеансов одного UID | изоляция Grace двух сеансов одного UID | тикет этапа 11: локальный сценарий `GDM_SAME_UID_HOTP` не создал второй greeter, QEMU остановлен по таймауту 510 с; в этом сеансе не повторялся | NOT TESTED | `docs/mfa-v2/production-stage11.md` |
 | ACC-51 | B+C | FIDO (физический) | аппаратный ключ | физическая приёмка A6 | физического оборудования нет; оставлены инструкции для ручной приёмки | NOT TESTED | — |
@@ -161,15 +166,20 @@ Production корректно отклоняет повтор кода (replay p
 
 ## Физические проверки (ожидают администратора)
 
-* **A6 — аппаратный FIDO.** Подключить реальный ключ в изолированной VM,
-  зарегистрировать через `fic-cli mfa profile FIDO` (в состоянии Released) и
-  `fic-cli mfa create <user>` (два касания), затем проверить вход на TTY, SSH,
-  LightDM/xfce4-screensaver и отказ при отключённом ключе; после DISABLE
-  проверить парольный вход. Виртуальный эмулятор из `tests/integration/mfa-v2/fido/`
-  не считается физической проверкой.
-* **A7 — мобильное приложение.** Зарегистрировать TOTP через
-  `fic-cli mfa create <user>`, отсканировать QR штатным приложением,
-  подтвердить текущим кодом и проверить вход с мобильным кодом на TTY и SSH.
+* **A6 — аппаратный FIDO2/U2F ключ.** В изолированной VM на штатных DEB
+  перевести профиль в `FIDO` (в состоянии Released), зарегистрировать ключ
+  через `fic-cli mfa create <user>` (касание + подтверждающее касание) и
+  проверить вход с ключом на поддерживаемых маршрутах (TTY, SSH), отказ без
+  ключа и после отключения ключа, а также парольный вход после DISABLE.
+  Виртуальный эмулятор из `tests/integration/mfa-v2/fido/` и эмуляция USB/IP
+  не являются физической приёмкой и отмечаются отдельно как ACC-46.
+* **A7 — мобильное TOTP-приложение (QR).** Зарегистрировать TOTP через
+  `fic-cli mfa create <user>` (и отдельно `fic-cli mfa replace <user>`),
+  отсканировать показанный QR штатным мобильным приложением (TOTP, SHA1,
+  6 цифр, период 30 с), подтвердить текущим кодом и проверить вход с
+  мобильным кодом на TTY и SSH, а также отказ неверного кода.
+* Физические проверки не заменяются виртуальными устройствами; до их
+  выполнения статус A6 и A7 остаётся NOT TESTED.
 
 ## Результаты сборки и регрессионных тестов
 
@@ -226,3 +236,88 @@ Response. Подтверждённых production-дефектов нет; ис�
 новый вход `sudo`/`su` с MFA, polkit, faillock, FIDO (CTAP1/CTAP2), изоляция
 Grace двух сеансов одного UID, отсутствие секретов в диагностике, физические
 A6/A7. По этим пунктам полная готовность к эксплуатации не подтверждена.
+
+## Продолжение приёмки 11.5E.4B
+
+Ревизия production-кода та же (`b20fbc5c`). DEB переиспользованы: проверка
+`sha256sum -c` подтвердила совпадение всех семи пакетов, пересборка не
+выполнялась. Полные журналы скопированы в постоянный каталог
+`/var/tmp/fic-115e4-logs/` (включая пакеты и `debs.sha256`).
+
+### Изменения тестового fixture (только тесты, production-код не менялся)
+
+* `tests/integration/mfa-v2/packages/run.sh`: новый режим
+  `FIC_MFA_PACKAGE_EXTRA=1|priv` (только HOTP, взаимоисключён с другими
+  режимами); значение передаётся в гостя как asset `extra`.
+* `tests/integration/mfa-v2/packages/guest.py`: при `EXTRA=1` профиль
+  получает `--limit 3` и выполняется `check_extra()`; при `EXTRA=priv` —
+  `check_privilege()`. Для остальных режимов поведение не изменено.
+* Регрессия: `bash -n run.sh`, `python3 -m py_compile guest.py`, повторный
+  прогон существующего режима `FIC_MFA_PACKAGE_PROFILE=1` на изменённом
+  fixture — `FIC_STAGE114_RC=0` (`pkg-regress-profile.log`).
+
+### Новые и уточнённые строки матрицы
+
+| ID | Конфигурация ОС | Провайдер | Маршрут | Проверяемое поведение | Фактический результат | Статус | Журнал |
+|---|---|---|---|---|---|---|---|
+| ACC-21 | B+C | HOTP | sudo / su (новый вход) | `sudo -k id` и `su -c id` с HOTP: верный код принимается, неверный отклоняется | `DEB sudo accepted HOTP PASS`, `DEB sudo refused wrong HOTP PASS`, `DEB su accepted HOTP PASS`, `DEB su refused wrong HOTP PASS` | PASS | `pkg-extra-priv.log` |
+| ACC-29b | B+C | HOTP | rate limiting | лимит 3 попытки за 60 с: три попытки исчерпывают окно, свежий верный код в окне отклоняется, после окна — принимается | `DEB rate limit accepted three charged HOTP attempts PASS`, `DEB rate limit refused fresh HOTP within interval PASS`, `DEB rate limit accepted fresh HOTP after interval PASS` | PASS | `pkg-extra-hotp.log` |
+| ACC-31 | B+C | HOTP | секреты в диагностике | hex-seed и пароль отсутствуют в файлах `/opt/fic/log/**` (audit, daemon, lock log) | `DEB audit and daemon logs contain no seed or password PASS` | PASS | `pkg-extra-hotp.log` |
+| ACC-53 | B+C | HOTP | повторный ENABLE после DISABLE | после DISABLE регистрация сохраняется, повторный ENABLE возвращает Applied и вход по HOTP | `DEB repeated ENABLE after DISABLE kept registration PASS` | PASS | `pkg-extra-hotp.log` |
+| ACC-24b | B+C | — | GUI (регистрация) | фактическая регистрация фактора через GUI | `gui_probe.py` проверяет только открытие панели и смену профиля; регистрация через GUI не проверялась | NOT TESTED | — |
+| ACC-48b | B+C | — | Password History | история паролей вместе с MFA | в пакетном fixture нет сценария Password History | NOT TESTED | — |
+
+Строки ACC-20 и ACC-48 разделены: ACC-20 (сохранение работающих `sudo`/`su`
+и начатой `su`-аутентификации) — PASS, новый вход ACC-21 — PASS;
+ACC-48 (Password Quality) — PASS, история ACC-48b — NOT TESTED.
+
+### Оставшиеся NOT TESTED: блокеры и выполненные попытки
+
+* **ACC-40 (A, без SSH и DM).** Пакетный образ содержит OpenSSH и
+  LightDM/XFCE; пакетный `guest.py` требует SSH и LightDM для остальных
+  проверок. Отдельного DEB-сценария для минимальной конфигурации нет;
+  experimental `system/vm.py`, `system/enrollment.py` устанавливают
+  тестовый daemon/PAM из CMake-сборки.
+* **ACC-41 (D, KDE/SDDM X11 и Wayland, `libpam-fprintd`), ACC-42
+  (E, GNOME/GDM), ACC-43 (F, LDAP/SSSD), ACC-44 (G, XRDP), ACC-45
+  (G, TigerVNC), ACC-46 (FIDO CTAP1/CTAP2), ACC-47 (faillock).**
+  Эти маршруты покрываются только экспериментальными стендами
+  `tests/integration/mfa-v2/system/*` и `system/lightdm/run.sh`. Они
+  устанавливают в гостя тестовые двоичные файлы из opt-in CMake-сборки
+  (`mfa_system_daemon`, `pam_fic_factor.so`, `fic-unlock-mfa-v2`,
+  `pam_fic_ssh_stage_v2.so`) и работают через тестовый административный
+  shim `/usr/local/sbin/fic-stage10-admin`. Штатный DEB-daemon имеет другой
+  lifecycle/socket/config layout (`/run/fic/fic.sock`, `/opt/fic/...`,
+  `fic.service`), поэтому для проверки штатных пакетов требуется переписать
+  установочные шаги runner'а и административные вызовы guest-fixture на
+  production `fic.service`/`fic-cli`. В 11.5E.4B выполнено только
+  исследование такой адаптации (`system/lightdm/run.sh:40-44`,
+  `system/README.md`); сама адаптация не реализована.
+* **ACC-22 (polkit).** Образ `localhost/fic-stage115e1-keyring:ready-dictionary`
+  не содержит `polkitd` и `pkexec` (проверено `which pkexec` и `dpkg -l`).
+  Добавление пакетов требует пересборки образа с сетевым apt.
+* **ACC-49 (DAC).** Пакетный fixture проверяет `DAC:mode_and_owner_profiles`
+  только как рекомендованную зависимость (ACC-04/05); отдельного
+  DAC-сценария нет.
+* **ACC-46 (FIDO).** Виртуальные CTAP1/U2F и CTAP2 требуют сборки
+  `virtual-fido` (Go) и стенда `tests/integration/mfa-v2/fido/`; в 11.5E.4B
+  не запускались.
+* **ACC-50 (Grace двух графических сеансов одного UID).** Ранее выполненная
+  нативная попытка (`GDM_SAME_UID_HOTP`, этап 11) не создала второй greeter и
+  остановлена по таймауту 510 с (см. `production-stage11.md`). Повтор в
+  11.5E.4B не выполнялся: он требует той же экспериментальной сборки и
+  стенда, ограничение сохраняется.
+* **ACC-51/52.** Физические A6/A7 — NOT TESTED до предоставления
+  оборудования; инструкции уточнены в разделе «Физические проверки».
+
+### Итог 11.5E.4B
+
+Дополнительно к 11.5E.4A подтверждены: новый `sudo`/`su` с HOTP (ACC-21),
+rate limiting отдельно от replay (ACC-29b), отсутствие seed и пароля в
+audit/daemon-журналах (ACC-31), повторный ENABLE после DISABLE с сохранённой
+регистрацией (ACC-53). Подтверждённых production-дефектов по-прежнему нет.
+Не покрыты нативной приёмкой на штатных DEB конфигурации A/D/E/F/G и
+связанные маршруты (KDE/SDDM, GDM, SSSD, XRDP, TigerVNC), polkit, faillock,
+FIDO, DAC-сценарии, регистрация через GUI, Password History, Grace двух
+сеансов и физические A6/A7; полная готовность MFA по этим маршрутам не
+подтверждена.

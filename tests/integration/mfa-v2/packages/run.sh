@@ -11,6 +11,7 @@ profile=${FIC_MFA_PACKAGE_PROFILE:-0}
 enrollment=${FIC_MFA_PACKAGE_ENROLLMENT:-0}
 keyring=${FIC_MFA_PACKAGE_KEYRING_CHECK:-0}
 delayed_helper=${FIC_MFA_PACKAGE_DELAYED_UNLOCK_HELPER:-}
+extra=${FIC_MFA_PACKAGE_EXTRA:-0}
 if [[ -n "$delayed_helper" ]]; then
     delayed_helper=$(realpath -- "$delayed_helper")
     [[ -f "$delayed_helper" && "$race$related$profile$enrollment$keyring" == 00000 ]] || exit 2
@@ -27,6 +28,8 @@ esac
 [[ "$provider" == TOTP || "$provider" == HOTP ]] || exit 2
 [[ "$keyring" == 0 || ( "$keyring" == 1 && "$provider" == TOTP && "$race" == 0 &&
     "$related" == 0 && "$profile" == 0 && "$enrollment" == 0 ) ]] || exit 2
+[[ "$extra" == 0 || ( ( "$extra" == 1 || "$extra" == priv ) && "$provider" == HOTP && "$race" == 0 &&
+    "$related" == 0 && "$profile" == 0 && "$enrollment" == 0 && "$keyring" == 0 ) ]] || exit 2
 lab=$(mktemp -d "${FIC_MFA_PACKAGE_TMPDIR:-/tmp}/fic-stage114.XXXXXXXX")
 container=fic-stage114-$$
 trap 'podman rm -f "$container" >/dev/null 2>&1 || :; podman unshare rm -rf -- "$lab"' EXIT
@@ -34,7 +37,7 @@ podman create --pull=never --network=none --name "$container" "$1" true >/dev/nu
 mkdir "$lab/rootfs"
 podman export "$container" | podman unshare tar -xf - -C "$lab/rootfs"
 podman unshare bash -s "$lab" "$here" "$packages" "$(cat /proc/sys/kernel/random/boot_id)" \
-    "$(cat /proc/sys/kernel/random/uuid)" "$provider" "$race" "$related" "$profile" "$enrollment" "$keyring" "$delayed_helper" <<'ROOTFS'
+    "$(cat /proc/sys/kernel/random/uuid)" "$provider" "$race" "$related" "$profile" "$enrollment" "$keyring" "$delayed_helper" "$extra" <<'ROOTFS'
 set -euo pipefail
 lab=$1
 root=$lab/rootfs
@@ -47,6 +50,7 @@ if [[ $9 == 1 ]]; then touch "$assets/profile"; fi
 if [[ ${10} != 0 ]]; then printf '%s\n' "${10}" >"$assets/enrollment"; fi
 if [[ ${11} == 1 ]]; then touch "$assets/keyring-check"; fi
 if [[ -n ${12} ]]; then install -m 0600 "${12}" "$assets/delayed-unlock-helper"; fi
+if [[ ${13} != 0 ]]; then printf '%s\n' "${13}" >"$assets/extra"; fi
 repo=$root/var/lib/fic-stage114-repo
 install -d -m 0755 "$repo"
 install -m 0644 "$3"/*.deb "$repo/"
