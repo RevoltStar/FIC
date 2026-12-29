@@ -154,4 +154,23 @@ void cleanupRetryCases() {
         require(error ? result.status==ActivationStatus::CleanupFailed && result.cleanupErrors.size()==1 && result.cleanupErrors[0].find("errno="+std::to_string(error)+" ")!=std::string::npos : result.success()&&result.cleanupErrors.empty()&&result.residualPaths.empty(), "nonbusy result/errno");
         manualCleanup();clean(before);pass("one-pass cleanup errno="+std::to_string(error));
     }
+    std::unique_ptr<CleanupHolder> slowHolder;
+    d::TestHooks slow;
+    slow.checkpoint = [&](d::TestPhase phase, const std::string&) {
+        if (phase == d::TestPhase::BeforeCleanup)
+            slowHolder = std::make_unique<CleanupHolder>(root + "/one.conf");
+    };
+    slow.fault = [](const std::string& action, std::size_t) {
+        return action == "busy-evidence-delay-ms" ? 8000 : 0;
+    };
+    const auto started = std::chrono::steady_clock::now();
+    result = activate(request(), slow);
+    require(result.primaryStatus == ActivationStatus::Success &&
+            result.status == ActivationStatus::CleanupFailed && result.cleanupErrors.size() == 1 &&
+            result.cleanupErrors.front().find("holders=insufficient scan=timeout") != std::string::npos,
+            "slow diagnostic changed cleanup result or lost timeout evidence");
+    require(std::chrono::steady_clock::now() - started < std::chrono::seconds(7),
+            "cleanup waited for the delayed diagnostic worker");
+    slowHolder.reset(); manualCleanup(); clean(before);
+    pass("blocked EBUSY diagnostic does not extend cleanup budget");
 }

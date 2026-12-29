@@ -1,4 +1,5 @@
 """Native package smoke test. All product artifacts come from apt."""
+import ctypes
 import hashlib
 import hmac
 import json
@@ -100,8 +101,50 @@ def stock_keyring():
     return hashlib.sha256(contents).hexdigest()
 
 
+def password_candidate():
+    return secrets.token_urlsafe(24) + "aA7@"
+
+
+def quality_password(previous=None, *, candidate_source=password_candidate):
+    quality = ctypes.CDLL("libpwquality.so.1")
+    opaque = ctypes.c_void_p
+    auxiliaries = ctypes.POINTER(opaque)
+    quality.pwquality_default_settings.restype = opaque
+    quality.pwquality_free_settings.argtypes = [opaque]
+    quality.pwquality_free_settings.restype = None
+    quality.pwquality_read_config.argtypes = [opaque, ctypes.c_char_p, auxiliaries]
+    quality.pwquality_check.argtypes = [opaque, ctypes.c_char_p, ctypes.c_char_p, ctypes.c_char_p, auxiliaries]
+    quality.pwquality_strerror.argtypes = [opaque, ctypes.c_size_t, ctypes.c_int, opaque]
+    quality.pwquality_strerror.restype = ctypes.c_char_p
+    settings = quality.pwquality_default_settings()
+    assert settings, "could not allocate fixture password-quality settings"
+    diagnostic = opaque()
+    error_buffer = ctypes.create_string_buffer(256)
+    try:
+        code = quality.pwquality_read_config(settings, None, ctypes.byref(diagnostic))
+        if code < 0:
+            quality.pwquality_strerror(error_buffer, len(error_buffer), code, diagnostic)
+            raise RuntimeError(f"could not read fixture password-quality configuration ({code})")
+        old = previous.encode() if previous is not None else None
+        user = USER.encode()
+        for _ in range(32):
+            candidate = candidate_source()
+            diagnostic = opaque()
+            code = quality.pwquality_check(settings, candidate.encode(), old, user, ctypes.byref(diagnostic))
+            if code >= 0:
+                return candidate
+            quality.pwquality_strerror(error_buffer, len(error_buffer), code, diagnostic)
+        raise RuntimeError("no generated password met the fixture password-quality policy")
+    finally:
+        quality.pwquality_free_settings(settings)
+
+
 def change_password(password):
-    updated = "Fic-Updated-" + secrets.token_hex(14)
+    # Exercise rejection and retry against the guest's real libpwquality.
+    candidates = iter(("a",))
+    updated = quality_password(password, candidate_source=lambda: next(candidates, None) or password_candidate())
+    assert updated != "a", "libpwquality accepted the deliberately weak candidate"
+    print("DEB rejected weak generated password before passwd PASS", flush=True)
     stage = "current password prompt"
     with pexpect.spawn("runuser", ["-u", USER, "--", "/usr/bin/passwd"], encoding="utf-8",
                        env=dict(os.environ, LC_ALL="C"), echo=False, timeout=30) as child:
@@ -1317,7 +1360,7 @@ def main():
         "python3", str(ASSETS / "gui_probe.py"), "en", "/usr/bin/fic-gui", str(ASSETS))
     print("DEB installed GUI opened the MFA v2 panel PASS", flush=True)
 
-    password = "Fic-" + secrets.token_hex(12)
+    password = quality_password()
     run("useradd", "-m", "-G", "fic", "-s", "/bin/bash", USER)
     if subprocess.run(["getent", "group", "sudo"], capture_output=True).returncode == 0 and \
             Path("/usr/bin/sudo").exists():

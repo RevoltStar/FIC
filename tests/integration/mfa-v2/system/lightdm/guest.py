@@ -747,6 +747,15 @@ def verify_xfce_unlock(password, seed, registered_step=None, grace=False, joint=
         keys([42])
         return False
 
+    def wait_for_unlock_step(previous):
+        if dialog():
+            keys([1])
+            wait_for(lambda: not dialog(), "XFCE dialog did not close before waiting for TOTP")
+        step = fresh_step(previous)
+        demand(not dialog() and locked(), "XFCE dialog reopened while waiting for a new TOTP step")
+        print("XFCE TOTP step advanced with no open dialog PASS", flush=True)
+        return step
+
     def lock():
         nonlocal daemon
         try:
@@ -902,7 +911,7 @@ def verify_xfce_unlock(password, seed, registered_step=None, grace=False, joint=
         print(f"XFCE WRONG_{factor} DENIED", flush=True)
         time.sleep(2)
     if seed is not None:
-        step = fresh_step(signed_in_step) if factor == "TOTP" else 2
+        step = wait_for_unlock_step(signed_in_step) if factor == "TOTP" else 2
     if release_in_flight:
         before = len(unlock_records())
         wait_for(wake_dialog, "missing XFCE dialog before authority withdrawal")
@@ -964,12 +973,13 @@ def verify_xfce_unlock(password, seed, registered_step=None, grace=False, joint=
         wait_for(lambda: b"denied FULL" in unlock_records()[before:], "native preauth did not deny XFCE at threshold")
         demand(locked() and faillock_tally() == 3, "XFCE lockout changed the lock or tally")
         run("faillock", "--user", USER, "--reset")
-        keys([1])
-        time.sleep(1)
+        if factor == "TOTP":
+            wait_for_unlock_step(step)
+        else:
+            keys([1])
+            time.sleep(1)
         wait_for(wake_dialog, "missing XFCE dialog after administrative reset")
         before = len(unlock_records())
-        if factor == "TOTP":
-            fresh_step(step)
         prompt_pid = open_otp_prompt(password)
         submit_otp(prompt_pid, otp(seed, current_step() if factor == "TOTP" else step + 1))
         wait_for(lambda: b"verified FULL" in unlock_records()[before:] and not locked() and

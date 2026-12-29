@@ -4,6 +4,20 @@
 вынесены в отдельный документ. Ссылка на него добавлена в `AGENTS.md`.
 [Правила работы и экономии токенов](agent-workflow.md)
 
+## MFA v2 — follow-up 11.5E.3D
+
+* База `24b8a4d5`. XFCE ждёт свежий шаг TOTP при закрытом
+  диалоге. Пакетный fixture проверяет кандидаты через `libpwquality`
+  до передачи в `chpasswd` и `passwd`.
+* Диагностика EBUSY читает procfs в одном фоновом worker на процесс.
+  Cleanup ограничивает ожидание выборки своим дедлайном, даже
+  если чтение ещё продолжается. Целевые CTest прошли 2 из 2.
+* На Debian 13 прошли `LOCK_TOTP`, 14 целевых нативных проверок
+  cleanup и полный штатный пакетный TOTP с GNOME Keyring, включая
+  смену пароля, reboot и DISABLE.
+* [Решения и приёмка](mfa-v2/production-stage11.md#follow-up-стабильности-115e3d).
+  Журналы в `/tmp/fic-115e3d/`.
+
 ## MFA v2 — SSH cleanup EBUSY 11.5E.3C
 
 * База `eb31f01a`. Verified activation дополняет cleanup error

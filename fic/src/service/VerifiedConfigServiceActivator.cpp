@@ -6,12 +6,14 @@
 #include "service/VerifiedConfigServiceActivatorTestAccess.h"
 #include <fic/core/runtime/FicRuntimePaths.h>
 #include <algorithm>
+#include <atomic>
 #include <cerrno>
 #include <charconv>
 #include <cstdio>
 #include <cstring>
 #include <fcntl.h>
 #include <fstream>
+#include <future>
 #include <memory>
 #include <thread>
 #include <sys/file.h>
@@ -169,6 +171,35 @@ std::string busyMountEvidence(const OwnedMount& mount, const std::string& ns,
     return evidence;
 }
 
+std::string sampleBusyMount(const OwnedMount& mount, const std::string& ns,
+                            std::chrono::steady_clock::time_point deadline, int testDelayMs) {
+    static std::atomic<bool> sampling{false};
+    const auto fallback = [&](const char* reason) {
+        return " mount_id=" + std::to_string(mount.expected.mount) + " mount_ns=" + ns +
+               " holders=insufficient scan=" + reason;
+    };
+    if (std::chrono::steady_clock::now() >= deadline) return fallback("budget");
+    if (sampling.exchange(true)) return fallback("busy");
+    try {
+        // procfs reads can sleep in the kernel. The worker owns only metadata
+        // and may outlive this cleanup. There is at most one per process.
+        std::packaged_task<std::string()> task([mount, ns, deadline, testDelayMs] {
+            struct Reset {
+                ~Reset() { sampling.store(false); }
+            } reset;
+            if (testDelayMs > 0) std::this_thread::sleep_for(std::chrono::milliseconds(testDelayMs));
+            return busyMountEvidence(mount, ns, deadline);
+        });
+        auto result = task.get_future();
+        std::thread(std::move(task)).detach();
+        if (result.wait_until(deadline) != std::future_status::ready) return fallback("timeout");
+        try { return result.get(); } catch (...) { return fallback("unavailable"); }
+    } catch (...) {
+        sampling.store(false);
+        return fallback("unavailable");
+    }
+}
+
 void requireExecutableSourceMount(std::uint64_t mountId, const std::vector<MountRecord>& records) {
     const auto source = std::find_if(records.begin(), records.end(),
         [mountId](const auto& record) { return record.id == mountId; });
@@ -235,9 +266,10 @@ struct Operation {
                         if (!busy[index]) {
                             const auto sampleStart = std::chrono::steady_clock::now();
                             try {
-                                evidence[index] = busyMountEvidence(*it, ns, std::min(
+                                evidence[index] = sampleBusyMount(*it, ns, std::min(
                                     deadline, sampleStart + std::min(evidenceRemaining,
-                                        std::chrono::steady_clock::duration(std::chrono::milliseconds(40)))));
+                                        std::chrono::steady_clock::duration(std::chrono::milliseconds(40)))),
+                                    hooks.fault("busy-evidence-delay-ms", index));
                             } catch (...) {} // Evidence cannot change cleanup handling.
                             evidenceRemaining = std::max(std::chrono::steady_clock::duration::zero(),
                                 evidenceRemaining - (std::chrono::steady_clock::now() - sampleStart));
