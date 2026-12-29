@@ -10,6 +10,11 @@ related=${FIC_MFA_PACKAGE_RELATED:-0}
 profile=${FIC_MFA_PACKAGE_PROFILE:-0}
 enrollment=${FIC_MFA_PACKAGE_ENROLLMENT:-0}
 keyring=${FIC_MFA_PACKAGE_KEYRING_CHECK:-0}
+delayed_helper=${FIC_MFA_PACKAGE_DELAYED_UNLOCK_HELPER:-}
+if [[ -n "$delayed_helper" ]]; then
+    delayed_helper=$(realpath -- "$delayed_helper")
+    [[ -f "$delayed_helper" && "$race$related$profile$enrollment$keyring" == 00000 ]] || exit 2
+fi
 case "$enrollment" in
     0) ;;
     1|active-first|active-after|negative|recovery|receipt-fault|expiry|followup-mfa|followup-stock)
@@ -29,7 +34,7 @@ podman create --pull=never --network=none --name "$container" "$1" true >/dev/nu
 mkdir "$lab/rootfs"
 podman export "$container" | podman unshare tar -xf - -C "$lab/rootfs"
 podman unshare bash -s "$lab" "$here" "$packages" "$(cat /proc/sys/kernel/random/boot_id)" \
-    "$(cat /proc/sys/kernel/random/uuid)" "$provider" "$race" "$related" "$profile" "$enrollment" "$keyring" <<'ROOTFS'
+    "$(cat /proc/sys/kernel/random/uuid)" "$provider" "$race" "$related" "$profile" "$enrollment" "$keyring" "$delayed_helper" <<'ROOTFS'
 set -euo pipefail
 lab=$1
 root=$lab/rootfs
@@ -41,6 +46,7 @@ if [[ $7 == 1 ]]; then touch "$assets/ssh-race"; fi
 if [[ $9 == 1 ]]; then touch "$assets/profile"; fi
 if [[ ${10} != 0 ]]; then printf '%s\n' "${10}" >"$assets/enrollment"; fi
 if [[ ${11} == 1 ]]; then touch "$assets/keyring-check"; fi
+if [[ -n ${12} ]]; then install -m 0600 "${12}" "$assets/delayed-unlock-helper"; fi
 repo=$root/var/lib/fic-stage114-repo
 install -d -m 0755 "$repo"
 install -m 0644 "$3"/*.deb "$repo/"
@@ -55,6 +61,7 @@ if [[ ${10} != 0 ]]; then
     install -m 0644 "$2/../system/ssh-mixed/"{enrollment,stock_fixture}.py "$assets/"
 fi
 install -m 0644 "$2/../../pam-mfa-d13/unlock_gui_fixture.py" "$assets/"
+install -m 0644 "$2/../../pam-mfa-d13/xfce_prompt.py" "$assets/"
 printf 'fic-package-smoke\n' >"$root/etc/hostname"
 printf '127.0.0.1 localhost fic-package-smoke\n::1 localhost ip6-localhost\n' >"$root/etc/hosts"
 printf '%s\n' "$4" >"$assets/host-boot"
@@ -142,5 +149,8 @@ if [[ "$keyring" == 1 ]]; then
     grep -aFq 'DEB passwd with GNOME Keyring and active MFA PASS' "$output"
     grep -aFq 'DEB wtmpdb MFA password no PTY PASS' "$output"
     grep -aFq 'DEB wtmpdb MFA Ed25519 no PTY PASS' "$output"
+fi
+if [[ -n "$delayed_helper" ]]; then
+    grep -aq 'DEB delayed XFCE OTP prompt observed PASS' "$output"
 fi
 grep -aq FIC_STAGE114_RC=0 "$output"

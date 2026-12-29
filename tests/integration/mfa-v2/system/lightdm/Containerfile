@@ -5,8 +5,8 @@ FROM ${STAGE9_FIDO_KERNEL} AS kernel
 FROM ${STAGE9_GUI_BASE} AS lightdm
 RUN apt-get update -qq \
  && apt-get install -y --no-install-recommends \
-    accountsservice dbus-x11 fonts-dejavu-core libpam-systemd libqt6core6t64 \
-    lightdm lightdm-gtk-greeter xauth xdotool xfce4-panel xfce4-screensaver \
+    accountsservice dbus-user-session dbus-x11 fonts-dejavu-core libpam-systemd libqt6core6t64 \
+    lightdm lightdm-gtk-greeter python3-pyatspi at-spi2-core xauth xdotool xfce4-panel xfce4-screensaver \
     xfce4-session xfwm4 xserver-xorg-core xserver-xorg-input-libinput \
     xserver-xorg-video-dummy xserver-xorg-video-fbdev \
  && rm -rf /var/lib/apt/lists/*
@@ -38,7 +38,7 @@ RUN apt-get update -qq \
 
 FROM fido AS gdm
 RUN apt-get update -qq \
- && apt-get install -y --no-install-recommends dbus-user-session gdm3 gnome-session gnome-session-xsession gnome-shell \
+ && apt-get install -y --no-install-recommends gdm3 gnome-session gnome-session-xsession gnome-shell \
  && apt-get clean \
  && rm -rf /var/lib/apt/lists/*
 

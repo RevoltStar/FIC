@@ -1,0 +1,13 @@
+diff --git a/fic/experimental/mfa-v2/UnlockTransaction.cpp b/fic/experimental/mfa-v2/UnlockTransaction.cpp
+--- a/fic/experimental/mfa-v2/UnlockTransaction.cpp
++++ b/fic/experimental/mfa-v2/UnlockTransaction.cpp
+@@ -253,6 +253,9 @@ int runUnlockTransaction(bool managedVnc) {
+                         MfaFido factor(store,*subject,initial.rp,generation);
+                         verified = std::holds_alternative<Verified>(factor.verify(pin).completion);
+                     } else {
++                        // Diagnostic helper for the disposable package VM.
++                        if (!single && ::access("/run/fic-115e3a-delay", F_OK) == 0)
++                            ::sleep(6);
+                         if (!single && (!channel.control(BridgeControl::PromptOtp) ||
+                             !channel.read(conversation.code.value,bridge::maxAnswerBytes))) return false;
+                         if (conversation.code.value.size() != digits) return false;

@@ -53,6 +53,7 @@ if [[ "$6" == XRDP_MIXED || "$6" == LIGHTDM_MIXED || "$6" == SDDM_MIXED || "$6" 
         "$5/../../../sssd-research/ldap_fixture.py" "$r/var/lib/fic-stage10-fixture/"
 fi
 install -m 0644 "$5/../../../pam-mfa-d13/unlock_gui_fixture.py" "$r/var/lib/fic-stage10-fixture/unlock_gui_fixture.py"
+install -m 0644 "$5/../../../pam-mfa-d13/xfce_prompt.py" "$r/var/lib/fic-stage10-fixture/"
 if [[ ( "$6" == GDM_FAILLOCK_* || "$6" == LIGHTDM_FAILLOCK || "$6" == SDDM_FAILLOCK || "$6" == LOCK_XFCE_FAILLOCK_* || "$6" == LOCK_KDE_FAILLOCK_* ) ]]; then
     src="$5/../../../../.."
     install -D -m 0755 "$4/tests/fic-pam-c2-wiring-driver" "$r/usr/local/sbin/fic-test-pam-writer"

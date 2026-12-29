@@ -83,11 +83,20 @@ def stock_wtmpdb():
     return hashlib.sha256(contents).hexdigest()
 
 
+def keyring_installed():
+    return subprocess.run(
+        ["dpkg-query", "-W", "-f=${db:Status-Status}", "libpam-gnome-keyring"],
+        capture_output=True, timeout=5).stdout == b"installed"
+
+
 def stock_keyring():
     contents = Path("/etc/pam.d/common-password").read_bytes()
     rules = [line.split() for line in contents.splitlines() if not line.lstrip().startswith(b"#")]
-    assert [rule for rule in rules if b"pam_gnome_keyring.so" in rule] == [
-        [b"password", b"optional", b"pam_gnome_keyring.so"]]
+    package = keyring_installed()
+    expected = [[b"password", b"optional", b"pam_gnome_keyring.so"]] if package else []
+    assert [rule for rule in rules if b"pam_gnome_keyring.so" in rule] == expected
+    assert package or not KEYRING_CHECK, "GNOME Keyring scenario requires its stock PAM profile"
+    print(f"DEB GNOME Keyring installed={package}", flush=True)
     return hashlib.sha256(contents).hexdigest()
 
 
@@ -119,6 +128,7 @@ def change_password(password):
 
 PROVIDER = (ASSETS / "provider").read_text().strip()
 KEYRING_CHECK = (ASSETS / "keyring-check").exists()
+DELAYED_HELPER = ASSETS / "delayed-unlock-helper"
 assert PROVIDER in ("HOTP", "TOTP")
 
 
@@ -346,8 +356,8 @@ def unlock_xfce(previous, before_enable=False):
         run("xdotool", "key", "Return", env=display)
 
     await_state(lambda: "Prompt greeter" in contents(), "LightDM username prompt unavailable")
-    if not before_enable:
-        factor = fresh(previous["seed"], 5)
+    if not before_enable and PROVIDER == "TOTP":
+        await_state(lambda: time.time() % 30 < 3, "fresh LightDM TOTP interval unavailable", timeout=32)
     enter(USER)
     await_state(lambda: "Prompt greeter" in contents().split(f"username '{USER}'")[-1] and
                 f"username '{USER}'" in contents(), "LightDM password prompt unavailable")
@@ -355,14 +365,19 @@ def unlock_xfce(previous, before_enable=False):
     enter(previous["password"])
     if not before_enable:
         await_state(lambda: "Prompt greeter" in contents()[offset:], "LightDM MFA prompt unavailable")
-        enter(factor)
+        login_step = (int(time.time()) // 30 if PROVIDER == "TOTP"
+                      else 5 + previous["hotp_offset"])
+        login_otp = otp(previous["seed"], login_step)
+        enter(login_otp)
 
     def session_id():
         for row in subprocess.check_output(["loginctl", "list-sessions", "--no-legend"]).splitlines():
             fields = row.split()
             if len(fields) >= 3 and fields[2].decode() == USER:
-                info = subprocess.check_output(["loginctl", "show-session", fields[0], "-p", "Service", "-p", "Type"])
-                if b"Service=lightdm" in info and b"Type=x11" in info:
+                # A closing TTY session can disappear between list and show.
+                info = subprocess.run(["loginctl", "show-session", fields[0], "-p", "Service", "-p", "Type"],
+                                      capture_output=True, timeout=3)
+                if info.returncode == 0 and b"Service=lightdm" in info.stdout and b"Type=x11" in info.stdout:
                     return fields[0]
         return None
 
@@ -393,7 +408,7 @@ def unlock_xfce(previous, before_enable=False):
 
     def unlocked():
         result = query()
-        return result.returncode == 0 and b"is active" not in result.stdout and not dialog()
+        return result.returncode == 0 and b"is active" not in result.stdout and dialog_pid() is None
 
     try:
         await_state(lambda: query().returncode == 0, "XFCE locker daemon unavailable", timeout=6)
@@ -427,50 +442,105 @@ def unlock_xfce(previous, before_enable=False):
         run(*client, "xdotool", "getdisplaygeometry")
         assert session_id() == original and query().returncode == 0
         print("DEB existing XFCE session usable after ENABLE PASS", flush=True)
-        if PROVIDER == "HOTP":
-            return  # Keep the first counter for the TTY test.
     assert b"pam_fic_unlock_v2.so" in Path("/etc/pam.d/xfce4-screensaver").read_bytes()
     run("modprobe", "uinput")
     os.environ.update(FIC_UNLOCK_DISPOSABLE_VM="1", FIC_UNLOCK_EVIDENCE=str(ASSETS / "unlock"))
     from unlock_gui_fixture import input_keys, type_text
-    if before_enable:
-        cli("grace", "2")
-    factor = fresh(previous["seed"], 1 if before_enable else 6)
     run(*locker, "--lock")
     await_state(lambda: b"is active" in query().stdout, "XFCE did not lock")
 
-    def dialog():
-        return subprocess.run(["pgrep", "-u", USER, "-f", "(^|/)xfce4-screensaver-dialog([[:space:]]|$)"],
-                              stdout=subprocess.DEVNULL).returncode == 0
+    def dialog_pid():
+        dialog = subprocess.run(
+            ["pgrep", "-n", "-u", USER, "-f", "(^|/)xfce4-screensaver-dialog([[:space:]]|$)"],
+            capture_output=True, timeout=2)
+        return int(dialog.stdout) if dialog.returncode == 0 else None
 
-    def prompt():
-        if not dialog():
+    def wake():
+        if dialog_pid() is None:
             input_keys([42])
-        return dialog()
+        return dialog_pid()
 
-    await_state(prompt, "XFCE password dialog unavailable")
-    time.sleep(1)  # let the greeter map the dialog before injecting key events
-    type_text(previous["password"])
-    input_keys([28])
-    time.sleep(1)
-    assert dialog() and not unlocked(), "FULL unlock requires a second prompt"
-    type_text(factor)
-    input_keys([28])
-    await_state(unlocked, "installed helper did not unlock")
-    assert session_id() == original
-    evidence = subprocess.check_output(["journalctl", "-b", "--grep", "FIC MFA v2 unlock", "-o", "cat"])
-    assert b"unlock xfce4-screensaver: verified FULL" in evidence
+    def attempt(password, verdict, answer=None):
+        assert dialog_pid() is None, "previous XFCE dialog is still open"
+        journal = run("journalctl", "-b", "-n", "1", "--show-cursor", "-o", "cat",
+                      capture_output=True).stdout
+        cursor = journal.rsplit(b"-- cursor: ", 1)[1].strip().decode()
+        run(*locker, "--lock")
+        await_state(lambda: b"is active" in query().stdout, "XFCE did not lock")
+        pid = await_state(wake, "XFCE dialog unavailable", timeout=12)
+        prompts.wait("primary", pid)
+        type_text(password)
+        start = time.monotonic()
+        input_keys([28])
+        if answer is not None:
+            prompts.wait("otp", pid)
+            if DELAYED_HELPER.exists():
+                assert time.monotonic() - start >= 5, "diagnostic OTP prompt was not delayed"
+                print("DEB delayed XFCE OTP prompt observed PASS", flush=True)
+            assert session_id() == original and b"is active" in query().stdout
+            factor_value = answer()
+            prompts.wait("otp", pid, timeout=2)
+            type_text(factor_value)
+            input_keys([28])
+
+        def observed():
+            records = subprocess.run(
+                ["journalctl", "-b", "--after-cursor", cursor, "--grep", "FIC MFA v2 unlock",
+                 "-o", "cat", "--no-pager"], capture_output=True, timeout=3).stdout
+            return f"FIC MFA v2 unlock xfce4-screensaver: {verdict}".encode() in records.splitlines()
+
+        await_state(observed, f"XFCE {verdict} verdict unavailable")
+        if verdict.startswith("verified"):
+            await_state(unlocked, "XFCE verified but original session stayed locked")
+        else:
+            assert b"is active" in query().stdout, "invalid credentials unlocked XFCE"
+            input_keys([1])
+            await_state(lambda: dialog_pid() is None, "XFCE rejected dialog did not close")
+        assert session_id() == original
+
+    from xfce_prompt import XfcePrompt
+    prompts = XfcePrompt(client, dialog_pid)
+
+    def valid_otp():
+        if PROVIDER == "HOTP":
+            return otp(previous["seed"], 1 if before_enable else 6 + previous["hotp_offset"])
+        # Reserve a later step before opening the locker, then sample the clock
+        # at the actual OTP prompt. Avoid typing across the final seconds of a step.
+        phase = time.time() % 30
+        if phase >= 25:
+            time.sleep(30 - phase + .2)
+        return otp(previous["seed"], int(time.time()) // 30)
+
+    def wrong_otp():
+        counter = int(time.time()) // 30 if PROVIDER == "TOTP" else 6 + previous["hotp_offset"]
+        window = range(max(0, counter - 2), counter + 12)
+        used = {otp(previous["seed"], candidate) for candidate in window}
+        return next(f"{value:06d}" for value in range(len(used) + 1) if f"{value:06d}" not in used)
+
+    if before_enable:
+        cli("grace", "2")
+    else:
+        def replay():
+            if PROVIDER == "TOTP":
+                now = time.time()
+                assert int(now) // 30 >= login_step and (login_step + 2) * 30 - now > 5, (
+                    "XFCE replay code lacks a valid submission window")
+            return login_otp
+
+        attempt(previous["password"], "denied FULL", replay)
+        print("DEB XFCE replay denied PASS", flush=True)
+        attempt(previous["password"] + "wrong", "denied FULL")
+        print("DEB XFCE wrong password denied PASS", flush=True)
+        attempt(previous["password"], "denied FULL", wrong_otp)
+        print("DEB XFCE wrong OTP denied PASS", flush=True)
+
+    if PROVIDER == "TOTP":
+        last_step = previous["registered_step"] if before_enable else login_step
+        await_state(lambda: int(time.time()) // 30 > last_step, "fresh XFCE TOTP step unavailable", timeout=32)
+    attempt(previous["password"], "verified FULL", valid_otp)
     print("DEB installed privileged helper unlocked the original XFCE session PASS", flush=True)
     if before_enable:
-        run(*locker, "--lock")
-        await_state(lambda: b"is active" in query().stdout, "second XFCE lock unavailable")
-        await_state(prompt, "second XFCE password dialog unavailable")
-        time.sleep(1)
-        type_text(previous["password"])
-        input_keys([28])
-        await_state(unlocked, "XFCE Grace unlock failed")
-        evidence = subprocess.check_output(["journalctl", "-b", "--grep", "FIC MFA v2 unlock", "-o", "cat"])
-        assert b"unlock xfce4-screensaver: verified PASSWORD" in evidence and session_id() == original
+        attempt(previous["password"], "verified PASSWORD")
         print("DEB Grace PASSWORD only after FULL on pre-existing XFCE session PASS", flush=True)
         cli("grace", "0")  # The independent post-reboot check expects FULL.
 
@@ -1134,6 +1204,8 @@ def activate_live():
 
 
 def main():
+    if DELAYED_HELPER.exists():
+        Path("/run/fic-115e3a-delay").touch()
     nss = stock_nss()
     wtmpdb = stock_wtmpdb()
     keyring = stock_keyring()
@@ -1177,7 +1249,7 @@ def main():
         assert str(pwd.getpwnam(USER).pw_uid) in cli("list", USER).decode()
         protected(RUNTIME / "store.lock", 0o600)
         assert (PRODUCT_STATE / "rp").read_text() == previous["rp"]
-        login_tty(previous["password"], fresh(previous["seed"], 4))
+        login_tty(previous["password"], fresh(previous["seed"], 4 + previous["hotp_offset"]))
         print("DEB reboot restored runtime and authenticated TTY PASS", flush=True)
         unlock_error = None
         try:
@@ -1188,7 +1260,7 @@ def main():
         finally:
             run("systemctl", "stop", "lightdm.service")
         if PROVIDER == "HOTP" and not unlock_error:
-            ssh_session(previous["password"], fresh(previous["seed"], 7), key=True, check_release=True)
+            ssh_session(previous["password"], fresh(previous["seed"], 7 + previous["hotp_offset"]), key=True, check_release=True)
             await_state(lambda: subprocess.run(["pgrep", "-x", "sshd-session"],
                                                capture_output=True).returncode == 1, "SSH still draining")
         cli("disable")
@@ -1234,7 +1306,10 @@ def main():
         candidates = [p for p in run("dpkg-query", "-L", "fic", capture_output=True).stdout.decode().splitlines()
                       if p.endswith("/" + name)]
         assert len(candidates) == 1
-        protected(Path(candidates[0]), mode)
+        path = Path(candidates[0])
+        protected(path, mode)
+        if name == "fic-unlock-mfa-v2" and DELAYED_HELPER.exists():
+            run("install", "-o", "root", "-g", "root", "-m", "4755", str(DELAYED_HELPER), str(path))
     print("DEB pristine install, INSTALLED, Released and production module metadata PASS", flush=True)
     check_gui(True)
     request("set_policy_value", module="GLOBAL", policy="lang", value="en")
@@ -1272,6 +1347,7 @@ def main():
         admin("confirm", ticket=enrollment["ticket"], answer=fresh(seed, 0))
     else:
         seed = backend.cli_enroll(USER, PROVIDER).hex()
+    registered_step = int(time.time()) // 30
     assert any(row.get("user") == USER and row["state"] == "Confirmed" for row in admin("list")["entries"])
     protected(RUNTIME / f"store-uid-{pwd.getpwnam(USER).pw_uid}.lock", 0o600)
     print("DEB administrative TOTP registration PASS" if KEYRING_CHECK else
@@ -1400,7 +1476,7 @@ def main():
             ssh_session(password, None, key=True, accounting=True, pty=pty)
         await_ssh_runtime_cleanup()
         check_blocked_apply()
-        unlock_xfce(dict(seed=seed, password=password), before_enable=True)
+        unlock_xfce(dict(seed=seed, password=password, registered_step=registered_step), before_enable=True)
     assert stock_nss() == nss and stock_wtmpdb() == wtmpdb
     state = admin("status")
     assert state["lifecycle"] == "Applied" and state["ssh"] is True
@@ -1410,8 +1486,10 @@ def main():
         check_related_policies(state["generation"])
     else:
         assert stock_keyring() == keyring
-        password = change_password(password)
-    good = fresh(seed, 1)
+        if keyring_installed():
+            password = change_password(password)
+    hotp_offset = int(PROVIDER == "HOTP" and not (ASSETS / "related").exists())
+    good = fresh(seed, 1 + hotp_offset)
     now = int(time.time()) // 30
     window = range(now - 4, now + 5) if PROVIDER == "TOTP" else range(1, 16)
     accepted = {otp(seed, counter) for counter in window}
@@ -1423,9 +1501,9 @@ def main():
     print("DEB wrong factor refused by real TTY PASS", flush=True)
     ssh_error = None
     try:
-        ssh_session(password, fresh(seed, 2), accounting=True)
+        ssh_session(password, fresh(seed, 2 + hotp_offset), accounting=True)
         print(f"DEB SSH password + {PROVIDER} PASS", flush=True)
-        ssh_session(password, fresh(seed, 3), key=True, accounting=True)
+        ssh_session(password, fresh(seed, 3 + hotp_offset), key=True, accounting=True)
         print(f"DEB SSH Ed25519 + {PROVIDER} PASS", flush=True)
         if PROVIDER == "TOTP":
             ssh_session(password, fresh(seed, 0), accounting=True, pty=False)
@@ -1442,7 +1520,7 @@ def main():
     print("DEB daemon restart and preserved registration PASS", flush=True)
     STATE.write_text(json.dumps(dict(nss=nss, wtmpdb=wtmpdb, keyring=stock_keyring(),
                                     boot=BOOT_ID.read_text(), generation=state["generation"],
-                                    password=password, seed=seed, rp=rp, ssh_error=ssh_error)))
+                                    password=password, seed=seed, rp=rp, ssh_error=ssh_error, hotp_offset=hotp_offset)))
     STATE.chmod(0o600)
     return 42
 

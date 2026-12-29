@@ -730,9 +730,16 @@ def verify_xfce_unlock(password, seed, registered_step=None, grace=False, joint=
     def locked():
         return b"is active" in run(*locker, "--query")
 
+    def dialog_pid():
+        dialog = sp.run(("pgrep", "-n", "-u", user, "-f",
+                         "(^|/)xfce4-screensaver-dialog([[:space:]]|$)"), capture_output=True, timeout=2)
+        return int(dialog.stdout) if dialog.returncode == 0 else None
+
     def dialog():
-        return sp.run(("pgrep", "-u", user, "-f", "(^|/)xfce4-screensaver-dialog([[:space:]]|$)"),
-                      stdout=sp.DEVNULL).returncode == 0
+        return dialog_pid() is not None
+
+    from xfce_prompt import XfcePrompt
+    prompts = XfcePrompt(client, dialog_pid)
 
     def wake_dialog():
         if dialog():
@@ -759,6 +766,22 @@ def verify_xfce_unlock(password, seed, registered_step=None, grace=False, joint=
     def submit(value):
         demand(locked() and dialog() and read_session() == initial_session, "XFCE prompt lost its active session")
         type_credential(value)
+
+    def open_otp_prompt(value):
+        pid = prompts.wait("primary")
+        submit(value)
+        prompts.wait("otp", pid)
+        return pid
+
+    def submit_otp(pid, code):
+        prompts.wait("otp", pid, timeout=2)
+        submit(code)
+
+    def current_step():
+        phase = time.time() % 60
+        if phase >= 55:
+            time.sleep(60 - phase + .2)
+        return int(time.time()) // 60
 
     def suspend_guest():
         kernel_log = run("dmesg", "--notime")
@@ -867,12 +890,11 @@ def verify_xfce_unlock(password, seed, registered_step=None, grace=False, joint=
     if seed is not None:
         before = len(unlock_records())
         keys([42])
-        submit(password)
-        time.sleep(1)
+        prompt_pid = open_otp_prompt(password)
         step = int(time.time()) // 60 if factor == "TOTP" else 2
         used = {otp(seed,counter) for counter in range(step-2,step+12)}
         wrong = next(f"{code:06d}" for code in range(len(used) + 1) if f"{code:06d}" not in used)
-        submit(wrong)
+        submit_otp(prompt_pid, wrong)
         wait_for(lambda: b"denied" in unlock_records()[before:], f"locker did not reject wrong {factor}")
         demand(locked(), f"wrong {factor} opened the locker")
         if managed:
@@ -884,15 +906,14 @@ def verify_xfce_unlock(password, seed, registered_step=None, grace=False, joint=
     if release_in_flight:
         before = len(unlock_records())
         wait_for(wake_dialog, "missing XFCE dialog before authority withdrawal")
-        submit(password)
-        time.sleep(1)
+        prompt_pid = open_otp_prompt(password)
         original_config = CONFIG.read_bytes()
         try:
             drift = original_config.replace(b"allow-guest=false",b"allow-guest=true")
             demand(drift != original_config,"missing protected LightDM fixture setting")
             CONFIG.write_bytes(drift)
             demand(admin("status")["lifecycle"] == "RecoveryRequired", "configuration drift did not withdraw authority")
-            submit(otp(seed,step))
+            submit_otp(prompt_pid, otp(seed, current_step() if factor == "TOTP" else step))
             wait_for(lambda: b"denied FULL" in unlock_records()[before:], "old XFCE attempt survived authority withdrawal")
             demand(locked() and session() == initial_session, "old attempt opened the locker without authority")
         finally:
@@ -912,10 +933,13 @@ def verify_xfce_unlock(password, seed, registered_step=None, grace=False, joint=
     before = len(unlock_records())
     keys([42])
     wait_for(wake_dialog, "XFCE prompt did not return after a denied attempt")
-    submit(password)
-    if seed is not None:
-        time.sleep(1)
-        submit(otp(seed,step))
+    if seed is None:
+        submit(password)
+    else:
+        prompt_pid = open_otp_prompt(password)
+        if factor == "TOTP":
+            step = current_step()
+        submit_otp(prompt_pid, otp(seed,step))
     wait_for(lambda: b"unlock xfce4-screensaver: verified" in unlock_records()[before:] and
              not locked() and not dialog() and session() == initial_session, "XFCE full MFA did not unlock")
     print(f"XFCE {factor} UNLOCK PASS", flush=True)
@@ -944,9 +968,10 @@ def verify_xfce_unlock(password, seed, registered_step=None, grace=False, joint=
         time.sleep(1)
         wait_for(wake_dialog, "missing XFCE dialog after administrative reset")
         before = len(unlock_records())
-        submit(password)
-        time.sleep(1)
-        submit(otp(seed,step+1))
+        if factor == "TOTP":
+            fresh_step(step)
+        prompt_pid = open_otp_prompt(password)
+        submit_otp(prompt_pid, otp(seed, current_step() if factor == "TOTP" else step + 1))
         wait_for(lambda: b"verified FULL" in unlock_records()[before:] and not locked() and
                  read_session() == initial_session, "full MFA did not unlock after administrative reset")
         demand(faillock_tally() == 0, "XFCE tally changed after administrative reset and full MFA")
@@ -982,10 +1007,11 @@ def verify_xfce_unlock(password, seed, registered_step=None, grace=False, joint=
         def unlock_attempt(value, expected, code=None):
             lock()
             before = len(unlock_records())
-            submit(value)
-            if code is not None:
-                time.sleep(1)
-                submit(code)
+            if code is None:
+                submit(value)
+            else:
+                prompt_pid = open_otp_prompt(value)
+                submit_otp(prompt_pid, code())
             wait_for(lambda: expected in unlock_records()[before:], "missing Grace unlock outcome")
 
         unlock_attempt(password + "wrong", b"denied PASSWORD")
@@ -1039,7 +1065,8 @@ def verify_xfce_unlock(password, seed, registered_step=None, grace=False, joint=
             wait_for(lambda: not dialog(), "expired PASSWORD prompt did not close")
             print("XFCE GRACE EXPIRY_IN_FLIGHT_DENIED PASS", flush=True)
         next_step = fresh_step(step) if factor == "TOTP" else 1
-        unlock_attempt(password,b"verified FULL",otp(seed,next_step))
+        unlock_attempt(password, b"verified FULL",
+                       lambda: otp(seed, current_step() if factor == "TOTP" else next_step))
         wait_for(lambda: not locked() and session() == initial_session, "FULL did not unlock after expiry")
         demand(trust.read_bytes() != original, "FULL did not refresh Grace trust")
         print("XFCE GRACE EXPIRY_FULL_REFRESH PASS", flush=True)
