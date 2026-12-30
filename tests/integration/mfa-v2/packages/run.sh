@@ -24,7 +24,7 @@ else
 fi
 case "$lifecycle" in
     '') [[ -z "$previous" ]] || exit 2 ;;
-    empty|registered|disabled|active|purge|install-interrupt|interrupt|purge-interrupt|provision|v1|fido)
+    empty|registered|disabled|active|purge|install-interrupt|interrupt|purge-interrupt|purge-partial|provision|provision-partial|v1|fido)
         [[ "$race$related$profile$enrollment$keyring$extra" == 000000 && -z "$delayed_helper" ]] || exit 2
         case "$lifecycle" in
             empty|registered|disabled|active|interrupt|v1|fido) previous=$(realpath -- "${previous:?missing previous DEBs}") ;;

@@ -81,7 +81,9 @@ case "$1" in
             case "$uid" in ''|*[!0-9]*|0[0-9]*) continue ;; esac
             [ "${#uid}" -le 10 ] && [ "$uid" -lt 4294967295 ] || continue
             # Same FICR1 checksum and one or two inode witnesses as MfaSubjectStore.
-            [ "$(stat -c %s "$receipt")" -le 240 ] || continue
+            # Match the MfaSubjectStore read limit. The two-witness form can be 243 bytes.
+            receipt_size=$(stat -c %s "$receipt")
+            [ "$receipt_size" -le 320 ] || continue
             [ "$(tail -c 1 -- "$receipt" | wc -l)" -eq 1 ] || continue
             body_hash=$(tail -n +2 -- "$receipt" | sha256sum)
             [ "$(head -n 1 -- "$receipt")" = "${body_hash%% *}" ] || continue
@@ -89,11 +91,15 @@ case "$1" in
             first=$(sed -n '3p' "$receipt")
             second=$(sed -n '4p' "$receipt")
             valid_witness "$first" || continue
+            expected_size=$((65 + 6 + ${#first} + 1))
             case "$(wc -l < "$receipt")" in
                 3) ;;
-                4) [ "$first" != "$second" ] && valid_witness "$second" || continue ;;
+                4) [ "$first" != "$second" ] && valid_witness "$second" || continue
+                   expected_size=$((expected_size + ${#second} + 1)) ;;
                 *) continue ;;
             esac
+            # Command substitution can discard NUL bytes. Require the exact textual size.
+            [ "$receipt_size" -eq "$expected_size" ] || continue
             file="$store/$uid"
             if [ -e "$file" ] || [ -L "$file" ]; then
                 private_file "$file" || continue

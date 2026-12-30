@@ -8,6 +8,7 @@ from pathlib import Path
 import pwd
 import socket
 import subprocess
+import tempfile
 import time
 
 import guest as vm
@@ -112,17 +113,17 @@ def account():
     return password
 
 
-def enroll():
+def enroll(user=vm.USER):
     vm.request("set_policy_value", module="GLOBAL", policy="lang", value="en")
     profile = {"provider": vm.PROVIDER, "limit": 10}
     if vm.PROVIDER == "TOTP":
         profile["period"] = 60
     vm.admin("profile", profile=profile)
-    enrollment = vm.admin("create", user=vm.USER, uid=pwd.getpwnam(vm.USER).pw_uid)
+    enrollment = vm.admin("create", user=user, uid=pwd.getpwnam(user).pw_uid)
     seed = enrollment["seed_hex"]
     initial = int(time.time()) // 60 if vm.PROVIDER == "TOTP" else 0
     vm.admin("confirm", ticket=enrollment["ticket"], answer=vm.otp(seed, initial))
-    assert vm.admin("list")["entries"][0]["state"] == "Confirmed"
+    assert any(entry["user"] == user and entry["state"] == "Confirmed" for entry in vm.admin("list")["entries"])
     return seed, initial
 
 
@@ -392,6 +393,63 @@ def purge_interrupted():
     return block_late_purge(password, records)
 
 
+def purge_partial():
+    if vm.STATE.exists():
+        state = json.loads(vm.STATE.read_text())
+        assert state["phase"] == "partial-purge" and state["boot"] != vm.BOOT_ID.read_text()
+        assert PACKAGE_STATE.read_text().strip() == "REMOVED"
+        assert record_hashes() == state["partial"]
+        vm.run("chattr", "-i", vm.RECEIPTS / state["uid"])
+        package_command("dpkg", "--purge", "fic")
+        remaining = record_hashes()
+        assert str(vm.RECEIPTS / "64999") not in remaining, "PURGE retained a valid 243-byte FICR1 receipt"
+        assert remaining == state["foreign"]
+        assert not any(path.exists() for path in (JOURNAL, WITNESS, CONFIG))
+        require_preserved({str(path): data for path, data in FOREIGN.items()})
+        stock_sessions(state["password"])
+        print("DEB 11.6 partial PURGE resumed and removed the 243-byte receipt PASS", flush=True)
+        return 0
+
+    password = account()
+    install(CURRENT)
+    enroll()
+    second = "fic-purge-second"
+    vm.run("useradd", "-M", second)
+    enroll(second)
+    uid = str(pwd.getpwnam(vm.USER).pw_uid)
+    assert uid < str(pwd.getpwnam(second).pw_uid) < "64999"
+    assert len(record_hashes()) == 4
+    remove()
+
+    # Represent the maximum valid receipt left by an earlier object deletion.
+    # Real ext4 inodes in this VM do not reach 20 decimal digits.
+    body = f"FICR1\n{2**64 - 1}:{'a' * 64}\n{2**64 - 2}:{'b' * 64}\n".encode()
+    maximum = hashlib.sha256(body).hexdigest().encode() + b"\n" + body
+    assert len(maximum) == 65 + 6 + 2 * (20 + 1 + 64 + 1) == 243
+    extreme = vm.RECEIPTS / "64999"
+    extreme.write_bytes(maximum)
+    extreme.chmod(0o600)
+    malformed = vm.RECEIPTS / "65001"
+    padded = body.replace(b"FICR1\n", b"FICR1\n\0", 1)
+    malformed.write_bytes(hashlib.sha256(padded).hexdigest().encode() + b"\n" + padded)
+    malformed.chmod(0o600)
+    foreign = vm.RECORDS / "65000"
+    foreign.write_bytes(b"Unowned administrator data\n")
+    foreign.chmod(0o600)
+    before = record_hashes()
+    receipt = vm.RECEIPTS / uid
+    vm.run("chattr", "+i", receipt)
+    package_command("dpkg", "--purge", "fic", fails_with="Operation not permitted")
+    # Native postrm has removed the first real object and hit a filesystem
+    # refusal on its receipt. The second real pair has not been visited yet.
+    del before[str(vm.RECORDS / uid)]
+    assert record_hashes() == before
+    assert JOURNAL.is_file() and WITNESS.is_file()
+    print("DEB 11.6 partial PURGE stopped after deleting the first object PASS", flush=True)
+    return checkpoint("partial-purge", password=password, uid=uid, partial=before,
+                      foreign={str(path): before[str(path)] for path in (foreign, malformed)})
+
+
 def provision():
     if not vm.STATE.exists():
         password = account()
@@ -420,6 +478,98 @@ def provision():
     require_preserved(before)
     assert vm.admin("status")["lifecycle"] == "Released"
     return 0
+
+
+def provision_partial():
+    password = account()
+    install(CURRENT)
+    root = vm.PRODUCT_STATE
+    rp, profile, desired = (root / name for name in ("rp", "profile", "desired"))
+    initial = snapshot((rp, profile, desired))
+    assert initial[str(desired)] == b"DISABLE" and not record_hashes()
+
+    def start_released():
+        vm.run("systemctl", "start", "fic.service")
+        assert vm.admin("status")["lifecycle"] == "Released"
+
+    def expect_start_refusal(reason):
+        result = subprocess.run(["systemctl", "start", "fic.service"], capture_output=True, timeout=60)
+        assert result.returncode != 0
+        vm.run("systemctl", "stop", "fic.service")
+        journal = vm.run("journalctl", "-b", "-u", "fic.service", "--no-pager", "-o", "cat",
+                         capture_output=True).stdout
+        assert f"MFA backend initialization failed: {reason}".encode() in journal
+        vm.run("systemctl", "reset-failed", "fic.service")
+
+    for name, preserve_profile in (("RP", False), ("RP_AND_PROFILE", True)):
+        vm.run("systemctl", "stop", "fic.service")
+        preserved = (rp, profile) if preserve_profile else (rp,)
+        inode = {path: path.stat().st_ino for path in preserved}
+        desired.unlink()
+        if not preserve_profile:
+            profile.unlink()
+        start_released()
+        require_preserved(initial)
+        assert all(path.stat().st_ino == number for path, number in inode.items())
+        assert not record_hashes()
+        print(f"DEB 11.6 provisioning resumed from {name} PASS", flush=True)
+
+    vm.run("systemctl", "stop", "fic.service")
+    desired.unlink()
+    invalid = b"Fixture profile without a valid RP binding\n"
+    profile.write_bytes(invalid)
+    expect_start_refusal("ProvisioningProfile")
+    assert profile.read_bytes() == invalid and not desired.exists()
+    require_preserved({str(rp): initial[str(rp)]})
+    profile.write_bytes(initial[str(profile)])
+    start_released()
+    print("DEB 11.6 provisioning preserved and rejected an invalid published profile PASS", flush=True)
+
+    # A protected runtime directory with an unpublished AtomicFileWriter
+    # temporary file represents interruption before publishing store.lock.
+    vm.run("systemctl", "stop", "fic.service")
+    with tempfile.TemporaryDirectory(dir=vm.RUNTIME.parent) as staging:
+        vm.RUNTIME.rename(Path(staging) / "original-runtime")
+        vm.RUNTIME.mkdir(mode=0o700)
+        pending = vm.RUNTIME / ".store.lock.tmp.FIC116"
+        pending.touch(mode=0o600)
+        start_released()
+        vm.protected(vm.RUNTIME / "store.lock", 0o600)
+        assert pending.is_file()
+    require_preserved(initial)
+    print("DEB 11.6 provisioning resumed unfinished runtime lock PASS", flush=True)
+
+    vm.run("systemctl", "stop", "fic.service")
+    with tempfile.TemporaryDirectory(dir=vm.RUNTIME.parent) as staging:
+        original = Path(staging) / "original-runtime"
+        vm.RUNTIME.rename(original)
+        vm.RUNTIME.mkdir(mode=0o700)
+        foreign = vm.RUNTIME / "unrelated"
+        foreign.touch(mode=0o600)
+        expect_start_refusal("StoreLock")
+        assert list(vm.RUNTIME.iterdir()) == [foreign]
+        foreign.unlink()
+        vm.RUNTIME.rmdir()
+        original.rename(vm.RUNTIME)
+    start_released()
+    print("DEB 11.6 provisioning rejected a noninitial runtime directory PASS", flush=True)
+
+    enroll()
+    registered = record_hashes()
+    assert len(registered) == 2
+    vm.run("systemctl", "stop", "fic.service")
+    before = snapshot((rp, profile, desired))
+    desired.unlink()
+    vm.run("systemctl", "start", "fic.service")
+    assert not desired.exists() and record_hashes() == registered
+    require_preserved({key: value for key, value in before.items() if key != str(desired)})
+    vm.run("systemctl", "stop", "fic.service")
+    desired.write_bytes(before[str(desired)])
+    desired.chmod(0o600)
+    start_released()
+    assert record_hashes() == registered
+    stock_sessions(password)
+    print("DEB 11.6 provisioning did not reinitialize an existing registration store PASS", flush=True)
 
 
 def v1(password):
@@ -482,7 +632,8 @@ def fido():
 def main():
     package_command("apt-get", *OPTIONS, "update")
     recovery = {"install-interrupt": install_interrupted, "interrupt": interrupt,
-                "purge-interrupt": purge_interrupted, "provision": provision}
+                "purge-interrupt": purge_interrupted, "purge-partial": purge_partial,
+                "provision": provision, "provision-partial": provision_partial}
     if MODE in recovery:
         result = recovery[MODE]()
         if result:
