@@ -96,7 +96,7 @@ for builder in build_fic_dick_package build_fic_session_agent_package; do
     if result="$("$builder" 2>"$test_root/error")"; then fail "$builder ignored helper analysis failure"; fi
     [ ! -e "$test_root/control-written" ] && [ ! -e "$test_root/published" ] || fail "$builder staged incomplete helper dependencies"
 done
-write_fic_pam_preinst() { :; }
+write_fic_mfa_maintainer_script() { :; }
 write_platform_trust_triggers() { :; }
 write_system_integration_symlink_postinst() { :; }
 write_system_integration_symlink_prerm() { :; }

@@ -12,7 +12,26 @@ enrollment=${FIC_MFA_PACKAGE_ENROLLMENT:-0}
 keyring=${FIC_MFA_PACKAGE_KEYRING_CHECK:-0}
 delayed_helper=${FIC_MFA_PACKAGE_DELAYED_UNLOCK_HELPER:-}
 extra=${FIC_MFA_PACKAGE_EXTRA:-0}
+lifecycle=${FIC_MFA_PACKAGE_LIFECYCLE:-}
+previous=${FIC_MFA_PACKAGE_PREVIOUS_DEBS:-}
+virtual_fido=${FIC_MFA_PACKAGE_VIRTUAL_FIDO:-}
 dependency_debs=${FIC_MFA_PACKAGE_DEPENDENCY_DEBS:-}
+if [[ "$lifecycle" == fido ]]; then
+    virtual_fido=$(realpath -- "${virtual_fido:?missing virtual CTAP2 emulator}")
+    [[ -x "$virtual_fido" ]] || exit 2
+else
+    [[ -z "$virtual_fido" ]] || exit 2
+fi
+case "$lifecycle" in
+    '') [[ -z "$previous" ]] || exit 2 ;;
+    empty|registered|disabled|active|purge|install-interrupt|interrupt|purge-interrupt|provision|v1|fido)
+        [[ "$race$related$profile$enrollment$keyring$extra" == 000000 && -z "$delayed_helper" ]] || exit 2
+        case "$lifecycle" in
+            empty|registered|disabled|active|interrupt|v1|fido) previous=$(realpath -- "${previous:?missing previous DEBs}") ;;
+            *) [[ -z "$previous" ]] || exit 2 ;;
+        esac ;;
+    *) exit 2 ;;
+esac
 if [[ -n "$dependency_debs" ]]; then dependency_debs=$(realpath -- "$dependency_debs"); fi
 if [[ -n "$delayed_helper" ]]; then
     delayed_helper=$(realpath -- "$delayed_helper")
@@ -39,7 +58,7 @@ podman create --pull=never --network=none --name "$container" "$1" true >/dev/nu
 mkdir "$lab/rootfs"
 podman export "$container" | podman unshare tar -xf - -C "$lab/rootfs"
 podman unshare bash -s "$lab" "$here" "$packages" "$(cat /proc/sys/kernel/random/boot_id)" \
-    "$(cat /proc/sys/kernel/random/uuid)" "$provider" "$race" "$related" "$profile" "$enrollment" "$keyring" "$delayed_helper" "$extra" "$dependency_debs" <<'ROOTFS'
+    "$(cat /proc/sys/kernel/random/uuid)" "$provider" "$race" "$related" "$profile" "$enrollment" "$keyring" "$delayed_helper" "$extra" "$dependency_debs" "$lifecycle" "$previous" "$virtual_fido" <<'ROOTFS'
 set -euo pipefail
 lab=$1
 root=$lab/rootfs
@@ -56,6 +75,17 @@ if [[ ${13} != 0 ]]; then printf '%s\n' "${13}" >"$assets/extra"; fi
 repo=$root/var/lib/fic-stage114-repo
 install -d -m 0755 "$repo"
 install -m 0644 "$3"/*.deb "$repo/"
+if [[ -n ${15} ]]; then
+    printf '%s\n' "${15}" >"$assets/lifecycle"
+    dpkg-deb -f "$3"/fic_*.deb Version >"$assets/current-version"
+    install -m 0644 "$2/lifecycle.py" "$assets/"
+    if [[ -n ${17} ]]; then install -m 0700 "${17}" "$assets/virtual-fido"; fi
+    if [[ -n ${16} ]]; then
+        dpkg-deb -f "${16}"/fic_*.deb Version >"$assets/previous-version"
+        dpkg --compare-versions "$(cat "$assets/previous-version")" lt "$(cat "$assets/current-version")"
+        install -m 0644 "${16}"/*.deb "$repo/"
+    fi
+fi
 if [[ -n ${14} ]]; then install -m 0644 "${14}"/*.deb "$repo/"; fi
 find "$root/var/cache/apt/archives" -maxdepth 1 -type f -name '*.deb' \
     -exec install -m 0644 -t "$repo" {} +
@@ -106,7 +136,12 @@ trap 'rc=$?; printf "FIC_STAGE114_RC=%s\n" "$rc"; if [[ $rc == 42 ]]; then
           systemctl --no-block poweroff
       fi' EXIT
 export LC_ALL=C.UTF-8 DEBIAN_FRONTEND=noninteractive
-python3 -B "$assets/guest.py"
+if [[ -f "$assets/lifecycle" ]]; then
+    test "$(systemd-detect-virt --vm)" = kvm || test "$(systemd-detect-virt --vm)" = qemu
+    python3 -B "$assets/lifecycle.py"
+else
+    python3 -B "$assets/guest.py"
+fi
 GUEST
 chmod 0755 "$root/usr/local/sbin/fic-stage114-smoke"
 cp "$root"/boot/vmlinuz-* "$lab/kernel"
@@ -116,8 +151,11 @@ truncate -s 3300M "$lab/disk.raw"
 mke2fs -q -t ext4 -F -d "$root" "$lab/disk.raw"
 rm -rf -- "$root"
 ROOTFS
+snapshot=()
+if [[ -n "$lifecycle" ]]; then snapshot=(-snapshot); fi
 timeout --kill-after=5 750 qemu-system-x86_64 -accel "${FIC_MFA_PACKAGE_ACCEL:-kvm}" \
     -smp 2 -m 1792 -nic none -display none -monitor none -serial stdio \
+    "${snapshot[@]}" \
     -chardev "socket,id=one,path=$lab/tty.sock,server=on,wait=off" \
     -chardev "socket,id=two,path=$lab/tty.sock,server=off" \
     -serial chardev:one -serial chardev:two \
@@ -126,7 +164,9 @@ timeout --kill-after=5 750 qemu-system-x86_64 -accel "${FIC_MFA_PACKAGE_ACCEL:-k
     -append "root=/dev/vda rw rootwait noresume console=ttyS0,115200 quiet panic=1 fic.stage114=$(cat "$lab/marker")" \
     </dev/null 2>&1 | sed -uE 's/[[:xdigit:]]{32,}|[A-Z2-7]{32}/[redacted]/g' >"$output"
 grep -aE 'FIC_STAGE114|DEB .* PASS' "$output"
-if [[ "$race" == 1 ]]; then
+if [[ -n "$lifecycle" ]]; then
+    grep -aFq "DEB 11.6 $lifecycle PASS" "$output"
+elif [[ "$race" == 1 ]]; then
     grep -aq 'DEB ENABLE with pre-existing SSH authentication PASS' "$output"
     grep -aq 'DEB SSH reapply same generation PASS' "$output"
     grep -aq 'DEB SSH release retry PASS' "$output"

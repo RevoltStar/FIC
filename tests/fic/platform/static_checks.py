@@ -975,8 +975,12 @@ def main():
         )
     require(
         deb_builder.count('write_fic_preinst "$package_root"') >= 1
-        and deb_builder.count('write_fic_pam_preinst "$package_root"') == 1,
+        and deb_builder.count('write_fic_mfa_maintainer_script "$package_root" preinst') == 1,
         "Debian-family daemon packages do not stop services before payload replacement",
+    )
+    require(
+        deb_builder.count('write_fic_mfa_maintainer_script "$package_root" postrm') == 1,
+        "Debian-family daemon packages do not select the platform-specific MFA purge contract",
     )
     require(
         rpm_builder.count('"$(system_integration_pre_script') == 1

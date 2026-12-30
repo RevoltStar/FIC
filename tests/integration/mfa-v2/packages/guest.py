@@ -199,7 +199,7 @@ def fresh(seed, counter):
     return otp(seed, TOTP_STEP)
 
 
-def login_tty(password, factor=None, denied=False):
+def login_tty(password, factor=None, denied=False, acknowledge=False):
     before = len(wtmp_records())
     stage = "password prompt"
     with open("/dev/ttyS2", "r+b", buffering=0) as peer, open("/dev/ttyS1", "r+b", buffering=0) as line:
@@ -225,6 +225,8 @@ def login_tty(password, factor=None, denied=False):
             marker = console.expect([r"FIC_PACKAGE_SESSION=[0-9]+:/dev/ttyS1", r"(?i)login incorrect"])
             assert marker == int(denied)
             if not denied:
+                if acknowledge:
+                    console.sendline("fic-tty-done")
                 assert process.wait(timeout=10) == 0
         except pexpect.ExceptionPexpect:
             output = (console.before or "").replace(password, "[password]")
@@ -405,7 +407,7 @@ EndSection
         "greeter-show-manual-login=true\ngreeter-hide-users=true\nallow-guest=false\nuser-session=xfce\n")
 
 
-def unlock_xfce(previous, before_enable=False):
+def unlock_xfce(previous, before_enable=False, session_only=False):
     before = len(wtmp_records())
     run("systemctl", "start", "lightdm.service")
     log = Path("/var/log/lightdm/lightdm.log")
@@ -448,6 +450,8 @@ def unlock_xfce(previous, before_enable=False):
 
     original = await_state(session_id, "LightDM did not create an XFCE user session")
     prove_wtmp_session(before, "lightdm")
+    if session_only:
+        return
     print("DEB LightDM opened XFCE session before ENABLE" if before_enable else "DEB LightDM MFA session PASS", flush=True)
     if KEYRING_CHECK:
         if before_enable:

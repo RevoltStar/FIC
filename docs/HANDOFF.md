@@ -4,6 +4,23 @@
 вынесены в отдельный документ. Ссылка на него добавлена в `AGENTS.md`.
 [Правила работы и экономии токенов](agent-workflow.md)
 
+## MFA v2 — lifecycle 11.6
+
+* База `e68dc7e6`. Нативные Debian 13 VM, штатные DEB версий
+  `1.0.1~alpha` (v1) и `1.0.2~alpha`–`1.0.5~alpha` (v2).
+* В позднем PURGE Debian 13 проверяются существующие FICR1 receipts v2.
+  Восстановление provisioning завершает только начатое создание
+  пустого хранилища без MFA owner в MutationJournal. Postinst сбрасывает
+  лимит запусков systemd после INSTALLED.
+* PASS для штатных upgrade/reinstall в Released, отказов с Applied,
+  REMOVE/PURGE и повторной установки, отказа in-place v1 → v2,
+  сохранности FIDO и восстановления provisioning после reboot.
+  Прерванные INSTALL, UPGRADE, REMOVE и поздний PURGE подтверждены
+  отдельными нативными результатами на `1.0.5~alpha`.
+* [Матрица, версии и методика](mfa-v2/production-stage11.md#116--жизненный-цикл-debian-пакетов).
+  Полные журналы, контрольные суммы и production diff в
+  `/var/tmp/fic-116-logs/`.
+
 ## MFA v2 — итоговая пакетная приёмка 11.5E.4
 
 * База follow-up `7734c40d`, проверяемый production `b20fbc5c`. Все семь

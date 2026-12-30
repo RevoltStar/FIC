@@ -397,14 +397,14 @@ EOF
     chmod 0755 "$package_root/DEBIAN/preinst"
 }
 
-write_fic_pam_preinst() {
-    local script="$ROOT_DIR/packaging/deb/lifecycle/fic.preinst"
+write_fic_mfa_maintainer_script() {
+    local script="$ROOT_DIR/packaging/deb/lifecycle/fic.$2"
     local mfa_v2=no
     if [[ "$FIC_PACKAGING_TARGET_PLATFORM" == debian-13 ]]; then
         mfa_v2=yes
     fi
-    sed "s/@FIC_PACKAGE_MFA_V2@/$mfa_v2/g" "$script" > "$1/DEBIAN/preinst"
-    chmod 0755 "$1/DEBIAN/preinst"
+    sed "s/@FIC_PACKAGE_MFA_V2@/$mfa_v2/g" "$script" > "$1/DEBIAN/$2"
+    chmod 0755 "$1/DEBIAN/$2"
 }
 
 write_fic_preinst() {
@@ -471,7 +471,7 @@ write_system_integration_postinst() {
 write_system_integration_symlink_postinst() {
     local d13=no
     if [[ "$FIC_PACKAGING_TARGET_PLATFORM" == debian-13 ]]; then d13=yes; fi
-    sed "s/@FIC_D13_EMPTY_PASSWORD_HOOK@/$d13/" \
+    sed -e "s/@FIC_D13_EMPTY_PASSWORD_HOOK@/$d13/" -e "s/@FIC_PACKAGE_MFA_V2@/$d13/" \
         "$ROOT_DIR/packaging/deb/lifecycle/fic.postinst" > "$1/DEBIAN/postinst"
     chmod 0755 "$1/DEBIAN/postinst"
 }
@@ -742,11 +742,11 @@ build_fic_package() {
         "Free Integrity Control daemon package with runtime data" \
         "fic-session-agent (= ${PACKAGE_VERSION})"
 
-    write_fic_pam_preinst "$package_root"
+    write_fic_mfa_maintainer_script "$package_root" preinst
     write_platform_trust_triggers "$package_root" "$FIC_BUILD_DIR/fic"
     write_system_integration_symlink_postinst "$package_root" "fic" "/opt/fic/bin/fic"
     write_system_integration_symlink_prerm "$package_root" "fic" "/opt/fic/bin/fic"
-    install -m 0755 "$ROOT_DIR/packaging/deb/lifecycle/fic.postrm" "$package_root/DEBIAN/postrm"
+    write_fic_mfa_maintainer_script "$package_root" postrm
 
     rm -f "$output_deb"
     build_deb_package "$package_root" "$output_deb"

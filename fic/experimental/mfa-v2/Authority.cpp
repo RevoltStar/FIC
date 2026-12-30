@@ -471,14 +471,44 @@ void Authority::provisionBackend() {
         return created;
     };
     const bool fresh = directory(root);
-    if (fresh) {
-        require(!std::filesystem::exists(paths.records) && !std::filesystem::exists(paths.receipts),
-                "ExistingRegistrationStore");
+    using Read = SecureStateReadStatus;
+    const auto absentOrEmptyStore = [&](const Path& path) {
+        if (std::filesystem::symlink_status(path).type() == std::filesystem::file_type::not_found)
+            return true;
+        directory(path,false);
+        return std::filesystem::is_empty(path);
+    };
+    bool initialize = false;
+    if (fresh || file(root/"desired").status == Read::Missing) {
+        // Desired is written last. A restart may finish that initial sequence
+        // only when no registration or journal owner could refer to it.
+        initialize = absentOrEmptyStore(paths.records) && absentOrEmptyStore(paths.receipts);
+        if (initialize) {
+            MutationJournal journal(journalPath());
+            load(journal);
+            initialize = journal.activeRecords(systemPolicy).empty() &&
+                         journal.activeRecords(SystemLogin::policy).empty() &&
+                         journal.activeRecords(sshPolicy).empty();
+        }
+        require(!fresh || initialize, "ExistingRegistrationStore");
+    }
+    if (initialize) {
         directory(paths.records);
         directory(paths.receipts);
-        const auto rp = randomId().substr(0,40) + ".fic.invalid";
-        save(root/"rp",rp,true);
-        save(root/"profile",canonical({},rp),true);
+        const auto existingRp = file(root/"rp");
+        const auto existingProfile = file(root/"profile");
+        require(existingRp.status == Read::Proven ||
+                (existingRp.status == Read::Missing && existingProfile.status == Read::Missing),
+                "ProvisioningRelyingParty");
+        const auto rp = existingRp.status == Read::Proven ? readValue(root/"rp") :
+            randomId().substr(0,40) + ".fic.invalid";
+        require(rp.size() == 52 && rp.compare(40,12,".fic.invalid") == 0 &&
+                rp.substr(0,40).find_first_not_of("0123456789abcdef") == std::string::npos,
+                "ProvisioningRelyingParty");
+        if (existingRp.status == Read::Missing) save(root/"rp",rp,true);
+        const auto initialProfile = canonical({},rp);
+        if (existingProfile.status == Read::Missing) save(root/"profile",initialProfile,true);
+        else require(readValue(root/"profile") == initialProfile,"ProvisioningProfile");
         save(root/"desired","DISABLE",true);
     } else {
         directory(paths.records,false);
@@ -488,8 +518,11 @@ void Authority::provisionBackend() {
     }
     const bool freshRuntime = directory(paths.runtime);
     const auto global = paths.runtime/"store.lock";
-    if (freshRuntime) save(global,"",true);
-    require(file(global).status == SecureStateReadStatus::Proven,"StoreLock");
+    if (freshRuntime || (file(global).status == Read::Missing &&
+        std::all_of(std::filesystem::directory_iterator(paths.runtime), std::filesystem::directory_iterator{},
+                    [](const auto& entry) { return entry.path().filename().string().rfind(".store.lock.tmp.",0) == 0; })))
+        save(global,"",true);
+    require(file(global).status == Read::Proven,"StoreLock");
     const int runtime = openRootControlledDirectory(paths.runtime,error);
     require(runtime >= 0,"StoreLock");
     const int inode = openat(runtime,".",O_TMPFILE|O_RDWR|O_CLOEXEC,0600);

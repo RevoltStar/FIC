@@ -58,6 +58,64 @@ case "$1" in
         done
         sync -f "$receipts"
     fi
+    if [ '@FIC_PACKAGE_MFA_V2@' = yes ]; then
+        store=/etc/security/fic-mfa-v2
+        receipts=/etc/security/fic-mfa-v2-confirmed
+        for directory in /etc /etc/security; do trusted_directory "$directory" || exit 1; done
+        for directory in "$store" "$receipts"; do
+            if [ -e "$directory" ] || [ -L "$directory" ]; then
+                trusted_directory "$directory" && [ "$(stat -c '%u:%g:%a' "$directory")" = '0:0:700' ] || exit 1
+            fi
+        done
+        private_file() {
+            [ ! -L "$1" ] && [ -f "$1" ] && [ "$(stat -c '%u:%g:%a:%h' "$1")" = '0:0:600:1' ]
+        }
+        valid_witness() {
+            printf '%s\n' "$1" | grep -Eq '^(0|[1-9][0-9]{0,19}):[0-9a-f]{64}$' || return 1
+            number=${1%%:*}
+            [ "${#number}" -lt 20 ] || LC_ALL=C expr "x$number" '<=' x18446744073709551615 >/dev/null
+        }
+        for receipt in "$receipts"/*; do
+            private_file "$receipt" || continue
+            uid=${receipt##*/}
+            case "$uid" in ''|*[!0-9]*|0[0-9]*) continue ;; esac
+            [ "${#uid}" -le 10 ] && [ "$uid" -lt 4294967295 ] || continue
+            # Same FICR1 checksum and one or two inode witnesses as MfaSubjectStore.
+            [ "$(stat -c %s "$receipt")" -le 240 ] || continue
+            [ "$(tail -c 1 -- "$receipt" | wc -l)" -eq 1 ] || continue
+            body_hash=$(tail -n +2 -- "$receipt" | sha256sum)
+            [ "$(head -n 1 -- "$receipt")" = "${body_hash%% *}" ] || continue
+            [ "$(sed -n '2p' "$receipt")" = FICR1 ] || continue
+            first=$(sed -n '3p' "$receipt")
+            second=$(sed -n '4p' "$receipt")
+            valid_witness "$first" || continue
+            case "$(wc -l < "$receipt")" in
+                3) ;;
+                4) [ "$first" != "$second" ] && valid_witness "$second" || continue ;;
+                *) continue ;;
+            esac
+            file="$store/$uid"
+            if [ -e "$file" ] || [ -L "$file" ]; then
+                private_file "$file" || continue
+                inode=$(stat -c %i "$file")
+                hash=$(sha256sum < "$file")
+                actual="$inode:${hash%% *}"
+                [ "$actual" = "$first" ] || [ "$actual" = "$second" ] || continue
+                [ "$(stat -c %i "$file")" = "$inode" ] || exit 1
+                rm -- "$file"
+                sync -f "$store"
+            elif [ -d "$store" ]; then
+                # Also finish a purge interrupted between unlinking the two files.
+                sync -f "$store"
+            fi
+            rm -- "$receipt"
+            sync -f "$receipts"
+        done
+        for directory in "$store" "$receipts"; do
+            if [ -d "$directory" ]; then rmdir --ignore-fail-on-non-empty -- "$directory"; fi
+        done
+        sync -f /etc/security
+    fi
     # Keep the small restrictive REMOVED marker. Ordinary startup must never
     # treat absent config/journal as a completed installation. Trusted fresh
     # install may replace this marker only after its own proofs.

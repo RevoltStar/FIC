@@ -160,7 +160,25 @@ dpkg may already have invoked the outgoing package's prerm. For a v2-to-v2
 upgrade, release the v2 System and SSH MFA owners before installing the update.
 The infrastructure helper rechecks their journal state under daemon.lock
 after stopping writers. Active MFA v2 also continues to block normal removal.
-Full upgrade, REMOVE/PURGE and interruption acceptance belong to stage 11.6.
+APT may remove reverse dependencies before the main package refuses removal.
+The main daemon and MFA payload remain installed. A client removed by APT can
+be installed separately at the matching version.
+
+REMOVE retains the v2 registration objects and receipts. Late PURGE checks
+the existing Removed proof and FICR1 ownership receipts, including their
+checksums and inode/content witnesses. It deletes proven v2 records and
+completes interrupted receipt cleanup. Unproven objects are left in place.
+A fresh install refuses to adopt a nonempty registration store.
+
+Startup can finish initial provisioning when the final desired-state file is
+absent, both registration stores are absent or empty and the journal has
+no MFA owner. It keeps a valid previously published initial relying party
+and profile. Normal startup continues to treat existing registrations and
+ownership as persistent state. After publishing Installed, Debian 13 postinst
+clears the FIC unit start limits before the normal start. A restart under an
+incomplete installation can otherwise exhaust the start limit.
+Package validation is recorded in
+[stage 11.6](mfa-v2/production-stage11.md#116--жизненный-цикл-debian-пакетов).
 
 ### Historical Debian 13 unified MFA v1
 

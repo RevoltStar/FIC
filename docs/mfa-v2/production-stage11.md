@@ -257,8 +257,8 @@ runtime после reboot. Первичная установка сохраня�
 Для перехода требуется штатное снятие политики и удаление прежнего
 пакета через его lifecycle. Старые scriptlets могут сработать до отказа
 нового preinst. Переход с активным v2 owner ограждён проверкой до замены
-payload, а действующий запрет active REMOVE сохранён. Миграция регистраций
-и полное испытание upgrade/REMOVE/PURGE относятся к 11.6.
+payload, а действующий запрет active REMOVE сохранён. Полное испытание upgrade/REMOVE/PURGE относится к 11.6. Автоматической
+миграции регистраций v1 нет.
 Отказ входящего `preinst` проверен на извлечённом scriptlet штатного DEB
 с инвентарём v1 в fixture (`preinst-v1.log`).
 
@@ -1229,3 +1229,116 @@ generation и регистрация, DISABLE восстановил предш�
 ключей CTAP1 и CTAP2 даёт действительный сеанс TTY. Отключение
 каждого ключа приводит к отказу. Инструкции аппаратной приёмки и воспроизведение
 гостевых образов приведены в [матрице](acceptance-stage11-5e4.md).
+
+## 11.6 — жизненный цикл Debian-пакетов
+
+[Контракт пакетного lifecycle](../package-lifecycle.md#debian-13-mfa-v2-payload)
+ограничивает обновление и переустановку состоянием Released. Свежие гости
+Debian 13 загружались в QEMU/KVM с отдельными временными дисками, без
+сетевого адаптера. LDAP и другие части основной матрицы 11.5 здесь не
+повторялись. Для нативных прогонов использовались штатные `apt-get`,
+`dpkg`, `fic.service`, PAM, OpenSSH и LightDM.
+
+| Версия DEB | Исходники | Назначение |
+|---|---|---|
+| `1.0.1~alpha` | `bdd85160876960a9ab923dc0d809cab35abeffd7` | Реальные пакеты MFA v1 для проверки отказа in-place upgrade |
+| `1.0.2~alpha` | `b20fbc5c9e8f04cae843512b381e71d6eaa1dae4` | Исходный комплект v2 из 11.5E.4 |
+| `1.0.3~alpha` | `e68dc7e69118579ada20e6eb0107291b68651d25` | Контрольный комплект v2 без исправлений 11.6 |
+| `1.0.4~alpha` | Та же база и production diff SHA256 `fe50fd30bf19155640ea474df0cc8f0d97400cd505583eced2e417cd2912547b` | Повторная пакетная сборка с исправлениями 11.6 |
+| `1.0.5~alpha` | Та же база и production diff SHA256 `5a6dc915ef9387382e5daeda9b4a4b8a384170e83986d9ca78fef96dd0f67a3b` | Итоговый комплект со сбросом systemd start-limit после INSTALLED |
+
+Точные diff и серийные журналы гостя сохранены в `/var/tmp/fic-116-logs/`.
+Поархивные SHA256 записаны в `debs.sha256`, `accepted-1.0.2.sha256` и
+`recovery-debs.sha256`. Комплекты v2 прошли пакетный
+manifest, включая зависимости, PAM и права привилегированного helper.
+
+### Проверенные переходы
+
+| Сценарий | Результат | Журнал |
+|---|---|---|
+| Первичная установка, переустановка и обновление без MFA | PASS. После reinstall и upgrade сохранены persistent state и штатные TTY/SSH | `repro-empty.log` |
+| Подтверждённая регистрация HOTP при выключенной MFA | PASS. Reinstall и upgrade сохранили конфигурацию, профиль, регистрацию и журнал. После ENABLE исходный HOTP открыл TTY | `native-registered.log` |
+| DISABLE → reinstall → upgrade | PASS для HOTP и TOTP. Persistent state и replay metadata сохранены. Штатные TTY, SSH и LightDM прошли. После нового ENABLE ранее использованный HOTP отклонён, свежий код принят | `disabled-hotp.log`, `native-disabled.log` |
+| Активная MFA, запрещённые reinstall, upgrade и REMOVE | PASS. Основной пакет, его состояние Applied, generation и persistent state сохранены. Прежний TOTP отвергнут. Свежий TOTP открыл SSH. Прямой remove с установленными обратными зависимостями также отклонён | `native-active.log` |
+| DISABLE → REMOVE → reinstall | PASS. Сохранены регистрация, конфигурация и journal/witness. После удаления проходят TTY, SSH и LightDM. Удалены FIC PAM-ссылки, штатные PAM service OpenSSH и административные файлы сохранены | `retry-purge.log` |
+| DISABLE → PURGE → свежая установка | PASS. Доказанные объекты и receipts v2 удалены. Самостоятельный объект администратора сохранён. После очистки и установки нет прежних регистраций, штатные TTY/SSH проходят | `retry-purge.log` |
+| In-place MFA v1 → v2 | PASS ожидаемого отказа на реальном dpkg. Допустимый путь после отказа — завершить retained fence штатной переустановкой v1, затем выполнить обычное снятие политики, REMOVE и отдельный INSTALL v2 | `verified-v1.log` |
+| Подтверждённый виртуальный FIDO в Released | PASS. Upgrade, reinstall и REMOVE с новой установкой сохранили ключ, объект и receipt | `verified-fido.log` |
+| Повтор после прерванного provisioning | PASS. После устранения препятствия и reboot демон завершил provisioning. Повтор configure и ещё один restart сохранили новый подтверждённый объект и Released | `retry-provision.log` |
+| Прерванный INSTALL | PASS. После unpack и reboot сохранён INSTALLING, TTY/SSH работают. systemd отказал по start-limit. Повтор configure перешёл в INSTALLED и запустил FIC в Released | `verified-interrupted-install.log` |
+| Прерванный UPGRADE | PASS. После unpack и reboot FIC остался закрыт до configure. Повтор завершил установку, регистрация сохранилась, TTY/SSH работают | `final-interrupted-upgrade-remove-purge.log` |
+| Прерванный REMOVE | PASS. Препятствие в `pam-auth-update` оставило UNINSTALLING и payload. Restricted restart и reboot сохранили запрет применения, повтор REMOVE прошёл с сохранением регистрации и штатных входов | `final-interrupted-upgrade-remove-purge.log` |
+| Прерванный PURGE | PASS. В позднем postrm lock вызвал ожидаемый отказ, данные сохранились. После reboot повторный PURGE удалил запись, receipt, конфигурацию и journal/witness. TTY и SSH прошли | `verified-interrupted-purge.log` |
+
+В active REMOVE APT может сначала удалить `fic-cli` как обратную
+зависимость. Основной пакет и `fic-dick` остаются установлены, а вход
+с действующей MFA продолжает работать. Повторная установка клиента
+того же выпуска не требует снимать MFA. Переход с v1 выполняется без
+переноса v1-регистраций. Входящий preinst может сработать после prerm
+предыдущего выпуска и его запрета запуска на время замены payload.
+
+### Исправленные причины отказов
+
+* Late PURGE версии v2 обрабатывал только receipt v1. Он удалял
+  конфигурацию и БД, оставляя объекты v2, которые затем блокировали
+  повторную чистую установку. В postrm Debian 13 добавлена проверка
+  существующих FICR1 receipts под `daemon.lock` и после доказанного
+  Removed. Доказанный объект удаляется до receipt. Не принадлежащие
+  FIC объекты сохранены.
+* Сбой между созданием каталога состояния и первым завершённым
+  provisioning оставлял старую версию в `StateDirectory` после
+  устранения препятствия и reboot. Теперь завершение первичной
+  публикации возможно при отсутствии конечного desired-state,
+  пустых или отсутствующих доверенных хранилищах и доказанном
+  отсутствии MFA owner в MutationJournal. Файл `desired` остаётся
+  последним. Повтор использует уже сохранённый допустимый RP.
+  Неполное создание runtime lock продолжается только внутри
+  проверенного каталога без иных runtime ресурсов.
+
+* Reboot после незавершённого unpack может вызвать повторные ожидаемые
+  отказы запуска под INSTALLING и исчерпать start-limit systemd.
+  Postinst Debian 13 сбрасывает лимит служб FIC после доказанной
+  публикации INSTALLED и перед штатным запуском. Закрытый fence в
+  прерванной операции сохраняет прежнее поведение.
+
+### Регрессии и повтор
+
+Общая сборка Debian 13 прошла. В параллельном CTest пять тестов
+пропущены по собственным условиям, а census-тест получил ошибку
+при чтении меняющегося `/proc`. Этот тест прошёл отдельно
+(`regression-writer-serial.log`). Итого 282 из 287 тестов прошли с
+учётом отдельного повтора. Целевая серия lifecycle прошла 9 из 9
+(`regression-lifecycle-targeted.log`). Синтаксис скриптов и
+`git diff --check` прошли.
+
+Гостевой runner находится в `tests/integration/mfa-v2/packages/run.sh`.
+Пример повторной проверки прерванных операций с теми же DEB и
+сохранённым офлайн-образом:
+
+```bash
+lab=/var/tmp/fic-116-logs
+runner=tests/integration/mfa-v2/packages/run.sh
+image=localhost/fic-stage115e1-keyring:ready-dictionary
+export FIC_MFA_PACKAGE_OTP=HOTP
+export FIC_MFA_PACKAGE_DEPENDENCY_DEBS="$lab/dependencies"
+FIC_MFA_PACKAGE_LIFECYCLE=install-interrupt     bash "$runner" "$image" "$lab/recovery" "$lab/recheck-install.log"
+FIC_MFA_PACKAGE_LIFECYCLE=interrupt     FIC_MFA_PACKAGE_PREVIOUS_DEBS=/var/tmp/fic-115e4-logs/debs     bash "$runner" "$image" "$lab/recovery" "$lab/recheck-lifecycle.log"
+```
+
+Первый сценарий прерывает установку между unpack и configure. Второй
+использует эту границу для обновления, реальное препятствие для
+`pam-auth-update` при REMOVE и занятый `daemon.lock` при late PURGE.
+Гости выполняют reboot в каждом промежуточном состоянии и проверяют
+соответствующий fence. UPGRADE и REMOVE имеют собственные маркеры PASS.
+Первый объединённый прогон оборвался после успешного позднего PURGE:
+fixture пытался перечислить уже удалённые каталоги. Исправленный
+точечный прогон подтвердил отсутствие данных и успешный вход.
+
+`FIC_MFA_PACKAGE_LIFECYCLE=purge-interrupt` повторяет только поздний
+PURGE без подготовки UPGRADE. После удаления каталогов состояние
+регистраций проверяется как пустое. Проверка systemd start-limit
+сверяет отказ по журналу текущей загрузки, поскольку systemd также
+может сохранить в свойстве Result значение последнего exit-code.
+
+Нативная программная матрица 11.6 закрыта. Физические проверки
+A6/A7 остаются NOT TESTED и относятся к приёмке способов регистрации.

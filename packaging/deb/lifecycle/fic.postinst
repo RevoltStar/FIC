@@ -53,6 +53,11 @@ systemd-tmpfiles --create /usr/lib/tmpfiles.d/fic.conf
 systemd-tmpfiles --create /usr/lib/tmpfiles.d/fic-mfa-grace.conf
 systemctl daemon-reload
 systemctl enable fic.service fic-device.service fic-notify.service fic_get_device_info.service
+if [ '@FIC_PACKAGE_MFA_V2@' = yes ]; then
+    # Refused starts under INSTALLING can exhaust the systemd start limit.
+    # Only clear it after complete-install has proven and published INSTALLED.
+    systemctl reset-failed fic.service fic-device.service fic-notify.service
+fi
 systemctl start fic.service fic-device.service fic-notify.service
 # fic-device.service is Type=notify: the start job waits for READY=1, which
 # proves the device policy is activated; the initial device reconciliation
