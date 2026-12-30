@@ -265,7 +265,7 @@ def verify_sssd_writers(password,domain,remote,known,seeds,generation):
     print("MIXED SSSD_POLICY REAPPLY_RELEASE PASS",flush=True)
 
 
-def login(user, method, password, known, code=None, success=True):
+def login(user, method, password, known, code=None, success=True, auth_refusal=False):
     expected_uid=pwd.getpwnam(user).pw_uid if success else None
     started=time.monotonic()
     args=["-F","/dev/null","-o",f"UserKnownHostsFile={known}","-o","StrictHostKeyChecking=yes",
@@ -277,10 +277,13 @@ def login(user, method, password, known, code=None, success=True):
     answered=0
     session=False
     try:
+        ended = False
         if method=="password":
-            child.expect(r"(?i)password:")
-            child.sendline(password)
-        while True:
+            ended = child.expect([r"(?i)password:", pexpect.EOF]) == 1
+            stock.demand(auth_refusal or not ended, "SSH password prompt not observed")
+            if not ended:
+                child.sendline(password)
+        while not ended:
             index=child.expect([r"(?i)verification code:",r"(?i)enrollment token:|touch your|ready for ssh enrollment",
                                 rf"FICMIXED {re.escape(user)} {expected_uid}",pexpect.EOF])
             if index==0:
@@ -292,7 +295,9 @@ def login(user, method, password, known, code=None, success=True):
             elif index==2:
                 session=True
             else:
-                break
+                ended = True
+        if auth_refusal:
+            stock.demand(not success and "Permission denied" in child.before, "SSH authentication denial not observed")
         child.close()
         stock.demand(session==success and (child.exitstatus==0)==success,"SSH session outcome")
         stock.demand(answered == int(code is not None),"mandatory factor prompt count")

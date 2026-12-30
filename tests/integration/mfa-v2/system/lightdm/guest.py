@@ -468,9 +468,9 @@ def virtual_key(mode):
         emulator.wait(timeout=10)
 
 
-def enroll_virtual_key(uid):
+def enroll_virtual_key(uid, user=USER):
     admin("profile", profile={"provider": "FIDO"})
-    ticket = admin("create", user=USER, uid=uid)["ticket"]
+    ticket = admin("create", user=user, uid=uid)["ticket"]
     wait_for(lambda: admin("poll", ticket=ticket)["state"] == "Pending", "virtual FIDO enrollment")
     admin("confirm", ticket=ticket)
     wait_for(lambda: admin("poll", ticket=ticket)["state"] == "Confirmed", "virtual FIDO confirmation")
@@ -1526,6 +1526,73 @@ def rdp_session(user=USER, exclude=None):
     return None
 
 
+def stop_sssd_responders():
+    sockets = run("systemctl", "list-units", "--type=socket", "--state=active",
+                  "--plain", "--no-legend", "sssd-*.socket").decode().splitlines()
+    if sockets:
+        run("systemctl", "stop", *(row.split()[0] for row in sockets))
+    run("systemctl", "stop", "sssd.service")
+    for responder in ("pam", "nss"):
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as probe:
+            error = probe.connect_ex(f"/var/lib/sss/pipes/{responder}")
+        demand(error in (errno.ENOENT, errno.ECONNREFUSED),
+               f"SSSD {responder} endpoint is not proven stopped: errno={error}")
+
+
+def ssh_client_fixture():
+    from stock_fixture import D, provision_ssh_keys
+
+    provision_ssh_keys((USER,))
+    hostkey = Path("/etc/ssh/ssh_host_ed25519_key.pub").read_bytes().split()[:2]
+    known = D/"known"
+    known.write_bytes(b"127.0.0.1 " + b" ".join(hostkey) + b"\n")
+    return known
+
+
+def verify_packaged_mixed_ssh(password, seed, domain, domain_password, ldap, known, generation, baseline):
+    from runner import login, ssh_files, start_sssd
+
+    def registration():
+        entry, = admin("list")["entries"]
+        demand(entry["user"] == USER and entry["state"] == "Confirmed", "expected a confirmed local registration")
+        # HOTP transactions advance the record revision to commit replay state.
+        return {key: value for key, value in entry.items() if key != "revision"}
+
+    original = registration()
+    for state, counter in (("ONLINE", 1), ("LDAP_UNAVAILABLE", 3), ("SSSD_UNAVAILABLE", 5)):
+        if state == "LDAP_UNAVAILABLE":
+            ldap.terminate()
+            ldap.wait(timeout=10)
+        if state == "SSSD_UNAVAILABLE":
+            stop_sssd_responders()
+        print(f"DEB MIXED SSH {state}", flush=True)
+        login(USER, "password", password, known, otp(seed, counter))
+        login(USER, "publickey", password, known, otp(seed, counter + 1))
+        domain_password_works = state == "ONLINE"
+        domain_key_works = state != "SSSD_UNAVAILABLE"
+        login(domain, "password", domain_password, known, success=domain_password_works,
+              auth_refusal=not domain_password_works)
+        login(domain, "publickey", domain_password, known, success=domain_key_works,
+              auth_refusal=not domain_key_works)
+        demand(admin("status")["generation"] == generation, "mixed outage changed generation")
+        demand(registration() == original, "mixed outage changed the confirmed registration")
+    start_sssd()
+    status = admin("status")
+    demand(status["lifecycle"] == "Applied" and status["generation"] == generation,
+           "SSSD restart changed mixed SSH authority")
+    uid = str(original["uid"])
+    paths = [Path("/etc/security")/directory/uid for directory in ("fic-mfa-v2", "fic-mfa-v2-confirmed")]
+    before_release = [path.read_bytes() for path in paths]
+    admin("disable")
+    demand(admin("status")["lifecycle"] == "Released" and ssh_files() == baseline,
+           "mixed SSH release did not restore the PAM and SSH predecessor")
+    demand(registration() == original and [path.read_bytes() for path in paths] == before_release,
+           "mixed release changed registration state")
+    login(USER, "password", password, known)
+    login(USER, "publickey", password, known)
+    print("DEB MIXED SSH RELEASE AND REGISTRATION PASS", flush=True)
+
+
 @contextmanager
 def rdp_client(user, credential):
     home = Path("/run/fic-stage10-rdp-home")
@@ -1553,7 +1620,8 @@ def rdp_client(user, credential):
 
 def verify_xrdp(scenario):
     mfa = scenario != "XRDP_BOUNDARY"
-    mixed = scenario == "XRDP_MIXED"
+    ssh_mixed = scenario == "XRDP_MIXED_SSH"
+    mixed = scenario == "XRDP_MIXED" or ssh_mixed
     fido = scenario == "XRDP_FIDO"
     totp = scenario == "XRDP_TOTP"
     run("useradd", "-m", "-s", "/bin/bash", USER)
@@ -1572,15 +1640,20 @@ def verify_xrdp(scenario):
     if mfa:
         prepare_experimental_pam()
         if mixed:
-            from runner import setup_domain
+            from runner import setup_domain, ssh_files
 
             # The current experimental locker scope admits files-only primary.
             # Keep the native XRDP/SSSD test on a fixture without that package.
             run("dpkg", "--purge", "xfce4-screensaver")
             os.environ["FIC_SSH_MIXED_PAM_SYSTEMD"] = "1"
+            if ssh_mixed:
+                demand(PACKAGED, "mixed SSH acceptance requires installed DEB")
+                known = ssh_client_fixture()
             domain, remote_password, ldap, _ = setup_domain(
-                Path("/run/fic-stage10-rdp-ldap"), provision_ssh_key=False,
+                Path("/run/fic-stage10-rdp-ldap"), provision_ssh_key=ssh_mixed,
                 preserve_quality=PACKAGED, combined_ssh=PACKAGED)
+            if ssh_mixed:
+                ssh_baseline = ssh_files()
             run("runuser", "-u", domain, "--", "sh", "-c", 'printf "%s\n" "exec startxfce4" > "$HOME/.xsession"')
         try:
             grp.getgrnam("fic")
@@ -1602,8 +1675,12 @@ def verify_xrdp(scenario):
             seed = enrollment["seed_hex"]
             registered = int(time.time()) // 60 if totp else 0
             admin("confirm", ticket=enrollment["ticket"], answer=otp(seed,registered))
-        enable()
+        generation = enable()
         demand(b"pam_fic_factor.so collect-combined" in pam_route.read_bytes(), "XRDP PAM slot absent")
+        if ssh_mixed:
+            verify_packaged_mixed_ssh(password, seed, domain, remote_password, ldap, known, generation, ssh_baseline)
+            print("FIC_STAGE10_XRDP_PASS", flush=True)
+            return
     run("systemctl", "start", "xrdp.service")
     listeners = run("ss", "-ltnH", "sport = :3389").splitlines()
     demand(len(listeners) == 1 and listeners[0].split()[3] == b"127.0.0.1:3389",
@@ -1661,16 +1738,7 @@ def verify_xrdp(scenario):
             ldap.terminate()
             ldap.wait(timeout=10)
         if label == "DOMAIN_SSSD_UNAVAILABLE":
-            sockets = run("systemctl", "list-units", "--type=socket", "--state=active",
-                          "--plain", "--no-legend", "sssd-*.socket").decode().splitlines()
-            if sockets:
-                run("systemctl", "stop", *(row.split()[0] for row in sockets))
-            run("systemctl", "stop", "sssd.service")
-            for responder in ("pam", "nss"):
-                with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as probe:
-                    error = probe.connect_ex(f"/var/lib/sss/pipes/{responder}")
-                demand(error in (errno.ENOENT, errno.ECONNREFUSED),
-                       f"SSSD {responder} endpoint is not proven stopped: errno={error}")
+            stop_sssd_responders()
         if reconnect and totp:
             wait_for(lambda: int(time.time()) // 60 > first and int(time.time()) % 60 < 45,
                      "fresh XRDP reconnect TOTP interval",timeout=80)
@@ -1723,7 +1791,7 @@ def verify_xrdp(scenario):
     print("FIC_STAGE10_XRDP_PASS", flush=True)
 
 
-def joint_tty_login(password, code, user=USER):
+def joint_tty_login(password, code, user=USER, security_key=False, denied=False, acknowledge=False):
     run("systemctl", "stop", "serial-getty@ttyS1.service", "serial-getty@ttyS2.service")
     with open("/dev/ttyS2", "r+b", buffering=0) as peer, open("/dev/ttyS1", "r+b", buffering=0) as line:
         tty.setraw(peer.fileno())
@@ -1731,7 +1799,7 @@ def joint_tty_login(password, code, user=USER):
             termios.tcflush(stream.fileno(),termios.TCIOFLUSH)
         process = sp.Popen(("/bin/setsid", "-c", "/usr/bin/login", user), stdin=line, stdout=line,
                            stderr=line, env={"LANG":"C", "TERM":"vt100", "PATH":"/usr/bin:/bin"})
-        console = fdspawn(os.dup(peer.fileno()),encoding="utf-8",timeout=40)
+        console = fdspawn(os.dup(peer.fileno()),encoding="utf-8",timeout=55 if security_key else 40)
         stage = "password"
         try:
             console.expect(r"(?i)password:")
@@ -1740,10 +1808,20 @@ def joint_tty_login(password, code, user=USER):
                 stage = "verification code"
                 console.expect(r"(?i)verification code:")
                 console.sendline(code)
+            if security_key and not denied:
+                stage = "security key prompt"
+                console.expect(r"(?i)touch your registered security key")
             stage = "authenticated shell"
-            console.expect(fr"(?m)^FIC_JOINT_TTY_USER={re.escape(user)} SERVICE=login\r?$")
+            result = console.expect([fr"(?m)^FIC_JOINT_TTY_USER={re.escape(user)} SERVICE=login\r?$",
+                                     r"(?i)login incorrect"])
+            demand((result == 1) == denied, "TTY authentication had the wrong outcome")
+            if denied:
+                return
+            if acknowledge:
+                console.sendline("fic-tty-done")
             demand(process.wait(timeout=10) == 0, "joint TTY login did not exit cleanly")
-            print(f"JOINT TTY {'HOTP' if code else 'DOMAIN'} SESSION PASS", flush=True)
+            if not security_key and not acknowledge:
+                print(f"JOINT TTY {'HOTP' if code else 'DOMAIN'} SESSION PASS", flush=True)
         except ExceptionPexpect:
             transcript = (console.before or "")[-2048:].replace(password,"[redacted]")
             if code is not None:
@@ -1786,6 +1864,60 @@ def joint_privilege(label, actor, command, password, target_uid, code=None):
         child.close(force=True)
 
 
+def install_tty_marker(acknowledge=False):
+    # SSH authority fingerprints the local passwd source. Install the shell
+    # marker before ENABLE and retain the normal shell on all other routes.
+    shell = Path("/usr/local/sbin/fic-stage10-joint-tty-shell")
+    finished = '  IFS= read -r ack && [ "$ack" = fic-tty-done ]\n  exit $?\n' if acknowledge else '  exit 0\n'
+    shell.write_text('#!/bin/sh\n'
+                     'if [ "$(tty 2>/dev/null)" = /dev/ttyS1 ]; then\n'
+                     '  service=$(loginctl show-session "${XDG_SESSION_ID:?}" -p Service --value) || exit 1\n'
+                     '  printf "\\nFIC_JOINT_TTY_USER=%s SERVICE=%s\\n" "$(id -un)" "$service"\n'
+                     + finished +
+                     'fi\n'
+                     'exec /bin/sh "$@"\n')
+    shell.chmod(0o755)
+    run("usermod", "-s", str(shell), USER)
+    return shell
+
+
+def verify_packaged_fido_tty(mode):
+    from runner import login, ssh_files
+
+    run("systemctl", "stop", "lightdm.service")
+    run("useradd", "-m", "-s", "/bin/sh", USER)
+    password = secrets.token_hex(20)
+    run("chpasswd", data=f"{USER}:{password}\n".encode())
+    install_tty_marker(acknowledge=True)
+    known = ssh_client_fixture() if mode == "FIDO" else None
+    initialize_daemon()
+    baseline = ssh_files()
+    with virtual_key(mode):
+        enroll_virtual_key(pwd.getpwnam(USER).pw_uid)
+        generation = enable()
+        joint_tty_login(password, None, security_key=True, acknowledge=True)
+        print(f"DEB {mode} TTY SESSION PASS", flush=True)
+        if known:
+            for method in ("password", "publickey"):
+                login(USER, method, password, known, success=False, auth_refusal=True)
+            print("DEB FIDO LOCAL SSH PASSWORD AND ED25519 DENIED PASS", flush=True)
+        run("usbip", "detach", "-p", "0")
+        wait_for(lambda: not any(Path("/dev").glob("hidraw*")), "virtual FIDO key did not detach")
+        joint_tty_login(password, None, security_key=True, denied=True)
+        demand(admin("status")["generation"] == generation, "FIDO refusal changed generation")
+        print(f"DEB {mode} TTY WITHOUT KEY DENIED PASS", flush=True)
+    admin("disable")
+    demand(admin("status")["lifecycle"] == "Released" and ssh_files() == baseline,
+           "FIDO release did not restore PAM and SSH predecessors")
+    joint_tty_login(password, None, acknowledge=True)
+    if known:
+        for method in ("password", "publickey"):
+            login(USER, method, password, known)
+        print("DEB FIDO SSH RELEASE PASS", flush=True)
+    print(f"DEB {mode} TTY RELEASE PASS", flush=True)
+    print("FIC_STAGE10_LIGHTDM_PASS", flush=True)
+
+
 def verify_joint(managed_vnc=False, faults=False, mixed=False):
     from runner import login, setup_domain, start_ldap, start_sssd, subject_store_snapshot
     from stock_fixture import D, install_fixture, start_real_ssh
@@ -1798,18 +1930,7 @@ def verify_joint(managed_vnc=False, faults=False, mixed=False):
     install_fixture((USER,))
     password = secrets.token_hex(20)
     run("chpasswd", data=f"{USER}:{password}\n".encode())
-    # SSH authority fingerprints the local passwd source. Install the shell
-    # marker before ENABLE and retain the normal shell on all other routes.
-    shell = Path("/usr/local/sbin/fic-stage10-joint-tty-shell")
-    shell.write_text('#!/bin/sh\n'
-                     'if [ "$(tty 2>/dev/null)" = /dev/ttyS1 ]; then\n'
-                     '  service=$(loginctl show-session "${XDG_SESSION_ID:?}" -p Service --value) || exit 1\n'
-                     '  printf "\\nFIC_JOINT_TTY_USER=%s SERVICE=%s\\n" "$(id -un)" "$service"\n'
-                     '  exit 0\n'
-                     'fi\n'
-                     'exec /bin/sh "$@"\n')
-    shell.chmod(0o755)
-    run("usermod", "-s", str(shell), USER)
+    shell = install_tty_marker()
     ldap = None
     if mixed:
         os.environ["FIC_SSH_MIXED_PAM_SYSTEMD"] = "1"
@@ -2210,7 +2331,7 @@ def verify_tigervnc_boundary(scenario):
         wait_for(lambda: ADMIN_SOCKET.is_socket() or daemon.poll() is not None, "admin socket")
         demand(daemon.poll() is None, "TigerVNC fixture daemon refused startup")
         if fido:
-            enroll_virtual_key(pwd.getpwnam(USER).pw_uid)
+            enroll_virtual_key(pwd.getpwnam(owner).pw_uid, owner)
         else:
             profile = {"provider": "TOTP", "period": 60} if totp else {"provider": "HOTP", "limit": 10}
             admin("profile", profile=profile)
@@ -2289,7 +2410,7 @@ def verify_tigervnc_boundary(scenario):
             outsider_credential = passwords[outsider] + otp(seeds[outsider], 1)
             probe_vnc(environment, owner, outsider, outsider_credential, "REGISTERED_OUTSIDE_PLAINUSERS", False)
         if fido:
-            attempts = ((USER,passwords[USER],"FIDO_LOCAL_UNSUPPORTED",False),
+            attempts = ((owner,passwords[owner],"FIDO_LOCAL_UNSUPPORTED",False),
                         (owner,passwords[owner],"AFTER_RELEASE",True))
         elif activate:
             first = 1
@@ -2889,7 +3010,8 @@ def main():
         device = factor.rsplit("_",1)[1]
         with virtual_key(device):
             return verify_gdm(device)
-    if MANAGER == "xrdp" and factor in ("XRDP_BOUNDARY","XRDP_HOTP","XRDP_TOTP","XRDP_MIXED","XRDP_FIDO"):
+    if MANAGER == "xrdp" and factor in ("XRDP_BOUNDARY","XRDP_HOTP","XRDP_TOTP","XRDP_MIXED",
+                                       "XRDP_MIXED_SSH","XRDP_FIDO"):
         if factor == "XRDP_FIDO":
             with virtual_key("FIDO"):
                 return verify_xrdp(factor)
@@ -2899,6 +3021,9 @@ def main():
             with virtual_key("FIDO"):
                 return verify_tigervnc_boundary(factor)
         return verify_tigervnc_boundary(factor)
+    if MANAGER == "lightdm" and factor in ("TTY_FIDO", "TTY_U2F"):
+        demand(PACKAGED, "TTY FIDO acceptance requires installed DEB")
+        return verify_packaged_fido_tty(factor.rsplit("_", 1)[1])
     if MANAGER == "lightdm" and factor in ("LOCK_JOINT","LOCK_JOINT_VNC","LOCK_JOINT_VNC_PARTIAL"):
         return verify_joint(factor != "LOCK_JOINT",faults=factor == "LOCK_JOINT_VNC_PARTIAL")
     if MANAGER == "lightdm" and factor == "LOCK_JOINT_MIXED":

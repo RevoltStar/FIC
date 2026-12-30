@@ -118,16 +118,22 @@ GDM (Wayland/Xorg); **F** — Debian 13 с LDAP/SSSD; **G** — Debian 13 с XRD
 | ACC-41 | D | HOTP | SDDM, KDE unlock на X11 и Wayland | Вход, реальный unlock, штатный `libpam-fprintd`, восстановление PAM | Оба сеанса открыты через SDDM. Парольный unlock после DISABLE прошёл. В Wayland проверены неверный пароль и HOTP, FULL/PASSWORD и cleanup Grace. Fingerprint override блокировал маршрут при сохранении пакета. | PASS | `final-LOCK_KDE_HOTP.log`, `final-LOCK_KDE_WAYLAND_GRACE.log` |
 | ACC-42 | E | HOTP | GDM, GNOME unlock (Wayland и Xorg) | Вход GDM, FULL и Grace, DISABLE | Реальные Wayland и X11 сеансы, разблокировка, Grace и освобождение PAM подтверждены. | PASS | `deb-GDM_HOTP.log`, `deb-GDM_XORG_HOTP.log` |
 | ACC-43 | F | HOTP | Mixed LDAP/SSSD через XRDP | Доменный пароль и локальный HOTP, отдельные отказы LDAP и SSSD | На поддерживаемом NSS доменный сеанс открыт. При остановке LDAP и затем SSSD доменный вход отклонён, локальный HOTP прошёл. DISABLE восстановил PAM. | PASS | `verified-XRDP_MIXED_SSSD.log` |
+| ACC-43a | F | HOTP | Mixed LDAP/SSSD через SSH | Пароль, Ed25519, недоступность LDAP и SSSD, generation и DISABLE | Локальные входы с HOTP прошли во всех состояниях. Доменный пароль работает при доступном LDAP, ключ также работает с прогретым кэшем при остановке LDAP. При остановке SSSD оба доменных маршрута отклонены. | PASS | `verified-mixed-ssh.log` |
 | ACC-44 | G | HOTP | XRDP | Вход и reconnect с реальным FreeRDP | MFA-сеанс, reconnect, DISABLE и парольный вход | PASS | `deb-XRDP_HOTP.log` |
 | ACC-45 | G | HOTP | Управляемый TigerVNC | Штатный TLSPlain-клиент | Отдельный и тот же UID, отказы при drift и replay, вход после DISABLE | PASS | `deb-VNC_HOTP.log` |
 | ACC-46 | C | CTAP1/U2F и CTAP2/FIDO2 | Виртуальный ключ, XFCE unlock | Регистрация, FULL, отсутствие ключа и release | Оба эмулятора прошли регистрацию и реальный unlock. После отключения ключа вход отклонён, после DISABLE доступен парольный unlock. | PASS | `deb-LOCK_U2F.log`, `retry-LOCK_FIDO.log` |
+| ACC-46a | B+C | CTAP1/U2F | TTY | Настоящий сеанс, отключение ключа и DISABLE | Сеанс с зарегистрированным эмулятором открыт. Вход без ключа отклонён. После DISABLE восстановлен парольный TTY. | PASS | `retry-TTY_U2F.log` |
+| ACC-46b | B+C | CTAP2/FIDO2 | TTY | Настоящий сеанс, отключение ключа и DISABLE | Сеанс с зарегистрированным эмулятором открыт. Вход без ключа отклонён. После DISABLE восстановлен парольный TTY. | PASS | `retry-TTY_FIDO.log` |
+| ACC-46c | B | CTAP2/FIDO2 | Локальный SSH | Отказ при глобальном FIDO и восстановление штатных входов | С подключённым зарегистрированным ключом локальные пароль и Ed25519 отклонены. После DISABLE оба входа прошли. | PASS | `retry-TTY_FIDO.log` |
+| ACC-46d | G | CTAP2/FIDO2 | Локальный XRDP | Отказ при глобальном FIDO и DISABLE | Настоящий FreeRDP получил отказ, после DISABLE открыл парольный сеанс. | PASS | `verified-XRDP_FIDO.log` |
+| ACC-46e | G | CTAP2/FIDO2 | Управляемый TigerVNC | Отказ локального входа при FIDO и DISABLE | TLSPlain отклонил зарегистрированного владельца. После DISABLE этот же пользователь прошёл парольную аутентификацию. | PASS | `verified-VNC_FIDO.log` |
 | ACC-47 | B+C | HOTP | faillock | Managed `preauth_required` и `preauth_requisite` | В обеих стратегиях `pam_faillock` увеличил tally, достигло блокировки, после сброса допустило верный HOTP и очистило tally. | PASS | `retry-lockout-required.log`, `retry-lockout-requisite.log` |
 | ACC-48 | B+C | HOTP/TOTP | Password Quality | отказ слабого пароля, смена пароля с GNOME Keyring при MFA, изменение числового параметра Password Quality и release | `DEB rejected weak generated password before passwd PASS`, `DEB passwd with GNOME Keyring and active MFA PASS`, `DEB quality option and release PASS` | PASS | `pkg-totp-fix1.log`, `pkg-related-totp-fix1.log` |
 | ACC-48b | B+C | HOTP | Password History | История паролей вместе с MFA | Новый пароль принял `passwd`, возврат к предыдущему отклонён, реальный TTY с новым паролем и HOTP прошёл. | PASS | `retry-history.log` |
 | ACC-49 | B+C | HOTP | DAC | Восстановление штатных метаданных и совместная работа | DAC восстановил режим `/etc/passwd` без изменения содержимого. При действующем DAC открыт TTY с HOTP. | PASS | `retry-dac.log` |
 | ACC-50 | B+C | HOTP | Grace двух графических сеансов одного UID | Изоляция trust между GNOME и XFCE | FULL и PASSWORD в GNOME сохранили trust XFCE. Logout XFCE удалил только trust этого сеанса. | PASS | `deb-GDM_SAME_UID_HOTP.log` |
 | ACC-51 | B+C | FIDO (физический) | аппаратный ключ | физическая приёмка A6 | физического оборудования нет; оставлены инструкции для ручной приёмки | NOT TESTED | — |
-| ACC-52 | B+C | TOTP | мобильное приложение | ручное сканирование QR (A7) | физического устройства нет; оставлены инструкции для ручной приёмки | NOT TESTED | — |
+| ACC-52 | B+C | HOTP/TOTP | мобильное приложение | ручное сканирование QR (A7) | физического устройства нет; оставлены инструкции для ручной приёмки | NOT TESTED | — |
 
 ## Подтверждённые дефекты
 
@@ -169,18 +175,26 @@ Production корректно отклоняет повтор кода (replay p
 
 ## Физические проверки (ожидают администратора)
 
-* **A6 — аппаратный FIDO2/U2F ключ.** В изолированной VM на штатных DEB
-  перевести профиль в `FIDO` (в состоянии Released), зарегистрировать ключ
-  через `fic-cli mfa create <user>` (касание + подтверждающее касание) и
-  проверить вход с ключом на поддерживаемых маршрутах (TTY, SSH), отказ без
-  ключа и после отключения ключа, а также парольный вход после DISABLE.
-  Виртуальный эмулятор из `tests/integration/mfa-v2/fido/` и эмуляция USB/IP
-  не являются физической приёмкой и отмечаются отдельно как ACC-46.
-* **A7 — мобильное TOTP-приложение (QR).** Зарегистрировать TOTP через
-  `fic-cli mfa create <user>` (и отдельно `fic-cli mfa replace <user>`),
-  отсканировать показанный QR штатным мобильным приложением (TOTP, SHA1,
-  6 цифр, период 30 с), подтвердить текущим кодом и проверить вход с
-  мобильным кодом на TTY и SSH, а также отказ неверного кода.
+* **A6 — аппаратный FIDO2/U2F ключ.** На штатных DEB в изолированной
+  VM выбрать профиль FIDO в состоянии Released и зарегистрировать ключ
+  через `fic-cli mfa create <user>` с подтверждающим касанием. Включить
+  MFA и открыть настоящий локальный сеанс TTY с ключом. Отключить
+  устройство и подтвердить отказ TTY. При глобальном FIDO локальные
+  SSH-входы по паролю и Ed25519 должны отклоняться даже при подключённом
+  зарегистрированном ключе. Штатный DISABLE возвращает обычный вход
+  через TTY и SSH. Повторить для аппаратных CTAP1/U2F и CTAP2/FIDO2
+  при наличии устройств.
+* **A7 — мобильные HOTP и TOTP.** Для каждого провайдера выбрать
+  поддерживающее его мобильное приложение и соответствующий глобальный
+  профиль в состоянии Released. Зарегистрировать пользователя через
+  `fic-cli mfa create <user>`, отсканировать QR и подтвердить кодом
+  приложения. Для TOTP использовать параметры профиля (например, SHA1,
+  6 цифр, 30 с). Для HOTP использовать начальный счётчик из QR и
+  увеличивать его один раз на каждую очередную транзакцию. Проверить
+  вход на TTY и SSH с кодом мобильного клиента, отказ неверного кода и
+  повторного использования принятого кода. Для проверки `replace`
+  отсканировать новый QR, подтвердить регистрацию и войти с новым
+  кодом. Для TOTP дождаться нового интервала перед повторным входом.
 * Физические проверки не заменяются виртуальными устройствами; до их
   выполнения статус A6 и A7 остаётся NOT TESTED.
 
@@ -423,8 +437,166 @@ production-код не изменялись.
   создать `LastTest.log` при вызове через CTest.
 * Повторная сверка SHA256 семи DEB и `git diff --check` — PASS.
 
-### Окончательный результат
+### Результат до follow-up 7734c40d
 
 44 строки программной матрицы имеют статус PASS. Физические A6/A7
 остаются NOT TESTED. Дополнительные неуспешные попытки и границы
 поддерживаемых профилей указаны рядом с соответствующими сценариями.
+
+## Воспроизведение подготовки гостевых образов
+
+Из корня FIC сверить сохранённый комплект. Образы ниже содержат
+зависимости Debian. Код FIC устанавливает гостевой runner из этого
+комплекта.
+
+```bash
+lab=/var/tmp/fic-115e4-logs
+(cd "$lab/debs" && sha256sum -c ../debs.sha256)
+
+# Воспроизвести пакетный образ B+C и его офлайн-кэш из Containerfile.
+p=tests/integration/mfa-v2/packages
+podman build -t localhost/fic-stage114:clean -f "$p/Containerfile" .
+podman build --build-arg CLEAN_IMAGE=localhost/fic-stage114:clean \
+    -v "$lab/debs:/packages:ro" -t localhost/fic-115e4:package-ready \
+    -f "$p/Containerfile.dependencies" .
+container=$(podman create --pull=never --network=none localhost/fic-115e4:package-ready true)
+deps=$(mktemp -d)
+podman cp "$container:/var/cache/apt/archives/." "$deps"
+podman rm "$container"
+export FIC_MFA_PACKAGE_DEPENDENCY_DEBS="$deps"
+```
+
+Для исторических базовых образов таблица ниже воспроизводит именно
+добавленные слои. Сохранённые базовые теги проверяются через `podman image
+exists`. Стандартные цели `fido`, `gdm`, `xrdp`, `tigervnc`,
+`kde-locker` и `kde-wayland` в
+[Containerfile](../../tests/integration/mfa-v2/system/lightdm/Containerfile)
+собирают соответствующие базовые окружения из `STAGE9_GUI_BASE` и
+`STAGE9_FIDO_KERNEL`. Например, для `xrdp` и `tigervnc`:
+
+```bash
+cf=tests/integration/mfa-v2/system/lightdm/Containerfile
+podman build --target xrdp -t localhost/fic-stage10-xrdp:debian13 -f "$cf" .
+podman build --target tigervnc -t localhost/fic-stage10-tigervnc:debian13 -f "$cf" .
+```
+
+Команды для образов, на которых работали пакетные runners:
+
+```bash
+layer() {
+    local tag=$1 base=$2 command=$3
+    printf 'FROM %s\nRUN %s\n' "$base" "$command" |
+        podman build --pull=never -f - -t "localhost/fic-115e4:$tag" /tmp
+}
+files='apt-get purge -y libnss-sss libpam-sss'
+layer lightdm-files localhost/fic-115e3b:stage10-session "$files"
+layer gdm-files localhost/fic-stage10-gdm:xorg-dbus "$files"
+layer xrdp-files localhost/fic-stage10-xrdp:debian13 "$files"
+layer vnc-files localhost/fic-stage10-tigervnc:debian13 "$files"
+layer kde-x11 localhost/fic-stage10-kde:full-unlock \
+    "$files lightdm lightdm-gtk-greeter && apt-get update -qq && apt-get install -y --no-install-recommends sddm sddm-theme-debian-maui libpam-fprintd"
+layer kde-wayland localhost/fic-stage10-kde:wayland "$files && dpkg-query -W libpam-fprintd"
+for session in x11 wayland; do
+    layer "kde-$session-pamtester" "localhost/fic-115e4:kde-$session" \
+        'apt-get update -qq && apt-get install -y --no-install-recommends pamtester libpam-fprintd && rm -rf /var/lib/apt/lists/*'
+done
+layer minimal docker.io/library/debian:13 \
+    'apt-get update && apt-get install -y --no-install-recommends linux-image-amd64 initramfs-tools systemd-sysv udev libnss-systemd libpam-systemd libpam-wtmpdb wtmpdb python3-pexpect cracklib-runtime wamerican && rm -rf /var/lib/apt/lists/*'
+layer minimal-deps localhost/fic-115e4:minimal \
+    'apt-get update -qq && apt-get install -y --no-install-recommends libfido2-1 libglib2.0-0t64 liboath0t64 libqrencode4 libqt6core6t64 libnotify-bin nftables libpam-pwquality'
+layer polkit localhost/fic-stage115e1-keyring:ready-dictionary \
+    'apt-get update -qq && apt-get install -y --no-install-recommends pkexec polkitd'
+for route in xrdp vnc; do
+    layer "$route-fido" "localhost/fic-115e4:$route-files" \
+        'apt-get update && apt-get install -y --no-install-recommends usbip'
+    cat <<EOF | podman build --pull=never -f - -t "localhost/fic-115e4:$route-fido-kernel" /tmp
+FROM localhost/fic-stage10-lightdm:fido AS kernel
+FROM localhost/fic-115e4:$route-fido
+COPY --from=kernel /boot/ /boot/
+COPY --from=kernel /usr/lib/modules/ /usr/lib/modules/
+RUN find /boot -maxdepth 1 -type f -name '*-cloud-amd64' -delete
+EOF
+done
+```
+
+Для FIDO требуется ядро с `vhci_hcd`, `hid_generic` и `usbhid`.
+Для mixed профиля берётся исходный `localhost/fic-stage10-xrdp:debian13`
+с SSSD и LDAP. Гостевой provisioning задаёт `passwd: files sss`,
+`shadow: files` и TLS. Образы files-only используют пакетный состав
+files-only. PAM-проекции публикует штатный FIC. Совпадение версий
+зависимостей при новой сборке определяется содержимым Debian APT.
+Команды подготовки эмуляторов `dual` и `legacy` приведены в
+[инструкции виртуального FIDO](../../tests/integration/mfa-v2/fido/README.md).
+
+Запуск недостающих сценариев с готовыми образами, APT-кэшем и
+собранными эмуляторами. `emulators` указывает на каталог с `dual` и
+`legacy`. Перед повторами использовать отдельный файл журнала.
+
+```bash
+export FIC_STAGE10_DEBS="$lab/debs"
+export FIC_LIGHTDM_ACCEL=kvm
+run_route() {
+    local manager=$1 image=$2 scenario=$3 emulator=${4:-}
+    FIC_GRAPHICAL_MANAGER="$manager" FIC_LIGHTDM_GUEST_IMAGE="$image" \
+        FIC_LIGHTDM_VIRTUAL_FIDO="$emulator" \
+        bash tests/integration/mfa-v2/system/lightdm/run.sh . \
+        "$scenario" "$lab/$scenario.log"
+}
+run_route xrdp localhost/fic-stage10-xrdp:debian13 XRDP_MIXED_SSH
+run_route lightdm localhost/fic-115e4:lightdm-files TTY_FIDO "$emulators/dual"
+run_route lightdm localhost/fic-115e4:lightdm-files TTY_U2F "$emulators/legacy"
+run_route xrdp localhost/fic-115e4:xrdp-fido-kernel XRDP_FIDO "$emulators/dual"
+run_route tigervnc localhost/fic-115e4:vnc-fido-kernel VNC_FIDO "$emulators/dual"
+```
+
+Сценарий `XRDP_MIXED_SSH` переиспользует образ и настройку authority
+mixed XRDP. Проверку выполняет OpenSSH, сеанс RDP в этом сценарии
+не открывается.
+
+## Follow-up после 7734c40d
+
+### Mixed SSH на штатных DEB
+
+Проверены реальный OpenSSH и поддерживаемый профиль LDAP/SSSD с
+`shadow: files`. Завершённые SSH-транзакции подтверждали имя и UID
+удалённой команды. После остановки SSSD проверена недоступность
+PAM и NSS responder. Локальные учётные данные и их регистрация
+оставались прежними.
+
+| Условие | Локальный пароль и Ed25519 | Доменный пароль | Доменный Ed25519 |
+|---|---|---|---|
+| LDAP и SSSD работают | Входы с HOTP | Вход без FIC OTP | Вход без FIC OTP |
+| LDAP остановлен, identity cache прогрет | Входы с HOTP | Отказ | Вход без FIC OTP |
+| SSSD остановлен | Входы с HOTP | Отказ | Отказ |
+
+Повторное применение, оба отказа зависимости и запуск SSSD сохранили
+activation generation. DISABLE вернул файлы PAM и конфигурацию SSH,
+сохранил запись и receipt регистрации. После DISABLE локальные пароль
+и Ed25519 открыли сеансы без HOTP. Основной журнал
+`verified-mixed-ssh.log`. В ранней попытке `retry-mixed-ssh.log`
+проверка сравнивала байты receipt до и после принятого HOTP.
+В итоговом прогоне идентичность регистрации проверяется через
+production IPC, а байты записи и receipt сравниваются на границе
+DISABLE.
+
+### Виртуальный FIDO на штатных DEB
+
+В исходных TTY-прогонах PAM подтверждал фактор, но связанная пара
+QEMU UART не успевала передать полный маркер при немедленном выходе
+shell. Fixture теперь получает полный маркер с `Service=login`,
+подтверждает его через терминал и ждёт завершения shell. При отказе
+после отключения устройства маркер появляться не должен.
+
+Для XRDP и TigerVNC облачное ядро использованных files-only образов
+не предоставило нужный драйвер виртуального USB-устройства. Гости
+FIDO используют то же штатное Debian-ядро с USB/IP, что и проверенный
+гость LightDM. Установка FIC, его PAM-конфигурация и штатные проверки
+при этом выполняются тем же пакетным runner.
+
+### Итог follow-up
+
+Все пять целевых пакетных прогонов завершились с кодом 0.
+Синтаксис Bash и Python, отклонение трёх новых режимов без DEB,
+`path_layout_static_checks`, `pam_packaging_static_checks` и
+`git diff --check` прошли. Подтверждённых production-дефектов
+в этих прогонах нет. Физические A6/A7 остаются NOT TESTED.

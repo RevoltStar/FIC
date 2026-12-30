@@ -91,6 +91,20 @@ def start_real_ssh():
         demand(connection.recv(512).startswith(b"SSH-2.0-OpenSSH"),"actual OpenSSH listener absent")
     return run("systemctl","show","-p","InvocationID","--value","ssh.service").strip()
 
+def provision_ssh_keys(users):
+    D.mkdir(mode=0o700, parents=True, exist_ok=True)
+    run("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(D/"id"))
+    for user in users:
+        account = pwd.getpwnam(user)
+        folder = Path(account.pw_dir)/".ssh"
+        folder.mkdir(mode=0o700)
+        key = folder/"authorized_keys"
+        key.write_bytes((D/"id.pub").read_bytes())
+        key.chmod(0o600)
+        for path in (folder, key):
+            os.chown(path, account.pw_uid, account.pw_gid)
+
+
 def install_fixture(users):
     os.umask(0o022)
     password={}
@@ -119,17 +133,7 @@ def install_fixture(users):
         data,count=re.subn(rf"(?m)^{db}:.*$",db+": files",data)
         demand(count==1,"stock NSS database line not found")
     nss.write_text(data)
-    run("ssh-keygen","-q","-t","ed25519","-N","","-f",str(D/"id"))
-    for user in password:
-        p=pwd.getpwnam(user)
-        home=Path(p.pw_dir)
-        folder=home/".ssh"
-        folder.mkdir(mode=0o700)
-        key=folder/"authorized_keys"
-        key.write_bytes((D/"id.pub").read_bytes())
-        key.chmod(0o600)
-        os.chown(folder,p.pw_uid,p.pw_gid)
-        os.chown(key,p.pw_uid,p.pw_gid)
+    provision_ssh_keys(password)
     ADMIN_ROOT.mkdir(mode=0o755)
     (ADMIN_ROOT/"ipc").mkdir(mode=0o755)
     run("install","-o","root","-g","root","-m","0755",str(D/"admin"),"/usr/local/sbin/fic-stage9-admin")
