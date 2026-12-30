@@ -13,7 +13,7 @@ here=$(dirname -- "$(realpath -- "$0")")
 manager=${FIC_GRAPHICAL_MANAGER:-lightdm}
 case "$manager" in
     lightdm) [[ "$factor" != GDM_* && "$factor" != SDDM_* && "$factor" != XRDP_* && "$factor" != VNC_* && "$factor" != LOCK_KDE_WAYLAND_GRACE ]] ;;
-    sddm) case "$factor" in HOTP|HOTP_ENROLL|SDDM_FAILLOCK|SDDM_MIXED|SDDM_SAME_UID|SDDM_STOP|TOTP|FIDO|U2F|LOCK_KDE_WAYLAND_GRACE) ;; *) exit 2 ;; esac ;;
+    sddm) case "$factor" in HOTP|HOTP_ENROLL|SDDM_FAILLOCK|SDDM_MIXED|SDDM_SAME_UID|SDDM_STOP|TOTP|FIDO|U2F|LOCK_KDE_HOTP|LOCK_KDE_WAYLAND_GRACE) ;; *) exit 2 ;; esac ;;
     gdm) [[ "$factor" == GDM_* ]] ;;
     xrdp) [[ "$factor" == XRDP_* ]] ;;
     tigervnc) [[ "$factor" == VNC_* ]] ;;
@@ -24,7 +24,15 @@ accelerator=${FIC_LIGHTDM_ACCEL:-tcg}
 metrics=${FIC_LIGHTDM_METRICS:-0}
 [[ "$metrics" == 0 || "$metrics" == 1 ]] || exit 2
 case "$accelerator" in tcg|kvm) ;; *) exit 2 ;; esac
-grep -qx 'FIC_MFA_DM_TESTS:BOOL=ON' "$build/CMakeCache.txt"
+packages=${FIC_STAGE10_DEBS:-}
+dependency_debs=${FIC_MFA_PACKAGE_DEPENDENCY_DEBS:-}
+if [[ -n "$packages" ]]; then
+    packages=$(realpath -- "$packages")
+    [[ "$factor" != LOCK_JOINT* && "$metrics" == 0 ]] || exit 2
+    if [[ -n "$dependency_debs" ]]; then dependency_debs=$(realpath -- "$dependency_debs"); fi
+else
+    grep -qx 'FIC_MFA_DM_TESTS:BOOL=ON' "$build/CMakeCache.txt"
+fi
 lab=$(mktemp -d "${FIC_LIGHTDM_TMPDIR:-/tmp}/fic-stage10-gui.XXXXXXXX")
 tag=fic-stage10-gui-$$
 trap 'podman rm -f "$tag" >/dev/null 2>&1 || :; podman unshare rm -rf -- "$lab"' EXIT
@@ -33,10 +41,20 @@ mkdir "$lab/rootfs"
 podman export "$tag" | podman unshare tar -xf - -C "$lab/rootfs"
 hostboot=$(cat /proc/sys/kernel/random/boot_id)
 token=$(cat /proc/sys/kernel/random/uuid)
-podman unshare bash -s "$lab" "$hostboot" "$token" "$build" "$here" "$factor" "$emulator" "$manager" "$metrics" <<'ROOTFS'
+podman unshare bash -s "$lab" "$hostboot" "$token" "$build" "$here" "$factor" "$emulator" "$manager" "$metrics" "$packages" "$dependency_debs" <<'ROOTFS'
 set -euo pipefail
 lab=$1
 r=$lab/rootfs
+if [[ -n ${10} ]]; then
+    assets="$r/var/lib/fic-stage10-fixture"
+    repo="$assets/repo"
+    install -d -m 0755 "$repo"
+    install -m 0644 "${10}"/*.deb "$repo/"
+    if [[ -n ${11} ]]; then install -m 0644 "${11}"/*.deb "$repo/"; fi
+    (cd "$repo" && dpkg-scanpackages --multiversion . /dev/null >Packages)
+    printf 'deb [trusted=yes] file:/var/lib/fic-stage10-fixture/repo ./\n' >"$assets/offline.sources.list"
+    install -m 0644 "$5/../../backend/guest.py" "$assets/backend_fixture.py"
+else
 install -D -m 0755 "$4/tests/mfa_system_daemon" "$r/usr/local/sbin/fic-stage10-admin"
 install -D -m 0644 "$4/tests/pam_fic_factor.so" "$r/usr/lib/x86_64-linux-gnu/security/pam_fic_factor.so"
 if grep -qx 'FIC_MFA_UNLOCK_TESTS:BOOL=ON' "$4/CMakeCache.txt"; then
@@ -46,6 +64,7 @@ fi
 if [[ "$6" == VNC_HOTP ]]; then
     install -D -m 0755 "$4/tests/mfa_managed_vnc_peer_tests" "$r/usr/local/libexec/fic-stage11-vnc-peer-tests"
 fi
+fi
 install -D -m 0644 "$5/guest.py" "$r/var/lib/fic-stage10-fixture/guest.py"
 install -m 0644 "$5/../ssh-mixed/stock_fixture.py" "$r/var/lib/fic-stage10-fixture/stock_fixture.py"
 if [[ "$6" == XRDP_MIXED || "$6" == LIGHTDM_MIXED || "$6" == SDDM_MIXED || "$6" == GDM_MIXED || ( "$6" == GDM_FAILLOCK_* || "$6" == LIGHTDM_FAILLOCK || "$6" == SDDM_FAILLOCK ) || "$6" == LOCK_JOINT* || "$6" == LOCK_XFCE_MIXED || "$6" == LOCK_XFCE_FAILLOCK_* || "$6" == LOCK_KDE_MIXED || "$6" == LOCK_KDE_FAILLOCK_* ]]; then
@@ -54,7 +73,7 @@ if [[ "$6" == XRDP_MIXED || "$6" == LIGHTDM_MIXED || "$6" == SDDM_MIXED || "$6" 
 fi
 install -m 0644 "$5/../../../pam-mfa-d13/unlock_gui_fixture.py" "$r/var/lib/fic-stage10-fixture/unlock_gui_fixture.py"
 install -m 0644 "$5/../../../pam-mfa-d13/xfce_prompt.py" "$r/var/lib/fic-stage10-fixture/"
-if [[ ( "$6" == GDM_FAILLOCK_* || "$6" == LIGHTDM_FAILLOCK || "$6" == SDDM_FAILLOCK || "$6" == LOCK_XFCE_FAILLOCK_* || "$6" == LOCK_KDE_FAILLOCK_* ) ]]; then
+if [[ -z ${10} && ( "$6" == GDM_FAILLOCK_* || "$6" == LIGHTDM_FAILLOCK || "$6" == SDDM_FAILLOCK || "$6" == LOCK_XFCE_FAILLOCK_* || "$6" == LOCK_KDE_FAILLOCK_* ) ]]; then
     src="$5/../../../../.."
     install -D -m 0755 "$4/tests/fic-pam-c2-wiring-driver" "$r/usr/local/sbin/fic-test-pam-writer"
     install -D -m 0644 "$4/fic/generated/scripts/config/IDENTITY_ACCESS.conf" "$r/opt/fic/config/IDENTITY_ACCESS.conf"
@@ -74,9 +93,11 @@ fi
 if [[ "$9" == 1 ]]; then
     install -m 0644 "$5/auth-timing.bt" "$r/var/lib/fic-stage10-fixture/auth-timing.bt"
 fi
-lang="$5/../../../../../fic/src/resources/lang"
-install -D -m 0644 "$lang/en.lang" "$r/usr/share/fic-mfa-v2-experiment/lang/en.lang"
-install -D -m 0644 "$lang/ru.lang" "$r/usr/share/fic-mfa-v2-experiment/lang/ru.lang"
+if [[ -z ${10} ]]; then
+    lang="$5/../../../../../fic/src/resources/lang"
+    install -D -m 0644 "$lang/en.lang" "$r/usr/share/fic-mfa-v2-experiment/lang/en.lang"
+    install -D -m 0644 "$lang/ru.lang" "$r/usr/share/fic-mfa-v2-experiment/lang/ru.lang"
+fi
 printf '%s\n' "$6" > "$r/var/lib/fic-stage10-fixture/factor"
 printf '%s\n' "$8" > "$r/var/lib/fic-stage10-fixture/manager"
 if [[ -n "$7" ]]; then
@@ -154,6 +175,12 @@ User=
 CONF
 if [[ "$6" == SDDM_SAME_UID ]]; then
     printf '\n[Users]\nReuseSession=false\n' >> "$r/etc/sddm.conf"
+fi
+if [[ -n ${10} && "$6" == LOCK_KDE_HOTP ]]; then
+    install -d "$r/etc/fic-kde-x11-session"
+    test -f "$r/usr/share/xsessions/plasmax11.desktop"
+    ln -s /usr/share/xsessions/plasmax11.desktop "$r/etc/fic-kde-x11-session/"
+    printf '\n[X11]\nSessionDir=/etc/fic-kde-x11-session\n' >> "$r/etc/sddm.conf"
 fi
 if [[ "$6" == HOTP_ENROLL ]]; then
     printf '\n[Users]\nHideUsers=ficbootstrap\n' >> "$r/etc/sddm.conf"
@@ -236,7 +263,7 @@ fixture_exit() {
         return
     fi
     if [[ "$rc" != 0 ]]; then
-        journalctl -b -u lightdm -u sddm -u gdm -u xrdp -u xrdp-sesman -u tigervncserver@:7.service --no-pager -n 40 || :
+        journalctl -b -u fic -u ssh -u sssd -u lightdm -u sddm -u gdm -u xrdp -u xrdp-sesman -u tigervncserver@:7.service --no-pager -n 65 || :
         journalctl -b --grep "FIC .*MFA v2" --no-pager -n 25 || :
         tail -n 35 /var/log/lightdm/lightdm.log /var/log/lightdm/x-*.log /var/log/lightdm/seat0-greeter.log || :
     fi
@@ -252,8 +279,26 @@ case "$(cat /var/lib/fic-stage10-fixture/manager)" in
     tigervnc) dpkg-query -W tigervnc-standalone-server tigervnc-viewer libpam-systemd ;;
     *) exit 1 ;;
 esac
-DEBIAN_FRONTEND=noninteractive pam-auth-update --force --disable sss --enable systemd
-sed -i -E '/^(passwd|group|shadow):/s/:.*/: files/' /etc/nsswitch.conf
+fixture=/var/lib/fic-stage10-fixture
+if [[ -f "$fixture/offline.sources.list" ]]; then
+    test ! -e /usr/local/sbin/fic-stage10-admin
+    # Stage10 images can ship OpenSSH with the image-time host keys removed.
+    # Use Debian's normal key generation in each new guest.
+    if [[ -x /usr/sbin/sshd ]]; then
+        ssh-keygen -A
+        if systemctl is-failed --quiet ssh.service; then systemctl reset-failed ssh.service; fi
+        systemctl start ssh.service
+    fi
+    apt_options=(-o "Dir::Etc::sourcelist=$fixture/offline.sources.list" -o Dir::Etc::sourceparts=-)
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get "${apt_options[@]}" update
+    apt-get "${apt_options[@]}" install -y --no-install-recommends fic fic-cli
+    test "$(dpkg-query -W -f='${db:Status-Status}' fic)" = installed
+    echo 'DEB Stage10 scenario uses installed FIC packages and fic.service'
+else
+    DEBIAN_FRONTEND=noninteractive pam-auth-update --force --disable sss --enable systemd
+    sed -i -E '/^(passwd|group|shadow):/s/:.*/: files/' /etc/nsswitch.conf
+fi
 scenario=$(cat /var/lib/fic-stage10-fixture/factor)
 if [[ "$scenario" == GDM_* && "$scenario" != GDM_BOUNDARY ]]; then
     dconf update
@@ -327,3 +372,4 @@ timeout --kill-after=5 510 qemu-system-x86_64 -accel "$accelerator" -smp 2 -m "$
   < /dev/null 2>&1 | sed -uE 's/[[:xdigit:]]{32,}|[A-Z2-7]{32}/[redacted]/g' > "$output"
 grep -aE 'FIC_STAGE10|SDDM |^(Name|Service|Remote|Seat|Type|Class|Active)=' "$output"
 grep -aq "FIC_STAGE10_${manager^^}_PASS" "$output"
+grep -aEq 'FIC_STAGE10_LIGHTDM_RC=0[[:space:]]*$' "$output"

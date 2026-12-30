@@ -12,9 +12,11 @@ enrollment=${FIC_MFA_PACKAGE_ENROLLMENT:-0}
 keyring=${FIC_MFA_PACKAGE_KEYRING_CHECK:-0}
 delayed_helper=${FIC_MFA_PACKAGE_DELAYED_UNLOCK_HELPER:-}
 extra=${FIC_MFA_PACKAGE_EXTRA:-0}
+dependency_debs=${FIC_MFA_PACKAGE_DEPENDENCY_DEBS:-}
+if [[ -n "$dependency_debs" ]]; then dependency_debs=$(realpath -- "$dependency_debs"); fi
 if [[ -n "$delayed_helper" ]]; then
     delayed_helper=$(realpath -- "$delayed_helper")
-    [[ -f "$delayed_helper" && "$race$related$profile$enrollment$keyring" == 00000 ]] || exit 2
+    [[ -f "$delayed_helper" && "$race$related$profile$enrollment$keyring$extra" == 000000 ]] || exit 2
 fi
 case "$enrollment" in
     0) ;;
@@ -28,7 +30,7 @@ esac
 [[ "$provider" == TOTP || "$provider" == HOTP ]] || exit 2
 [[ "$keyring" == 0 || ( "$keyring" == 1 && "$provider" == TOTP && "$race" == 0 &&
     "$related" == 0 && "$profile" == 0 && "$enrollment" == 0 ) ]] || exit 2
-[[ "$extra" == 0 || ( ( "$extra" == 1 || "$extra" == priv ) && "$provider" == HOTP && "$race" == 0 &&
+[[ "$extra" == 0 || ( ( "$extra" == 1 || "$extra" == priv || "$extra" == minimal || "$extra" == gui || "$extra" == history || "$extra" == lockout-required || "$extra" == lockout-requisite || "$extra" == polkit || "$extra" == dac ) && "$provider" == HOTP && "$race" == 0 &&
     "$related" == 0 && "$profile" == 0 && "$enrollment" == 0 && "$keyring" == 0 ) ]] || exit 2
 lab=$(mktemp -d "${FIC_MFA_PACKAGE_TMPDIR:-/tmp}/fic-stage114.XXXXXXXX")
 container=fic-stage114-$$
@@ -37,7 +39,7 @@ podman create --pull=never --network=none --name "$container" "$1" true >/dev/nu
 mkdir "$lab/rootfs"
 podman export "$container" | podman unshare tar -xf - -C "$lab/rootfs"
 podman unshare bash -s "$lab" "$here" "$packages" "$(cat /proc/sys/kernel/random/boot_id)" \
-    "$(cat /proc/sys/kernel/random/uuid)" "$provider" "$race" "$related" "$profile" "$enrollment" "$keyring" "$delayed_helper" "$extra" <<'ROOTFS'
+    "$(cat /proc/sys/kernel/random/uuid)" "$provider" "$race" "$related" "$profile" "$enrollment" "$keyring" "$delayed_helper" "$extra" "$dependency_debs" <<'ROOTFS'
 set -euo pipefail
 lab=$1
 root=$lab/rootfs
@@ -54,6 +56,7 @@ if [[ ${13} != 0 ]]; then printf '%s\n' "${13}" >"$assets/extra"; fi
 repo=$root/var/lib/fic-stage114-repo
 install -d -m 0755 "$repo"
 install -m 0644 "$3"/*.deb "$repo/"
+if [[ -n ${14} ]]; then install -m 0644 "${14}"/*.deb "$repo/"; fi
 find "$root/var/cache/apt/archives" -maxdepth 1 -type f -name '*.deb' \
     -exec install -m 0644 -t "$repo" {} +
 (cd "$repo" && dpkg-scanpackages --multiversion . /dev/null >Packages)
@@ -145,6 +148,21 @@ elif [[ "$enrollment" != 0 ]]; then
     grep -aq "DEB incident self-enrollment admission PASS" "$output"
 elif [[ "$profile" == 1 ]]; then
     grep -aq 'DEB CLI and GUI profile retirement with re-enrollment PASS' "$output"
+elif [[ "$extra" == 1 ]]; then
+    grep -aFq 'DEB rate limit accepted fresh HOTP after interval PASS' "$output"
+    grep -aFq 'DEB logs and journal contain no sampled MFA secrets PASS' "$output"
+    grep -aFq 'DEB repeated ENABLE after DISABLE kept registration PASS' "$output"
+elif [[ "$extra" == priv ]]; then
+    for command in sudo 'cross-user su'; do
+        grep -aFq "DEB $command accepted HOTP PASS" "$output"
+        grep -aFq "DEB $command refused wrong HOTP PASS" "$output"
+    done
+elif [[ "$extra" == minimal ]]; then
+    grep -aFq 'DEB minimal System MFA TTY and release PASS' "$output"
+elif [[ "$extra" == gui ]]; then
+    grep -aFq 'DEB GUI HOTP registration authenticated real TTY PASS' "$output"
+elif [[ "$extra" == history || "$extra" == lockout-* || "$extra" == polkit || "$extra" == dac ]]; then
+    grep -aFq "DEB local policy $extra with MFA PASS" "$output"
 else
     grep -aq FIC_STAGE114_REBOOT_PASS "$output"
 fi
@@ -157,4 +175,4 @@ fi
 if [[ -n "$delayed_helper" ]]; then
     grep -aq 'DEB delayed XFCE OTP prompt observed PASS' "$output"
 fi
-grep -aq FIC_STAGE114_RC=0 "$output"
+grep -aEq 'FIC_STAGE114_RC=0[[:space:]]*$' "$output"

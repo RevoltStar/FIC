@@ -60,7 +60,7 @@ def start_ldap(conf):
     return server
 
 
-def setup_domain(ldap, provision_ssh_key=True):
+def setup_domain(ldap, provision_ssh_key=True, preserve_quality=False, combined_ssh=False):
     (ldap/"db").mkdir(parents=True,mode=0o700)
     ldap.chmod(0o700)
     password=secrets.token_hex(24)
@@ -106,7 +106,13 @@ ldap_opt_timeout = 2
     for d in ("/var/lib/sss/db","/var/lib/sss/pipes/private","/var/lib/sss/mc","/var/log/sssd","/run/sssd"):
         Path(d).mkdir(parents=True,exist_ok=True)
     nss=Path("/etc/nsswitch.conf")
-    nss.write_text(re.sub(r"(?m)^(passwd|group):.*$",r"\1: files sss",nss.read_text()))
+    nss_config = re.sub(r"(?m)^(passwd|group):.*$", r"\1: files sss", nss.read_text())
+    if combined_ssh:
+        # The supported combined SSH profile keeps shadow local. Domain
+        # authentication still goes through SSSD's PAM provider.
+        nss_config, count = re.subn(r"(?m)^shadow:.*$", "shadow: files", nss_config)
+        stock.demand(count == 1, "expected exactly one NSS shadow database")
+    nss.write_text(nss_config)
     start_sssd()
     domain="research@lab"
     stock.demand(pwd.getpwnam(domain).pw_uid==160001,"canonical domain NSS pair")
@@ -124,7 +130,10 @@ ldap_opt_timeout = 2
     with_systemd = os.environ.get("FIC_SSH_MIXED_PAM_SYSTEMD") == "1"
     enabled = ["sss", "systemd"] if with_systemd else ["sss"]
     disabled = ["pwquality"] if with_systemd else ["pwquality", "systemd"]
-    stock.run("/usr/sbin/pam-auth-update","--package","--disable",*disabled,"--enable",*enabled)
+    if preserve_quality:
+        disabled = [name for name in disabled if name != "pwquality"]
+    stock.run("/usr/sbin/pam-auth-update", "--package",
+              *(["--disable", *disabled] if disabled else []), "--enable", *enabled)
     if with_systemd:
         session = Path("/etc/pam.d/common-session").read_text().splitlines()
         rules = [row.split() for row in session if row.strip() and not row.lstrip().startswith("#")]

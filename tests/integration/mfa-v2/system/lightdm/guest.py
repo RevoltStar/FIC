@@ -1,6 +1,7 @@
 """Exercise the native LightDM and SDDM greeters in loopback-only QEMU."""
 import base64
 from contextlib import contextmanager
+import errno
 import grp
 import json
 import os
@@ -9,6 +10,7 @@ import pwd
 import re
 import secrets
 import signal
+import socket
 import subprocess as sp
 import termios
 import time
@@ -35,6 +37,57 @@ DESKTOP_PROCESS = ("gnome-shell" if MANAGER == "gdm" else
                    "plasmashell" if SCENARIO.startswith("LOCK_KDE_") else "xfce4-session")
 DESKTOP_SESSION_TYPE = (b"Type=wayland" if "WAYLAND" in SCENARIO or
                         (MANAGER == "gdm" and SCENARIO != "GDM_XORG_HOTP") else b"Type=x11")
+
+
+PACKAGED = Path(__file__).with_name("offline.sources.list").is_file()
+if PACKAGED:
+    import backend_fixture
+    import stock_fixture
+    ADMIN_ROOT = Path("/opt/fic/db/mfa-v2")
+    ADMIN_SOCKET = Path(backend_fixture.SOCKET)
+    stock_fixture.ADMIN_SOCKET = ADMIN_SOCKET
+    admin = backend_fixture.admin
+
+
+class PackagedDaemon:
+    def poll(self):
+        result = sp.run(("systemctl", "is-active", "--quiet", "fic.service"), timeout=10)
+        return None if result.returncode == 0 else result.returncode
+
+    def terminate(self):
+        run("systemctl", "stop", "fic.service", timeout=60)
+
+    def wait(self, timeout):
+        wait_for(lambda: self.poll() is not None, "fic.service did not stop", timeout=timeout)
+        return 0
+
+
+def prepare_experimental_pam():
+    if not PACKAGED:
+        run("pam-auth-update", "--package", "--disable", "sss", "pwquality", "--enable", "systemd")
+
+
+def start_daemon():
+    if PACKAGED:
+        run("systemctl", "start", "fic.service", timeout=120)
+        return PackagedDaemon()
+    return sp.Popen([DAEMON, "serve", str(ADMIN_ROOT)])
+
+
+def initialize_daemon():
+    if not PACKAGED:
+        run(DAEMON, "init", str(ADMIN_ROOT))
+        return
+    start_daemon()
+    backend_fixture.request("set_policy_value", module="GLOBAL", policy="lang", value="en")
+    if MANAGER in ("lightdm", "gdm", "sddm"):
+        scope = "GDM,LIGHTDM" if SCENARIO == "GDM_SAME_UID_HOTP" else MANAGER.upper()
+        backend_fixture.request("set_policy_value", module="OSS", policy="controlled_display_managers",
+                                value=scope)
+        for module, policy in (("IDENTITY_ACCESS", "disable_nopasswdlogin"),
+                               ("OSS", "controlled_display_managers"), ("OSS", "disable_autologin")):
+            backend_fixture.request("enable_policy", module=module, policy=policy)
+            backend_fixture.request("apply_policy", module=module, policy=policy)
 
 
 def wait_for(check, label, timeout=40):
@@ -586,6 +639,22 @@ def require_release(baseline):
            "release did not restore the PAM predecessor")
 
 
+def expect_enable_refusal(code):
+    if PACKAGED:
+        journal = run("journalctl", "-b", "-u", "fic.service", "-n", "1", "--show-cursor", "-o", "cat")
+        cursor = journal.rsplit(b"-- cursor: ", 1)[1].strip().decode()
+        admin("enable", expected=False)
+        messages = run("journalctl", "-b", "-u", "fic.service", "--after-cursor", cursor, "-o", "cat")
+        demand(f"code={code} ".encode() in messages, f"production ENABLE refusal missing {code}")
+        return
+    try:
+        admin("enable")
+    except RuntimeError as error:
+        demand(str(error) == f"enable: {code}", str(error))
+    else:
+        raise RuntimeError(f"ENABLE unexpectedly admitted {code} scenario")
+
+
 KDE_FINGERPRINT = Path("/etc/pam.d/kde-fingerprint")
 KDE_VENDOR_FINGERPRINT = Path("/usr/lib/pam.d/kde-fingerprint")
 KDE_DENY = b"auth requisite pam_deny.so\n"
@@ -596,12 +665,7 @@ def check_kde_fingerprint_admission(baseline):
         local.write(b"# Administrative profile\n" + KDE_DENY)
     original = KDE_FINGERPRINT.read_bytes()
     try:
-        try:
-            admin("enable")
-        except RuntimeError as error:
-            demand(str(error) == "enable: MfaKdeFingerprintProfile", str(error))
-        else:
-            raise RuntimeError("custom KDE fingerprint profile was admitted")
+        expect_enable_refusal("MfaKdeFingerprintProfile")
         demand(KDE_FINGERPRINT.read_bytes() == original and ROUTE.read_bytes() == baseline,
                "failed admission changed an administrative or greeter profile")
 
@@ -625,6 +689,8 @@ def check_kde_fingerprint_blocked():
            "the effective KDE fingerprint PAM service did not return PAM_AUTH_ERR")
     installed = sp.run(("dpkg-query", "-W", "-f=${db:Status-Status}", "libpam-fprintd"),
                        capture_output=True).stdout == b"installed"
+    if PACKAGED:
+        demand(installed, "KDE production acceptance requires stock libpam-fprintd")
     print(f"KDE FINGERPRINT DENIED PASS libpam-fprintd installed={installed}", flush=True)
 
 
@@ -654,7 +720,7 @@ def verify_after_reboot():
     prior = read_reboot_checkpoint()
     Path("/run/fic").mkdir(mode=0o755, exist_ok=True)
     ADMIN_SOCKET.parent.mkdir(parents=True, mode=0o755, exist_ok=True)
-    process = sp.Popen([DAEMON, "serve", str(ADMIN_ROOT)])
+    process = start_daemon()
     try:
         wait_for(ADMIN_SOCKET.is_socket, "admin socket after reboot")
         applied = admin("status")
@@ -1504,7 +1570,7 @@ def verify_xrdp(scenario):
     pam_route = Path("/etc/pam.d/xrdp-sesman")
     baseline = pam_route.read_bytes()
     if mfa:
-        run("pam-auth-update", "--package", "--disable", "sss", "pwquality", "--enable", "systemd")
+        prepare_experimental_pam()
         if mixed:
             from runner import setup_domain
 
@@ -1512,17 +1578,19 @@ def verify_xrdp(scenario):
             # Keep the native XRDP/SSSD test on a fixture without that package.
             run("dpkg", "--purge", "xfce4-screensaver")
             os.environ["FIC_SSH_MIXED_PAM_SYSTEMD"] = "1"
-            domain, remote_password, ldap, _ = setup_domain(Path("/run/fic-stage10-rdp-ldap"),
-                                                          provision_ssh_key=False)
+            domain, remote_password, ldap, _ = setup_domain(
+                Path("/run/fic-stage10-rdp-ldap"), provision_ssh_key=False,
+                preserve_quality=PACKAGED, combined_ssh=PACKAGED)
             run("runuser", "-u", domain, "--", "sh", "-c", 'printf "%s\n" "exec startxfce4" > "$HOME/.xsession"')
         try:
             grp.getgrnam("fic")
         except KeyError:
             run("groupadd", "--system", "fic")
         Path("/run/fic").mkdir(mode=0o755, exist_ok=True)
-        (ADMIN_ROOT / "ipc").mkdir(parents=True, mode=0o755)
-        run(DAEMON, "init", str(ADMIN_ROOT))
-        daemon = sp.Popen([DAEMON, "serve", str(ADMIN_ROOT)])
+        if not PACKAGED:
+            (ADMIN_ROOT / "ipc").mkdir(parents=True, mode=0o755)
+        initialize_daemon()
+        daemon = start_daemon()
         wait_for(lambda: ADMIN_SOCKET.is_socket() or daemon.poll() is not None, "admin socket")
         demand(daemon.poll() is None, "XRDP fixture daemon refused startup")
         if fido:
@@ -1552,6 +1620,12 @@ def verify_xrdp(scenario):
     previous_id = None
     if mixed:
         attempts = (("DOMAIN_WRONG_PRIMARY",remote_password + "wrong"), ("DOMAIN_LOGIN",remote_password))
+        if PACKAGED:
+            attempts += (("DOMAIN_LDAP_UNAVAILABLE", remote_password),
+                         ("LOCAL_LOGIN_WITH_LDAP_UNAVAILABLE", password + otp(seed, 1)),
+                         ("DOMAIN_SSSD_UNAVAILABLE", remote_password),
+                         ("LOCAL_LOGIN_WITH_SSSD_UNAVAILABLE", password + otp(seed, 2)),
+                         ("AFTER_RELEASE", password))
     elif fido:
         attempts = (("FIDO_LOCAL_UNSUPPORTED",password),("AFTER_RELEASE",password))
     elif mfa:
@@ -1574,7 +1648,29 @@ def verify_xrdp(scenario):
         user = domain if label.startswith("DOMAIN_") else unregistered if label == "UNREGISTERED" else USER
         reconnect = label == "RECONNECT"
         denied = label in ("UNREGISTERED","WRONG_PRIMARY","WRONG_HOTP","WRONG_TOTP","REPLAY",
-                           "DOMAIN_WRONG_PRIMARY","FIDO_LOCAL_UNSUPPORTED")
+                           "DOMAIN_WRONG_PRIMARY","DOMAIN_LDAP_UNAVAILABLE","DOMAIN_SSSD_UNAVAILABLE",
+                           "FIDO_LOCAL_UNSUPPORTED")
+        if label in ("DOMAIN_LDAP_UNAVAILABLE", "DOMAIN_SSSD_UNAVAILABLE"):
+            session_id = previous_id.partition(b"=")[2]
+            run("loginctl", "terminate-session", session_id.decode())
+            wait_for(lambda: all(row.split()[:1] != [session_id] for row in
+                                 run("loginctl", "list-sessions", "--no-legend").splitlines()),
+                     "mixed XRDP session did not terminate")
+            previous_id = None
+        if label == "DOMAIN_LDAP_UNAVAILABLE":
+            ldap.terminate()
+            ldap.wait(timeout=10)
+        if label == "DOMAIN_SSSD_UNAVAILABLE":
+            sockets = run("systemctl", "list-units", "--type=socket", "--state=active",
+                          "--plain", "--no-legend", "sssd-*.socket").decode().splitlines()
+            if sockets:
+                run("systemctl", "stop", *(row.split()[0] for row in sockets))
+            run("systemctl", "stop", "sssd.service")
+            for responder in ("pam", "nss"):
+                with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as probe:
+                    error = probe.connect_ex(f"/var/lib/sss/pipes/{responder}")
+                demand(error in (errno.ENOENT, errno.ECONNREFUSED),
+                       f"SSSD {responder} endpoint is not proven stopped: errno={error}")
         if reconnect and totp:
             wait_for(lambda: int(time.time()) // 60 > first and int(time.time()) % 60 < 45,
                      "fresh XRDP reconnect TOTP interval",timeout=80)
@@ -1583,6 +1679,10 @@ def verify_xrdp(scenario):
             if previous_id and rdp_session() == previous_id:
                 run("loginctl", "terminate-session", previous_id.partition(b"=")[2].decode())
             run("systemctl", "stop", "xrdp.service", "xrdp-sesman.service")
+            if mixed:
+                from runner import start_sssd
+
+                start_sssd()
             admin("disable")
             demand(pam_route.read_bytes() == baseline and admin("status")["lifecycle"] == "Released",
                    "XRDP release did not restore the PAM predecessor")
@@ -1617,7 +1717,7 @@ def verify_xrdp(scenario):
     if mfa:
         daemon.terminate()
         daemon.wait(timeout=10)
-    if ldap:
+    if ldap and ldap.poll() is None:
         ldap.terminate()
         ldap.wait(timeout=10)
     print("FIC_STAGE10_XRDP_PASS", flush=True)
@@ -1692,7 +1792,7 @@ def verify_joint(managed_vnc=False, faults=False, mixed=False):
 
     run("systemctl", "stop", "lightdm.service")
     configure_xrdp(True)
-    run("pam-auth-update", "--package", "--disable", "sss", "pwquality", "--enable", "systemd")
+    prepare_experimental_pam()
     run("/usr/local/libexec/fic-stage9-fixture-trust")
     start_real_ssh()
     install_fixture((USER,))
@@ -1761,8 +1861,8 @@ def verify_joint(managed_vnc=False, faults=False, mixed=False):
 
     baseline = pam_predecessors()
     Path("/run/fic").mkdir(mode=0o755,exist_ok=True)
-    run(DAEMON, "init", str(ADMIN_ROOT))
-    daemon = sp.Popen([DAEMON, "serve", str(ADMIN_ROOT)])
+    initialize_daemon()
+    daemon = start_daemon()
     try:
         wait_for(ADMIN_SOCKET.is_socket, "joint admin socket")
         admin("profile", profile={"provider": "HOTP", "limit": 10})
@@ -1950,13 +2050,15 @@ def verify_mixed_dm():
     except KeyError:
         run("groupadd", "--system", "fic")
     os.environ["FIC_SSH_MIXED_PAM_SYSTEMD"] = "1"
-    domain, domain_password, ldap, _ = setup_domain(Path("/run/fic-stage10-lightdm-ldap"),
-                                                   provision_ssh_key=False)
+    domain, domain_password, ldap, _ = setup_domain(
+        Path("/run/fic-stage10-lightdm-ldap"), provision_ssh_key=False,
+        preserve_quality=PACKAGED, combined_ssh=PACKAGED)
     Path("/run/fic").mkdir(mode=0o755,exist_ok=True)
-    (ADMIN_ROOT/"ipc").mkdir(parents=True,mode=0o755)
+    if not PACKAGED:
+        (ADMIN_ROOT / "ipc").mkdir(parents=True, mode=0o755)
     predecessor = ROUTE.read_bytes()
-    run(DAEMON,"init",str(ADMIN_ROOT))
-    daemon = sp.Popen([DAEMON,"serve",str(ADMIN_ROOT)])
+    initialize_daemon()
+    daemon = start_daemon()
     try:
         wait_for(ADMIN_SOCKET.is_socket,f"{manager} mixed admin socket")
         admin("profile",profile={"provider":"HOTP","limit":10})
@@ -2084,7 +2186,7 @@ def verify_tigervnc_boundary(scenario):
     outsider = "ficvncother"
     check_boundary = scenario == "VNC_HOTP"
     unit = "tigervncserver@:7.service"
-    run("pam-auth-update", "--package", "--disable", "sss", "pwquality", "--enable", "systemd")
+    prepare_experimental_pam()
     if Path("/usr/sbin/xrdp-sesman").is_file():
         configure_xrdp(True)
     configure_tigervnc(owner,(owner,USER))
@@ -2099,10 +2201,11 @@ def verify_tigervnc_boundary(scenario):
     except KeyError:
         run("groupadd", "--system", "fic")
     Path("/run/fic").mkdir(mode=0o755, exist_ok=True)
-    (ADMIN_ROOT / "ipc").mkdir(parents=True, mode=0o755)
+    if not PACKAGED:
+        (ADMIN_ROOT / "ipc").mkdir(parents=True, mode=0o755)
     baseline = Path("/etc/pam.d/tigervnc").read_bytes()
-    run(DAEMON, "init", str(ADMIN_ROOT))
-    daemon = sp.Popen([DAEMON, "serve", str(ADMIN_ROOT)])
+    initialize_daemon()
+    daemon = start_daemon()
     try:
         wait_for(lambda: ADMIN_SOCKET.is_socket() or daemon.poll() is not None, "admin socket")
         demand(daemon.poll() is None, "TigerVNC fixture daemon refused startup")
@@ -2123,12 +2226,7 @@ def verify_tigervnc_boundary(scenario):
             demand(b"pam_fic_unlock_v2.so" in Path("/etc/pam.d/tigervnc").read_bytes(),
                    "TigerVNC MFA policy did not publish")
         else:
-            try:
-                admin("enable")
-            except RuntimeError as error:
-                demand(str(error) == "enable: MfaVnc", "unexpected managed TigerVNC activation failure")
-            else:
-                raise RuntimeError("System MFA activated despite a managed TigerVNC route without proof")
+            expect_enable_refusal("MfaVnc")
             demand(b"managed TigerVNC authentication is unproven" in run("journalctl", "-b", "-o", "cat", "--grep",
                        "managed TigerVNC authentication is unproven") and Path("/etc/pam.d/tigervnc").read_bytes() == baseline,
                    "managed TigerVNC admission did not refuse before publication")
@@ -2165,7 +2263,7 @@ def verify_tigervnc_boundary(scenario):
     print(f"TIGERVNC SESSION_LEADER {launcher}", flush=True)
     print("TIGERVNC MANAGED_UNPRIVILEGED_WORKER PASS", flush=True)
 
-    if check_boundary:
+    if check_boundary and not PACKAGED:
         print(run("/usr/local/libexec/fic-stage11-vnc-peer-tests", str(pid),
                   str(pwd.getpwnam(owner).pw_uid), str(pwd.getpwnam(USER).pw_uid),
                   owner, USER, outsider).decode().strip(), flush=True)
@@ -2228,6 +2326,15 @@ def verify_tigervnc_boundary(scenario):
 
 
 def prepare_managed_graphical_faillock(strategy, keep_locker=False):
+    if PACKAGED:
+        start_daemon()
+        for policy, value in (("enable_authentication_lockout", strategy),
+                              ("failed_authentication_attempts", "3")):
+            ref = dict(module="IDENTITY_ACCESS", policy=policy)
+            backend_fixture.request("set_policy_value", value=value, **ref)
+            backend_fixture.request("enable_policy", **ref)
+            backend_fixture.request("apply_policy", **ref)
+        return
     from runner import setup_managed_faillock
 
     if not keep_locker:
@@ -2256,7 +2363,7 @@ def verify_gdm_after_reboot():
            "GDM Grace trust survived reboot")
     Path("/run/fic").mkdir(mode=0o755, exist_ok=True)
     ADMIN_SOCKET.parent.mkdir(parents=True, mode=0o755, exist_ok=True)
-    daemon = sp.Popen([DAEMON, "serve", str(ADMIN_ROOT)])
+    daemon = start_daemon()
     keys, submit = locker_input()
 
     def login(counter=None):
@@ -2293,7 +2400,7 @@ def verify_gdm(factor, enrollment=False, mixed=False, managed=None, lifecycle=Fa
     run("systemctl", "stop", "gdm3.service")
     boot = sp.run(("systemctl", "is-system-running", "--wait"), capture_output=True, timeout=30)
     demand(boot.stdout.strip() in (b"running",b"degraded"), "systemd startup is still unsettled")
-    run("pam-auth-update", "--package", "--disable", "sss", "pwquality", "--enable", "systemd")
+    prepare_experimental_pam()
     run("useradd", "-m", "-s", "/bin/bash", USER)
     uid = pwd.getpwnam(USER).pw_uid
     password = secrets.token_hex(20)
@@ -2307,8 +2414,9 @@ def verify_gdm(factor, enrollment=False, mixed=False, managed=None, lifecycle=Fa
         # Isolate the GDM domain route from the unadmitted mixed XFCE locker.
         run("dpkg", "--purge", "xfce4-screensaver")
         os.environ["FIC_SSH_MIXED_PAM_SYSTEMD"] = "1"
-        actor, login_password, ldap, ldap_dir = setup_domain(Path("/run/fic-stage10-gdm-ldap"),
-                                                             provision_ssh_key=False)
+        actor, login_password, ldap, ldap_dir = setup_domain(
+            Path("/run/fic-stage10-gdm-ldap"), provision_ssh_key=False,
+            preserve_quality=PACKAGED, combined_ssh=PACKAGED)
     actor_uid = pwd.getpwnam(actor).pw_uid
     try:
         grp.getgrnam("fic")
@@ -2329,9 +2437,10 @@ def verify_gdm(factor, enrollment=False, mixed=False, managed=None, lifecycle=Fa
     peer_route = Path("/etc/pam.d/lightdm")
     peer_predecessor = peer_route.read_bytes() if peer_session else None
     Path("/run/fic").mkdir(mode=0o755, exist_ok=True)
-    (ADMIN_ROOT / "ipc").mkdir(parents=True, mode=0o755)
-    run(DAEMON, "init", str(ADMIN_ROOT))
-    daemon = sp.Popen([DAEMON, "serve", str(ADMIN_ROOT)])
+    if not PACKAGED:
+        (ADMIN_ROOT / "ipc").mkdir(parents=True, mode=0o755)
+    initialize_daemon()
+    daemon = start_daemon()
 
     def screensaver(method):
         runtime = f"/run/user/{actor_uid}"
@@ -2706,7 +2815,7 @@ def verify_gdm(factor, enrollment=False, mixed=False, managed=None, lifecycle=Fa
         if lifecycle:
             daemon.terminate()
             daemon.wait(timeout=10)
-            daemon = sp.Popen([DAEMON, "serve", str(ADMIN_ROOT)])
+            daemon = start_daemon()
             def same_generation():
                 try:
                     status = admin("status")
@@ -2832,7 +2941,7 @@ def main():
         factor = "HOTP"
     hotp = factor == "HOTP"
     run("systemctl", "stop", f"{MANAGER}.service")
-    run("pam-auth-update", "--package", "--disable", "sss", "pwquality", "--enable", "systemd")
+    prepare_experimental_pam()
     run("useradd", "-m", "-s", "/bin/bash", USER)
     uid = pwd.getpwnam(USER).pw_uid
     try:
@@ -2847,7 +2956,8 @@ def main():
 
         os.environ["FIC_SSH_MIXED_PAM_SYSTEMD"] = "1"
         name, credential, ldap, _ = setup_domain(
-            Path("/run/fic-stage10-unlock-ldap"), provision_ssh_key=False)
+            Path("/run/fic-stage10-unlock-ldap"), provision_ssh_key=False,
+            preserve_quality=PACKAGED, combined_ssh=PACKAGED)
         domain = (name, credential, ldap)
         if kde:
             # A password-only KDE deployment can disable its separate stock
@@ -2864,11 +2974,12 @@ def main():
         print("FIC_STAGE10_LIGHTDM_PASS", flush=True)
         return
     Path("/run/fic").mkdir(mode=0o755, exist_ok=True)
-    (ADMIN_ROOT / "ipc").mkdir(parents=True, mode=0o755)
+    if not PACKAGED:
+        (ADMIN_ROOT / "ipc").mkdir(parents=True, mode=0o755)
     baseline = ROUTE.read_bytes()
     fingerprint_vendor = KDE_VENDOR_FINGERPRINT.read_bytes() if kde else None
-    run(DAEMON, "init", str(ADMIN_ROOT))
-    process = sp.Popen([DAEMON, "serve", str(ADMIN_ROOT)])
+    initialize_daemon()
+    process = start_daemon()
     try:
         wait_for(ADMIN_SOCKET.is_socket, "admin socket")
         if factor == "SDDM_STOP":
@@ -2904,8 +3015,9 @@ def main():
             if MANAGER == "lightdm" and not otp_console and hotp:
                 process.terminate()
                 demand(process.wait(timeout=10) in (0, -signal.SIGTERM), "daemon did not stop cleanly")
-                ADMIN_SOCKET.unlink(missing_ok=True)
-                process = sp.Popen([DAEMON, "serve", str(ADMIN_ROOT)])
+                if not PACKAGED:
+                    ADMIN_SOCKET.unlink(missing_ok=True)
+                process = start_daemon()
                 wait_for(ADMIN_SOCKET.is_socket, "admin socket after restart")
                 current = admin("status")
                 demand(current["lifecycle"] == "Applied" and current["generation"] == generation,

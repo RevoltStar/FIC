@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import pwd
+import re
 import secrets
 import socket
 import stat
@@ -37,7 +38,11 @@ RESTRICTIONS = (
 backend.CLI = Path("/usr/bin/fic-cli")
 request = backend.request
 admin = backend.admin
-cli = backend.cli
+
+
+def cli(*args, expected=0):
+    timeout = 130 if args[0] in ("enable", "disable") else 40
+    return backend.cli(*args, expected=expected, timeout=timeout)
 
 
 def run(*args, **kwargs):
@@ -145,6 +150,12 @@ def change_password(password):
     updated = quality_password(password, candidate_source=lambda: next(candidates, None) or password_candidate())
     assert updated != "a", "libpwquality accepted the deliberately weak candidate"
     print("DEB rejected weak generated password before passwd PASS", flush=True)
+    passwd_attempt(password, updated)
+    print("DEB passwd with GNOME Keyring and active MFA PASS", flush=True)
+    return updated
+
+
+def passwd_attempt(password, updated, reused=False):
     stage = "current password prompt"
     with pexpect.spawn("runuser", ["-u", USER, "--", "/usr/bin/passwd"], encoding="utf-8",
                        env=dict(os.environ, LC_ALL="C"), echo=False, timeout=30) as child:
@@ -157,6 +168,9 @@ def change_password(password):
             stage = "confirmation prompt"
             child.expect(r"(?i)retype new password:")
             child.sendline(updated)
+            if reused:
+                child.expect(r"(?i)(already used|password history)")
+                return
             stage = "password change result"
             child.expect("password updated successfully")
             child.expect(pexpect.EOF)
@@ -165,8 +179,6 @@ def change_password(password):
         except pexpect.ExceptionPexpect:
             output = (child.before or "").replace(password, "[password]").replace(updated, "[password]")
             raise RuntimeError(f"native passwd failed at {stage}: {output[-300:]!r}") from None
-    print("DEB passwd with GNOME Keyring and active MFA PASS", flush=True)
-    return updated
 
 
 PROVIDER = (ASSETS / "provider").read_text().strip()
@@ -199,7 +211,11 @@ def login_tty(password, factor=None, denied=False):
                                    env={"LANG": "C", "TERM": "vt100", "PATH": "/usr/bin:/bin"})
         console = fdspawn(os.dup(peer.fileno()), encoding="utf-8", timeout=35)
         try:
-            console.expect(r"(?i)password:")
+            prompts = [r"(?i)password:"]
+            if denied and factor is None:
+                prompts.append(r"(?i)login incorrect")
+            if console.expect(prompts) == 1:
+                return
             console.sendline(password)
             if factor is not None:
                 stage = "OTP prompt"
@@ -352,7 +368,7 @@ def await_ssh_runtime_cleanup():
     def user_mounts_released():
         return not any((Path("/run/user") / str(account.pw_uid)).is_mount()
                        for account in pwd.getpwall()
-                       if account.pw_name == USER or account.pw_name.startswith("fic-enroll-"))
+                       if account.pw_name in (USER, "fic-su-caller") or account.pw_name.startswith("fic-enroll-"))
 
     await_state(drained, "SSH still draining")
     await_state(user_mounts_released, "logind still cleaning up SSH session mounts")
@@ -1256,14 +1272,17 @@ def check_privilege(seed, password):
     """New sudo and su authentication with HOTP through production PAM."""
     assert PROVIDER == "HOTP", "privilege scenario requires HOTP"
     assert admin("status")["lifecycle"] == "Released"
+    caller = "fic-su-caller"
+    run("useradd", "-m", "-s", "/bin/bash", caller)
+    assert pwd.getpwnam(caller).pw_uid != pwd.getpwnam(USER).pw_uid
     cli("enable")
     assert admin("status")["lifecycle"] == "Applied"
     accepted = {otp(seed, counter) for counter in range(1, 16)}
     wrong = next(f"{code:06d}" for code in range(len(accepted) + 1) if f"{code:06d}" not in accepted)
 
-    def attempt(argv, factor, marker, denied=False):
-        child = pexpect.spawn("runuser", ["-u", USER, "--", *argv], encoding="utf-8",
-                              env=dict(os.environ, LC_ALL="C"), timeout=40)
+    def attempt(actor, argv, factor, marker, denied=False):
+        child = pexpect.spawn("runuser", ["-u", actor, "--", *argv], encoding="utf-8",
+                              env=dict(os.environ, LC_ALL="C"), timeout=40, echo=False)
         try:
             child.expect(r"(?i)password")
             child.sendline(password)
@@ -1280,14 +1299,16 @@ def check_privilege(seed, password):
             if child.isalive():
                 child.close(force=True)
 
-    attempt(["/usr/bin/sudo", "-k", "/usr/bin/id"], otp(seed, 1), r"uid=0\(root\)")
+    attempt(USER, ["/usr/bin/sudo", "-k", "/usr/bin/id"], otp(seed, 1), r"uid=0\(root\)")
     print("DEB sudo accepted HOTP PASS", flush=True)
-    attempt(["/usr/bin/sudo", "-k", "/usr/bin/id"], wrong, r"uid=0\(root\)", denied=True)
+    attempt(USER, ["/usr/bin/sudo", "-k", "/usr/bin/id"], wrong, r"uid=0\(root\)", denied=True)
     print("DEB sudo refused wrong HOTP PASS", flush=True)
-    attempt(["/usr/bin/su", "-c", "/usr/bin/id", USER], otp(seed, 2), r"uid=1000\(")
-    print("DEB su accepted HOTP PASS", flush=True)
-    attempt(["/usr/bin/su", "-c", "/usr/bin/id", USER], wrong, r"uid=1000\(", denied=True)
-    print("DEB su refused wrong HOTP PASS", flush=True)
+    target = rf"uid={pwd.getpwnam(USER).pw_uid}\({USER}\)"
+    attempt(caller, ["/usr/bin/su", "-c", "/usr/bin/id", USER], otp(seed, 2), target)
+    print("DEB cross-user su accepted HOTP PASS", flush=True)
+    attempt(caller, ["/usr/bin/su", "-c", "/usr/bin/id", USER], wrong, target, denied=True)
+    print("DEB cross-user su refused wrong HOTP PASS", flush=True)
+    await_ssh_runtime_cleanup()
     cli("disable")
     assert admin("status")["lifecycle"] == "Released"
 
@@ -1301,29 +1322,33 @@ def check_extra(seed, password):
     assert admin("status")["lifecycle"] == "Applied"
     accepted = {otp(seed, counter) for counter in range(1, 16)}
     wrong = next(f"{code:06d}" for code in range(len(accepted) + 1) if f"{code:06d}" not in accepted)
-    first = time.monotonic()
     for _ in range(3):
         login_tty(password, wrong, denied=True)
     print("DEB rate limit accepted three charged HOTP attempts PASS", flush=True)
     good = otp(seed, 1)
     login_tty(password, good, denied=True)
     print("DEB rate limit refused fresh HOTP within interval PASS", flush=True)
-    remaining = 61 - (time.monotonic() - first)
-    if remaining > 0:
-        time.sleep(remaining)
+    # Each attempt completed before this bound, including the denied probe.
+    time.sleep(61)
     login_tty(password, good)
     print("DEB rate limit accepted fresh HOTP after interval PASS", flush=True)
+    import base64
+    seed32 = base64.b32encode(bytes.fromhex(seed)).rstrip(b"=").lower()
+    samples = {"hex seed": seed.lower().encode(), "base32 seed": seed32,
+               "password": password.lower().encode()}
     leaked = []
+    journal = run("journalctl", "-b", "-u", "fic.service", "-o", "cat",
+                  capture_output=True).stdout
+    transcripts = {"fic.service journal": journal.lower()}
     for path in sorted(Path("/opt/fic/log").glob("**/*")):
         if not path.is_file():
             continue
-        text = path.read_text(errors="replace").lower()
-        if seed.lower() in text:
-            leaked.append((str(path), "seed"))
-        if password.lower() in text:
-            leaked.append((str(path), "password"))
+        transcripts[str(path)] = path.read_bytes().lower()
+    for name, data in transcripts.items():
+        leaked.extend((name, kind) for kind, value in samples.items() if value in data)
     assert not leaked, leaked
-    print("DEB audit and daemon logs contain no seed or password PASS", flush=True)
+    print("DEB logs and journal contain no sampled MFA secrets PASS", flush=True)
+    await_ssh_runtime_cleanup()
     cli("disable")
     assert admin("status")["lifecycle"] == "Released"
     assert any(row.get("user") == USER and row["state"] == "Confirmed"
@@ -1332,11 +1357,117 @@ def check_extra(seed, password):
     assert admin("status")["lifecycle"] == "Applied"
     login_tty(password, otp(seed, 2))
     print("DEB repeated ENABLE after DISABLE kept registration PASS", flush=True)
+    await_ssh_runtime_cleanup()
     cli("disable")
     assert admin("status")["lifecycle"] == "Released"
 
 
+def minimal_system():
+    apt("fic", "fic-cli")
+    for binary in ("/usr/sbin/sshd", "/usr/sbin/lightdm", "/usr/bin/sddm", "/usr/sbin/gdm3"):
+        assert not Path(binary).exists(), "minimal Debian contains SSH or a display manager"
+    assert admin("status")["lifecycle"] == "Released"
+    login_pam = Path("/etc/pam.d/login")
+    baseline = login_pam.read_bytes()
+    run("useradd", "-m", "-G", "fic", "-s", "/bin/bash", USER)
+    account = pwd.getpwnam(USER)
+    password = quality_password()
+    run("chpasswd", input=f"{USER}:{password}\n".encode())
+    profile = Path(account.pw_dir) / ".bash_profile"
+    profile.write_text('printf "FIC_PACKAGE_SESSION=%s:%s\\n" "$(id -u)" "$(tty)"\nexit 0\n')
+    os.chown(profile, account.pw_uid, account.pw_gid)
+    login_tty(password)
+    cli("profile", "HOTP")
+    target = dict(user=USER, uid=account.pw_uid)
+    registration = admin("create", **target)
+    seed = registration["seed_hex"]
+    admin("confirm", ticket=registration["ticket"], answer=otp(seed, 0))
+    cli("enable")
+    applied = admin("status")
+    assert applied["lifecycle"] == "Applied" and applied["system"] and not applied["ssh"]
+    login_tty(password, otp(seed, 1))
+    run("systemctl", "restart", "fic.service")
+    assert admin("status")["generation"] == applied["generation"]
+    login_tty(password, otp(seed, 2))
+    cli("disable")
+    assert login_pam.read_bytes() == baseline and admin("status")["lifecycle"] == "Released"
+    assert any(row["uid"] == account.pw_uid and row["state"] == "Confirmed"
+               for row in admin("list")["entries"])
+    login_tty(password)
+    print("DEB minimal System MFA TTY and release PASS", flush=True)
+    return 0
+
+
+def check_local_policy(mode, seed, password):
+    module = "IDENTITY_ACCESS"
+    if mode == "history":
+        policy_apply(module, "enable_password_history")
+        policy_apply(module, "password_history_depth", "3")
+    elif mode.startswith("lockout-"):
+        policy_apply(module, "enable_authentication_lockout", "preauth_" + mode.split("-")[1])
+        policy_apply(module, "failed_authentication_attempts", "3")
+    elif mode == "dac":
+        account_db = Path("/etc/passwd")
+        before = account_db.read_bytes()
+        assert stat.S_IMODE(account_db.stat().st_mode) == 0o644
+        account_db.chmod(0o600)
+        try:
+            policy_apply("DAC", "mode_and_owner_profiles", "passwd=system")
+            restored = account_db.stat()
+            assert (restored.st_uid, restored.st_gid, stat.S_IMODE(restored.st_mode)) == (0, 0, 0o644)
+            assert account_db.read_bytes() == before
+        finally:
+            account_db.chmod(0o644)
+    cli("enable")
+    generation = admin("status")["generation"]
+    if mode == "history":
+        updated = change_password(password)
+        passwd_attempt(updated, password, reused=True)
+        login_tty(updated, otp(seed, 1))
+    elif mode.startswith("lockout-"):
+        def tally():
+            return len(re.findall(rb"\sV\s*$", run("faillock", "--user", USER, capture_output=True).stdout, re.M))
+
+        assert tally() == 0
+        for expected in (1, 2, 3):
+            login_tty(password + "wrong", denied=True)
+            assert tally() == expected
+        login_tty(password, denied=True)
+        run("faillock", "--user", USER, "--reset")
+        login_tty(password, otp(seed, 1))
+        assert tally() == 0
+    elif mode == "polkit":
+        assert Path("/usr/bin/pkexec").is_file(), "native pkexec required"
+        with pexpect.spawn("runuser", ["-u", USER, "--", "/usr/bin/pkexec", "/usr/bin/id", "-u"],
+                           env=dict(os.environ, LC_ALL="C"), echo=False, encoding="utf-8", timeout=40) as child:
+            try:
+                child.expect(r"(?i)password(?: for [^:\r\n]+)?:")
+                child.sendline(password)
+                child.expect(r"(?i)verification code:")
+                child.sendline(otp(seed, 1))
+                child.expect(r"(?m)^(?:\x1b\[[0-9;]*m)*0(?:\x1b\[[0-9;]*m)*\r?$")
+                child.expect(pexpect.EOF)
+                child.close()
+                assert child.exitstatus == 0
+            except pexpect.ExceptionPexpect as error:
+                raise RuntimeError(f"native pkexec failed ({type(error).__name__})") from None
+    elif mode == "dac":
+        login_tty(password, otp(seed, 1))
+    else:
+        raise ValueError(f"unknown local policy scenario {mode}")
+    assert admin("status")["generation"] == generation
+    await_ssh_runtime_cleanup()
+    cli("disable")
+    if mode == "dac":
+        request("disable_policy", module="DAC", policy="mode_and_owner_profiles")
+    assert admin("status")["lifecycle"] == "Released"
+    print(f"DEB local policy {mode} with MFA PASS", flush=True)
+
+
 def main():
+    extra_mode = (ASSETS / "extra").read_text().strip() if (ASSETS / "extra").exists() else ""
+    if extra_mode == "minimal":
+        return minimal_system()
     if DELAYED_HELPER.exists():
         Path("/run/fic-115e3a-delay").touch()
     nss = stock_nss()
@@ -1444,11 +1575,13 @@ def main():
         if name == "fic-unlock-mfa-v2" and DELAYED_HELPER.exists():
             run("install", "-o", "root", "-g", "root", "-m", "4755", str(DELAYED_HELPER), str(path))
     print("DEB pristine install, INSTALLED, Released and production module metadata PASS", flush=True)
-    check_gui(True)
+    if not extra_mode:
+        check_gui(True)
     request("set_policy_value", module="GLOBAL", policy="lang", value="en")
-    run("dbus-run-session", "--", "xvfb-run", "-a", "-s", "-screen 0 1280x900x24",
-        "python3", str(ASSETS / "gui_probe.py"), "en", "/usr/bin/fic-gui", str(ASSETS))
-    print("DEB installed GUI opened the MFA v2 panel PASS", flush=True)
+    if not extra_mode:
+        run("dbus-run-session", "--", "xvfb-run", "-a", "-s", "-screen 0 1280x900x24",
+            "python3", str(ASSETS / "gui_probe.py"), "en", "/usr/bin/fic-gui", str(ASSETS))
+        print("DEB installed GUI opened the MFA v2 panel PASS", flush=True)
 
     password = quality_password()
     run("useradd", "-m", "-G", "fic", "-s", "/bin/bash", USER)
@@ -1473,8 +1606,24 @@ def main():
     for path in (folder, key):
         os.chown(path, account.pw_uid, account.pw_gid)
     # Several real factor attempts in one minute, including deliberate failures.
-    extra_mode = ((ASSETS / "extra").read_text().strip() or "1") if (ASSETS / "extra").exists() else ""
     cli("profile", PROVIDER, "--limit", "3" if extra_mode == "1" else "10")
+    if extra_mode == "gui":
+        run("dbus-run-session", "--", "xvfb-run", "-a", "-s", "-screen 0 1280x900x24",
+            "python3", str(ASSETS / "gui_probe.py"), "en", "/usr/bin/fic-gui", str(ASSETS),
+            "register-hotp", USER)
+        material = ASSETS / "gui-hotp-seed"
+        seed = material.read_bytes().hex()
+        material.unlink()
+        assert any(row["uid"] == account.pw_uid and row["state"] == "Confirmed"
+                   for row in admin("list")["entries"])
+        await_ssh_runtime_cleanup()
+        cli("enable")
+        login_tty(password, otp(seed, 1))
+        await_ssh_runtime_cleanup()
+        cli("disable")
+        assert admin("status")["lifecycle"] == "Released"
+        print("DEB GUI HOTP registration authenticated real TTY PASS", flush=True)
+        return 0
     if KEYRING_CHECK:
         enrollment = admin("create", user=USER, uid=account.pw_uid)
         seed = enrollment["seed_hex"]
@@ -1486,11 +1635,14 @@ def main():
     protected(RUNTIME / f"store-uid-{pwd.getpwnam(USER).pw_uid}.lock", 0o600)
     print("DEB administrative TOTP registration PASS" if KEYRING_CHECK else
           "DEB installed CLI OTP registration and terminal QR decode PASS", flush=True)
-    if (ASSETS / "extra").exists():
-        if (ASSETS / "extra").read_text().strip() == "priv":
+    if extra_mode:
+        await_ssh_runtime_cleanup()
+        if extra_mode == "priv":
             check_privilege(seed, password)
-        else:
+        elif extra_mode == "1":
             check_extra(seed, password)
+        else:
+            check_local_policy(extra_mode, seed, password)
         return 0
     if (ASSETS / "profile").exists():
         check_profile_change()

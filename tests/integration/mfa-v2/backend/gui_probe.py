@@ -1,5 +1,9 @@
 """Verify MFA navigation in the ordinary GUI on an isolated X11 display."""
 import os
+import base64
+import hmac
+from pathlib import Path
+import re
 import subprocess
 import sys
 import time
@@ -97,6 +101,43 @@ with subprocess.Popen([executable], env=env) as gui:
             print("GUI displayed retirement count, cancelled and confirmed profile change PASS", flush=True)
             sys.exit(0)
         click(wait_for(lambda node: node.name == registrations and node.getRoleName() == "page tab"))
+        if len(sys.argv) == 6 and sys.argv[4] == "register-hotp":
+            user = sys.argv[5]
+            find_user = wait_for(lambda node: node.name == "Find user" and node.getRoleName() == "button")
+            bounds = find_user.queryComponent().getExtents(pyatspi.DESKTOP_COORDS)
+            subprocess.run(["xdotool", "mousemove", str(bounds.x - 12),
+                            str(bounds.y + bounds.height // 2), "click", "1"], check=True)
+            subprocess.run(["xdotool", "type", "--file", "-"], input=user.encode(), check=True)
+            click(find_user)
+            click(wait_for(lambda node: node.name == "Register" and node.getRoleName() == "button"
+                           and node.getState().contains(pyatspi.STATE_ENABLED)))
+            click(wait_for(lambda node: node.name == "Yes" and node.getRoleName() == "button"))
+            manual = wait_for(lambda node: node.getRoleName() == "label"
+                              and "\nManual key\n" in (node.name or ""))
+            key = re.sub(r"\s+", "", manual.name.split("\nManual key\n", 1)[1])
+            material = base64.b32decode(key + "=" * (-len(key) % 8), casefold=True)
+            mac = hmac.digest(material, bytes(8), "sha1")
+            offset = mac[-1] & 15
+            code = (int.from_bytes(mac[offset:offset + 4], "big") & 0x7fffffff) % 1000000
+            dialog = wait_for(lambda node: node.name == f"MFA · {user}"
+                              and node.getState().contains(pyatspi.STATE_SHOWING))
+            field = next(node for node in nodes(dialog) if node.getRoleName() == "password text"
+                         and node.getState().contains(pyatspi.STATE_EDITABLE))
+            bounds = field.queryComponent().getExtents(pyatspi.DESKTOP_COORDS)
+            subprocess.run(["xdotool", "mousemove", str(bounds.x + bounds.width // 2),
+                            str(bounds.y + bounds.height // 2), "click", "1",
+                            "key", "ctrl+a"], check=True)
+            subprocess.run(["xdotool", "type", "--clearmodifiers", "--file", "-"],
+                           input=f"{code:06d}".encode(), check=True)
+            click(wait_for(lambda node: node.name == "Confirm" and node.getRoleName() == "button"
+                           and node.getState().contains(pyatspi.STATE_ENABLED)))
+            wait_for(lambda node: node.name == "Registration confirmed")
+            # The disposable guest uses the GUI's provisioning material to test login.
+            fd = os.open(Path(results) / "gui-hotp-seed", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(fd, "wb") as out:
+                out.write(material)
+            print("DEB GUI registered and confirmed HOTP PASS", flush=True)
+            sys.exit(0)
         time.sleep(0.7)
         window = subprocess.check_output(
             ["xdotool", "search", "--onlyvisible", "--name", "^FIC · MFA v2$"], text=True

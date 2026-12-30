@@ -1196,3 +1196,20 @@ Grace двух сеансов одного UID (ACC-50), физические A6
 покрываются только экспериментальными стендами, которые устанавливают
 тестовый daemon/PAM из opt-in CMake-сборки; адаптация этих стендов на
 штатные DEB не выполнена.
+
+### Итог пакетного продолжения 11.5E.4
+
+Штатные пакеты ревизии `b20fbc5c` сверены по SHA256. Пакетный
+режим существующего графического runner устанавливает FIC через
+гостевой APT и использует `fic.service` и production IPC. Подтверждены
+минимальный System login, KDE/SDDM и GNOME/GDM на X11 и Wayland,
+XRDP и TigerVNC, виртуальные CTAP1 и CTAP2, регистрация через GUI,
+self-enrollment в ACTIVE, изоляция Grace двух сеансов одного UID и взаимодействие
+с `polkit`, faillock, Password History и DAC.
+
+Mixed LDAP/SSSD с совместной SSH authority требует документированное
+`shadow: files`. На этом профиле подтверждены доменный сеанс FreeRDP
+и локальный HOTP при отказах LDAP и SSSD.
+Исходный профиль с `shadow: files sss` отклоняется на mixed identity
+admission. Физические A6/A7 остаются NOT TESTED. Охват сценариев и
+полные журналы указаны в [итоговой матрице](acceptance-stage11-5e4.md).

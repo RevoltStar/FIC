@@ -4,39 +4,26 @@
 вынесены в отдельный документ. Ссылка на него добавлена в `AGENTS.md`.
 [Правила работы и экономии токенов](agent-workflow.md)
 
-## MFA v2 — продолжение приёмки 11.5E.4B
+## MFA v2 — итоговая пакетная приёмка 11.5E.4
 
-* База `147728c6` (11.5E.4A). Ревизия production-кода та же (`b20fbc5c`),
-  DEB переиспользованы (SHA256 совпали, пересборки не было). Полные журналы
-  в постоянном каталоге `/var/tmp/fic-115e4-logs/`.
-* Пакетный fixture расширен режимом `FIC_MFA_PACKAGE_EXTRA=1|priv` (HOTP):
-  rate limiting 3/60 с отдельно от replay, отсутствие seed и пароля в
-  `/opt/fic/log/**`, повторный ENABLE после DISABLE, новый `sudo`/`su` с HOTP.
-  Оба прогона `FIC_STAGE114_RC=0`; регрессия режима `PROFILE` — `RC=0`.
-* ACC-21, ACC-29b, ACC-31, ACC-53 → PASS. ACC-24b (регистрация через GUI) и
-  ACC-48b (Password History) → NOT TESTED.
-* NOT TESTED с блокерами: A/D/E/F/G (KDE/SDDM, GDM, SSSD, XRDP, TigerVNC),
-  FIDO, faillock, DAC, polkit (в образе нет `pkexec`/`polkitd`), ACC-50.
-  Подробности и попытки — в [матрице](mfa-v2/acceptance-stage11-5e4.md).
-
-## MFA v2 — итоговая приёмка 11.5E.4
-
-* База `b20fbc5c`. Штатные DEB `1.0.2~alpha` собраны один раз из ревизии,
-  manifest PASS. На пакетном стенде B+C (Debian 13 с OpenSSH, LightDM/XFCE,
-  nss files systemd, libpam-wtmpdb, GNOME Keyring) прошли TOTP, HOTP,
-  KEYRING_CHECK, RELATED (TOTP и HOTP), PROFILE, ENROLLMENT и SSH_RACE:
-  `FIC_STAGE114_RC=0`. Подтверждённых production-дефектов нет.
-* Исправлен дефект fixture FX-01: `unlock_xfce()` для TOTP мог взять шаг,
-  уже израсходованный TTY-логином после reboot; production корректно отклонял
-  replay (expected). `fresh()` запоминает шаг в `TOTP_STEP`, LightDM ждёт
-  следующий шаг.
-* NOT TESTED: конфигурации A, D, E, F, G (минимальная без SSH/DM, KDE/SDDM,
-  GNOME/GDM, LDAP/SSSD, XRDP/TigerVNC), новый вход sudo/su с MFA, polkit,
-  faillock, FIDO (CTAP1/CTAP2), Grace двух сеансов одного UID, отсутствие
-  секретов в диагностике, физические A6/A7. Полная готовность к эксплуатации
-  по этим маршрутам не подтверждена.
-* [Матрица, дефекты и журналы](mfa-v2/acceptance-stage11-5e4.md).
-  Журналы в `/tmp/acc4/`.
+* База `d8056084`, проверяемый production `b20fbc5c`. Все семь
+  штатных DEB `1.0.2~alpha` совпали с сохранёнными SHA256.
+* Существующий runner этапа 10 устанавливает DEB гостевым APT и
+  работает с `fic.service` и production IPC. Пакетный runner проверяет
+  маркеры завершения EXTRA и запрещает его сочетание с диагностическим
+  unlock helper. Исправлены граница окна rate limiting и кросс-UID
+  `su`. Проверка журналов охватывает пароль и seed в hex и Base32.
+* Нативно подтверждены минимальный TTY, KDE/SDDM и GNOME/GDM на X11
+  и Wayland, XRDP и TigerVNC, виртуальные CTAP1 и CTAP2, `polkit`,
+  обе стратегии faillock, Password History и DAC, GUI-регистрация,
+  self-enrollment в ACTIVE и изоляция Grace двух сеансов одного UID.
+* Combined SSH mixed требует документированное `shadow: files`.
+  Связка с `shadow: files sss` воспроизводимо отклонена. Поддерживаемый
+  профиль открыл доменный сеанс XRDP. При остановке LDAP и затем SSSD
+  доменный вход отклонён, локальный HOTP прошёл.
+* Физические A6/A7 — NOT TESTED. Результаты всех маршрутов и точные
+  границы проверок — в [итоговой матрице](mfa-v2/acceptance-stage11-5e4.md).
+  Журналы в `/var/tmp/fic-115e4-logs/`.
 
 ## MFA v2 — follow-up 11.5E.3D
 

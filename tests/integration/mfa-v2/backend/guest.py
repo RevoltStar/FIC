@@ -72,9 +72,9 @@ def register(user):
 CLI = ASSETS / "fic-cli"
 
 
-def cli(*args, expected=0):
+def cli(*args, expected=0, timeout=40):
     result = subprocess.run([CLI, "mfa", *args], env=dict(os.environ, LC_ALL="C.UTF-8"),
-                            capture_output=True, timeout=40)
+                            capture_output=True, timeout=timeout)
     assert result.returncode == expected, ("fic-cli", args[0], result.returncode)
     return result.stdout
 

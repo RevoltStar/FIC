@@ -1,10 +1,10 @@
 # Приёмка MFA v2 на Debian 13 — этап 11.5E.4
 
-Итоговая комплексная нативная приёмка на штатных DEB. Этап разделён на
-11.5E.4A (коммит `147728c6`) и 11.5E.4B (продолжение). Предыдущий принятый
+Итоговая комплексная нативная приёмка на штатных DEB. Отчёт охватывает
+первичные прогоны (`147728c6`, `d8056084`) и пакетное продолжение. Предыдущий принятый
 этап — 11.5E.3D (`b20fbc5c`, база `24b8a4d5`). Проверяемая ревизия
 production-кода — `b20fbc5c9e8f04cae843512b381e71d6eaa1dae4`
-(`fix(mfa): address stage 11.5E stability follow-up`), `main == origin/main`;
+(`fix(mfa): address stage 11.5E stability follow-up`);
 после неё production-код не изменялся.
 
 ## Артефакты проверяемой ревизии
@@ -46,9 +46,9 @@ production-кода — `b20fbc5c9e8f04cae843512b381e71d6eaa1dae4`
   `FIC_MFA_PACKAGE_PROFILE=1`, `FIC_MFA_PACKAGE_ENROLLMENT=1`,
   `FIC_MFA_PACKAGE_SSH_RACE=1`. Каждый прогон — отдельная VM и отдельный
   временный диск; reboot выполняется штатно внутри прогона.
-* Полные серийные журналы гостя сохранены на хосте в `/tmp/acc4/*.log`.
-  Ниже указано только имя файла журнала; в каждом журнале есть строки
-  `DEB ... PASS` и итоговый `FIC_STAGE114_RC=0`.
+* Полные журналы гостя сохранены в `/var/tmp/fic-115e4-logs/`.
+  Успех требует итогового `FIC_STAGE114_RC=0` или `FIC_STAGE10_LIGHTDM_RC=0`
+  и маркера конкретного сценария.
 
 Обозначения конфигураций ОС: **A** — минимальная Debian 13 без SSH и DM;
 **B** — Debian 13 Server с OpenSSH; **C** — Debian 13 XFCE + LightDM;
@@ -57,6 +57,11 @@ GDM (Wayland/Xorg); **F** — Debian 13 с LDAP/SSSD; **G** — Debian 13 с XRD
 и управляемым TigerVNC. Пакетный стенд объединяет **B+C**.
 
 ## Матрица результатов
+
+**PASS** — ожидаемый результат подтверждён нативно. **FAIL** — выполненная
+проверка дала неожиданный результат. **NOT TESTED** — проверка не дошла
+до целевого сценария. **N/A** — сценарий неприменим к выбранной
+конфигурации. Ожидаемые отказы аутентификации входят в PASS.
 
 ### Жизненный цикл и провайдеры (штатные DEB, стенд B+C)
 
@@ -86,8 +91,8 @@ GDM (Wayland/Xorg); **F** — Debian 13 с LDAP/SSSD; **G** — Debian 13 с XRD
 | ACC-18 | C | HOTP | XFCE unlock | блокировка, FULL unlock исходного сеанса privileged helper, отказ replay/неверного пароля/неверного OTP, Grace PASSWORD только после FULL | `DEB installed privileged helper unlocked the original XFCE session PASS`, `DEB XFCE replay denied PASS`, `DEB XFCE wrong password denied PASS`, `DEB XFCE wrong OTP denied PASS`, `DEB Grace PASSWORD only after FULL on pre-existing XFCE session PASS` | PASS | `pkg-hotp.log` |
 | ACC-19 | C | TOTP | XFCE unlock | то же для TOTP | те же проверки PASS | PASS | `pkg-totp-fix1.log` |
 | ACC-20 | B+C | HOTP/TOTP | sudo / su (сохранение) | сохранение работающих `sudo`/`su` команд и начатой до ENABLE `su`-аутентификации | `DEB running sudo and su commands preserved after ENABLE PASS`, `DEB ENABLE with pre-existing su authentication PASS` | PASS | `pkg-hotp.log`, `pkg-totp-fix1.log` |
-| ACC-21 | B+C | HOTP | sudo / su (новый вход) | MFA-аутентификация нового вызова `sudo -k id` и `su -c id`: верный и неверный HOTP | `DEB sudo accepted HOTP PASS`, `DEB sudo refused wrong HOTP PASS`, `DEB su accepted HOTP PASS`, `DEB su refused wrong HOTP PASS` | PASS | `pkg-extra-priv.log` |
-| ACC-22 | B+C | — | polkit | MFA-аутентификация polkit (`pkexec`, штатный текстовый агент) | пакетный fixture polkit не проверяет; экспериментальный стенд `system/privilege.py --polkit` не запускался | NOT TESTED | — |
+| ACC-21 | B+C | HOTP | sudo / su | Новый вызов и переход между разными UID | Реальный sudo ушёл под UID 0, su под UID целевого пользователя. Неверный HOTP отклонён. DISABLE прошёл. | PASS | `retry-priv.log` |
+| ACC-22 | B+C | HOTP | polkit | Штатный текстовый агент pkexec | Успешный запуск команды под UID 0 при действующей MFA | PASS | `native-polkit.log` |
 
 ### Администрирование MFA
 
@@ -95,32 +100,32 @@ GDM (Wayland/Xorg); **F** — Debian 13 с LDAP/SSSD; **G** — Debian 13 с XRD
 |---|---|---|---|---|---|---|---|
 | ACC-23 | B+C | HOTP/TOTP | CLI | регистрация через `fic-cli`, terminal QR | `DEB installed CLI OTP registration and terminal QR decode PASS` (HOTP и TOTP) | PASS | `pkg-hotp.log`, `pkg-totp-fix1.log` |
 | ACC-24 | B+C | HOTP/TOTP | GUI (панель) | штатный `fic-gui` открывает панель MFA v2; bundled и system Qt | `DEB installed GUI opened the MFA v2 panel PASS`, `DEB bundled Qt GUI smoke PASS`, `DEB system Qt GUI smoke PASS` | PASS | `pkg-hotp.log`, `pkg-totp-fix1.log` |
-| ACC-24b | B+C | — | GUI (регистрация) | фактическая регистрация фактора через GUI | `gui_probe.py` выполняет только открытие панели и смену профиля; регистрация GUI не проверялась | NOT TESTED | — |
+| ACC-24b | B+C | HOTP | GUI | Регистрация и подтверждение фактора | Штатный GUI создал подтверждённую запись. Следующий HOTP открыл реальный TTY. | PASS | `final-gui.log` |
 | ACC-25 | B+C | TOTP | административный IPC | регистрация через административный API | `DEB administrative TOTP registration PASS` | PASS | `pkg-totp-keyring.log` |
-| ACC-26 | B+C | HOTP | self-enrollment | SSH self-enrollment по паролю и Ed25519 в OFF и PASSIVE; отказ ACTIVE сохраняет Grant и receipt; недоступное решение Incident сохраняет Grant | `DEB self-enrollment OFF password and Ed25519 PASS`, `DEB self-enrollment PASSIVE password and Ed25519 PASS`, `DEB ACTIVE denial before reconciliation preserved enrollment grant PASS`, `DEB unavailable incident decision preserved enrollment grant PASS`, `DEB incident self-enrollment admission PASS` | PASS | `pkg-enrollment.log` |
+| ACC-26 | B+C | HOTP | self-enrollment | Штатный вход SSH по паролю и Ed25519 в OFF, PASSIVE и ACTIVE. Отказы admission сохраняют Grant. | Подтверждены положительный ACTIVE, положительные OFF/PASSIVE, отказ до reconciliation в ACTIVE и отказ при недоступном решении Incident. | PASS | `pkg-enrollment.log`, `accepted-active-first.log` |
 | ACC-27 | B+C | HOTP | Enrollment Grant | истечение срока Grant (300 с) сохраняет запись | `DEB expired enrollment grant preserved PASS` | PASS | `pkg-enrollment.log` |
 | ACC-28 | B+C | HOTP | отзыв и профиль | отзыв регистрации и смена глобального профиля через CLI и GUI с повторной регистрацией | `DEB CLI and GUI profile retirement with re-enrollment PASS` | PASS | `pkg-profile.log` |
 | ACC-29 | B+C | HOTP/TOTP | replay protection | отказ replay уже использованного кода и неверного фактора в XFCE, SSH и TTY | `DEB XFCE replay denied PASS`, `DEB SSH password with wrong OTP refused PASS`, `DEB wrong factor refused by real TTY PASS` | PASS | `pkg-hotp.log`, `pkg-totp-fix1.log` |
-| ACC-29b | B+C | HOTP | rate limiting | лимит 3 попытки / 60 с: три попытки исчерпывают окно, свежий верный код в окне отклоняется, после окна — принимается | `DEB rate limit accepted three charged HOTP attempts PASS`, `DEB rate limit refused fresh HOTP within interval PASS`, `DEB rate limit accepted fresh HOTP after interval PASS` | PASS | `pkg-extra-hotp.log` |
+| ACC-29b | B+C | HOTP | rate limiting | Три попытки за 60 с | Свежий HOTP отклонён внутри окна, затем принят после его окончания. | PASS | `accepted-1.log` |
 | ACC-30 | B+C | HOTP/TOTP | RU/EN сообщения | отказ неподдерживаемой SSH-директивы с сообщениями CLI RU/EN и диагностикой journal | `DEB unsupported sshd directive refused with RU/EN and journal diagnostics PASS` | PASS | `pkg-hotp.log`, `pkg-totp-fix1.log` |
-| ACC-31 | B+C | HOTP | секреты в диагностике и аудите | отсутствие seed и пароля в файлах `/opt/fic/log/**` (audit, daemon, lock log) | `DEB audit and daemon logs contain no seed or password PASS` (сканировались hex-seed и пароль; короткие OTP-коды не сканировались) | PASS | `pkg-extra-hotp.log` |
+| ACC-31 | B+C | HOTP | диагностика и аудит | Проверка семплов секрета в файлах и журнале fic.service | Пароль, hex-seed и Base32-seed отсутствуют. | PASS | `accepted-1.log` |
 
 ### Прочие конфигурации ОС, провайдеры и маршруты
 
 | ID | Конфигурация ОС | Провайдер | Маршрут | Проверяемое поведение | Фактический результат | Статус | Журнал |
 |---|---|---|---|---|---|---|---|
-| ACC-40 | A | — | TTY без SSH и DM | MFA на минимальной Debian 13 | DEB-ориентированного fixture для конфигурации без SSH и DM нет; `system/*` использует экспериментальную сборку и в этом сеансе не запускался | NOT TESTED | — |
-| ACC-41 | D | TOTP/HOTP/FIDO | SDDM, KDE unlock (X11 и Wayland) | вход SDDM и разблокировка KDE, включая `libpam-fprintd` | пакетный fixture покрывает только LightDM/XFCE; прежние нативные результаты 11.5E.2 относятся к ревизии `cfe80127` до изменения activator в `b20fbc5c` и не переиспользуются как приёмка текущих DEB | NOT TESTED | — |
-| ACC-42 | E | TOTP/HOTP/FIDO | GDM, GNOME unlock (Wayland и Xorg) | вход GDM и разблокировка GNOME | только экспериментальный стенд `system/lightdm/run.sh` (`FIC_MFA_DM_TESTS`, `FIC_MFA_UNLOCK_TESTS`); в этом сеансе не запускался | NOT TESTED | — |
-| ACC-43 | F | TOTP/HOTP | LDAP/SSSD (mixed) | локальные пользователи через FIC MFA, доменные через `pam_sss`, недоступность LDAP/SSSD | только экспериментальные стенды `system/sssd_login.py`, `system/ssh-mixed/run.sh`; в этом сеансе не запускались | NOT TESTED | — |
-| ACC-44 | G | HOTP/TOTP | XRDP | вход через XRDP | только экспериментальный стенд (`XRDP_HOTP`, `system/lightdm/run.sh`); в этом сеансе не запускался | NOT TESTED | — |
-| ACC-45 | G | HOTP/TOTP | управляемый TigerVNC | вход через TLSPlain TigerVNC | только экспериментальный стенд (`VNC_HOTP`, `LOCK_JOINT_VNC`); в этом сеансе не запускался | NOT TESTED | — |
-| ACC-46 | B+C | FIDO (CTAP1/U2F, CTAP2) | все маршруты | вход виртуальными ключами и штатный отказ на неподдерживающих маршрутах | виртуальный эмулятор требует сборки `virtual-fido` и экспериментального стенда `fido/`; в этом сеансе не запускался | NOT TESTED | — |
-| ACC-47 | B+C | — | faillock (managed стратегии) | взаимодействие MFA с `preauth_required`/`preauth_requisite` | только экспериментальные стенды `system/faillock.py` (HOTP); сочетание managed-faillock и TOTP не запускалось и ранее | NOT TESTED | — |
+| ACC-40 | A | HOTP | TTY без SSH и DM | MFA на минимальной Debian 13 | Установка, ENABLE, настоящий TTY, restart с прежней generation, DISABLE и парольный TTY | PASS | `native-minimal.log` |
+| ACC-41 | D | HOTP | SDDM, KDE unlock на X11 и Wayland | Вход, реальный unlock, штатный `libpam-fprintd`, восстановление PAM | Оба сеанса открыты через SDDM. Парольный unlock после DISABLE прошёл. В Wayland проверены неверный пароль и HOTP, FULL/PASSWORD и cleanup Grace. Fingerprint override блокировал маршрут при сохранении пакета. | PASS | `final-LOCK_KDE_HOTP.log`, `final-LOCK_KDE_WAYLAND_GRACE.log` |
+| ACC-42 | E | HOTP | GDM, GNOME unlock (Wayland и Xorg) | Вход GDM, FULL и Grace, DISABLE | Реальные Wayland и X11 сеансы, разблокировка, Grace и освобождение PAM подтверждены. | PASS | `deb-GDM_HOTP.log`, `deb-GDM_XORG_HOTP.log` |
+| ACC-43 | F | HOTP | Mixed LDAP/SSSD через XRDP | Доменный пароль и локальный HOTP, отдельные отказы LDAP и SSSD | На поддерживаемом NSS доменный сеанс открыт. При остановке LDAP и затем SSSD доменный вход отклонён, локальный HOTP прошёл. DISABLE восстановил PAM. | PASS | `verified-XRDP_MIXED_SSSD.log` |
+| ACC-44 | G | HOTP | XRDP | Вход и reconnect с реальным FreeRDP | MFA-сеанс, reconnect, DISABLE и парольный вход | PASS | `deb-XRDP_HOTP.log` |
+| ACC-45 | G | HOTP | Управляемый TigerVNC | Штатный TLSPlain-клиент | Отдельный и тот же UID, отказы при drift и replay, вход после DISABLE | PASS | `deb-VNC_HOTP.log` |
+| ACC-46 | C | CTAP1/U2F и CTAP2/FIDO2 | Виртуальный ключ, XFCE unlock | Регистрация, FULL, отсутствие ключа и release | Оба эмулятора прошли регистрацию и реальный unlock. После отключения ключа вход отклонён, после DISABLE доступен парольный unlock. | PASS | `deb-LOCK_U2F.log`, `retry-LOCK_FIDO.log` |
+| ACC-47 | B+C | HOTP | faillock | Managed `preauth_required` и `preauth_requisite` | В обеих стратегиях `pam_faillock` увеличил tally, достигло блокировки, после сброса допустило верный HOTP и очистило tally. | PASS | `retry-lockout-required.log`, `retry-lockout-requisite.log` |
 | ACC-48 | B+C | HOTP/TOTP | Password Quality | отказ слабого пароля, смена пароля с GNOME Keyring при MFA, изменение числового параметра Password Quality и release | `DEB rejected weak generated password before passwd PASS`, `DEB passwd with GNOME Keyring and active MFA PASS`, `DEB quality option and release PASS` | PASS | `pkg-totp-fix1.log`, `pkg-related-totp-fix1.log` |
-| ACC-48b | B+C | — | Password History | история паролей вместе с MFA | пакетный fixture не содержит сценария Password History; отдельный стенд не запускался | NOT TESTED | — |
-| ACC-49 | B+C | — | DAC | пересечение MFA с DAC-политиками | пакетный fixture проверяет только рекомендованные метаданные политик; отдельные DAC-сценарии не запускались | NOT TESTED | — |
-| ACC-50 | B+C | — | Grace двух графических сеансов одного UID | изоляция Grace двух сеансов одного UID | тикет этапа 11: локальный сценарий `GDM_SAME_UID_HOTP` не создал второй greeter, QEMU остановлен по таймауту 510 с; в этом сеансе не повторялся | NOT TESTED | `docs/mfa-v2/production-stage11.md` |
+| ACC-48b | B+C | HOTP | Password History | История паролей вместе с MFA | Новый пароль принял `passwd`, возврат к предыдущему отклонён, реальный TTY с новым паролем и HOTP прошёл. | PASS | `retry-history.log` |
+| ACC-49 | B+C | HOTP | DAC | Восстановление штатных метаданных и совместная работа | DAC восстановил режим `/etc/passwd` без изменения содержимого. При действующем DAC открыт TTY с HOTP. | PASS | `retry-dac.log` |
+| ACC-50 | B+C | HOTP | Grace двух графических сеансов одного UID | Изоляция trust между GNOME и XFCE | FULL и PASSWORD в GNOME сохранили trust XFCE. Logout XFCE удалил только trust этого сеанса. | PASS | `deb-GDM_SAME_UID_HOTP.log` |
 | ACC-51 | B+C | FIDO (физический) | аппаратный ключ | физическая приёмка A6 | физического оборудования нет; оставлены инструкции для ручной приёмки | NOT TESTED | — |
 | ACC-52 | B+C | TOTP | мобильное приложение | ручное сканирование QR (A7) | физического устройства нет; оставлены инструкции для ручной приёмки | NOT TESTED | — |
 
@@ -154,15 +159,13 @@ Production корректно отклоняет повтор кода (replay p
 
 В проверенных сценариях production-дефектов не подтверждено.
 
-## Известные эксплуатационные ограничения
+## Ограничения первичных прогонов
 
 * `build_kind=development`, `build_commit=unknown` в build-info: скрипт сборки
   вызван без `FIC_BUILD_COMMIT`, как и на предыдущих этапах; ревизия
   подтверждается чистым деревом и повторной сборкой из `b20fbc5c`.
 * Пакетный стенд использует Xorg dummy (1024×768) и штатные LightDM/XFCE;
   SDDM/KDE, GDM/GNOME, XRDP и TigerVNC он не покрывает.
-* Полный серийный журнал гостя находится в `/tmp/acc4/*.log` (tmpfs хоста)
-  и удаляется при перезагрузке хоста.
 
 ## Физические проверки (ожидают администратора)
 
@@ -218,7 +221,7 @@ Production корректно отклоняет повтор кода (replay p
 | `pkg-hotp-race.log` | PASS |
 | `pkg-totp.log`, `pkg-totp-rerun.log`, `pkg-related-totp.log` | FAIL до FX-01 (сохранены как доказательство дефекта fixture) |
 
-## Итог
+## Итог первичных прогонов 11.5E.4A
 
 На штатных DEB ревизии `b20fbc5c` на стенде B+C (Debian 13 с OpenSSH,
 LightDM/Xorg dummy/XFCE, TTY, `libnss-systemd` files systemd, `libpam-wtmpdb`,
@@ -271,7 +274,7 @@ A6/A7. По этим пунктам полная готовность к экс�
 и начатой `su`-аутентификации) — PASS, новый вход ACC-21 — PASS;
 ACC-48 (Password Quality) — PASS, история ACC-48b — NOT TESTED.
 
-### Оставшиеся NOT TESTED: блокеры и выполненные попытки
+### Ограничения на момент завершения 11.5E.4B
 
 * **ACC-40 (A, без SSH и DM).** Пакетный образ содержит OpenSSH и
   LightDM/XFCE; пакетный `guest.py` требует SSH и LightDM для остальных
@@ -321,3 +324,107 @@ audit/daemon-журналах (ACC-31), повторный ENABLE после DIS
 FIDO, DAC-сценарии, регистрация через GUI, Password History, Grace двух
 сеансов и физические A6/A7; полная готовность MFA по этим маршрутам не
 подтверждена.
+
+## Продолжение после d8056084
+
+Контрольные суммы всех семи DEB сверены с
+`/var/tmp/fic-115e4-logs/debs.sha256`. Журналы этой серии сохраняются
+в `/var/tmp/fic-115e4-logs/`, включая неуспешные попытки.
+
+Режим `FIC_STAGE10_DEBS` существующего графического runner устанавливает
+пакеты из локального APT-репозитория и запускает нативные сценарии через
+`fic.service` и production IPC. При пакетном прогоне тестовые daemon,
+PAM workers и C2 writer отсутствуют. Исходные образы этапа 10 с
+установленными, но не настроенными NSS-провайдерами SSSD оказались
+непригодны для files-only сценариев. Для повторов состав гостевых
+пакетов сформирован операциями APT. Для mixed сценария LDAP/SSSD
+настраивается штатным тестовым провиженингом.
+
+| Проверка | Статус | Фактический результат | Журнал |
+|---|---|---|---|
+| ACC-40 | PASS | Debian 13 без SSH и DM. Штатный install, регистрация, ENABLE, настоящий TTY, restart с сохранением generation, DISABLE и парольный TTY. | `native-minimal.log` |
+| ACC-26, положительный ACTIVE | PASS | SSH self-enrollment по паролю и Ed25519 дал подтверждённые регистрации и реальные сеансы. После DISABLE Incident Access Gate сохранил ACTIVE. | `accepted-active-first.log` |
+| ACC-29b и ACC-53 | PASS | Новый код отвергнут внутри окна и принят после окна. Повторный ENABLE сохранил регистрацию. Ветвь EXTRA вернула 0 без reboot-маркера. | `accepted-1.log` |
+| ACC-31 | PASS | В файлах журналов FIC и journal unit `fic.service` отсутствуют проверенные пароль и seed в hex и Base32. | `accepted-1.log` |
+| ACC-22 | PASS | Штатный текстовый агент `pkexec` принял HOTP и выполнил команду с UID 0. | `native-polkit.log` |
+| ACC-21 | PASS | `sudo -k` и переход `su` между разными UID приняли верные HOTP и отвергли неверные. После очистки ресурсов сессий DISABLE завершился успешно. | `retry-priv.log` |
+| ACC-42, Wayland | PASS | Реальный GDM вошёл в GNOME, locker проверил HOTP и Grace. После restart/replay создан новый сеанс. DISABLE восстановил предшественник. | `deb-GDM_HOTP.log` |
+| ACC-44 | PASS | FreeRDP открыл пользовательский сеанс и повторно подключился с MFA. После DISABLE прошёл парольный вход. | `deb-XRDP_HOTP.log` |
+| ACC-46, CTAP1/U2F | PASS | Виртуальный ключ зарегистрирован через production IPC. Подтверждены XFCE unlock, отказ при отключении устройства и парольная разблокировка после DISABLE. | `deb-LOCK_U2F.log` |
+| ACC-46, CTAP2/FIDO2 | PASS | Отдельный виртуальный CTAP2 прошёл регистрацию, XFCE unlock, отказ после отключения и возврат парольной разблокировки после DISABLE. | `retry-LOCK_FIDO.log` |
+| ACC-42, Xorg | PASS | `loginctl` подтвердил `Type=x11`. GDM HOTP, FULL unlock, Grace и DISABLE прошли. | `deb-GDM_XORG_HOTP.log` |
+| ACC-45 | PASS | Нативный TLSPlain-клиент прошёл для своего и другого UID. Отклонены drift, повтор HOTP и зарегистрированная identity вне PlainUsers. После DISABLE прошёл парольный вход. | `deb-VNC_HOTP.log` |
+| ACC-48b | PASS | Подтверждены смена пароля, отказ возврата к уже использованному паролю и настоящий TTY с новым паролем и HOTP. | `retry-history.log` |
+| ACC-49 | PASS | Штатный DAC восстановил метаданные `/etc/passwd`. С действующим DAC прошли ENABLE, TTY с HOTP и освобождение обеих политик. | `retry-dac.log` |
+| ACC-50 | PASS | GNOME/GDM и XFCE/LightDM создали два графических сеанса одного UID. FULL в одном обновил только его trust. После logout сохранились второй сеанс и его trust. | `deb-GDM_SAME_UID_HOTP.log` |
+| ACC-24b | PASS | Реальные регистрация и подтверждение HOTP в штатном GUI, проверка durable записи и новый TTY с HOTP. | `final-gui.log` |
+| ACC-47 | PASS | Настоящие TTY-транзакции с обеими managed-стратегиями, достижение порога, сброс и вход с HOTP. | `retry-lockout-required.log`, `retry-lockout-requisite.log` |
+| ACC-41 | PASS | SDDM и Plasma X11/Wayland, реальный HOTP unlock, Wayland Grace, отказ альтернативного fingerprint при установленном пакете и восстановление PAM. | `final-LOCK_KDE_HOTP.log`, `final-LOCK_KDE_WAYLAND_GRACE.log` |
+
+В ранних запусках `priv` отдельные ENABLE и DISABLE завершались
+ошибкой. Fixture теперь перед переходом ждёт выхода SSH workers
+и освобождения logind mount обоих тестовых пользователей.
+
+Дополнительная попытка получить второй сеанс того же UID через SDDM
+остановилась на завершении первого greeter-сеанса в logind
+(`deb-SDDM_SAME_UID.log`). Для ACC-50 использован нативный результат
+с GNOME/GDM и XFCE/LightDM.
+
+Для воспроизведения укажите каталог проверенных пакетов через
+`FIC_STAGE10_DEBS`, при необходимости каталог штатных зависимостей
+через `FIC_MFA_PACKAGE_DEPENDENCY_DEBS`, образ через
+`FIC_LIGHTDM_GUEST_IMAGE` и DM через `FIC_GRAPHICAL_MANAGER`.
+Запускайте `system/lightdm/run.sh . СЦЕНАРИЙ ЖУРНАЛ`. Имя сценария,
+выбранный образ и полные выводы гостя относятся к конкретному
+пакетному запуску.
+
+### Mixed LDAP/SSSD и граница поддерживаемого профиля
+
+На исходном mixed-образе APT оставил `shadow: files sss`. LDAP с TLS
+работал, SSSD разрешил квалифицированное имя в UID 160001. ENABLE
+воспроизводимо завершался отказом `SshMfaPolicy stage=mixed-identity
+code=MfaMixed` до публикации MFA. Проверка loaded ConfDB подтвердила
+доступность responder и корректность проверенных настроек LDAP
+(`mixed-confdb.log`). Причина отказа в этом варианте — наличие `sss`
+в shadow, которую combined System/SSH отвергает согласно
+[контракту mixed SSH](ssh-mfa-stage9.md#минимальный-debian-13-sssd-профиль).
+
+Для поддерживаемого случая тестовый provisioning явно выбрал отдельный
+профиль `passwd: files sss`, `shadow: files` в одноразовой VM. Парольный
+PAM-маршрут по-прежнему использовал SSSD, а состояние штатного `pwquality` сохранялось.
+Штатные пакеты применили MFA. FreeRDP отклонил неверный пароль доменного
+пользователя и открыл настоящий сеанс с правильным паролем
+(`final-XRDP_MIXED.log`). При остановленном LDAP доменный пароль
+отклонён, а локальный HOTP открыл XFCE через XRDP
+(`final-XRDP_MIXED_OUTAGE.log`). При остановке `sssd.service` и его
+активных socket units тест подтвердил отказ подключения к PAM и NSS
+responder. Доменный вход отклонён, локальный HOTP открыл новый сеанс.
+После запуска SSSD DISABLE восстановил предшественник и прошёл
+парольный вход (`verified-XRDP_MIXED_SSSD.log`).
+
+В ранних прогонах этого сценария fixture прерывался при исчезновении
+объекта logind между `list-sessions` и `show-session`, а затем принимал
+сохранившийся файл сокета SSSD за работающий responder. Итоговый прогон
+ждёт исчезновения точного ID сеанса и проверяет результат подключения.
+
+Отрицательный профиль `shadow: files sss`
+сохранён в результатах отдельно. Настройки пользовательской машины и
+production-код не изменялись.
+
+### Регрессии тестовой инфраструктуры
+
+* `bash -n` для обоих изменённых runner и `python3 -m py_compile`
+  для изменённых Python fixtures — PASS.
+* Девять сочетаний EXTRA с диагностическим helper вернули код 2
+  до запуска VM — PASS.
+* `path_layout_static_checks` и `pam_packaging_static_checks` выполнены
+  напрямую их Python entry points — PASS. Старое дерево
+  `build-stage11-check` использует контейнерный путь `/src` и не смогло
+  создать `LastTest.log` при вызове через CTest.
+* Повторная сверка SHA256 семи DEB и `git diff --check` — PASS.
+
+### Окончательный результат
+
+44 строки программной матрицы имеют статус PASS. Физические A6/A7
+остаются NOT TESTED. Дополнительные неуспешные попытки и границы
+поддерживаемых профилей указаны рядом с соответствующими сценариями.
