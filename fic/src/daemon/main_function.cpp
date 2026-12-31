@@ -535,8 +535,11 @@ bool initPolicyRegistry(
     if (!platform.pam.emptyPasswordAuthSelection.empty()) {
         cafArr.push_back(std::make_unique<PamDenyEmptyPasswordLoginPolicy>(platform.pam));
     }
-    if (platform.id=="debian-13" && platform.ssh.sshMfaRequiredSupported) {
+    const bool debianMfa = platform.id=="debian-13" && platform.ssh.sshMfaRequiredSupported;
+    if (debianMfa || platform.pam.experimentalSystemMfaTtyOnly) {
         cafArr.push_back(std::make_unique<PamMfaRequiredPolicy>(platform, executables));
+    }
+    if (debianMfa) {
         cafArr.push_back(std::make_unique<PamMfaGracePolicy>(platform));
     }
     if (!platform.pam.passwordlessLoginTargets.empty()) {

@@ -77,6 +77,7 @@ struct LoginBaseline {
     std::optional<Strategy> strategy;
     bool sssd = false;
     bool guard = false;
+    bool capability = false;
 
     bool resetsInAccount() const {
         return strategy && strategy != Strategy::Authsucc;
@@ -159,7 +160,9 @@ std::optional<std::string> projectGuard(PamConfiguration& config, const Path& di
 
 std::optional<LoginBaseline> baseline(PamEffectiveStack shared, const Path& directory,
                                       const std::string& guardBytes,
-                                      const ManagedFaillock& managed) {
+                                      const ManagedFaillock& managed, bool ttyOnly) {
+    if (ttyOnly && (!guardBytes.empty() || managed.strategy)) return {};
+    constexpr char capability[] = "auth optional pam_cap.so\n";
     const bool guard = !guardBytes.empty() && guardBytes != emptyPasswordNeutral;
     if (!guardBytes.empty()) {
         if (shared.entries.empty() || shared.sourceFiles.erase(directory/emptyPasswordSlot) != 1) return {};
@@ -178,22 +181,34 @@ std::optional<LoginBaseline> baseline(PamEffectiveStack shared, const Path& dire
             return managed.slots.at(directory/name);
         };
         for (const bool mixed : {false,true}) {
+            if (ttyOnly && mixed) break;
             const auto unixRule = mixed ? "auth [success=3 default=ignore] pam_unix.so nullok try_first_pass\n"
                                         : "auth [success=2 default=ignore] pam_unix.so nullok try_first_pass\n";
-            if (match(shared,directory,{
+            Rules expected{
                 {"fic-faillock-preauth",body("fic-faillock-preauth")},
                 {"common-auth",std::string(unixRule) + (mixed
                     ? "auth [success=2 default=ignore] pam_sss.so use_first_pass\n" : "")},
                 {"fic-faillock-authfail",body("fic-faillock-authfail")},
                 {"common-auth",authEnd},
-                {"fic-faillock-authsucc",body("fic-faillock-authsucc")}}))
+                {"fic-faillock-authsucc",body("fic-faillock-authsucc")}};
+            if (match(shared,directory,expected))
                 return LoginBaseline{managed.strategy,mixed,guard};
+            if (ttyOnly) {
+                expected.insert(expected.end() - 1,{"common-auth",capability});
+                if (match(shared,directory,expected))
+                    return LoginBaseline{std::nullopt,false,false,true};
+            }
         }
         return {};
     }
     if (shared.sourceFiles != std::set<Path>{directory/"common-auth"}) return {};
     if (match(shared, directory, {{"common-auth", std::string(unixStock) + authEnd}}))
         return LoginBaseline{std::nullopt, false, guard};
+    if (ttyOnly) {
+        if (match(shared,directory,{{"common-auth", std::string(unixStock) + authEnd + capability}}))
+            return LoginBaseline{std::nullopt,false,false,true};
+        return {};
+    }
     if (match(shared, directory, {{"common-auth",
               "auth [success=2 default=ignore] pam_unix.so nullok\n"
               "auth [success=1 default=ignore] pam_sss.so use_first_pass\n" + std::string(authEnd)}}))
@@ -225,7 +240,11 @@ std::optional<LoginBaseline> baseline(PamEffectiveStack shared, const Path& dire
 }
 
 std::string factorRules(const LoginBaseline& input, bool combinedInput = false) {
-    if (!input.strategy && !input.sssd && !input.guard && !combinedInput) return loginFactorRules();
+    if (!input.strategy && !input.sssd && !input.guard && !combinedInput) {
+        std::string rules = loginFactorRules();
+        if (input.capability) rules += "auth optional pam_cap.so\n";
+        return rules;
+    }
     // Even the required baseline needs a strict preauth gate before
     // prompting or accepting a Grant. An account-phase reset is too late
     // to enforce eligibility and must remain after successful auth.
@@ -399,7 +418,7 @@ std::optional<LoginBaseline> readLoginBaseline(const fic::platform::PlatformProf
     if (!guard || !managed) return {};
     if (!config.projectService("common-auth", *bytes, error) ||
         !config.buildEffectiveStack("common-auth", PamManagementGroup::Auth, shared, error)) return {};
-    return baseline(std::move(shared), directory, *guard, *managed);
+    return baseline(std::move(shared), directory, *guard, *managed, platform.pam.experimentalSystemMfaTtyOnly);
 }
 } // namespace
 
@@ -478,7 +497,7 @@ std::string proveSystemPrivilegeAuth(const fic::platform::PlatformProfile& platf
         material += fic::core::ContentDigest::sha256Hex(bytes);
     PamEffectiveStack shared;
     if (!config.buildEffectiveStack("common-auth", PamManagementGroup::Auth, shared, error)) return {};
-    const auto stock = baseline(std::move(shared), directory, *guard, *managed);
+    const auto stock = baseline(std::move(shared), directory, *guard, *managed, false);
     if (!stock) {
         error = "unproven privilege auth baseline";
         return {};
@@ -624,7 +643,8 @@ std::optional<SystemLoginTopology> verifySystemLoginTopology(
         error = reason;
         return {};
     };
-    if (geteuid() != 0 || platform.id != "debian-13" ||
+    const bool ttyOnly = platform.pam.experimentalSystemMfaTtyOnly;
+    if (geteuid() != 0 || (platform.id != "debian-13" && !ttyOnly) ||
         platform.pam.configDirectories.empty() || platform.pam.moduleDirectories.size() != 1)
         return fail("unsupported System login platform");
     const auto& directory = platform.pam.configDirectories.front();
@@ -657,13 +677,15 @@ std::optional<SystemLoginTopology> verifySystemLoginTopology(
     if (!guard->empty()) inputs.emplace(directory/emptyPasswordSlot,*guard);
     inputs.insert(managed->slots.begin(),managed->slots.end());
     const auto passwordPolicies = projectPasswordPolicies(config,directory,inputs,error);
-    if (!passwordPolicies) return fail("unproven managed password policies");
+    if (!passwordPolicies || (ttyOnly && *passwordPolicies != PamPasswordTopologyClass::None))
+        return fail("unproven managed password policies");
     PamEffectiveStack auth, account, session, password;
     if (!config.buildEffectiveStack("login", PamManagementGroup::Auth, auth, error) ||
         !config.buildEffectiveStack("login", PamManagementGroup::Account, account, error) ||
         !config.buildEffectiveStack("login", PamManagementGroup::Session, session, error) ||
         !config.buildEffectiveStack("login", PamManagementGroup::Password, password, error)) return {};
     const bool inlineFactor = !auth.sourceFiles.count(directory / "common-auth");
+    if (ttyOnly && !inlineFactor) return fail("unsupported shared MFA publication");
     if (inlineFactor) sources.erase(directory / "common-auth");
     auto accountSources = sources;
     if (managed->attached) accountSources.insert(directory/"fic-faillock-account");
@@ -685,12 +707,13 @@ std::optional<SystemLoginTopology> verifySystemLoginTopology(
         PamEffectiveStack shared;
         if (!config.buildEffectiveStack("common-auth", PamManagementGroup::Auth, shared, error))
             return fail("unproven shared auth source");
-        const auto checked = baseline(std::move(shared), directory, *guard, *managed);
+        const auto checked = baseline(std::move(shared), directory, *guard, *managed, ttyOnly);
         if (!checked) return fail("unsupported shared auth baseline");
         stock = *checked;
     }
     const auto identitySources = mfaIdentitySources(*nss, error, true);
     if (!identitySources) return {};
+    if (ttyOnly && identitySources->mixed) return fail("unsupported mixed NSS route for System login");
     if (identitySources->mixed != stock.sssd) return fail("unsupported NSS passwd route for MFA");
     if (!match(auth, directory, {
             {"login", "auth optional pam_faildelay.so delay=3000000\n"
@@ -753,7 +776,7 @@ std::optional<SystemLoginTopology> verifySystemLoginTopology(
                 return fail("untrusted PAM module");
         }
     }
-    std::string material = "FIC Debian 13 System login v2\n";
+    std::string material = ttyOnly ? "FIC Ubuntu 26.04 System login v2\n" : "FIC Debian 13 System login v2\n";
     for (const auto& [path, bytes] : inputs) {
         const auto name = path.string();
         const auto hash = fic::core::ContentDigest::sha256Hex(bytes);

@@ -511,6 +511,7 @@ build_project() {
     local build_dir="$2"
     local cmake_args=(
         -DCMAKE_BUILD_TYPE=Release
+        -DFIC_EXPERIMENTAL_UBUNTU_SYSTEM_MFA=OFF
         "-DFIC_PRODUCT_VERSION=$FIC_PRODUCT_VERSION"
         "-DFIC_BUILD_COMMIT=$FIC_BUILD_COMMIT"
         "-DFIC_RELEASE_TAG=$FIC_RELEASE_TAG"

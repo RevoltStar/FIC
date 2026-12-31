@@ -78,7 +78,8 @@ Result applyMfa(const fic::platform::PlatformProfile& platform,
                 const fic::platform::PlatformExecutableResolver& executables, MutationJournal& journal,
                 MfaLifecycleOperations::Step admission) {
     try {
-        if (platform.id != "debian-13") throw std::runtime_error("MFA coordinator is Debian 13 only");
+        if (platform.id != "debian-13" && !platform.pam.experimentalSystemMfaTtyOnly)
+            throw std::runtime_error("System MFA is unsupported on this platform");
 #ifdef FIC_MFA_V2_BACKEND
         (void)executables;
         std::string error;
@@ -92,7 +93,8 @@ Result applyMfa(const fic::platform::PlatformProfile& platform,
             throw std::runtime_error("MFA desired configuration changed during activation");
         Result result;
         result.ok = result.applied = true;
-        result.detail = !configuration.unlockGraceConfigured || !configuration.unlockGraceMinutes
+        result.detail = !platform.pam.experimentalSystemMfaTtyOnly &&
+            (!configuration.unlockGraceConfigured || !configuration.unlockGraceMinutes)
             ? "[mfa2:GraceFallback]" : "Applied: MFA v2";
         return result;
 #else
@@ -145,6 +147,7 @@ Result applyMfaUnlockGracePeriod(const fic::platform::PlatformProfile& platform,
     try {
         if (platform.id != "debian-13") throw std::runtime_error("MFA coordinator is Debian 13 only");
 #ifdef FIC_MFA_V2_BACKEND
+#ifdef FIC_MFA_V2_UNLOCK
         const auto configuration = fic::ssh::captureMfaConfiguration();
         if (!configuration.unlockGraceMinutes)
             throw std::runtime_error("invalid internal mfa_unlock_grace_period");
@@ -153,6 +156,9 @@ Result applyMfaUnlockGracePeriod(const fic::platform::PlatformProfile& platform,
         Result result;
         result.ok = result.applied = true;
         return result;
+#else
+        throw std::runtime_error("Unlock Grace is unavailable");
+#endif
 #else
         std::string error; Locks locks(error);
         const auto configuration = fic::ssh::captureMfaConfiguration();
@@ -200,7 +206,8 @@ Result disableMfa(const fic::platform::PlatformProfile& platform,
                   const fic::platform::PlatformExecutableResolver& executables, MutationJournal& journal) {
     bool disableInstalled = false;
     try {
-        if (platform.id != "debian-13") throw std::runtime_error("MFA coordinator is Debian 13 only");
+        if (platform.id != "debian-13" && !platform.pam.experimentalSystemMfaTtyOnly)
+            throw std::runtime_error("System MFA is unsupported on this platform");
 #ifdef FIC_MFA_V2_BACKEND
         if (!journal.activeRecords(mfa_v2::admin::SystemLogin::policy).empty() ||
             (journal.activeRecords(pamOwner).empty() && journal.activeRecords(sshOwner).empty())) {

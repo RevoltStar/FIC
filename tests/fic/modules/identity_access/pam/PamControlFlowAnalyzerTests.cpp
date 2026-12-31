@@ -1762,6 +1762,46 @@ void testSystemLoginTopology(bool managedOnly = false) {
 
     std::string error;
     const auto proof = [&] { return verifySystemLoginTopology(platform, nss, error); };
+    if (!managedOnly) {
+        auto ubuntu = platform;
+        ubuntu.id = "ubuntu-26.04";
+        const std::string baseline =
+            "auth [success=1 default=ignore] pam_unix.so nullok\n"
+            "auth requisite pam_deny.so\nauth required pam_permit.so\n";
+        const std::string cap = "auth optional pam_cap.so\n";
+        const std::string include = "@include common-auth\n";
+        const auto candidate = [&](const std::string& rules) {
+            auto text = login;
+            return text.replace(text.find(include),include.size(),rules);
+        };
+        const auto verifyUbuntu = [&](const std::string& text) {
+            return verifySystemLoginTopology(ubuntu,nss,error,&text);
+        };
+        writeFile(pam/"common-auth",baseline);
+        require(!verifyUbuntu(candidate(auth)), "Ubuntu login proof without experimental capability");
+        ubuntu.pam.experimentalSystemMfaTtyOnly = true;
+        require(verifyUbuntu(candidate(auth)).has_value(),error);
+        writeFile(nss,"passwd: files systemd\nshadow: files systemd\n");
+        writeFile(modules/"pam_cap.so","isolated capability module-byte fixture");
+        writeFile(pam/"common-auth",baseline + cap);
+        const auto projected = fic::identity::pam::mfa_v2::projectSystemLoginAuth(ubuntu);
+        require(projected && *projected == auth + cap, "Ubuntu did not preserve the exact capability tail after the factor");
+        require(verifyUbuntu(candidate(*projected)).has_value(),error);
+        require(!verifyUbuntu(candidate(auth)), "dropped capability tail admitted");
+        require(!verifyUbuntu(candidate(auth.substr(0,auth.find("auth [success=ok default=die] pam_fic_factor.so")) + cap)),
+                "capability cannot replace the factor");
+        writeFile(pam/"common-auth",baseline + "auth optional pam_group.so\n");
+        require(!fic::identity::pam::mfa_v2::projectSystemLoginAuth(ubuntu), "unqualified optional PAM module admitted");
+        auto wrongJump = baseline;
+        wrongJump.replace(wrongJump.find("success=1"),9,"success=2");
+        writeFile(pam/"common-auth",wrongJump + cap);
+        require(!verifyUbuntu(candidate(*projected)), "unqualified numeric PAM jump admitted");
+        writeFile(pam/"common-auth",baseline + cap);
+        writeFile(nss,"passwd: files sss\nshadow: files\n");
+        require(!verifyUbuntu(candidate(*projected)), "mixed NSS admitted on experimental Ubuntu");
+        writeFile(nss,"passwd: files\nshadow: files\n");
+        writeFile(pam/"common-auth",auth);
+    }
     if (managedOnly) {
         using namespace fic::identity::pam::faillock;
         const std::string managedAuth =

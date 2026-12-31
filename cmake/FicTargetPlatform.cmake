@@ -27,6 +27,14 @@ set(FIC_PAM_PASSWORD_QUALITY_PROVIDER "pwquality")
 set(FIC_PAM_PASSWORD_HISTORY_PROVIDER "pwhistory")
 set(FIC_PAM_PASSWORD_TRANSACTION_MODULE OFF)
 set(FIC_MFA_V2_BACKEND OFF)
+if(FIC_EXPERIMENTAL_UBUNTU_SYSTEM_MFA)
+    if(NOT FIC_TARGET_PLATFORM STREQUAL "ubuntu-26.04")
+        message(FATAL_ERROR "Experimental Ubuntu System MFA requires the ubuntu-26.04 profile")
+    endif()
+    if(FIC_RELEASE_BUILD)
+        message(FATAL_ERROR "Experimental Ubuntu System MFA is unavailable in release builds")
+    endif()
+endif()
 set(FIC_SUDO_SECURE_PATH_DEFAULT
     "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
 
@@ -43,6 +51,7 @@ elseif(FIC_TARGET_PLATFORM STREQUAL "ubuntu-24.04")
     set(FIC_SUDO_SECURE_PATH_DEFAULT
         "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/snap/bin")
 elseif(FIC_TARGET_PLATFORM STREQUAL "ubuntu-26.04")
+    set(FIC_MFA_V2_BACKEND ${FIC_EXPERIMENTAL_UBUNTU_SYSTEM_MFA})
     set(FIC_TARGET_PLATFORM_PROFILE_SOURCE
         "${CMAKE_CURRENT_LIST_DIR}/../fic/src/platform/profiles/Ubuntu2604Profile.cpp")
     set(FIC_SUDO_SECURE_PATH_DEFAULT

@@ -1,10 +1,12 @@
 #include "Authority.h"
 #include "PreflightReason.h"
 #include "modules/identity_access/pam/PamMfaCoordinator.h"
+#if defined(FIC_MFA_V2_SSH) || defined(FIC_MFA_V2_BACKEND)
+#include "modules/net/ssh/SshMfaPolicy.h"
+#endif
 #ifdef FIC_MFA_V2_SSH
 #include "SshIdentityScope.h"
 #include "modules/identity_access/pam/PamMfaSshDiscovery.h"
-#include "modules/net/ssh/SshMfaPolicy.h"
 #include "modules/net/ssh/SshResourceLock.h"
 #include <syslog.h>
 #endif
@@ -280,9 +282,9 @@ Authority::Authority() :
     routes(nullptr),
     activation(MfaActivationPaths::production()) {
     activation.file = root/"activation";
-#ifdef FIC_MFA_V2_SSH
-    // CommandHashStore and executable resolution share the installed backend's
-    // root-controlled paths, in both the admin process and each PAM worker.
+#if defined(FIC_MFA_V2_SSH) || defined(FIC_MFA_V2_BACKEND)
+    // Both the daemon and workers read the installed policy configuration.
+    // SSH additionally uses the same paths for command and executable proofs.
     static std::once_flag runtimePathsOnce;
     std::call_once(runtimePathsOnce, [] {
         std::string error;
@@ -315,15 +317,18 @@ bool Authority::applyRelatedPolicy(RelatedPolicy operation, MutationJournal& jou
     if (!writer()) return false;
     const auto graph = SystemLogin::graph(root,before.generation);
     require(!graph.empty(), "RecoveryRequired");
-    std::string sshGraph, error;
+    std::string sshGraph;
+#ifdef FIC_MFA_V2_SSH
     if (!before.appliedSshGraph.empty()) {
         std::lock_guard sshLock(::sshResourceMutex());
+        std::string error;
         sshGraph = liveSshProof(journal,before.generation,error);
         if (sshGraph.empty()) {
             const auto failure = classifyPreflight(error,"SshProof","updated SSH activation proof unavailable");
             throw Failure{logPreflight("Authority","related-policy","sshd",failure)};
         }
     }
+#endif
     // Only the owner of the changing route may replace its verified proof.
     require(operation == RelatedPolicy::Ssh ? graph == before.appliedGraph :
             sshGraph == before.appliedSshGraph, "RecoveryRequired");
@@ -920,8 +925,10 @@ void Authority::transitionSystem(bool enable, MutationJournal& journal,
     if (state.facts.lifecycle == Lifecycle::Applied) {
 #ifdef FIC_MFA_V2_BACKEND
         verifyConfiguration();
+#ifdef FIC_MFA_V2_UNLOCK
         require(state.appliedUnlock.has_value(),"UnlockGraceRequiresAppliedAuthority");
         published(publication.noteGracePeriod(*grace));
+#endif
 #endif
         return;
     }

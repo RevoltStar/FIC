@@ -54,8 +54,23 @@ Path serviceFile(const std::string& service) {
     return login.parent_path() / service;
 }
 
+bool ttyOnlyHost() {
+    for (const auto* path : {"/usr/sbin/sshd", "/usr/bin/sshd", "/usr/sbin/lightdm",
+             "/usr/bin/sddm", "/usr/sbin/gdm3", "/usr/sbin/gdm",
+             "/usr/sbin/xrdp", "/usr/sbin/xrdp-sesman", "/usr/bin/Xtigervnc",
+             "/etc/systemd/system/display-manager.service"}) {
+        std::error_code error;
+        const auto status = std::filesystem::symlink_status(path, error);
+        if (status.type() != std::filesystem::file_type::not_found ||
+            (error && error != std::errc::no_such_file_or_directory)) return false;
+    }
+    return true;
+}
+
 std::vector<std::string> installedRoutes() {
     std::vector<std::string> result{"login"};
+    if (fic::platform::makeBuildPlatformProfile().pam.experimentalSystemMfaTtyOnly)
+        return result;
     if (std::filesystem::exists("/usr/bin/su")) result.emplace_back("su");
     if (std::filesystem::exists("/usr/bin/sudo")) {
         result.emplace_back("sudo");
@@ -762,6 +777,9 @@ bool preflightRoutes(const std::vector<std::string>& services, const char*& reas
         return false;
     };
     reason = "MfaComponent";
+    if (platform().pam.experimentalSystemMfaTtyOnly &&
+        (services != std::vector<std::string>{"login"} || !ttyOnlyHost()))
+        return reject("inventory", "login", {reason, "experimental System MFA requires a TTY-only host"});
 #ifdef FIC_MFA_V2_BACKEND
     const auto modules = platform().pam.moduleDirectories;
     if (modules.size() != 1)
@@ -853,6 +871,8 @@ std::optional<SystemLoginTopology> SystemLogin::currentLogin() {
 std::string SystemLogin::graph(const Path& root, std::uint64_t id, const std::string* earlierFaillockConfig) {
     const auto services = scope(root,id);
     if (!services) return {};
+    if (platform().pam.experimentalSystemMfaTtyOnly &&
+        (*services != std::vector<std::string>{"login"} || !ttyOnlyHost())) return {};
     std::string graph;
 #ifdef FIC_MFA_V2_UNLOCK
     const auto installed = installedRoutes();

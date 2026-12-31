@@ -1,0 +1,279 @@
+#!/usr/bin/env python3
+"""Exercise the actual Ubuntu login service through the VM's serial pair."""
+import base64
+import hashlib
+import hmac
+import json
+import os
+from pathlib import Path
+import pwd
+import secrets
+import subprocess
+import termios
+import time
+import tty
+
+import pexpect
+from pexpect.fdpexpect import fdspawn
+
+import backend_fixture as vm
+
+vm.CLI = Path("/opt/fic/bin/fic-cli")
+WORK = Path("/var/lib/fic-121a")
+STATE = WORK / "checkpoint"
+BOOT = Path("/proc/sys/kernel/random/boot_id")
+PAM = Path("/etc/pam.d")
+RECORDS = Path("/etc/security/fic-mfa-v2")
+MODE = (WORK / "mode").read_text().strip()
+REGISTERED = "fic-121a-user"
+ENROLL = "fic-121a-enroll"
+
+
+def log(message):
+    print("STAGE 12.1A " + message, flush=True)
+
+
+def target(user):
+    return {"user": user, "uid": pwd.getpwnam(user).pw_uid}
+
+
+def otp(seed, counter):
+    digest = hmac.digest(seed, counter.to_bytes(8, "big"), "sha1")
+    offset = digest[-1] & 15
+    value = int.from_bytes(digest[offset:offset + 4], "big") & 0x7fffffff
+    return f"{value % 1000000:06d}"
+
+
+def fresh(previous):
+    while int(time.time()) // 30 <= previous or time.time() % 30 > 26:
+        time.sleep(0.3)
+    return int(time.time()) // 30
+
+
+def user_session(user, password, code=None, enrollment=None, denied=False, credential_caps=None):
+    stage = "password"
+    with open("/dev/ttyS2", "r+b", buffering=0) as peer, open("/dev/ttyS1", "r+b", buffering=0) as line:
+        tty.setraw(peer.fileno())
+        for stream in (peer, line):
+            termios.tcflush(stream.fileno(), termios.TCIOFLUSH)
+        process = subprocess.Popen(["/usr/bin/setsid", "-c", "/usr/bin/login", user],
+                                   stdin=line, stdout=line, stderr=line,
+                                   env={"LANG": "C.UTF-8", "TERM": "vt100", "PATH": "/usr/bin:/bin"})
+        console = fdspawn(os.dup(peer.fileno()), encoding="utf-8", timeout=40)
+        try:
+            console.expect(r"(?i)password:")
+            console.sendline(password)
+            if code is not None:
+                stage = "factor"
+                console.expect(r"(?i)(verification|one.time|otp).*:")
+                console.sendline(code)
+            if enrollment is not None:
+                stage = "enrollment token"
+                token, confirmation = enrollment
+                console.expect(r"(?i)enrollment token:")
+                console.sendline(token)
+                if confirmation:
+                    stage = "enrollment confirmation"
+                    console.expect(r"(?i)setup key: ([A-Z2-7]+)")
+                    key = console.match[1]
+                    seed = base64.b32decode(key + "=" * (-len(key) % 8))
+                    console.expect(r"(?i)enrollment confirmation code:")
+                    console.sendline(otp(seed, fresh(-1) if confirmation == "TOTP" else 0)
+                                     if confirmation != "cancel" else "")
+            stage = "session"
+            result = console.expect([r"FIC_TEST_SESSION=(\d+):(/dev/ttyS1):(\d+)",
+                                     r"(?i)login incorrect"])
+            assert result == int(denied)
+            if not denied:
+                uid, _, pid = console.match.groups()
+                assert int(uid) == target(user)["uid"]
+                proc = Path("/proc") / pid
+                assert proc.stat().st_uid == int(uid)
+                assert (proc / "fd/0").resolve() == Path("/dev/ttyS1")
+                caps = {name: next(line.split()[1] for line in (proc/"status").read_text().splitlines()
+                                   if line.startswith(name + ":")) for name in ("CapInh", "CapBnd")}
+                if credential_caps is not None:
+                    assert caps == credential_caps, (caps, credential_caps)
+                console.sendline("done")
+                assert process.wait(timeout=10) == 0
+                return caps
+        except pexpect.ExceptionPexpect:
+            raise RuntimeError(f"TTY transaction stopped at {stage}") from None
+        finally:
+            console.close()
+            if process.poll() is None:
+                process.terminate()
+                process.wait(timeout=10)
+
+
+def add_user(user, password):
+    vm.run("useradd", "-m", "-s", "/bin/sh", user)
+    subprocess.run(["chpasswd"], input=f"{user}:{password}\n", text=True, check=True, timeout=20)
+    account = pwd.getpwnam(user)
+    path = Path(account.pw_dir) / ".profile"
+    path.write_text('printf "FIC_TEST_SESSION=%s:%s:%s\\n" "$(id -u)" "$(tty)" "$$"\nread -r done\nexit\n')
+    os.chown(path, account.pw_uid, account.pw_gid)
+
+
+def status(expected):
+    state = vm.admin("status")
+    assert state["lifecycle"] == expected, state["lifecycle"]
+    return state
+
+
+def profile(provider):
+    value = {"provider": provider, "limit": 10}
+    preview = vm.admin("profile", profile=value, preview=True)
+    vm.admin("profile", profile=value, confirmation=preview["confirmation"])
+
+
+def registered(user):
+    return any(row["uid"] == target(user)["uid"] and row["state"] == "Confirmed"
+               for row in vm.admin("list")["entries"])
+
+
+def pam_bytes():
+    return {path.name: hashlib.sha256(path.read_bytes()).hexdigest()
+            for path in [PAM / "login", *sorted(PAM.glob("common-*"))]}
+
+
+def record_hash():
+    return hashlib.sha256((RECORDS / str(target(REGISTERED)["uid"])).read_bytes()).hexdigest()
+
+
+def apply():
+    vm.cli("enable", timeout=150)
+    return status("Applied")["generation"]
+
+
+def provider_test(provider, password, caps):
+    profile(provider)
+    data = vm.admin("create", **target(REGISTERED))
+    seed = bytes.fromhex(data["seed_hex"])
+    first = fresh(-1) if provider == "TOTP" else 0
+    vm.admin("confirm", ticket=data["ticket"], answer=otp(seed, first))
+    assert registered(REGISTERED)
+    if MODE == "U1" and provider == "HOTP":
+        vm.run("chattr", "+i", PAM / "login")
+        try:
+            vm.cli("enable", expected=1, timeout=150)
+            assert vm.admin("status")["lifecycle"] != "Applied"
+            assert b"pam_fic_factor.so" not in (PAM / "login").read_bytes()
+        finally:
+            vm.run("chattr", "-i", PAM / "login")
+        log("refused publication left the original login intact PASS")
+    gen = apply()
+    counter = fresh(first) if provider == "TOTP" else 1
+    code = otp(seed, counter)
+    user_session(REGISTERED, password + "x", denied=True)
+    user_session(REGISTERED, password, f"{(int(code) + 1) % 1000000:06d}", denied=True)
+    user_session(REGISTERED, password, code, credential_caps=caps)
+    user_session(REGISTERED, password, code, denied=True)
+    assert apply() == gen
+    user_session(ENROLL, password, denied=True)
+    log(f"{provider} registered TTY, wrong password, wrong factor, replay and reapply PASS")
+    if MODE == "U2" and provider == "TOTP":
+        return seed, gen, counter
+
+    def issue(ttl=300):
+        return vm.admin("token-issue", ttl=ttl, **target(ENROLL))
+
+    grant = issue()
+    vm.admin("token-revoke", grant=grant["grant"], **target(ENROLL))
+    user_session(ENROLL, password, denied=True)
+    assert not registered(ENROLL)
+    grant = issue()
+    wall, monotonic = time.time(), time.monotonic()
+    try:
+        time.clock_settime(time.CLOCK_REALTIME, grant["expires"] + 1)
+        user_session(ENROLL, password, denied=True)
+    finally:
+        time.clock_settime(time.CLOCK_REALTIME, wall + time.monotonic() - monotonic)
+    assert not registered(ENROLL)
+    # Restoring the clock makes the original Grant current again. Retire
+    # that Grant explicitly before issuing one for the independent trial.
+    vm.admin("token-revoke", grant=grant["grant"], **target(ENROLL))
+    grant = issue()
+    user_session(ENROLL, password, enrollment=(grant["token"], "cancel"), denied=True)
+    assert not registered(ENROLL)
+    user_session(ENROLL, password, enrollment=(grant["token"], provider), credential_caps=caps)
+    assert registered(ENROLL)
+    row = next(row for row in vm.admin("list")["entries"] if row["uid"] == target(ENROLL)["uid"])
+    vm.admin("revoke", revision=row["revision"], instance=row["instance"], **target(ENROLL))
+    user_session(ENROLL, password, denied=True)
+    assert not registered(ENROLL)
+    log(f"{provider} TTY self-enrollment, cancellation, expiry and revocation PASS")
+    return seed, gen, counter
+
+
+def main():
+    vm.run("systemctl", "is-active", "--quiet", "fic.service")
+    vm.cli("status")
+    capability = MODE == "U2"
+    if STATE.exists():
+        checkpoint = json.loads(STATE.read_text())
+        assert BOOT.read_text() != checkpoint["boot"]
+        assert status("Applied")["generation"] == checkpoint["generation"]
+        assert record_hash() == checkpoint["record"]
+        seed = bytes.fromhex(checkpoint["seed"])
+        counter = checkpoint["counter"] + 1
+        user_session(REGISTERED, checkpoint["password"], otp(seed, counter), credential_caps=checkpoint["caps"])
+        vm.cli("disable", timeout=150)
+        status("Released")
+        vm.cli("disable", timeout=150)
+        status("Released")
+        assert pam_bytes() == checkpoint["stock"]
+        assert registered(REGISTERED)
+        user_session(REGISTERED, checkpoint["password"], credential_caps=checkpoint["caps"])
+        STATE.unlink()
+        log(f"{MODE} reboot, repeated DISABLE and restored TTY PASS")
+        return 0
+    status("Released")
+    vm.request("set_policy_value", module="GLOBAL", policy="lang", value="en")
+    password = secrets.token_urlsafe(27)
+    for user in REGISTERED, ENROLL:
+        add_user(user, password)
+    if capability:
+        Path("/etc/security/capability.conf").write_text(f"!cap_net_bind_service {REGISTERED}\n"
+                                                         f"!cap_net_bind_service {ENROLL}\nnone *\n")
+    nss = Path("/etc/nsswitch.conf").read_text()
+    for db in "passwd", "shadow":
+        values = next(line.split()[1:] for line in nss.splitlines() if line.startswith(db + ":"))
+        assert values == (["files", "systemd"] if capability else ["files"]), (db, values)
+    assert (b"pam_cap.so" in (PAM / "common-auth").read_bytes()) == capability
+    stock = pam_bytes()
+    caps = user_session(REGISTERED, password)
+    log(f"{MODE} stock TTY PASS, CapInh={caps['CapInh']}, CapBnd={caps['CapBnd']}")
+    provider_test("TOTP", password, caps)
+    vm.cli("disable", timeout=150)
+    assert pam_bytes() == stock
+    assert registered(REGISTERED)
+    seed, gen, counter = provider_test("HOTP", password, caps)
+    assert (b"pam_cap.so" in (PAM / "login").read_bytes()) == capability
+    common_auth = (PAM / "common-auth").read_bytes()
+    (PAM / "common-auth").write_bytes(common_auth + b"\nauth optional pam_group.so\n")
+    try:
+        assert vm.admin("status")["lifecycle"] != "Applied"
+        user_session(REGISTERED, password, denied=True)
+    finally:
+        (PAM / "common-auth").write_bytes(common_auth)
+    assert apply() == gen
+    record = record_hash()
+    vm.restart()
+    assert status("Applied")["generation"] == gen
+    assert record_hash() == record
+    vm.cli("disable", timeout=150)
+    assert registered(REGISTERED)
+    assert pam_bytes() == stock
+    next_generation = apply()
+    assert next_generation != gen and record_hash() == record
+    with os.fdopen(os.open(STATE, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "w") as stream:
+        json.dump({"generation": next_generation, "record": record, "seed": seed.hex(),
+                   "counter": counter, "password": password, "stock": stock, "caps": caps,
+                   "boot": BOOT.read_text()}, stream)
+    log(f"{MODE} drift, reapply, restart and second ENABLE PASS")
+    return 42
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

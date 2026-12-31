@@ -197,6 +197,9 @@ PlatformProfile makeBuildPlatformProfile() {
     // the platform keeps configurationMode=ProviderConfigFile with NO
     // module-argument evidence.
     profile.pam.passwordTopologyRuntimeMutable = true;
+#ifdef FIC_EXPERIMENTAL_UBUNTU_SYSTEM_MFA
+    profile.pam.experimentalSystemMfaTtyOnly = true;
+#endif
     profile.executables.entries.push_back({ExecutableId::PackageQuery, profile.packageManager.queryCandidates, false});
     // Optional managed software/tools: trust-sync verifies installed programs,
     // never installs them or makes them unconditional FIC dependencies.

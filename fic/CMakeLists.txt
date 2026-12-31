@@ -110,8 +110,13 @@ if(FIC_MFA_V2_BACKEND)
     set_target_properties(${fic_code_target} fic-policy PROPERTIES POSITION_INDEPENDENT_CODE ON)
     target_include_directories(${fic_code_target} PUBLIC "${mfa_v2}")
     target_compile_definitions(${fic_code_target} PUBLIC FIC_MFA_V2_BACKEND FIC_MFA_V2_SYSTEM
-        FIC_MFA_V2_SSH FIC_MFA_V2_DM FIC_MFA_V2_UNLOCK FIC_MFA_V2_VNC
         FIC_SYSTEM_MULTIARCH="${CMAKE_LIBRARY_ARCHITECTURE}")
+    if(FIC_EXPERIMENTAL_UBUNTU_SYSTEM_MFA)
+        target_compile_definitions(fic-platform PRIVATE FIC_EXPERIMENTAL_UBUNTU_SYSTEM_MFA)
+    else()
+        target_compile_definitions(${fic_code_target} PUBLIC
+            FIC_MFA_V2_SSH FIC_MFA_V2_DM FIC_MFA_V2_UNLOCK FIC_MFA_V2_VNC)
+    endif()
     target_link_libraries(${fic_code_target} PUBLIC PkgConfig::FIC_MFA_OATH PkgConfig::FIC_MFA_FIDO)
     target_compile_options(${fic_code_target} PRIVATE -ffunction-sections -fdata-sections)
     add_executable(fic src/main.cpp ${HDR_FILES})
@@ -244,6 +249,9 @@ fic_resolve_pam_policy_defaults(
     FIC_PASSWORD_HISTORY_POLICY_DEFAULTS)
 set(FIC_EMPTY_PASSWORD_LOGIN_POLICY_DEFAULTS "")
 set(FIC_SYSTEM_MFA_POLICY_DEFAULTS "")
+if(FIC_EXPERIMENTAL_UBUNTU_SYSTEM_MFA)
+    set(FIC_SYSTEM_MFA_POLICY_DEFAULTS "mfa_required.status=DISABLE\nmfa_required.value=ENABLE")
+endif()
 if(FIC_TARGET_PLATFORM STREQUAL "debian-13")
     set(FIC_EMPTY_PASSWORD_LOGIN_POLICY_DEFAULTS
         "deny_empty_password_login.status=DISABLE\ndeny_empty_password_login.value=ENABLE")
@@ -309,6 +317,11 @@ if(FIC_TARGET_PLATFORM STREQUAL "debian-13")
     # delivered as package files. Only trusted empty parent directories ship.
     install(DIRECTORY DESTINATION "${FIC_DATA_DIR}/unlock-pam" COMPONENT fic)
     install(DIRECTORY DESTINATION "${FIC_DATA_DIR}/unlock-pam-password" COMPONENT fic)
+elseif(FIC_EXPERIMENTAL_UBUNTU_SYSTEM_MFA)
+    # Make the data parent part of the staged payload, as on Debian.
+    # The generic postinst fallback would create a setgid parent, so MFA
+    # could not provision its root:root state under that directory.
+    install(DIRECTORY DESTINATION "${FIC_DATA_DIR}" COMPONENT fic)
 endif()
 if(FIC_MFA_V2_BACKEND)
     include("${CMAKE_CURRENT_SOURCE_DIR}/MfaV2Payload.cmake")

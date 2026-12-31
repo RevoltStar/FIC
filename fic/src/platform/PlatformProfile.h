@@ -384,6 +384,8 @@ struct PamPlatformConfig {
     // inside the generic PAM activation policy, and it is set only by a
     // profile whose System MFA backend exists on the host contract.
     bool systemMfaFaillockCompatibilityGuard = false;
+    // Experimental Ubuntu admission covers the stock local login graph only.
+    bool experimentalSystemMfaTtyOnly = false;
     // Native loader aliases, basename -> exact same-directory target.
     // Used only for module identity/absence proofs, not authentication bypass.
     std::map<std::string,std::string> trustedModuleAliases;

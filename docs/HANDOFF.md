@@ -4,6 +4,23 @@
 вынесены в отдельный документ. Ссылка на него добавлена в `AGENTS.md`.
 [Правила работы и экономии токенов](agent-workflow.md)
 
+## MFA v2 — Ubuntu 26.04, этап 12.1A
+
+* База `fc5d9b9a`. `FIC_EXPERIMENTAL_UBUNTU_SYSTEM_MFA=ON` включает
+  локальный System MFA только для Ubuntu 26.04. Штатные DEB оставляют
+  флаг выключенным.
+* Общие authority, MutationJournal и worker используются для `login`.
+  Для Ubuntu допускаются только штатная локальная топология и её вариант
+  с точным `optional pam_cap.so`. Опубликованный фактор остаётся обязательным.
+* Экспериментальная сборка Ubuntu и целевые графы PAM прошли. Debian 13
+  прошёл целевые тесты, штатный TTY с HOTP, restart, DISABLE и вход после снятия.
+* 12.1A завершён. U1 и U2 прошли нативный TTY с TOTP/HOTP, отказ replay,
+  целевой self-enrollment, restart/reboot и release. U2 сохранил
+  capability sets штатного сеанса и прошёл два DISABLE подряд. U1
+  восстановился после отказа публикации PAM.
+* [Результаты 12.1A](mfa-v2/ubuntu-2604-stage12-1a.md), журналы
+  `/var/tmp/fic-121a/`.
+
 ## MFA v2 — lifecycle 11.6
 
 * База `e68dc7e6`. Нативные Debian 13 VM, штатные DEB версий
