@@ -1,4 +1,7 @@
 #include "Authority.h"
+#ifdef FIC_MFA_V2_POLKIT_RUNTIME
+#include "PolkitRuntime.h"
+#endif
 #include "LoginEnrollment.h"
 #include "LoginEligibility.h"
 #include "SystemLogin.h"
@@ -22,6 +25,7 @@
 #include <unistd.h>
 
 #include <array>
+#include <algorithm>
 #include <cstdlib>
 #include <memory>
 #include <string_view>
@@ -97,10 +101,33 @@ bool trustedRoute(pam_handle_t* handle, const std::string& service, bool require
     const bool remoteRoute = service == "xrdp-sesman";
     if (geteuid() != 0 || !current || service != current || remoteRoute != bool(remote && *remote) ||
         (requirePassword && (!token || !*token))) return false;
+    const auto trustedExecutable = [&](const std::filesystem::path& path) {
+        std::string error;
+        const int dir = fic::core::openRootControlledDirectory(path.parent_path(),error);
+        if (dir < 0) return false;
+        struct stat installed{}, running{};
+        const bool valid = fstatat(dir,path.filename().c_str(),&installed,AT_SYMLINK_NOFOLLOW) == 0 &&
+            stat("/proc/self/exe",&running) == 0 && S_ISREG(installed.st_mode) &&
+            installed.st_uid == 0 && installed.st_gid == 0 && !(installed.st_mode & 03022) &&
+            (service != "login" || !(installed.st_mode & S_ISUID)) &&
+            installed.st_dev == running.st_dev && installed.st_ino == running.st_ino;
+        close(dir);
+        return valid;
+    };
     const char* binary = nullptr;
     const char* directory = "/usr/bin";
     if (service == "login" && privateLoginTerminal(handle)) binary = "login";
-    if (service == "sudo" || service == "sudo-i") binary = "sudo";
+    if (service == "sudo" || service == "sudo-i") {
+        const auto platform = fic::platform::makeBuildPlatformProfile();
+        if (platform.pam.experimentalSystemMfaLocal) {
+            for (const auto& entry : platform.executables.entries) {
+                if (entry.id != fic::platform::ExecutableId::Sudo) continue;
+                return std::any_of(entry.candidates.begin(), entry.candidates.end(), trustedExecutable);
+            }
+            return false;
+        }
+        binary = "sudo";
+    }
     if (service == "su" || service == "su-l") binary = "su";
     if (service == "polkit-1") {
         binary = "polkit-agent-helper-1";
@@ -127,20 +154,7 @@ bool trustedRoute(pam_handle_t* handle, const std::string& service, bool require
         directory = "/usr/lib/" FIC_SYSTEM_MULTIARCH "/xrdp";
     }
 #endif
-    if (!binary) return false;
-
-    // Check the actual executable against the protected Debian binary.
-    std::string error;
-    const int dir = fic::core::openRootControlledDirectory(directory,error);
-    if (dir < 0) return false;
-    struct stat installed{}, running{};
-    const bool valid = fstatat(dir,binary,&installed,AT_SYMLINK_NOFOLLOW) == 0 &&
-        stat("/proc/self/exe",&running) == 0 && S_ISREG(installed.st_mode) &&
-        installed.st_uid == 0 && installed.st_gid == 0 && !(installed.st_mode & 03022) &&
-        (service != "login" || !(installed.st_mode & S_ISUID)) &&
-        installed.st_dev == running.st_dev && installed.st_ino == running.st_ino;
-    close(dir);
-    return valid;
+    return binary && trustedExecutable(std::filesystem::path(directory) / binary);
 }
 
 #ifdef FIC_MFA_V2_UNLOCK
@@ -450,6 +464,12 @@ int authenticate(pam_handle_t* handle, const char*& phase) {
     const char* user = item(handle,PAM_USER);
     if (!user || !*user) return PAM_AUTH_ERR;
     const std::string name(user);
+#ifdef FIC_MFA_V2_POLKIT_RUNTIME
+    if (service == "polkit-1") {
+        phase = "polkit-runtime";
+        return admin::authenticatePolkit(handle,name);
+    }
+#endif
     phase = "authority";
     Authority authority;
     const auto initial = authority.read();

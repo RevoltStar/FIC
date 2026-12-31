@@ -24,7 +24,8 @@ using RequestHandler = std::function<std::string(int, const std::string&)>;
 
 class AdminSocketTransport {
 public:
-    explicit AdminSocketTransport(int serverFd);
+    enum class SenderProof { Connection, Packet };
+    explicit AdminSocketTransport(int serverFd, SenderProof proof = SenderProof::Connection);
     ~AdminSocketTransport();
 
     AdminSocketTransport(const AdminSocketTransport&) = delete;

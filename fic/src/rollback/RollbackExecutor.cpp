@@ -36,6 +36,9 @@
 #include "rollback/DaemonMutationJournal.h"
 #include "modules/identity_access/pam/PamPasswordTopologyCoordinator.h"
 #include "rollback/PamRollback.h"
+#ifdef FIC_MFA_V2_BACKEND
+#include "SystemLogin.h"
+#endif
 #include "modules/identity_access/pam/PamProviderRollback.h"
 #include "modules/identity_access/IdentityAccessPolicy.h"
 #include "modules/identity_access/user_creation/UserCreationManagedTransaction.h"
@@ -1616,6 +1619,14 @@ RollbackExecutorDeps productionRollbackDeps(
                 return fic::identity::pam::proveSystemMfaFaillockCompatibility(platform,record,requested,error);
             });
     };
+#ifdef FIC_MFA_V2_BACKEND
+    if (platform.pam.experimentalSystemMfaLocal) deps.releaseFaillockMfaGuard=[](std::string& detail) {
+        using fic::identity::pam::mfa_v2::admin::SystemLogin;
+        auto* journal = DaemonMutationJournal::instance().tryGet(detail);
+        return journal && fic::identity::pam::checkMfaFaillockCompatibility(
+            *journal,std::nullopt,detail,{},&SystemLogin::policy);
+    };
+#endif
     deps.disableMfa = [platform, &executables](std::string& detail, bool& saved, bool& applied) {
         std::string error;
         auto* journal = DaemonMutationJournal::instance().tryGet(error);

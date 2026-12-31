@@ -6,11 +6,15 @@
 
 namespace fic::identity::pam::mfa_v2::admin {
 
-// Linked into the experimental daemon/worker only.
+// System route proofs shared by the daemon and the PAM worker.
 class SystemLogin {
 public:
     static const PolicyRef policy;
     static constexpr const char* stateDirectory = experimentalSystemMfaStateDirectory;
+    static std::filesystem::path backendStateDirectory();
+    static bool polkitInstalled();
+    static bool proveLockoutScope(const rollback::MutationJournal&,
+                                  const std::vector<std::string>&, std::string&);
 
     static bool preflight(const char*& reason);
     static bool enabled(const std::filesystem::path& root, std::uint64_t id);

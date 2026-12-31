@@ -78,7 +78,7 @@ Result applyMfa(const fic::platform::PlatformProfile& platform,
                 const fic::platform::PlatformExecutableResolver& executables, MutationJournal& journal,
                 MfaLifecycleOperations::Step admission) {
     try {
-        if (platform.id != "debian-13" && !platform.pam.experimentalSystemMfaTtyOnly)
+        if (platform.id != "debian-13" && !platform.pam.experimentalSystemMfaLocal)
             throw std::runtime_error("System MFA is unsupported on this platform");
 #ifdef FIC_MFA_V2_BACKEND
         (void)executables;
@@ -93,7 +93,7 @@ Result applyMfa(const fic::platform::PlatformProfile& platform,
             throw std::runtime_error("MFA desired configuration changed during activation");
         Result result;
         result.ok = result.applied = true;
-        result.detail = !platform.pam.experimentalSystemMfaTtyOnly &&
+        result.detail = !platform.pam.experimentalSystemMfaLocal &&
             (!configuration.unlockGraceConfigured || !configuration.unlockGraceMinutes)
             ? "[mfa2:GraceFallback]" : "Applied: MFA v2";
         return result;
@@ -206,7 +206,7 @@ Result disableMfa(const fic::platform::PlatformProfile& platform,
                   const fic::platform::PlatformExecutableResolver& executables, MutationJournal& journal) {
     bool disableInstalled = false;
     try {
-        if (platform.id != "debian-13" && !platform.pam.experimentalSystemMfaTtyOnly)
+        if (platform.id != "debian-13" && !platform.pam.experimentalSystemMfaLocal)
             throw std::runtime_error("System MFA is unsupported on this platform");
 #ifdef FIC_MFA_V2_BACKEND
         if (!journal.activeRecords(mfa_v2::admin::SystemLogin::policy).empty() ||

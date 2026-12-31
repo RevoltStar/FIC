@@ -1779,7 +1779,7 @@ void testSystemLoginTopology(bool managedOnly = false) {
         };
         writeFile(pam/"common-auth",baseline);
         require(!verifyUbuntu(candidate(auth)), "Ubuntu login proof without experimental capability");
-        ubuntu.pam.experimentalSystemMfaTtyOnly = true;
+        ubuntu.pam.experimentalSystemMfaLocal = true;
         require(verifyUbuntu(candidate(auth)).has_value(),error);
         writeFile(nss,"passwd: files systemd\nshadow: files systemd\n");
         writeFile(modules/"pam_cap.so","isolated capability module-byte fixture");
@@ -1787,6 +1787,19 @@ void testSystemLoginTopology(bool managedOnly = false) {
         const auto projected = fic::identity::pam::mfa_v2::projectSystemLoginAuth(ubuntu);
         require(projected && *projected == auth + cap, "Ubuntu did not preserve the exact capability tail after the factor");
         require(verifyUbuntu(candidate(*projected)).has_value(),error);
+        writeFile(pam/"common-session-noninteractive", session);
+        const std::string ubuntuSudo =
+            "session required pam_limits.so\n"
+            "session required pam_env.so readenv=1 user_readenv=0\n"
+            "session required pam_env.so readenv=1 envfile=/etc/default/locale user_readenv=0\n" +
+            *projected + "@include common-account\n@include common-session-noninteractive\n";
+        const auto verifyUbuntuSudo = [&](const std::string& text) {
+            return fic::identity::pam::mfa_v2::proveSystemPrivilegeAuth(ubuntu,"sudo",text,error);
+        };
+        require(!verifyUbuntuSudo(ubuntuSudo).empty(),error);
+        auto wrongEnv = ubuntuSudo;
+        wrongEnv.replace(wrongEnv.find("user_readenv=0"),sizeof("user_readenv=0")-1,"user_readenv=1");
+        require(verifyUbuntuSudo(wrongEnv).empty(),"sudo accepted a user-controlled environment hook");
         require(!verifyUbuntu(candidate(auth)), "dropped capability tail admitted");
         require(!verifyUbuntu(candidate(auth.substr(0,auth.find("auth [success=ok default=die] pam_fic_factor.so")) + cap)),
                 "capability cannot replace the factor");

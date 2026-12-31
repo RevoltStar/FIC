@@ -14,6 +14,9 @@
 #include "modules/identity_access/pam/policies/PamCapabilityActivationPolicy.h"
 #include "rollback/DaemonMutationJournal.h"
 #include "modules/identity_access/pam/PamSystemMfaTopology.h"
+#ifdef FIC_MFA_V2_BACKEND
+#include "SystemLogin.h"
+#endif
 
 #include <utility>
 
@@ -60,6 +63,20 @@ bool PamOptionPolicy::verifyCapability(
             };
         }
     }
+#ifdef FIC_MFA_V2_BACKEND
+    if (platformConfig_.experimentalSystemMfaLocal && capability==fic::platform::PamCapability::AuthenticationLockout) {
+        using mfa_v2::admin::SystemLogin;
+        auto* journal = fic::rollback::DaemonMutationJournal::instance().tryGet(verification.detail);
+        if (!journal) return false;
+        if (!journal->activeRecords(SystemLogin::policy).empty()) {
+            graph = [journal](const auto&,const auto& scope,auto& result) {
+                if (SystemLogin::proveLockoutScope(*journal,scope,result.detail)) return true;
+                result.state = PamEnforcementState::Ineffective;
+                return false;
+            };
+        }
+    }
+#endif
     if (!PamCapabilityVerifier::verify(configuration, platformConfig_, services,
                                        capability, provider, verification, mode, graph))
         return false;

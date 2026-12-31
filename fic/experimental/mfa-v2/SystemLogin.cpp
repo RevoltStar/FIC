@@ -1,5 +1,8 @@
 #include "SystemLogin.h"
 #include "PreflightReason.h"
+#ifdef FIC_MFA_V2_POLKIT_RUNTIME
+#include "PolkitRuntime.h"
+#endif
 #ifdef FIC_MFA_V2_BACKEND
 #include "incident/PamIncidentAccessGateVerifier.h"
 #endif
@@ -13,6 +16,7 @@
 #include <fic/core/fs/RootControlledDirectory.h>
 #include <fic/core/fs/SecureStateFile.h>
 #include <fic/core/integrity/ContentDigest.h>
+#include <fic/core/runtime/FicRuntimePaths.h>
 #include <algorithm>
 #include <array>
 #include <cctype>
@@ -28,7 +32,6 @@
 #include "modules/identity_access/pam/PamNopasswdloginPackageProof.h"
 #include "modules/oss/display_manager/DisplayManagerConfigTransaction.h"
 #include <fic/core/process/ProcessExecutor.h>
-#include <fic/core/runtime/FicRuntimePaths.h>
 #endif
 
 namespace fic::identity::pam::mfa_v2::admin {
@@ -40,6 +43,7 @@ using fic::core::SecureStateReadStatus;
 const Path login = "/etc/pam.d/login";
 const Path nss = "/etc/nsswitch.conf";
 const Path vendorPolkit = "/usr/lib/pam.d/polkit-1";
+constexpr char polkitHelper[] = "/usr/libexec/polkit-agent-helper-1";
 constexpr std::array<std::string_view,13> routes{
     "login", "su", "sudo", "sudo-i", "polkit-1", "lightdm", "sddm", "gdm-password",
     "xfce4-screensaver", "kde", "kde-fingerprint", "xrdp-sesman", "tigervnc"
@@ -54,7 +58,7 @@ Path serviceFile(const std::string& service) {
     return login.parent_path() / service;
 }
 
-bool ttyOnlyHost() {
+bool localSystemHost() {
     for (const auto* path : {"/usr/sbin/sshd", "/usr/bin/sshd", "/usr/sbin/lightdm",
              "/usr/bin/sddm", "/usr/sbin/gdm3", "/usr/sbin/gdm",
              "/usr/sbin/xrdp", "/usr/sbin/xrdp-sesman", "/usr/bin/Xtigervnc",
@@ -69,14 +73,12 @@ bool ttyOnlyHost() {
 
 std::vector<std::string> installedRoutes() {
     std::vector<std::string> result{"login"};
-    if (fic::platform::makeBuildPlatformProfile().pam.experimentalSystemMfaTtyOnly)
-        return result;
     if (std::filesystem::exists("/usr/bin/su")) result.emplace_back("su");
     if (std::filesystem::exists("/usr/bin/sudo")) {
         result.emplace_back("sudo");
         result.emplace_back("sudo-i");
     }
-    if (std::filesystem::exists("/usr/libexec/polkit-agent-helper-1")) result.emplace_back("polkit-1");
+    if (SystemLogin::polkitInstalled()) result.emplace_back("polkit-1");
 #ifdef FIC_MFA_V2_DM
     if (std::filesystem::exists("/usr/sbin/lightdm")) result.emplace_back("lightdm");
     if (std::filesystem::exists("/usr/bin/sddm")) result.emplace_back("sddm");
@@ -761,6 +763,35 @@ bool deactivateService(const Path& root, std::uint64_t id, const std::string& se
 
 const PolicyRef SystemLogin::policy{"IDENTITY_ACCESS","PAM","mfa_v2_system_login"};
 
+std::filesystem::path SystemLogin::backendStateDirectory() {
+    return fic::core::FicProductPaths::production().dataDir / "mfa-v2";
+}
+
+bool SystemLogin::polkitInstalled() {
+#ifdef FIC_MFA_V2_POLKIT_RUNTIME
+    if (std::filesystem::exists(vendorPolkit) ||
+        std::filesystem::exists("/usr/lib/polkit-1/polkit-agent-helper-1")) return true;
+#endif
+    return std::filesystem::exists(polkitHelper);
+}
+
+bool SystemLogin::proveLockoutScope(const rollback::MutationJournal& journal,
+                                    const std::vector<std::string>& services, std::string& error) {
+    const auto owners = journal.activeRecords(policy);
+    const auto root = backendStateDirectory();
+    if (owners.size() != 1 || !owns(owners.front()) || !enabled(root,owners.front().id)) {
+        error = "unproven System MFA v2 lockout graph";
+        return false;
+    }
+    for (const auto& service : services) {
+        if (!covers(root,owners.front().id,service)) {
+            error = "PAM service outside System MFA v2 lockout graph: " + service;
+            return false;
+        }
+    }
+    return true;
+}
+
 bool SystemLogin::owns(const rollback::MutationRecord& owner) {
     const auto* undo = std::get_if<rollback::UndoDisablePamCapability>(&owner.undo.payload);
     return owner.policy == policy && owner.resource == "capability/mfa_v2_system_login" &&
@@ -777,9 +808,13 @@ bool preflightRoutes(const std::vector<std::string>& services, const char*& reas
         return false;
     };
     reason = "MfaComponent";
-    if (platform().pam.experimentalSystemMfaTtyOnly &&
-        (services != std::vector<std::string>{"login"} || !ttyOnlyHost()))
-        return reject("inventory", "login", {reason, "experimental System MFA requires a TTY-only host"});
+#ifdef FIC_MFA_V2_POLKIT_RUNTIME
+    if (std::count(services.begin(),services.end(),"polkit-1") && !polkitAdmission())
+        return reject("inventory", "polkit-1", {reason, "unproven polkit deployment or MFA runtime endpoint"});
+#endif
+    if (platform().pam.experimentalSystemMfaLocal &&
+        (services != installedRoutes() || !localSystemHost()))
+        return reject("inventory", "login", {reason, "experimental System MFA requires a local console host"});
 #ifdef FIC_MFA_V2_BACKEND
     const auto modules = platform().pam.moduleDirectories;
     if (modules.size() != 1)
@@ -871,8 +906,12 @@ std::optional<SystemLoginTopology> SystemLogin::currentLogin() {
 std::string SystemLogin::graph(const Path& root, std::uint64_t id, const std::string* earlierFaillockConfig) {
     const auto services = scope(root,id);
     if (!services) return {};
-    if (platform().pam.experimentalSystemMfaTtyOnly &&
-        (*services != std::vector<std::string>{"login"} || !ttyOnlyHost())) return {};
+    if (platform().pam.experimentalSystemMfaLocal &&
+        (*services != installedRoutes() || !localSystemHost())) return {};
+#ifdef FIC_MFA_V2_POLKIT_RUNTIME
+    if (std::count(services->begin(),services->end(),"polkit-1") &&
+        (!polkitStockDeployment() || !polkitRuntimeReady())) return {};
+#endif
     std::string graph;
 #ifdef FIC_MFA_V2_UNLOCK
     const auto installed = installedRoutes();

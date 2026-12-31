@@ -11,7 +11,7 @@ struct SystemLoginTopology {
     std::optional<fic::platform::PamFaillockStrategy> faillock;
 };
 
-// Proves an already-published, deliberately narrow Debian 13 login stack.
+// Proves an already-published System login stack for a qualified platform.
 // Files and module directories must be supplied by the trusted platform
 // composition. Success is evidence about the graph, not activation ownership.
 std::optional<SystemLoginTopology> verifySystemLoginTopology(

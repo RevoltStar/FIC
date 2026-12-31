@@ -198,7 +198,7 @@ PlatformProfile makeBuildPlatformProfile() {
     // module-argument evidence.
     profile.pam.passwordTopologyRuntimeMutable = true;
 #ifdef FIC_EXPERIMENTAL_UBUNTU_SYSTEM_MFA
-    profile.pam.experimentalSystemMfaTtyOnly = true;
+    profile.pam.experimentalSystemMfaLocal = true;
 #endif
     profile.executables.entries.push_back({ExecutableId::PackageQuery, profile.packageManager.queryCandidates, false});
     // Optional managed software/tools: trust-sync verifies installed programs,

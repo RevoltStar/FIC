@@ -160,8 +160,8 @@ std::optional<std::string> projectGuard(PamConfiguration& config, const Path& di
 
 std::optional<LoginBaseline> baseline(PamEffectiveStack shared, const Path& directory,
                                       const std::string& guardBytes,
-                                      const ManagedFaillock& managed, bool ttyOnly) {
-    if (ttyOnly && (!guardBytes.empty() || managed.strategy)) return {};
+                                      const ManagedFaillock& managed, bool ubuntuLocal) {
+    if (ubuntuLocal && !guardBytes.empty()) return {};
     constexpr char capability[] = "auth optional pam_cap.so\n";
     const bool guard = !guardBytes.empty() && guardBytes != emptyPasswordNeutral;
     if (!guardBytes.empty()) {
@@ -181,7 +181,7 @@ std::optional<LoginBaseline> baseline(PamEffectiveStack shared, const Path& dire
             return managed.slots.at(directory/name);
         };
         for (const bool mixed : {false,true}) {
-            if (ttyOnly && mixed) break;
+            if (ubuntuLocal && mixed) break;
             const auto unixRule = mixed ? "auth [success=3 default=ignore] pam_unix.so nullok try_first_pass\n"
                                         : "auth [success=2 default=ignore] pam_unix.so nullok try_first_pass\n";
             Rules expected{
@@ -193,10 +193,10 @@ std::optional<LoginBaseline> baseline(PamEffectiveStack shared, const Path& dire
                 {"fic-faillock-authsucc",body("fic-faillock-authsucc")}};
             if (match(shared,directory,expected))
                 return LoginBaseline{managed.strategy,mixed,guard};
-            if (ttyOnly) {
+            if (ubuntuLocal) {
                 expected.insert(expected.end() - 1,{"common-auth",capability});
                 if (match(shared,directory,expected))
-                    return LoginBaseline{std::nullopt,false,false,true};
+                    return LoginBaseline{managed.strategy,false,false,true};
             }
         }
         return {};
@@ -204,7 +204,7 @@ std::optional<LoginBaseline> baseline(PamEffectiveStack shared, const Path& dire
     if (shared.sourceFiles != std::set<Path>{directory/"common-auth"}) return {};
     if (match(shared, directory, {{"common-auth", std::string(unixStock) + authEnd}}))
         return LoginBaseline{std::nullopt, false, guard};
-    if (ttyOnly) {
+    if (ubuntuLocal) {
         if (match(shared,directory,{{"common-auth", std::string(unixStock) + authEnd + capability}}))
             return LoginBaseline{std::nullopt,false,false,true};
         return {};
@@ -261,6 +261,7 @@ std::string factorRules(const LoginBaseline& input, bool combinedInput = false) 
     }
     if (input.guard) local += emptyPasswordGuardRules;
     local += "auth [success=ok default=die] pam_fic_factor.so\n";
+    if (input.capability) local += "auth optional pam_cap.so\n";
     if (input.strategy == Strategy::Authsucc) local += authsucc;
     if (!input.sssd) return "auth [success=ignore default=die] pam_localuser.so\n" + local;
     const auto skip = std::count(local.begin(), local.end(), '\n') + 1;
@@ -418,7 +419,7 @@ std::optional<LoginBaseline> readLoginBaseline(const fic::platform::PlatformProf
     if (!guard || !managed) return {};
     if (!config.projectService("common-auth", *bytes, error) ||
         !config.buildEffectiveStack("common-auth", PamManagementGroup::Auth, shared, error)) return {};
-    return baseline(std::move(shared), directory, *guard, *managed, platform.pam.experimentalSystemMfaTtyOnly);
+    return baseline(std::move(shared), directory, *guard, *managed, platform.pam.experimentalSystemMfaLocal);
 }
 } // namespace
 
@@ -461,6 +462,7 @@ std::string proveSystemPrivilegeAuth(const fic::platform::PlatformProfile& platf
     if (platform.pam.configDirectories.empty() || platform.pam.moduleDirectories.size() != 1) return {};
     const bool su = service == "su";
     const bool polkit = service == "polkit-1";
+    const bool ubuntu = platform.pam.experimentalSystemMfaLocal;
     const bool lightdm = service == "lightdm";
     const bool sddm = service == "sddm";
 #ifdef FIC_MFA_V2_DM
@@ -497,7 +499,7 @@ std::string proveSystemPrivilegeAuth(const fic::platform::PlatformProfile& platf
         material += fic::core::ContentDigest::sha256Hex(bytes);
     PamEffectiveStack shared;
     if (!config.buildEffectiveStack("common-auth", PamManagementGroup::Auth, shared, error)) return {};
-    const auto stock = baseline(std::move(shared), directory, *guard, *managed, false);
+    const auto stock = baseline(std::move(shared), directory, *guard, *managed, ubuntu);
     if (!stock) {
         error = "unproven privilege auth baseline";
         return {};
@@ -569,10 +571,13 @@ std::string proveSystemPrivilegeAuth(const fic::platform::PlatformProfile& platf
         "-session optional pam_kwallet5.so auto_start\n" :
         polkit ?
         rules + "@include common-account\n@include common-password\n"
-                "session required pam_env.so readenv=1 user_readenv=0\n"
-                "session required pam_env.so readenv=1 envfile=/etc/default/locale user_readenv=0\n"
+                "session required pam_env.so readenv=1 user_readenv=0\n" +
+                (ubuntu ? "" : "session required pam_env.so readenv=1 envfile=/etc/default/locale user_readenv=0\n") +
                 "@include common-session-noninteractive\n" :
-        leading + "session required pam_limits.so\n" + rules +
+        leading + "session required pam_limits.so\n" +
+        (ubuntu && (service == "sudo" || service == "sudo-i") ?
+            "session required pam_env.so readenv=1 user_readenv=0\n"
+            "session required pam_env.so readenv=1 envfile=/etc/default/locale user_readenv=0\n" : "") + rules +
         "@include common-account\n@include " + session + "\n";
 #ifdef FIC_MFA_V2_UNLOCK
     if (lightdm || sddm || gdm) expected += "session optional pam_fic_factor.so unlock-session\n";
@@ -643,8 +648,8 @@ std::optional<SystemLoginTopology> verifySystemLoginTopology(
         error = reason;
         return {};
     };
-    const bool ttyOnly = platform.pam.experimentalSystemMfaTtyOnly;
-    if (geteuid() != 0 || (platform.id != "debian-13" && !ttyOnly) ||
+    const bool ubuntu = platform.pam.experimentalSystemMfaLocal;
+    if (geteuid() != 0 || (platform.id != "debian-13" && !ubuntu) ||
         platform.pam.configDirectories.empty() || platform.pam.moduleDirectories.size() != 1)
         return fail("unsupported System login platform");
     const auto& directory = platform.pam.configDirectories.front();
@@ -677,7 +682,7 @@ std::optional<SystemLoginTopology> verifySystemLoginTopology(
     if (!guard->empty()) inputs.emplace(directory/emptyPasswordSlot,*guard);
     inputs.insert(managed->slots.begin(),managed->slots.end());
     const auto passwordPolicies = projectPasswordPolicies(config,directory,inputs,error);
-    if (!passwordPolicies || (ttyOnly && *passwordPolicies != PamPasswordTopologyClass::None))
+    if (!passwordPolicies)
         return fail("unproven managed password policies");
     PamEffectiveStack auth, account, session, password;
     if (!config.buildEffectiveStack("login", PamManagementGroup::Auth, auth, error) ||
@@ -685,7 +690,7 @@ std::optional<SystemLoginTopology> verifySystemLoginTopology(
         !config.buildEffectiveStack("login", PamManagementGroup::Session, session, error) ||
         !config.buildEffectiveStack("login", PamManagementGroup::Password, password, error)) return {};
     const bool inlineFactor = !auth.sourceFiles.count(directory / "common-auth");
-    if (ttyOnly && !inlineFactor) return fail("unsupported shared MFA publication");
+    if (ubuntu && !inlineFactor) return fail("unsupported shared MFA publication");
     if (inlineFactor) sources.erase(directory / "common-auth");
     auto accountSources = sources;
     if (managed->attached) accountSources.insert(directory/"fic-faillock-account");
@@ -707,13 +712,13 @@ std::optional<SystemLoginTopology> verifySystemLoginTopology(
         PamEffectiveStack shared;
         if (!config.buildEffectiveStack("common-auth", PamManagementGroup::Auth, shared, error))
             return fail("unproven shared auth source");
-        const auto checked = baseline(std::move(shared), directory, *guard, *managed, ttyOnly);
+        const auto checked = baseline(std::move(shared), directory, *guard, *managed, ubuntu);
         if (!checked) return fail("unsupported shared auth baseline");
         stock = *checked;
     }
     const auto identitySources = mfaIdentitySources(*nss, error, true);
     if (!identitySources) return {};
-    if (ttyOnly && identitySources->mixed) return fail("unsupported mixed NSS route for System login");
+    if (ubuntu && identitySources->mixed) return fail("unsupported mixed NSS route for System login");
     if (identitySources->mixed != stock.sssd) return fail("unsupported NSS passwd route for MFA");
     if (!match(auth, directory, {
             {"login", "auth optional pam_faildelay.so delay=3000000\n"
@@ -748,7 +753,8 @@ std::optional<SystemLoginTopology> verifySystemLoginTopology(
     // Both stock interactive additions have priority 0 in pam-auth-update,
     // which sorts tied profile names in descending order.
     constexpr char systemd[] = "session optional pam_systemd.so\n";
-    constexpr char wtmpdb[] = "session optional pam_wtmpdb.so skip_if=sshd\n";
+    const std::string wtmpdb = ubuntu ? "session optional pam_wtmpdb.so\n"
+                                    : "session optional pam_wtmpdb.so skip_if=sshd\n";
     const auto baseSession = loginSession.back().second;
     const std::string suffixes[]{"", systemd, wtmpdb, std::string(wtmpdb) + systemd};
     const bool sessionMatches = std::any_of(std::begin(suffixes), std::end(suffixes),
@@ -776,7 +782,7 @@ std::optional<SystemLoginTopology> verifySystemLoginTopology(
                 return fail("untrusted PAM module");
         }
     }
-    std::string material = ttyOnly ? "FIC Ubuntu 26.04 System login v2\n" : "FIC Debian 13 System login v2\n";
+    std::string material = ubuntu ? "FIC Ubuntu 26.04 System login v2\n" : "FIC Debian 13 System login v2\n";
     for (const auto& [path, bytes] : inputs) {
         const auto name = path.string();
         const auto hash = fic::core::ContentDigest::sha256Hex(bytes);

@@ -276,7 +276,11 @@ fic::daemon::PolicyMutationResult disable (PolicyRegistry& policyRegistry,
         if (policy=="mfa_unlock_grace_period")
             return fic::daemon::PolicyMutationResult::failure("Grace is a value-only MFA parameter");
 #ifdef FIC_MFA_V2_BACKEND
+        const bool experimentalPasswordRelease = platform.pam.experimentalSystemMfaLocal &&
+            (policy == "enable_password_history" || policy == "enable_password_quality" ||
+             policy.rfind("password_history_",0) == 0);
         if (policyRef.submoduleName == "PAM" &&
+            !experimentalPasswordRelease &&
             (policy.rfind("enable_authentication_lockout",0) == 0 ||
              policy.rfind("failed_authentication_",0) == 0 ||
              policy.rfind("password_history_",0) == 0 ||
@@ -357,8 +361,9 @@ fic::daemon::PolicyMutationResult disable (PolicyRegistry& policyRegistry,
         std::optional<Authority::RelatedPolicy> related;
         if (dynamic_cast<const Ssh*>(concretePolicy)) related = Authority::RelatedPolicy::Ssh;
         else if (policy == "disable_autologin") related = Authority::RelatedPolicy::DisplayManager;
-        else if (policyRef.submoduleName == "PAM" && policy.rfind("password_",0) == 0 &&
-                 policy.rfind("password_history_",0) != 0) related = Authority::RelatedPolicy::PasswordOption;
+        else if (policyRef.submoduleName == "PAM" &&
+                 (experimentalPasswordRelease || (policy.rfind("password_",0) == 0 &&
+                  policy.rfind("password_history_",0) != 0))) related = Authority::RelatedPolicy::PasswordOption;
         if (related) {
             std::string detail;
             auto* journal = fic::rollback::DaemonMutationJournal::instance().tryGet(detail);
@@ -536,7 +541,7 @@ bool initPolicyRegistry(
         cafArr.push_back(std::make_unique<PamDenyEmptyPasswordLoginPolicy>(platform.pam));
     }
     const bool debianMfa = platform.id=="debian-13" && platform.ssh.sshMfaRequiredSupported;
-    if (debianMfa || platform.pam.experimentalSystemMfaTtyOnly) {
+    if (debianMfa || platform.pam.experimentalSystemMfaLocal) {
         cafArr.push_back(std::make_unique<PamMfaRequiredPolicy>(platform, executables));
     }
     if (debianMfa) {

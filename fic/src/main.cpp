@@ -59,6 +59,9 @@
 #include "daemon/MfaV2Backend.h"
 #include "SystemLogin.h"
 #include "Administration.h"
+#ifdef FIC_MFA_V2_POLKIT_RUNTIME
+#include "PolkitRuntime.h"
+#endif
 #endif
 #include "modules/identity_access/pam/MfaEnrollment.h"
 #include "modules/identity_access/pam/PamProviderManagedLock.h"
@@ -2890,12 +2893,22 @@ int main(int argc, char* argv[]) {
     }
 #ifdef FIC_MFA_V2_BACKEND
     std::optional<fic::identity::pam::mfa_v2::admin::Administration> mfaAdministration;
+#ifdef FIC_MFA_V2_POLKIT_RUNTIME
+    std::optional<fic::identity::pam::mfa_v2::admin::PolkitRuntime> polkitRuntime;
+#endif
     if (!uninstallMode) {
         try {
             auto& authority = fic::daemon::mfaV2Authority();
             authority.provisionBackend();
             if (!custom_socket_requested(argc,argv))
                 mfaAdministration.emplace(authority,std::chrono::seconds(60),write_audit_log);
+#ifdef FIC_MFA_V2_POLKIT_RUNTIME
+            if (!custom_socket_requested(argc,argv)) {
+                std::string error;
+                polkitRuntime.emplace(authority,error);
+                if (!error.empty()) std::cerr << "polkit MFA runtime: " << error << std::endl;
+            }
+#endif
         } catch (const fic::identity::pam::mfa_v2::admin::Failure& error) {
             std::cerr << "MFA backend initialization failed: " << error.reason << std::endl;
             return 1;
@@ -3027,6 +3040,12 @@ int main(int argc, char* argv[]) {
         if (mfaAdministration) mfaAdministration->reap();
 #endif
         std::string transportError;
+#ifdef FIC_MFA_V2_POLKIT_RUNTIME
+        if (polkitRuntime && !polkitRuntime->poll(transportError)) {
+            std::cerr << transportError << std::endl;
+            polkitRuntime.reset();
+        }
+#endif
         if (!transport.pollOnce(100,
                 [&](int clientFd, const std::string& requestText) {
                     const std::string response = handle_client_packet(

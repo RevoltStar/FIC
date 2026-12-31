@@ -1,4 +1,5 @@
 #include "modules/identity_access/pam/PamPasswordTopologyTransitionExecutor.h"
+#include "modules/identity_access/pam/PamPasswordMfaWriteScope.h"
 
 #include "modules/identity_access/pam/PamManagedPasswordSlots.h"
 
@@ -727,7 +728,7 @@ bool PamPasswordTopologyTransitionExecutor::transitionImpl(
     }
     // A dependent option may reapply an already satisfied C2 capability.
     // The pinned MFA graph cannot admit a PAM stack rewrite.
-    if (!plan.actions.empty() &&
+    if (!plan.actions.empty() && !PamPasswordMfaWriteScope::permits(journal_) &&
         !journal_.activeRecords({"IDENTITY_ACCESS","PAM","mfa_v2_system_login"}).empty()) {
         error = "MFA requires the current password topology";
         return false;

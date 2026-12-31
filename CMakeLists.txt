@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.5)
 
 project(fic LANGUAGES CXX)
 
-option(FIC_EXPERIMENTAL_UBUNTU_SYSTEM_MFA "Build the experimental Ubuntu 26.04 TTY MFA backend" OFF)
+option(FIC_EXPERIMENTAL_UBUNTU_SYSTEM_MFA "Build the experimental Ubuntu 26.04 local System MFA backend" OFF)
 if(FIC_EXPERIMENTAL_UBUNTU_SYSTEM_MFA)
     enable_language(C)
 endif()

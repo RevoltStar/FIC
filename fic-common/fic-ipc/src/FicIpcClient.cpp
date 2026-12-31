@@ -210,9 +210,9 @@ Client::Client(std::string socketPath, std::chrono::milliseconds timeout)
       timeout_(timeout) {}
 
 Client::Client(std::string socketPath, std::chrono::milliseconds timeout,
-               uid_t expectedPeerUid)
+               uid_t expectedPeerUid, PeerProof peerProof)
     : socketPath_(std::move(socketPath)), timeout_(timeout),
-      expectedPeerUid_(expectedPeerUid) {}
+      expectedPeerUid_(expectedPeerUid), peerProof_(peerProof) {}
 
 Client::RequestResult Client::requestWithStatus(const json& payload) const {
     const auto failure = [](std::string error) {
@@ -255,7 +255,8 @@ Client::RequestResult Client::requestWithStatus(const json& payload) const {
         struct ucred peer {};
         socklen_t peerSize = sizeof(peer);
         if (::getsockopt(fd.get(), SOL_SOCKET, SO_PEERCRED, &peer, &peerSize) != 0 ||
-            peerSize != sizeof(peer) || peer.uid != *expectedPeerUid_) {
+            peerSize != sizeof(peer) || peer.uid != *expectedPeerUid_ ||
+            (peerProof_ && !peerProof_(fd.get(),peer.pid))) {
             return failure("daemon peer credentials are not trusted");
         }
         peerPid = peer.pid;

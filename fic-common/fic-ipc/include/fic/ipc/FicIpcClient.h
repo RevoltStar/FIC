@@ -199,6 +199,7 @@ inline bool read_until_eof(int fd,
 
 class Client {
 public:
+    using PeerProof = bool (*)(int, pid_t);
     struct RequestResult {
         bool hasResponse = false;
         json response;
@@ -214,7 +215,7 @@ public:
 
     Client(std::string socketPath, std::chrono::milliseconds timeout);
     Client(std::string socketPath, std::chrono::milliseconds timeout,
-           uid_t expectedPeerUid);
+           uid_t expectedPeerUid, PeerProof peerProof = nullptr);
 
     RequestResult requestWithStatus(const json& payload) const;
     json request(const json& payload) const;
@@ -223,6 +224,7 @@ private:
     std::string socketPath_;
     std::chrono::milliseconds timeout_{DEFAULT_CLIENT_TIMEOUT};
     std::optional<uid_t> expectedPeerUid_;
+    PeerProof peerProof_ = nullptr;
 };
 
 } // namespace fic::ipc

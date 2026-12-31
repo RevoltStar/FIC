@@ -143,7 +143,8 @@ AdminSocketResult create_admin_server_socket(const AdminSocketOptions& options) 
     std::optional<gid_t> expectedSocketGroup;
     mode_t socketMode = 0600;
     if (options.security == AdminSocketSecurityProfile::ProductionAdmin ||
-        options.security == AdminSocketSecurityProfile::ProductionSessionEvents) {
+        options.security == AdminSocketSecurityProfile::ProductionSessionEvents ||
+        options.security == AdminSocketSecurityProfile::ProductionRoot) {
         if (::chown(runtimeDir.c_str(), 0, 0) != 0 ||
             ::chmod(runtimeDir.c_str(), 0755) != 0) {
             result.error = "failed to enforce production runtime directory metadata: " +
@@ -166,6 +167,8 @@ AdminSocketResult create_admin_server_socket(const AdminSocketOptions& options) 
         // Any local user may submit an untrusted readiness hint. The daemon
         // derives identity from SO_PEERCRED and validates the session itself.
         socketMode = 0622;
+    } else if (options.security == AdminSocketSecurityProfile::ProductionRoot) {
+        expectedSocketGroup = 0;
     } else if (!runtimeDirExisted && ::chmod(runtimeDir.c_str(), 0700) != 0) {
         result.error = "failed to secure development runtime directory: " +
             std::string(std::strerror(errno));

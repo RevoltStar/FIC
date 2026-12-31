@@ -1,10 +1,10 @@
 #!/bin/bash
 set -euo pipefail
-[[ $# == 5 ]] || { echo "usage: $0 UBUNTU_IMAGE STAGING_ROOT UBUNTU_DEPENDENCY_DEBS U1|U2 GUEST_LOG" >&2; exit 2; }
+[[ $# == 5 ]] || { echo "usage: $0 UBUNTU_IMAGE STAGING_ROOT UBUNTU_DEPENDENCY_DEBS U1|U2|B|B-options|B-password|B-privilege|B17|B17-faults GUEST_LOG" >&2; exit 2; }
 image=$(realpath "$1")
 staging=$(realpath "$2")
 deps=$(realpath "$3")
-case "$4" in U1|U2) mode=$4 ;; *) exit 2 ;; esac
+case "$4" in U1|U2|B|B-options|B-password|B-privilege|B17|B17-faults) mode=$4 ;; *) exit 2 ;; esac
 output=$(realpath -m "$5")
 here=$(dirname "$(realpath "$0")")
 root=$(git -C "$here" rev-parse --show-toplevel)
@@ -20,6 +20,9 @@ if [[ -n $(find "$staging" -type d -perm /022 -print -quit) ]]; then
 fi
 tar --owner=0 --group=0 -C "$staging" -czf "$seed/payload.tar.gz" etc lib opt usr
 cp "$here/native-login" "$seed/"
+cp "$here/privilege-matrix" "$seed/privilege_matrix.py"
+cp "$here/polkit-matrix" "$seed/polkit_matrix.py"
+cp "$here/polkit-agent-client" "$seed/"
 cp "$here/../../backend/guest.py" "$seed/backend_fixture.py"
 cp -r "$root/packaging/deb/pam-configs" "$root/packaging/deb/pam-slots" "$seed/"
 : > "$seed/debs.tar"
@@ -58,6 +61,8 @@ set -euo pipefail
 trap 'rc=$?; echo FIC_121A_RC="$rc"; if ((rc)); then
     journalctl -b -u fic.service -u fic-device.service --no-pager -n 40 || :
     journalctl -b -t login -t login.pam --no-pager -n 40 || :
+    journalctl -b -t polkit-agent-helper-1 -t sudo -t su -t pkexec --no-pager -n 40 || :
+    journalctl -b -u "polkit-agent-helper@*.service" --no-pager -n 25 || :
 fi; systemctl --no-block poweroff' EXIT
 [[ $(systemd-detect-virt --vm) =~ ^(kvm|qemu)$ ]]
 . /etc/os-release
@@ -74,12 +79,23 @@ if [[ ! -f "$work/installed" ]]; then
     packages=(liboath0t64 libfido2-1 libqrencode4 libjansson4 libnftables1 libnftnl11 libmnl0 libxtables12 nftables
               python3-pexpect python3-ptyprocess dmidecode
               libqt6core6t64 libdouble-conversion3 libicu78 libpcre2-16-0 libb2-1 libgomp1 shared-mime-info libxml2-16)
-    if [[ $(cat /mnt/mode) == U2 ]]; then
+    mode=$(cat /mnt/mode)
+    if [[ $mode != U1 ]]; then
         packages+=(libpam-cap libnss-systemd libpam-systemd systemd libsystemd0 libsystemd-shared)
+    fi
+    if [[ $mode == B || $mode == B-password || $mode == B17 || $mode == B17-faults ]]; then
+        packages+=(libmagic-mgc libmagic1t64 file libpam-pwquality libpwquality1 libpwquality-common libcrack2 cracklib-runtime)
+    fi
+    if [[ $mode == B ]]; then
+        packages+=(libwtmpdb0 libpam-wtmpdb)
+    fi
+    if [[ $mode == B17 || $mode == B17-faults ]]; then
+        packages+=(sgml-base xml-core libduktape207 libpolkit-agent-1-0 libpolkit-gobject-1-0 polkitd pkexec)
     fi
     args=()
     for package in "${packages[@]}"; do args+=("$work/debs/$package.deb"); done
     dpkg -i "${args[@]}"
+    dpkg-query -W -f='${Package} ${Version}\n' libpam0g libpam-modules sudo-rs sudo "${packages[@]}"
     getent group fic >/dev/null || groupadd --system fic
     tar --keep-directory-symlink --no-overwrite-dir -xzf /mnt/payload.tar.gz -C /
     install -m 0644 /mnt/pam-configs/{fic-faillock-hook-*,fic-incident-access,fic-pwquality,fic-pwhistory,fic-password-quality-hook,fic-password-history*-hook} /usr/share/pam-configs/
@@ -88,7 +104,7 @@ if [[ ! -f "$work/installed" ]]; then
     touch "$work/installed"
 fi
 systemctl stop serial-getty@ttyS1.service serial-getty@ttyS2.service
-install -m 0644 /mnt/{native-login,backend_fixture.py,mode} "$work/"
+install -m 0644 /mnt/{native-login,backend_fixture.py,privilege_matrix.py,polkit_matrix.py,polkit-agent-client,mode} "$work/"
 set +e
 /usr/bin/python3 -B "$work/native-login"
 rc=$?

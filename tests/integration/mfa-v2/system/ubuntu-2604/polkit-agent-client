@@ -1,0 +1,24 @@
+"""Run the distribution's textual agent for the current TTY session."""
+import os
+import select
+import subprocess as sp
+import sys
+
+if sys.argv[1] == "internal":
+    result = sp.run(["pkexec", "/usr/bin/id", "-u"])
+else:
+    ready, notify = os.pipe()
+    agent = sp.Popen(["pkttyagent", "--process", str(os.getpid()), "--notify-fd", str(notify)],
+                     pass_fds=(notify,))
+    os.close(notify)
+    try:
+        if not select.select([ready], [], [], 10)[0] or os.read(ready, 1) != b"" or agent.poll() is not None:
+            raise RuntimeError("polkit agent registration failed")
+        print(f"FIC_POLKIT_AGENT={agent.pid}", flush=True)
+        result = sp.run(["pkexec", "--disable-internal-agent", "/usr/bin/id", "-u"])
+    finally:
+        os.close(ready)
+        if agent.poll() is None:
+            agent.terminate()
+        agent.wait(timeout=5)
+print(f"FIC_POLKIT_RC={result.returncode}", flush=True)

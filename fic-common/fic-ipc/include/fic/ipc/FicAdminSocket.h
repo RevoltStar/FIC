@@ -12,6 +12,7 @@ namespace fic::ipc {
 enum class AdminSocketSecurityProfile {
     ProductionAdmin,
     ProductionSessionEvents,
+    ProductionRoot,
     Development
 };
 

@@ -823,6 +823,8 @@ add_executable(ipc_transport_tests common/ipc/IpcTransportTests.cpp)
 target_link_libraries(ipc_transport_tests PRIVATE fic-ipc Threads::Threads)
 add_test(NAME ipc_transport_tests COMMAND ipc_transport_tests)
 set_tests_properties(ipc_transport_tests PROPERTIES SKIP_RETURN_CODE 77)
+add_test(NAME ipc_transport_packet_sender_tests COMMAND ipc_transport_tests --packet)
+set_tests_properties(ipc_transport_packet_sender_tests PROPERTIES SKIP_RETURN_CODE 77)
 
 add_executable(admin_socket_tests common/ipc/AdminSocketTests.cpp)
 target_link_libraries(admin_socket_tests PRIVATE fic-ipc)

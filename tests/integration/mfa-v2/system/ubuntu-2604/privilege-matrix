@@ -1,0 +1,291 @@
+"""Ubuntu 26.04 System MFA policy composition and privilege routes."""
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import subprocess
+
+import pexpect
+
+LOCKOUT = "enable_authentication_lockout"
+QUALITY = "enable_password_quality"
+HISTORY = "enable_password_history"
+FAILLOCK_CONFIG = Path("/etc/security/faillock.conf")
+PASSWORD = r"(?i)(?:password(?: for [^:\r\n]+)?):"
+FACTOR = r"(?i)verification code:"
+TERMINAL_STYLE = r"(?:\x1b\[[0-9;]*m|\x1b\]3008;[^\r\n\x1b]*\x1b\\)*"
+
+
+def policy(test, name, value=None, expected=True):
+    ref = {"module": "IDENTITY_ACCESS", "policy": name}
+    if value is not None:
+        test.vm.request("set_policy_value", value=value, **ref)
+    test.vm.request("enable_policy", **ref)
+    return test.vm.request("apply_policy", expected, **ref)
+
+
+def disable_policy(test, name, expected=True):
+    return test.vm.request("disable_policy", expected, module="IDENTITY_ACCESS", policy=name)
+
+
+def enroll(test, user, first):
+    data = test.vm.admin("create", **test.target(user))
+    seed = bytes.fromhex(data["seed_hex"])
+    test.vm.admin("confirm", ticket=data["ticket"], answer=test.otp(seed, first))
+    assert test.registered(user)
+    return seed
+
+
+def conversation_failure(label, stage, error, child, credentials):
+    output = child.before if isinstance(child.before, str) else ""
+    for credential in credentials:
+        if credential:
+            output = output.replace(credential, "[redacted]")
+    print(f"{label}: {stage} ({type(error).__name__}): {output[-512:]!r}", flush=True)
+    raise RuntimeError(f"{label}: {stage} ({type(error).__name__})") from None
+
+
+def privilege(label, command, password, code=None, target_uid=0, deny=False):
+    stage = "password"
+    try:
+        with pexpect.spawn(command[0], command[1:], encoding="utf-8", echo=False,
+                           timeout=35, env=dict(os.environ, LC_ALL="C.UTF-8")) as child:
+            if password is not None:
+                child.expect(PASSWORD)
+                child.sendline(password)
+            if code is not None:
+                stage = "factor"
+                child.expect(FACTOR)
+                child.sendline(code)
+            stage = "privileged command result"
+            marker = rf"(?m)^{TERMINAL_STYLE}{target_uid}{TERMINAL_STYLE}\r*\n"
+            if deny:
+                result = child.expect([marker, PASSWORD, pexpect.EOF])
+                assert result != 0, "unauthorized command ran"
+                return
+            child.expect(marker)
+            child.expect(pexpect.EOF)
+            child.close()
+            assert child.exitstatus == 0
+    except pexpect.ExceptionPexpect as error:
+        conversation_failure(label, stage, error, child, (password, code))
+
+
+def passwd(user, before, after, *, reuse=False, weak=False):
+    stage = "current password"
+    try:
+        with pexpect.spawn("runuser", ["-u", user, "--", "/usr/bin/passwd"], encoding="utf-8",
+                           echo=False, timeout=30, env=dict(os.environ, LC_ALL="C")) as child:
+            child.expect(PASSWORD)
+            child.sendline(before)
+            stage = "new password"
+            child.expect(r"(?i)new password:")
+            child.sendline(after)
+            if weak:
+                child.expect(r"BAD PASSWORD:")
+                return
+            stage = "confirmation"
+            child.expect(r"(?i)retype new password:")
+            child.sendline(after)
+            if reuse:
+                child.expect(r"(?i)already used|password history")
+                return
+            child.expect("password updated successfully")
+            child.expect(pexpect.EOF)
+    except pexpect.ExceptionPexpect as error:
+        conversation_failure("passwd", stage, error, child, (before, after))
+
+
+def lockout(test, password, seed, step, caps):
+    for strategy in ("preauth_required", "preauth_requisite", "authsucc"):
+        policy(test, LOCKOUT, strategy)
+        policy(test, "failed_authentication_attempts", "3")
+        generation = test.apply()
+
+        def tally():
+            result = subprocess.run(["faillock", "--user", test.REGISTERED],
+                                    capture_output=True, check=True, timeout=10)
+            return len(re.findall(rb"\sV\s*$", result.stdout, re.M))
+
+        assert tally() == 0
+        test.user_session(test.REGISTERED, password + "x", denied=True)
+        assert tally() == 1
+        test.user_session(test.REGISTERED, password, "invalid", denied=True)
+        assert tally() == 1
+        step = test.fresh(step)
+        test.user_session(test.REGISTERED, password, test.otp(seed, step), credential_caps=caps)
+        assert tally() == 0
+        policy(test, LOCKOUT, strategy)
+        assert test.status("Applied")["generation"] == generation
+        policy(test, "failed_authentication_attempts", "2")
+        assert re.search(r"(?m)^\s*deny\s*=\s*2\s*$", FAILLOCK_CONFIG.read_text())
+        assert test.status("Applied")["generation"] == generation
+        test.user_session(test.REGISTERED, password + "x", denied=True)
+        test.user_session(test.REGISTERED, password + "x", denied=True)
+        assert tally() == 2
+        test.user_session(test.REGISTERED, password, locked=True)
+        assert tally() == 2
+        test.vm.run("faillock", "--user", test.REGISTERED, "--reset")
+        disable_policy(test, LOCKOUT, expected=False)
+        assert test.status("Applied")["generation"] == generation
+        test.vm.cli("disable")
+        disable_policy(test, "failed_authentication_attempts")
+        disable_policy(test, LOCKOUT)
+        test.log(f"{strategy}, tally, lockout, options and release PASS")
+    return step
+
+
+def privilege_routes(test, password, peer_password, seed, peer_seed, step):
+    Path("/etc/sudoers.d/91-fic-fixture").write_text(f"{test.REGISTERED} ALL=(root,{test.ENROLL}) ALL\n")
+    Path("/etc/sudoers.d/91-fic-fixture").chmod(0o440)
+    assert Path("/usr/bin/sudo").resolve() == Path("/usr/lib/cargo/bin/sudo")
+    prefix = ["runuser", "-u", test.REGISTERED, "--"]
+    peer_uid = test.target(test.ENROLL)["uid"]
+    sudo = prefix + ["/usr/bin/sudo", "-k", "--", "/usr/bin/id", "-u"]
+    privilege("sudo-rs incorrect factor", sudo, password, "invalid", deny=True)
+    privilege("sudo-rs incorrect password", sudo, password + "x", deny=True)
+    for service, command, secret, uid in (
+        ("sudo-rs", sudo, seed, 0),
+        ("sudo-rs-i", prefix + ["/usr/bin/sudo", "-k", "-i", "/usr/bin/id", "-u"], seed, 0),
+        ("sudo.ws", prefix + ["/usr/bin/sudo.ws", "-k", "/usr/bin/id", "-u"], seed, 0),
+        ("su", prefix + ["/usr/bin/su", test.ENROLL, "-c", "/usr/bin/id -u"], peer_seed, peer_uid),
+        ("su-l", prefix + ["/usr/bin/su", "-", test.ENROLL, "-c", "/usr/bin/id -u"], peer_seed, peer_uid),
+    ):
+        step = test.fresh(step)
+        privilege(service, command, password if uid == 0 else peer_password, test.otp(secret, step), uid)
+        test.log(f"{service} effective UID and MFA PASS")
+    privilege("trusted su", ["/usr/bin/su", test.ENROLL, "-c", "/usr/bin/id -u"], None, target_uid=peer_uid)
+    test.log("B13 trusted root-to-user su without OTP PASS")
+    if test.MODE == "B-privilege":
+        alternate = prefix + ["/usr/bin/sudo", "-k", "-u", test.ENROLL, "--", "/usr/bin/id", "-u"]
+        privilege("sudo-rs cross-user wrong actor factor",alternate,password,"invalid",peer_uid,deny=True)
+        step = test.fresh(step)
+        privilege("sudo-rs cross-user",alternate,password,test.otp(seed,step),peer_uid)
+        test.log("sudo-rs between unprivileged UIDs uses the requesting user's MFA PASS")
+    return step
+
+
+def main(test):
+    test.vm.cli("status")
+    if test.STATE.exists():
+        checkpoint = json.loads(test.STATE.read_text())
+        assert test.BOOT.read_text() != checkpoint["boot"]
+        assert test.status("Applied")["generation"] == checkpoint["generation"]
+        assert test.record_hash() == checkpoint["record"]
+        step = test.fresh(checkpoint["step"])
+        test.user_session(test.REGISTERED, checkpoint["password"],
+                          test.otp(bytes.fromhex(checkpoint["seed"]), step),
+                          credential_caps=checkpoint["caps"])
+        password_graph = (test.PAM / "common-password").read_bytes()
+        auth_graph = (test.PAM / "common-auth").read_bytes()
+        record = test.record_hash()
+        test.vm.cli("disable")
+        test.status("Released")
+        assert test.registered(test.REGISTERED) and test.record_hash() == record
+        assert (test.PAM / "common-password").read_bytes() == password_graph
+        assert (test.PAM / "common-auth").read_bytes() == auth_graph
+        test.user_session(test.REGISTERED, checkpoint["password"], credential_caps=checkpoint["caps"])
+        test.log("B19/B20 TOTP reboot, policy preservation and password TTY PASS")
+        return 0
+    test.status("Released")
+    password = "Z6!a" + secrets.token_urlsafe(27)
+    for user in test.REGISTERED, test.ENROLL:
+        test.add_user(user, password)
+        home = Path("/home") / user
+        marker = home / ".profile"
+        marker.write_text('if [ "$(tty)" = /dev/ttyS1 ]; then\n' + marker.read_text() + "fi\n")
+    test.vm.request("set_policy_value", module="GLOBAL", policy="lang", value="en")
+    Path("/etc/security/capability.conf").write_text(f"!cap_net_bind_service {test.REGISTERED}\nnone *\n")
+    test.profile("TOTP")
+    step = test.fresh(-1)
+    seed = enroll(test, test.REGISTERED, step)
+    peer_seed = enroll(test, test.ENROLL, step)
+    if test.MODE == "B-privilege":
+        test.apply()
+        privilege_routes(test, password, password, seed, peer_seed, step)
+        test.vm.cli("disable")
+        return 0
+    if test.MODE == "B-options":
+        policy(test, LOCKOUT, "preauth_requisite")
+        generation = test.apply()
+        for name, key, value in (("attempts", "deny", 2), ("counting_period", "fail_interval", 120),
+                                 ("unlock_time", "unlock_time", 180)):
+            policy(test, "failed_authentication_" + name, str(value))
+            assert re.search(rf"(?m)^\s*{key}\s*=\s*{value}\s*$", FAILLOCK_CONFIG.read_text())
+            assert test.status("Applied")["generation"] == generation
+        test.user_session(test.REGISTERED, password, test.otp(seed, test.fresh(step)))
+        test.vm.cli("disable")
+        test.log("B04 deny, fail_interval and unlock_time with unchanged activation generation PASS")
+        return 0
+    caps = test.user_session(test.REGISTERED, password)
+    assert not int(caps["CapBnd"], 16) & (1 << 10)
+    assert b"pam_pwquality.so" in (test.PAM / "common-password").read_bytes()
+    generation = test.apply()
+    test.log("B09 ENABLE with stock foreign pwquality PASS")
+    test.vm.cli("disable")
+
+    if test.MODE == "B":
+        assert any(
+            line.split() == ["session", "optional", "pam_wtmpdb.so"]
+            for line in (test.PAM / "common-session").read_text().splitlines())
+        step = lockout(test, password, seed, step, caps)
+        policy(test, LOCKOUT, "preauth_requisite")
+        policy(test, "failed_authentication_attempts", "3")
+    generation = test.apply()
+    policy(test, QUALITY)
+    policy(test, "password_min_length", "14")
+    policy(test, HISTORY)
+    policy(test, "password_history_depth", "3")
+    assert test.status("Applied")["generation"] == generation
+    original_peer_password = password
+    changed = "W8$b" + secrets.token_urlsafe(28)
+    passwd(test.REGISTERED, password, "a1B!", weak=True)
+    passwd(test.REGISTERED, password, changed)
+    passwd(test.REGISTERED, changed, password, reuse=True)
+    password = changed
+    disable_policy(test, "password_history_depth")
+    disable_policy(test, HISTORY)
+    assert test.status("Applied")["generation"] == generation
+    policy(test, HISTORY)
+    test.log("B06/B08/B10 password quality, history, change and live disable/reapply PASS")
+    if test.MODE == "B-password":
+        test.vm.cli("disable")
+        disable_policy(test, HISTORY)
+        disable_policy(test, "password_min_length")
+        disable_policy(test, QUALITY)
+        # A separate administrator-selected profile for FIC-owned quality.
+        # The first scenario above retains Ubuntu's default pwquality hook.
+        test.vm.run("pam-auth-update", "--disable", "pwquality")
+        policy(test, HISTORY)
+        generation = test.apply()
+        assert b"fic-password-history-initial" in (test.PAM / "common-password").read_bytes()
+        newer = "L4!m" + secrets.token_urlsafe(27)
+        passwd(test.REGISTERED, password, newer)
+        passwd(test.REGISTERED, newer, password, reuse=True)
+        password = newer
+        test.log("B07 standalone Password History with active MFA PASS")
+        policy(test, QUALITY)
+        passwd(test.REGISTERED, password, "a1B!", weak=True)
+        assert test.status("Applied")["generation"] == generation
+        test.log("B06 FIC-owned Password Quality with active MFA PASS")
+        disable_policy(test, QUALITY)
+        assert b"fic-password-history-initial" in (test.PAM / "common-password").read_bytes()
+        assert test.status("Applied")["generation"] == generation
+        policy(test, QUALITY)
+        assert test.status("Applied")["generation"] == generation
+        test.log("B10 FIC-owned Quality live disable and reapply with History PASS")
+
+    if test.MODE == "B":
+        step = privilege_routes(test, password, original_peer_password, seed, peer_seed, step)
+    assert test.apply() == generation
+    record = test.record_hash()
+    test.vm.restart()
+    assert test.status("Applied")["generation"] == generation and test.record_hash() == record
+    step = test.fresh(step)
+    test.user_session(test.REGISTERED, password, test.otp(seed, step), credential_caps=caps)
+    with os.fdopen(os.open(test.STATE, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "w") as stream:
+        json.dump({"generation": generation, "record": test.record_hash(), "seed": seed.hex(),
+                   "password": password, "step": step, "boot": test.BOOT.read_text(), "caps": caps}, stream)
+    test.log("B19 TOTP restart with password policies PASS")
+    return 42

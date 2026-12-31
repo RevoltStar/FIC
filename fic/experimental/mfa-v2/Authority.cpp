@@ -1,6 +1,10 @@
 #include "Authority.h"
 #include "PreflightReason.h"
+#ifdef FIC_MFA_V2_POLKIT_RUNTIME
+#include "PolkitRuntime.h"
+#endif
 #include "modules/identity_access/pam/PamMfaCoordinator.h"
+#include "modules/identity_access/pam/PamPasswordMfaWriteScope.h"
 #if defined(FIC_MFA_V2_SSH) || defined(FIC_MFA_V2_BACKEND)
 #include "modules/net/ssh/SshMfaPolicy.h"
 #endif
@@ -272,7 +276,7 @@ bool provesFaillockOptionWrite(SystemPamPolicyChange change,
 
 Authority::Authority() :
 #ifdef FIC_MFA_V2_BACKEND
-    root(FicProductPaths::production().dataDir/"mfa-v2"),
+    root(SystemLogin::backendStateDirectory()),
     paths{"/etc/security/fic-mfa-v2","/etc/security/fic-mfa-v2-confirmed",
           FicProductPaths::production().runtimeDir/"mfa-v2","/etc/passwd"},
 #else
@@ -314,7 +318,13 @@ bool Authority::applyRelatedPolicy(RelatedPolicy operation, MutationJournal& jou
     require(bool(exclusive), "Busy");
     const auto before = inspect(journal);
     require(before.facts.lifecycle == Lifecycle::Applied, "SystemPolicyChangeNeedsRelease");
-    if (!writer()) return false;
+    {
+        const auto platform = fic::platform::makeBuildPlatformProfile();
+        const PamPasswordMfaWriteScope passwordWriter(
+            operation == RelatedPolicy::PasswordOption && platform.pam.experimentalSystemMfaLocal
+                ? &journal : nullptr);
+        if (!writer()) return false;
+    }
     const auto graph = SystemLogin::graph(root,before.generation);
     require(!graph.empty(), "RecoveryRequired");
     std::string sshGraph;
@@ -916,6 +926,16 @@ void Authority::transitionSystem(bool enable, MutationJournal& journal,
     }
     const auto state = inspect(journal);
     std::optional<std::int64_t> grace;
+#ifdef FIC_MFA_V2_POLKIT_RUNTIME
+    if (SystemLogin::polkitInstalled()) {
+        if (capabilities(state.profile).localDevice)
+            throw Failure{logPreflight("SystemLogin","profile","polkit-1",
+                {"MfaPam","the qualified polkit helper supports only OTP MFA profiles"})};
+        if (!polkitAdmission())
+            throw Failure{logPreflight("SystemLogin","inventory","polkit-1",
+                {"MfaComponent","unproven polkit deployment or MFA runtime endpoint"})};
+    }
+#endif
 #ifdef FIC_MFA_V2_BACKEND
     grace = configuration->unlockGraceMinutes.value_or(0);
     const auto verifyConfiguration = [&] {

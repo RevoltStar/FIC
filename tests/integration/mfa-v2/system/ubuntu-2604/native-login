@@ -9,6 +9,7 @@ from pathlib import Path
 import pwd
 import secrets
 import subprocess
+import sys
 import termios
 import time
 import tty
@@ -50,7 +51,8 @@ def fresh(previous):
     return int(time.time()) // 30
 
 
-def user_session(user, password, code=None, enrollment=None, denied=False, credential_caps=None):
+def user_session(user, password, code=None, enrollment=None, denied=False, credential_caps=None,
+                 locked=False, after_login=None):
     stage = "password"
     with open("/dev/ttyS2", "r+b", buffering=0) as peer, open("/dev/ttyS1", "r+b", buffering=0) as line:
         tty.setraw(peer.fileno())
@@ -61,7 +63,10 @@ def user_session(user, password, code=None, enrollment=None, denied=False, crede
                                    env={"LANG": "C.UTF-8", "TERM": "vt100", "PATH": "/usr/bin:/bin"})
         console = fdspawn(os.dup(peer.fileno()), encoding="utf-8", timeout=40)
         try:
-            console.expect(r"(?i)password:")
+            if locked:
+                assert console.expect([r"(?i)login incorrect", r"(?i)password:"]) == 0
+                return
+            console.expect(r"(?i)password: ")
             console.sendline(password)
             if code is not None:
                 stage = "factor"
@@ -81,20 +86,23 @@ def user_session(user, password, code=None, enrollment=None, denied=False, crede
                     console.sendline(otp(seed, fresh(-1) if confirmation == "TOTP" else 0)
                                      if confirmation != "cancel" else "")
             stage = "session"
-            result = console.expect([r"FIC_TEST_SESSION=(\d+):(/dev/ttyS1):(\d+)",
+            result = console.expect([r"FIC_TEST_SESSION=(\d+):(/dev/ttyS1):(\d+)\r*\n",
                                      r"(?i)login incorrect"])
             assert result == int(denied)
             if not denied:
                 uid, _, pid = console.match.groups()
                 assert int(uid) == target(user)["uid"]
                 proc = Path("/proc") / pid
-                assert proc.stat().st_uid == int(uid)
+                process_status = dict(line.split(":", 1) for line in (proc/"status").read_text().splitlines())
+                assert process_status["Uid"].split()[:2] == [uid, uid]
                 assert (proc / "fd/0").resolve() == Path("/dev/ttyS1")
-                caps = {name: next(line.split()[1] for line in (proc/"status").read_text().splitlines()
-                                   if line.startswith(name + ":")) for name in ("CapInh", "CapBnd")}
+                caps = {name: process_status[name].strip() for name in ("CapInh", "CapBnd")}
                 if credential_caps is not None:
                     assert caps == credential_caps, (caps, credential_caps)
-                console.sendline("done")
+                if after_login is None:
+                    console.sendline("done")
+                else:
+                    after_login(console)
                 assert process.wait(timeout=10) == 0
                 return caps
         except pexpect.ExceptionPexpect:
@@ -276,4 +284,10 @@ def main():
 
 
 if __name__ == "__main__":
+    if MODE in ("B17", "B17-faults"):
+        import polkit_matrix
+        raise SystemExit(polkit_matrix.main(sys.modules[__name__]))
+    if MODE in ("B", "B-options", "B-password", "B-privilege"):
+        import privilege_matrix
+        raise SystemExit(privilege_matrix.main(sys.modules[__name__]))
     raise SystemExit(main())

@@ -8,6 +8,9 @@
 #include "modules/identity_access/pam/PamSystemMfaTopology.h"
 #include "modules/identity_access/pam/PamProviderManagedLock.h"
 #include "modules/net/ssh/SshResourceLock.h"
+#ifdef FIC_MFA_V2_BACKEND
+#include "SystemLogin.h"
+#endif
 
 #include <fic/policy/PolicyTypeValue.h>
 
@@ -430,6 +433,19 @@ bool PamCapabilityActivationPolicy::applyPam(
                 return scopeProof(scope,result.detail);
             };
         }
+#ifdef FIC_MFA_V2_BACKEND
+        if (capability_ == fic::platform::PamCapability::AuthenticationLockout &&
+            platformConfig_.experimentalSystemMfaLocal && !systemMfaOwned) {
+            using fic::identity::pam::mfa_v2::admin::SystemLogin;
+            if (!journal->activeRecords(SystemLogin::policy).empty()) {
+                composite = [journal](const auto&,const auto& scope,auto& result) {
+                    if (SystemLogin::proveLockoutScope(*journal,scope,result.detail)) return true;
+                    result.state = fic::identity::pam::PamEnforcementState::Ineffective;
+                    return false;
+                };
+            }
+        }
+#endif
         if (!verifyFresh(*capability, *services, verification,composite)) {
             error = "PAM structural proof failed: " +
                 fic::identity::pam::formatPamCapabilityVerification(

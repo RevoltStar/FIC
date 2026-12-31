@@ -1,0 +1,262 @@
+"""Exercise installed polkit and FIC in a disposable Ubuntu KVM guest."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import signal
+import socket
+import subprocess as sp
+import time
+
+from privilege_matrix import PASSWORD, FACTOR, TERMINAL_STYLE, enroll, policy, privilege, LOCKOUT
+
+ADMIN = "ubuntu"
+VENDOR = Path("/usr/lib/pam.d/polkit-1")
+OVERRIDE = Path("/etc/pam.d/polkit-1")
+UNIT = Path("/usr/lib/systemd/system/polkit-agent-helper@.service")
+SOCKET = Path("/usr/lib/systemd/system/polkit-agent-helper.socket")
+
+
+def run_client(console, password, code=None, *, deny=False, internal=False, cookie=False,
+               after_prompt=None, cancel=False):
+    console.sendline("internal" if internal else "external")
+    agent = None
+    if not internal:
+        console.expect(r"FIC_POLKIT_AGENT=(\d+)\r*\n")
+        agent = int(console.match[1])
+    if password is not None:
+        console.expect(PASSWORD)
+        console.sendline(password)
+    if code is not None:
+        console.expect(FACTOR)
+        if after_prompt:
+            after_prompt()
+        if cancel:
+            os.kill(agent, signal.SIGTERM)
+        else:
+            console.sendline(code)
+    console.expect(r"FIC_POLKIT_RC=(\d+)\r*\n")
+    status = int(console.match[1])
+    root = bool(re.search(rf"(?m)^{TERMINAL_STYLE}0{TERMINAL_STYLE}\r*$", console.before))
+    expected = (126,127) if cancel else ((127,) if deny else (0,))
+    assert status in expected and root != deny, (status, root)
+    if cookie:
+        assert "No session for cookie" in console.before
+
+
+def baseline_hashes():
+    return [hashlib.sha256(path.read_bytes()).hexdigest() for path in (VENDOR, UNIT, SOCKET)]
+
+
+def subject_hash(test, user):
+    return hashlib.sha256((test.RECORDS / str(test.target(user)["uid"])).read_bytes()).hexdigest()
+
+
+def test_listener(test):
+    path = Path(test.vm.SOCKET).parent / "polkit-factor.sock"
+    assert path.stat().st_mode & 0o777 == 0o600
+    payloads = ({"command": "polkit-begin", "user": ADMIN},
+                {"command": "mfa_v2", "operation": "status"})
+    for payload in payloads:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET) as wire:
+            wire.settimeout(8)
+            wire.connect(str(path))
+            wire.sendall(json.dumps(dict(payload, api_version=1)).encode())
+            assert b'"ok":false' in wire.recv(8192)
+    test.log("B17 root process without helper provenance refused")
+
+
+def faults(test, password, admin_password):
+    test.profile("HOTP")
+    enroll(test,test.REGISTERED,0)
+    seed = enroll(test,ADMIN,0)
+    generation = None
+
+    def exercise(console):
+        code = test.otp(seed,1)
+        try:
+            run_client(console,admin_password,code,deny=True,
+                       after_prompt=lambda: test.vm.run("systemctl","stop","fic.service"))
+        finally:
+            test.vm.run("systemctl","start","fic.service")
+        assert test.status("Applied")["generation"] == generation
+        run_client(console,admin_password,code)
+
+        code = test.otp(seed,2)
+        kill = ("systemctl","kill","--kill-whom=main","fic.service")
+        try:
+            run_client(console,admin_password,code,deny=True,
+                       after_prompt=lambda: test.vm.run(*kill,"--signal=STOP"))
+        finally:
+            test.vm.run(*kill,"--signal=CONT")
+        run_client(console,admin_password,code)
+
+        def reenable():
+            test.vm.cli("disable")
+            assert test.apply() != generation
+
+        code = test.otp(seed,3)
+        run_client(console,admin_password,code,deny=True,after_prompt=reenable)
+        run_client(console,admin_password,code)
+        code = test.otp(seed,4)
+        run_client(console,admin_password,code,deny=True,after_prompt=lambda: time.sleep(46))
+        run_client(console,admin_password,code)
+        console.sendline("done")
+
+    # Keep the requester in a real TTY session while the administrator is tested.
+    def enabled_exercise(console):
+        nonlocal generation
+        generation = test.apply()
+        exercise(console)
+
+    test.user_session(test.REGISTERED,password,after_login=enabled_exercise)
+    test.vm.cli("disable")
+    test.log("B17 daemon outage, IPC timeout, replaced generation and expired request PASS")
+    return 0
+
+
+def main(test):
+    vendor = baseline_hashes()
+    su = ["runuser", "-u", test.REGISTERED, "--", "/usr/bin/su", ADMIN, "-c", "/usr/bin/id -u"]
+    if test.STATE.exists():
+        saved = json.loads(test.STATE.read_text())
+        assert test.BOOT.read_text() != saved["boot"]
+        assert test.status("Applied")["generation"] == saved["generation"]
+        assert subject_hash(test, ADMIN) == saved["record"]
+        caller = bytes.fromhex(saved["caller"])
+        admin = bytes.fromhex(saved["admin"])
+        auth = (test.PAM / "common-auth").read_bytes()
+        password_graph = (test.PAM / "common-password").read_bytes()
+
+        def after_boot(console):
+            run_client(console, saved["admin_password"], test.otp(admin, 4))
+            test.vm.cli("disable")
+            assert not OVERRIDE.exists()
+            assert (test.PAM / "common-auth").read_bytes() == auth
+            assert (test.PAM / "common-password").read_bytes() == password_graph
+            assert test.registered(ADMIN) and baseline_hashes() == vendor == saved["vendor"]
+            run_client(console, saved["admin_password"])
+            assert test.apply() != saved["generation"]
+            run_client(console, saved["admin_password"], test.otp(admin, 5))
+            for _ in range(10):
+                run_client(console,saved["admin_password"],"invalid",deny=True)
+            run_client(console,saved["admin_password"],test.otp(admin,6),deny=True)
+            privilege("su rate limit",su,saved["admin_password"],test.otp(admin,6),
+                      target_uid=test.target(ADMIN)["uid"],deny=True)
+            test.log("B17 shared rate limit denied a valid unused HOTP in polkit and su")
+            test.vm.cli("disable")
+            console.sendline("done")
+
+        test.user_session(test.REGISTERED, saved["password"], test.otp(caller, 2), after_login=after_boot)
+        test.STATE.unlink()
+        test.log("B17 HOTP after reboot with joint PAM policies, DISABLE, password authorization and re-ENABLE PASS")
+        return 0
+
+    assert not OVERRIDE.exists()
+    password = "Z6!a" + secrets.token_urlsafe(27)
+    admin_password = "V7!d" + secrets.token_urlsafe(27)
+    test.add_user(test.REGISTERED,password)
+    sp.run(["chpasswd"], input=f"{ADMIN}:{admin_password}\n", text=True, check=True, timeout=20)
+    marker = Path("/home") / test.REGISTERED / ".profile"
+    marker.write_text(marker.read_text().replace("read -r done\nexit\n",
+        "while IFS= read -r action; do\n"
+        "  case $action in\n"
+        "    internal|external) /usr/bin/python3 -B /var/lib/fic-121a/polkit-agent-client \"$action\" ;;\n"
+        "    done) exit 0 ;;\n"
+        "  esac\n"
+        "done\nexit 0\n"))
+    test.vm.request("set_policy_value", module="GLOBAL", policy="lang", value="en")
+    if test.MODE == "B17-faults":
+        return faults(test,password,admin_password)
+
+    def totp(console):
+        run_client(console, admin_password, internal=True, deny=True, cookie=True)
+        run_client(console, admin_password)
+        test.log("B17 native stock authorization and known built-in agent limitation PASS")
+        test.profile("TOTP")
+        step = test.fresh(-1)
+        enroll(test,test.REGISTERED,step)
+        dropin = Path("/etc/systemd/system/polkit-agent-helper@.service.d")
+        dropin.mkdir()
+        diagnostic = dropin / "90-fic-test.conf"
+        try:
+            diagnostic.write_text("[Unit]\nDescription=Test unsupported polkit unit metadata\n")
+            test.vm.run("systemctl", "daemon-reload")
+            test.vm.cli("enable",expected=1)
+            assert not OVERRIDE.exists()
+            test.vm.cli("disable")
+        finally:
+            diagnostic.unlink()
+            dropin.rmdir()
+            test.vm.run("systemctl", "daemon-reload")
+        test.apply()
+        test_listener(test)
+        run_client(console, admin_password, deny=True)
+        test.log("B17 absent administrator registration refused despite registered caller")
+        test.vm.cli("disable")
+        admin = enroll(test,ADMIN,step)
+        generation = test.apply()
+        caller_before = subject_hash(test,test.REGISTERED)
+        admin_before = subject_hash(test,ADMIN)
+        run_client(console, admin_password + "x", deny=True)
+        assert subject_hash(test,ADMIN) == admin_before
+        step = test.fresh(step)
+        code = test.otp(admin,step)
+        run_client(console,admin_password,code,cancel=True,deny=True)
+        assert subject_hash(test,ADMIN) == admin_before
+        run_client(console, admin_password, code)
+        assert subject_hash(test,test.REGISTERED) == caller_before
+        assert subject_hash(test,ADMIN) != admin_before
+        run_client(console, admin_password, code, deny=True)
+        assert test.apply() == generation
+        step = test.fresh(step)
+        run_client(console, admin_password, test.otp(admin,step), deny=True, after_prompt=test.vm.restart)
+        assert test.status("Applied")["generation"] == generation
+        run_client(console, admin_password, test.otp(admin,step))
+
+        def revoke():
+            subject = test.target(ADMIN)
+            row = next(row for row in test.vm.admin("list")["entries"] if row["uid"] == subject["uid"])
+            test.vm.admin("revoke", revision=row["revision"], instance=row["instance"], **subject)
+
+        step = test.fresh(step)
+        run_client(console,admin_password,test.otp(admin,step),deny=True,after_prompt=revoke)
+        assert not test.registered(ADMIN)
+        test.vm.cli("disable")
+
+        fido = {"provider":"FIDO"}
+        preview = test.vm.admin("profile", profile=fido, preview=True)
+        test.vm.admin("profile",profile=fido,confirmation=preview["confirmation"])
+        test.vm.cli("enable",expected=1)
+        assert not OVERRIDE.exists()
+        test.vm.cli("disable")
+        console.sendline("done")
+
+    test.user_session(test.REGISTERED,password,after_login=totp)
+    test.log("B17 TOTP real authorization, subject binding, wrong password, replay and daemon restart PASS")
+    test.profile("HOTP")
+    caller = enroll(test,test.REGISTERED,0)
+    admin = enroll(test,ADMIN,0)
+    policy(test,LOCKOUT,"preauth_requisite")
+    policy(test,"enable_password_quality")
+    policy(test,"enable_password_history")
+    generation = test.apply()
+
+    def hotp(console):
+        uid = test.target(ADMIN)["uid"]
+        run_client(console,admin_password,test.otp(admin,1))
+        privilege("su replay from polkit",su,admin_password,test.otp(admin,1),target_uid=uid,deny=True)
+        run_client(console,admin_password,test.otp(admin,2),deny=True,after_prompt=lambda:
+            privilege("su during polkit",su,admin_password,test.otp(admin,2),target_uid=uid))
+        run_client(console,admin_password,test.otp(admin,3))
+        console.sendline("done")
+
+    test.user_session(test.REGISTERED,password,test.otp(caller,1),after_login=hotp)
+    with os.fdopen(os.open(test.STATE,os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600),"w") as stream:
+        json.dump({"generation":generation,"record":subject_hash(test,ADMIN),
+                   "caller":caller.hex(),"admin":admin.hex(),"boot":test.BOOT.read_text(),
+                   "password":password,"admin_password":admin_password,"vendor":vendor},stream)
+    test.log("B17 HOTP authorization and replay PASS")
+    return 42

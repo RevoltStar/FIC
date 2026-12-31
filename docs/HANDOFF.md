@@ -4,6 +4,29 @@
 вынесены в отдельный документ. Ссылка на него добавлена в `AGENTS.md`.
 [Правила работы и экономии токенов](agent-workflow.md)
 
+## MFA v2 — Ubuntu 26.04, этап 12.1B
+
+* База `27c8d33e`. Экспериментальный профиль расширен для локальных
+  `sudo`, `sudo-i`, `su`, `su-l`, управляемого faillock и C2. Общие
+  Authority, MutationJournal, хранилище и PAM worker переиспользуются.
+* Матрица 12.1B: 24 PASS в экспериментальном OTP-профиле. Нативно прошли все три стратегии faillock,
+  изменения `deny`, `fail_interval` и `unlock_time`, foreign и FIC-owned
+  Password Quality, History, `sudo-rs`, `sudo-i`, `sudo.ws`, `su` и `su-l`.
+  TOTP с совместными PAM-политиками пережил restart/reboot, DISABLE
+  сохранил политики и регистрацию. На Debian 13 прошёл пакетный тест
+  TTY с HOTP и DISABLE и все восемь целевых CTest.
+* B17 закрыт для `polkit` версии `127-2ubuntu1.1` с отдельным `pkttyagent`.
+  Helper сохраняет штатный sandbox. Durable OTP проверяет `fic.service`
+  через узкий runtime endpoint с привязкой к PID, PAM helper и Authority.
+  Пройдены TOTP, HOTP, смена generation, потеря IPC, reboot и DISABLE.
+  Debian 13 ACC-22 повторён с прежним прямым PAM worker. Профиль сборки OFF
+  по умолчанию. Встроенный агент 127 сохраняет известное ограничение #686.
+  Global FIDO с polkit отклоняется preflight до отдельной квалификации.
+* [Матрица 12.1B и воспроизведение](mfa-v2/ubuntu-2604-stage12-1b.md).
+  Журналы находятся в `/var/tmp/fic-121b/`. Переход к 12.1C отложен.
+* [Реализация, контракт и матрица 12.1B-F](mfa-v2/ubuntu-2604-stage12-1b-f.md),
+  журналы `/var/tmp/fic-121bf/`. [Исследование 12.1B-R](mfa-v2/ubuntu-2604-polkit-research.md).
+
 ## MFA v2 — Ubuntu 26.04, этап 12.1A
 
 * База `fc5d9b9a`. `FIC_EXPERIMENTAL_UBUNTU_SYSTEM_MFA=ON` включает

@@ -18,6 +18,7 @@
 #include <sys/socket.h>
 #include <sys/time.h>
 #include <sys/un.h>
+#include <sys/wait.h>
 #include <thread>
 #include <unistd.h>
 #include <vector>
@@ -66,7 +67,7 @@ json receiveRawResponse(int fd) {
 }
 } // namespace
 
-int main() {
+int main(int argc, char**) {
     namespace fs = std::filesystem;
     const fs::path root = fs::temp_directory_path() /
         ("fic-ipc-transport-test-" + std::to_string(::getpid()));
@@ -88,7 +89,14 @@ int main() {
     }
     assert(socketResult.fileDescriptor >= 0);
 
-    fic::ipc::AdminSocketTransport transport(socketResult.fileDescriptor);
+    using SenderProof = fic::ipc::AdminSocketTransport::SenderProof;
+    const bool packetProof = argc == 2;
+    if (packetProof) {
+        int enabled = 1;
+        assert(::setsockopt(socketResult.fileDescriptor,SOL_SOCKET,SO_PASSCRED,&enabled,sizeof(enabled)) == 0);
+    }
+    fic::ipc::AdminSocketTransport transport(socketResult.fileDescriptor,
+        packetProof ? SenderProof::Packet : SenderProof::Connection);
     std::atomic_bool stop{false};
     std::atomic_int handled{0};
     std::thread server([&] {
@@ -204,6 +212,28 @@ int main() {
     }
     deep += '}';
     assert(!fic::ipc::parse_request_json(deep, parsed, parseError));
+
+    if (packetProof) {
+        const int beforeDeniedPeer = handled.load();
+        const fic::ipc::Client distrust(socketPath.string(),3s,::geteuid(),[](int,pid_t) { return false; });
+        assert(!distrust.requestWithStatus({{"command","status"}}).hasResponse);
+        assert(handled.load() == beforeDeniedPeer);
+        const int inherited = connectRaw(socketPath);
+        const auto request = json{{"api_version",fic::ipc::API_VERSION},{"command","status"}}.dump();
+        const int previous = handled.load();
+        const pid_t child = ::fork();
+        assert(child >= 0);
+        if (child == 0) {
+            const auto sent = ::send(inherited,request.data(),request.size(),MSG_NOSIGNAL);
+            _exit(sent == static_cast<ssize_t>(request.size()) ? 0 : 1);
+        }
+        int status = 0;
+        assert(::waitpid(child,&status,0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 0);
+        assert(::setsockopt(inherited,SOL_SOCKET,SO_RCVTIMEO,&idleReceiveTimeout,sizeof(idleReceiveTimeout)) == 0);
+        assert(::recv(inherited,&idleByte,1,0) == 0);
+        assert(handled.load() == previous);
+        ::close(inherited);
+    }
 
     ::close(oversizedFd);
     ::close(nonReadingFd);

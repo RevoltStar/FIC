@@ -39,7 +39,9 @@ bool PamPolicy::apply() {
         operation = SystemPamPolicyChange::Password;
     }
     const bool passwordPolicy = policyName == "enable_password_history" || policyName == "enable_password_quality" ||
-        (policyName.rfind("password_",0) == 0 && policyName.rfind("password_history_",0) != 0);
+        (policyName.rfind("password_",0) == 0 &&
+         (policyName.rfind("password_history_",0) != 0 ||
+          fic::platform::makeBuildPlatformProfile().pam.experimentalSystemMfaLocal));
     if (operation || passwordPolicy) {
         std::string detail;
         auto* journal = fic::rollback::DaemonMutationJournal::instance().tryGet(detail);

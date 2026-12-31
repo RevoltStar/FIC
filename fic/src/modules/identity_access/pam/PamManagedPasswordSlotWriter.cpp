@@ -1,4 +1,5 @@
 #include "modules/identity_access/pam/PamManagedPasswordSlotWriter.h"
+#include "modules/identity_access/pam/PamPasswordMfaWriteScope.h"
 
 #include "modules/identity_access/pam/PamConfigFileTransaction.h"
 
@@ -1683,7 +1684,8 @@ bool PamManagedPasswordSlotWriter::updateOwnedC2HistorySlotOptions(
     const ManagedPwhistorySlotOptions& options,
     const ManagedPasswordSlotInspection& ownedInspection,
     PamManagedPasswordSlotActivationResult& result, std::string& error) {
-    if (!journal_.activeRecords({"IDENTITY_ACCESS","PAM","mfa_v2_system_login"}).empty()) {
+    if (!PamPasswordMfaWriteScope::permits(journal_) &&
+        !journal_.activeRecords({"IDENTITY_ACCESS","PAM","mfa_v2_system_login"}).empty()) {
         error = "MFA pins the active password history slot";
         return false;
     }

@@ -59,7 +59,7 @@ std::string boundedResponse(std::string response) {
 
 class AdminSocketTransport::Impl {
 public:
-    explicit Impl(int serverFd) : serverFd_(serverFd) {}
+    explicit Impl(int serverFd, SenderProof proof) : serverFd_(serverFd), proof_(proof) {}
 
     ~Impl() {
         for (Connection& connection : connections_) {
@@ -198,7 +198,12 @@ private:
         msghdr message{};
         message.msg_iov = &vector;
         message.msg_iovlen = 1;
-        const ssize_t received = ::recvmsg(connection.fd, &message, 0);
+        alignas(cmsghdr) char control[CMSG_SPACE(sizeof(ucred))]{};
+        if (proof_ == SenderProof::Packet) {
+            message.msg_control = control;
+            message.msg_controllen = sizeof(control);
+        }
+        const ssize_t received = ::recvmsg(connection.fd, &message, MSG_CMSG_CLOEXEC);
         if (received < 0) {
             if (errno != EINTR && errno != EAGAIN && errno != EWOULDBLOCK) {
                 closeConnection(connection);
@@ -208,6 +213,34 @@ private:
         if (received == 0) {
             closeConnection(connection);
             return;
+        }
+        if (proof_ == SenderProof::Packet) {
+            bool descriptors = false;
+            for (auto* entry = CMSG_FIRSTHDR(&message); entry; entry = CMSG_NXTHDR(&message,entry)) {
+                if (entry->cmsg_level != SOL_SOCKET || entry->cmsg_type != SCM_RIGHTS) continue;
+                descriptors = true;
+                const auto count = (entry->cmsg_len - CMSG_LEN(0)) / sizeof(int);
+                for (std::size_t index = 0; index < count; ++index) {
+                    int passed = -1;
+                    std::memcpy(&passed,CMSG_DATA(entry)+index*sizeof(int),sizeof(passed));
+                    ::close(passed);
+                }
+            }
+            const auto* header = CMSG_FIRSTHDR(&message);
+            ucred sender{}, connected{};
+            socklen_t size = sizeof(connected);
+            if (descriptors || (message.msg_flags & MSG_CTRUNC) || !header || header->cmsg_level != SOL_SOCKET ||
+                header->cmsg_type != SCM_CREDENTIALS || header->cmsg_len != CMSG_LEN(sizeof(sender)) ||
+                ::getsockopt(connection.fd,SOL_SOCKET,SO_PEERCRED,&connected,&size) != 0 ||
+                size != sizeof(connected)) {
+                closeConnection(connection);
+                return;
+            }
+            std::memcpy(&sender,CMSG_DATA(header),sizeof(sender));
+            if (sender.pid != connected.pid || sender.uid != connected.uid || sender.gid != connected.gid) {
+                closeConnection(connection);
+                return;
+            }
         }
         if ((message.msg_flags & MSG_TRUNC) != 0) {
             queueResponse(connection,
@@ -279,11 +312,12 @@ private:
     }
 
     int serverFd_;
+    SenderProof proof_;
     std::vector<Connection> connections_;
 };
 
-AdminSocketTransport::AdminSocketTransport(int serverFd)
-    : impl_(std::make_unique<Impl>(serverFd)) {}
+AdminSocketTransport::AdminSocketTransport(int serverFd, SenderProof proof)
+    : impl_(std::make_unique<Impl>(serverFd,proof)) {}
 
 AdminSocketTransport::~AdminSocketTransport() = default;
 
