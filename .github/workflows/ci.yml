@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   build-and-test:
-    name: build-and-test (${{ matrix.platform }})
+    name: build-and-test (${{ matrix.platform }}${{ matrix.experimental_mfa == 'ON' && ', experimental MFA' || '' }})
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
@@ -25,8 +25,12 @@ jobs:
             platform: ubuntu-24.04
           - runner: ubuntu-26.04
             platform: ubuntu-26.04
+          - runner: ubuntu-26.04
+            platform: ubuntu-26.04
+            experimental_mfa: 'ON'
     env:
       FIC_TARGET_PLATFORM: ${{ matrix.platform }}
+      FIC_EXPERIMENTAL_UBUNTU_SYSTEM_MFA: ${{ matrix.experimental_mfa || 'OFF' }}
 
     steps:
       - name: Checkout repository
@@ -62,19 +66,35 @@ jobs:
             qt6-qpa-plugins \
             xauth \
             xvfb
+          if [[ $FIC_EXPERIMENTAL_UBUNTU_SYSTEM_MFA == ON ]]; then
+            sudo apt-get install -y --no-install-recommends liboath-dev libfido2-dev libqrencode-dev
+          fi
 
       - name: Configure
         run: |
           test "$(id -u)" -ne 0
-          cmake -S . -B build-ci -DFIC_TARGET_PLATFORM="$FIC_TARGET_PLATFORM"
+          cmake -S . -B build-ci -DFIC_TARGET_PLATFORM="$FIC_TARGET_PLATFORM" \
+            -DFIC_EXPERIMENTAL_UBUNTU_SYSTEM_MFA="$FIC_EXPERIMENTAL_UBUNTU_SYSTEM_MFA"
 
       - name: Build and test
+        if: matrix.experimental_mfa != 'ON'
         env:
           FIC_BUILD_DIR: build-ci
         run: scripts/run-development-checks.sh full
 
       - name: Check platform MFA payload and exclude fixtures
+        if: matrix.experimental_mfa != 'ON'
         run: bash tests/integration/packaging/mfa-payload-test.sh build-ci "$FIC_TARGET_PLATFORM"
+
+      - name: Build and test experimental Ubuntu MFA
+        if: matrix.experimental_mfa == 'ON'
+        run: |
+          umask 022
+          cmake --build build-ci --parallel 2 --target fic fic-cli fic-pam-factor \
+            ipc_protocol_validation_tests ipc_transport_tests pam_control_flow_analyzer_tests \
+            pam_mfa_activation_state_tests mfa_admin_tests mfa_otp_tests
+          ctest --test-dir build-ci --no-tests=error --output-on-failure \
+            -R '^(ipc_(protocol_validation|transport|transport_packet_sender)|pam_(control_flow_analyzer|mfa_activation_state)|mfa_(admin|otp|system_login_topology_storage|system_managed_topology_storage))_tests$'
 
   build-and-test-container:
     name: build-and-test (${{ matrix.platform }})

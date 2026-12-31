@@ -18,8 +18,7 @@ private:
     std::unique_ptr<Impl> impl_;
 };
 
-bool polkitStockDeployment();
-bool polkitRuntimeReady();
+bool polkitDeploymentReady();
 bool polkitAdmission();
 int authenticatePolkit(pam_handle_t*, const std::string& user);
 }

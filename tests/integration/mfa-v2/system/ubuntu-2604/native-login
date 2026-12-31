@@ -284,7 +284,7 @@ def main():
 
 
 if __name__ == "__main__":
-    if MODE in ("B17", "B17-faults"):
+    if MODE in ("B17", "B17-faults", "B17-review"):
         import polkit_matrix
         raise SystemExit(polkit_matrix.main(sys.modules[__name__]))
     if MODE in ("B", "B-options", "B-password", "B-privilege"):

@@ -26,6 +26,14 @@
   Журналы находятся в `/var/tmp/fic-121b/`. Переход к 12.1C отложен.
 * [Реализация, контракт и матрица 12.1B-F](mfa-v2/ubuntu-2604-stage12-1b-f.md),
   журналы `/var/tmp/fic-121bf/`. [Исследование 12.1B-R](mfa-v2/ubuntu-2604-polkit-research.md).
+* Follow-up к `e7157d39`. Authority учитывает effective-конфигурацию polkit
+  и готовность socket unit. При drift или остановке сокета получен
+  `RecoveryRequired`. Восстановление и reapply сохраняют generation,
+  DISABLE сохраняет регистрацию. Нативный `B17-review` проверяет HOTP, TOTP
+  и зависимость TTY, sudo/sudo-i и su/su-l от демона при установленном polkit.
+  Добавлен экспериментальный CI job Ubuntu 26.04. Локально Ubuntu CTest
+  дали 7 PASS и 2 root-only SKIP, Debian CTest дали 8 PASS. Штатный payload
+  Ubuntu с флагом OFF проверен. Журналы находятся в `/var/tmp/fic-121b-review/`.
 
 ## MFA v2 — Ubuntu 26.04, этап 12.1A
 

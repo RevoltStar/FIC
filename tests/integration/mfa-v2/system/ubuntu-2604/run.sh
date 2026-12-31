@@ -1,10 +1,10 @@
 #!/bin/bash
 set -euo pipefail
-[[ $# == 5 ]] || { echo "usage: $0 UBUNTU_IMAGE STAGING_ROOT UBUNTU_DEPENDENCY_DEBS U1|U2|B|B-options|B-password|B-privilege|B17|B17-faults GUEST_LOG" >&2; exit 2; }
+[[ $# == 5 ]] || { echo "usage: $0 UBUNTU_IMAGE STAGING_ROOT UBUNTU_DEPENDENCY_DEBS U1|U2|B|B-options|B-password|B-privilege|B17|B17-faults|B17-review GUEST_LOG" >&2; exit 2; }
 image=$(realpath "$1")
 staging=$(realpath "$2")
 deps=$(realpath "$3")
-case "$4" in U1|U2|B|B-options|B-password|B-privilege|B17|B17-faults) mode=$4 ;; *) exit 2 ;; esac
+case "$4" in U1|U2|B|B-options|B-password|B-privilege|B17|B17-faults|B17-review) mode=$4 ;; *) exit 2 ;; esac
 output=$(realpath -m "$5")
 here=$(dirname "$(realpath "$0")")
 root=$(git -C "$here" rev-parse --show-toplevel)
@@ -83,13 +83,13 @@ if [[ ! -f "$work/installed" ]]; then
     if [[ $mode != U1 ]]; then
         packages+=(libpam-cap libnss-systemd libpam-systemd systemd libsystemd0 libsystemd-shared)
     fi
-    if [[ $mode == B || $mode == B-password || $mode == B17 || $mode == B17-faults ]]; then
+    if [[ $mode == B || $mode == B-password || $mode == B17 || $mode == B17-faults || $mode == B17-review ]]; then
         packages+=(libmagic-mgc libmagic1t64 file libpam-pwquality libpwquality1 libpwquality-common libcrack2 cracklib-runtime)
     fi
     if [[ $mode == B ]]; then
         packages+=(libwtmpdb0 libpam-wtmpdb)
     fi
-    if [[ $mode == B17 || $mode == B17-faults ]]; then
+    if [[ $mode == B17 || $mode == B17-faults || $mode == B17-review ]]; then
         packages+=(sgml-base xml-core libduktape207 libpolkit-agent-1-0 libpolkit-gobject-1-0 polkitd pkexec)
     fi
     args=()

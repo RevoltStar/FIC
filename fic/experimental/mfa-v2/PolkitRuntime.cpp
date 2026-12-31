@@ -12,6 +12,7 @@
 #include <fic/ipc/FicIpcClient.h>
 
 #include <array>
+#include <cerrno>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -43,6 +44,8 @@ constexpr char helperUnit[] = "/usr/lib/systemd/system/polkit-agent-helper@.serv
 constexpr char helperSocket[] = "/usr/lib/systemd/system/polkit-agent-helper.socket";
 constexpr char worker[] = "/usr/lib/" FIC_SYSTEM_MULTIARCH "/security/pam_fic_factor.so";
 constexpr auto manager = "org.freedesktop.systemd1";
+constexpr auto managerPath = "/org/freedesktop/systemd1";
+constexpr auto managerInterface = "org.freedesktop.systemd1.Manager";
 constexpr auto unitInterface = "org.freedesktop.systemd1.Unit";
 constexpr std::string_view cgroupPrefix =
     "0::/system.slice/system-polkit\\x2dagent\\x2dhelper.slice/polkit-agent-helper@";
@@ -70,24 +73,72 @@ bool matchesFile(const Path& path, mode_t mode, std::string_view digest) {
         fic::core::ContentDigest::sha256Hex(actual.content) == digest;
 }
 
+void freeStrings(char** list) {
+    if (!list) return;
+    for (auto item = list; *item; ++item) std::free(*item);
+    std::free(list);
+}
+
+bool stockUnitLookup(const Path& directory) {
+    // systemd searches type-wide, dash-prefix and name-specific drop-ins.
+    // The particular helper instance is additionally checked on each IPC request.
+    constexpr std::array<std::string_view,8> dropIns{
+        "service.d", "socket.d", "polkit-.service.d", "polkit-.socket.d",
+        "polkit-agent-.service.d", "polkit-agent-.socket.d",
+        "polkit-agent-helper@.service.d", "polkit-agent-helper.socket.d"
+    };
+    for (const Path fragment : {Path(helperUnit),Path(helperSocket)}) {
+        const auto candidate = directory / fragment.filename();
+        if (candidate == fragment) continue;
+        std::error_code error;
+        const auto state = std::filesystem::symlink_status(candidate,error);
+        if (state.type() == std::filesystem::file_type::not_found &&
+            (!error || error == std::errc::no_such_file_or_directory)) continue;
+        if (error || directory != "/lib/systemd/system" ||
+            !std::filesystem::equivalent(candidate,fragment,error) || error) return false;
+    }
+    for (const auto name : dropIns) {
+        const auto path = directory / name;
+        std::error_code error;
+        const auto state = std::filesystem::symlink_status(path,error);
+        if (state.type() == std::filesystem::file_type::not_found &&
+            (!error || error == std::errc::no_such_file_or_directory)) continue;
+        if (error || !std::filesystem::is_directory(state)) return false;
+        std::filesystem::directory_iterator item(path,error), end;
+        for (; !error && item != end; item.increment(error)) {
+            if (item->path().extension() == ".conf") return false;
+        }
+        if (error) return false;
+    }
+    return true;
+}
+
 class SystemManager {
 public:
     SystemManager() {
-        if (sd_bus_open_system(&bus) >= 0)
-            sd_bus_set_method_call_timeout(bus,500000);
+        // Direct PAM consumers cannot trust a bus address from the caller's environment.
+        std::string error;
+        const Fd parent(fic::core::openRootControlledDirectory("/run/dbus",error));
+        struct stat endpoint{};
+        if (parent.fd < 0 ||
+            ::fstatat(parent.fd,"system_bus_socket",&endpoint,AT_SYMLINK_NOFOLLOW) ||
+            !S_ISSOCK(endpoint.st_mode) || endpoint.st_uid != 0) return;
+        if (sd_bus_new(&bus) < 0 ||
+            sd_bus_set_address(bus,"unix:path=/run/dbus/system_bus_socket") < 0 ||
+            sd_bus_set_bus_client(bus,1) < 0 ||
+            sd_bus_set_method_call_timeout(bus,500000) < 0 ||
+            sd_bus_start(bus) < 0) bus = sd_bus_unref(bus);
     }
     ~SystemManager() { sd_bus_unref(bus); }
 
     bool unit(const char* method, const char* signature, const char* fragment,
-              const char* name, pid_t pid = 0) const {
+              const char* name, pid_t pid = 0, bool listening = false) const {
         if (!bus) return false;
         sd_bus_message* raw = nullptr;
         const int status = pid
-            ? sd_bus_call_method(bus,manager,"/org/freedesktop/systemd1",
-                "org.freedesktop.systemd1.Manager",method,nullptr,&raw,signature,
+            ? sd_bus_call_method(bus,manager,managerPath,managerInterface,method,nullptr,&raw,signature,
                 static_cast<std::uint32_t>(pid))
-            : sd_bus_call_method(bus,manager,"/org/freedesktop/systemd1",
-                "org.freedesktop.systemd1.Manager",method,nullptr,&raw,signature,name);
+            : sd_bus_call_method(bus,manager,managerPath,managerInterface,method,nullptr,&raw,signature,name);
         std::unique_ptr<sd_bus_message,decltype(&sd_bus_message_unref)> reply(raw,sd_bus_message_unref);
         const char* path = nullptr;
         if (status < 0 || sd_bus_message_read(reply.get(),"o",&path) <= 0) return false;
@@ -99,14 +150,35 @@ public:
         char** dropIns = nullptr;
         const auto dropInStatus = sd_bus_get_property_strv(bus,manager,path,unitInterface,
             "DropInPaths",nullptr,&dropIns);
-        const bool clean = dropInStatus >= 0 && (!dropIns || !*dropIns);
-        if (dropIns) {
-            for (auto entry = dropIns; *entry; ++entry) std::free(*entry);
-            std::free(dropIns);
-        }
+        std::unique_ptr<char*,decltype(&freeStrings)> dropInPaths(dropIns,freeStrings);
         int needsReload = 1;
-        return clean && sd_bus_get_property_trivial(bus,manager,path,unitInterface,
-            "NeedDaemonReload",nullptr,'b',&needsReload) >= 0 && !needsReload;
+        if (dropInStatus < 0 || (dropIns && *dropIns) ||
+            sd_bus_get_property_trivial(bus,manager,path,unitInterface,
+                "NeedDaemonReload",nullptr,'b',&needsReload) < 0 || needsReload) return false;
+        if (!listening) return true;
+        char* subState = nullptr;
+        const int result = sd_bus_get_property_string(bus,manager,path,unitInterface,
+            "SubState",nullptr,&subState);
+        std::unique_ptr<char,decltype(&std::free)> state(subState,std::free);
+        return result >= 0 && subState && std::string_view(subState) == "listening";
+    }
+
+    bool stockPolkitLookup() const {
+        if (!bus) return false;
+        char** list = nullptr;
+        const int result = sd_bus_get_property_strv(bus,manager,managerPath,managerInterface,
+            "UnitPath",nullptr,&list);
+        std::unique_ptr<char*,decltype(&freeStrings)> paths(list,freeStrings);
+        if (result < 0 || !list || !*list) return false;
+        bool vendor = false;
+        std::size_t count = 0;
+        for (auto path = list; *path; ++path) {
+            const Path directory(*path);
+            if (++count > 32 || !directory.is_absolute() || directory.lexically_normal() != directory ||
+                !stockUnitLookup(directory)) return false;
+            vendor |= directory == "/usr/lib/systemd/system";
+        }
+        return vendor;
     }
 
 private:
@@ -180,7 +252,7 @@ bool credentialText(std::string_view user) {
 }
 }
 
-bool polkitStockDeployment() {
+static bool polkitStockDeployment() {
     // Ubuntu amd64 127-2ubuntu1.1. Qualify new releases explicitly.
     return matchesFile(helper,0755,"8864e9dfa2030b925c2c337760dd49b02a630666d9765c0a84b95c193fd9e7db") &&
         matchesFile(helperUnit,0644,"46200a267f7add7c8d4f399e7fb8a81602dc8ff16d77264c0e31ce0cfcb108f1") &&
@@ -188,7 +260,7 @@ bool polkitStockDeployment() {
         matchesFile("/usr/lib/pam.d/polkit-1",0644,"409006664a1f00e25988a4be9b9b4ffebe0d55b31c4028e07d284ef0382cb5cf");
 }
 
-bool polkitRuntimeReady() {
+static bool polkitRuntimeReady() {
     const auto path = socketPath();
     std::string error;
     Fd parent(fic::core::openRootControlledDirectory(path.parent_path(),error));
@@ -209,11 +281,16 @@ bool polkitRuntimeReady() {
         peer.uid == 0 && peer.gid == 0 && daemonPeer(client.fd,peer.pid);
 }
 
-bool polkitAdmission() {
+bool polkitDeploymentReady() {
     const SystemManager system;
     return polkitStockDeployment() && polkitRuntimeReady() &&
-        system.unit("GetUnit","s",helperSocket,"polkit-agent-helper.socket") &&
-        system.unit("LoadUnit","s",helperUnit,"polkit-agent-helper@fic-admission.service");
+        system.unit("GetUnit","s",helperSocket,"polkit-agent-helper.socket",0,true) &&
+        system.stockPolkitLookup();
+}
+
+bool polkitAdmission() {
+    return polkitDeploymentReady() &&
+        SystemManager().unit("LoadUnit","s",helperUnit,"polkit-agent-helper@fic-admission.service");
 }
 
 class PolkitRuntime::Impl {

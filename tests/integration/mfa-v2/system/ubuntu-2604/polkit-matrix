@@ -117,6 +117,133 @@ def faults(test, password, admin_password):
     return 0
 
 
+def review(test, password, admin_password):
+    test.profile("HOTP")
+    caller = enroll(test, test.REGISTERED, 0)
+    admin = enroll(test, ADMIN, 0)
+    generation = test.apply()
+    applied_pam = test.pam_bytes(), OVERRIDE.read_bytes()
+    unaffected = subject_hash(test, ADMIN)
+    socket_unit = "polkit-agent-helper.socket"
+    dropins = Path("/etc/systemd/system/polkit-agent-helper@.service.d")
+    replacement = dropins / "90-fic-review.conf"
+
+    def degraded(label):
+        state = test.vm.admin("status")
+        test.log(f"P2 {label}: {state['lifecycle']}")
+        assert state["lifecycle"] == "RecoveryRequired" and state["generation"] == generation
+        test.vm.cli("enable", expected=1)
+        assert (test.pam_bytes(), OVERRIDE.read_bytes()) == applied_pam
+        assert subject_hash(test, ADMIN) == unaffected
+
+    dropins.mkdir()
+    try:
+        replacement.write_text("[Unit]\nDescription=FIC review diagnostic template override\n")
+        degraded("on-disk template override before reload")
+        test.vm.run("systemctl", "daemon-reload")
+        degraded("effective template override")
+    finally:
+        replacement.unlink()
+        dropins.rmdir()
+        test.vm.run("systemctl", "daemon-reload")
+    assert test.apply() == generation
+
+    try:
+        test.vm.run("systemctl", "stop", socket_unit)
+        degraded("inactive socket")
+    finally:
+        test.vm.run("systemctl", "start", socket_unit)
+    assert test.apply() == generation
+
+    def exercise_polkit(console):
+        run_client(console, admin_password, test.otp(admin, 1))
+        console.sendline("done")
+
+    test.user_session(test.REGISTERED, password, test.otp(caller, 1), after_login=exercise_polkit)
+
+    sudoers = Path("/etc/sudoers.d/91-fic-fixture")
+    sudoers.touch()
+    sudoers.chmod(0o440)
+
+    def routes_for(user, admin_user, user_seed, admin_seed):
+        sudoers.write_text(f"{user} ALL=(root) ALL\n")
+        prefix = ["runuser", "-u", user, "--"]
+        uid = test.target(admin_user)["uid"]
+        return (
+            ("sudo", prefix + ["/usr/bin/sudo", "-k", "--", "/usr/bin/id", "-u"], password, user_seed, 0),
+            ("sudo-i", prefix + ["/usr/bin/sudo", "-k", "-i", "/usr/bin/id", "-u"], password, user_seed, 0),
+            ("su", prefix + ["/usr/bin/su", admin_user, "-c", "/usr/bin/id -u"], admin_password, admin_seed, uid),
+            ("su-l", prefix + ["/usr/bin/su", "-", admin_user, "-c", "/usr/bin/id -u"], admin_password, admin_seed, uid),
+        )
+
+    routes = routes_for(test.REGISTERED, ADMIN, caller, admin)
+
+    def privilege_session(start, denied=False):
+        for index, (service, command, secret, seed, uid) in enumerate(routes):
+            code = None if denied else test.otp(seed, start + index % 2)
+            privilege(service, command, secret, code, target_uid=uid, deny=denied)
+
+    privilege_session(2)
+    records = subject_hash(test, ADMIN), subject_hash(test, test.REGISTERED)
+    try:
+        test.vm.run("systemctl", "stop", "fic.service")
+        test.user_session(test.REGISTERED, password, denied=True)
+        privilege_session(0, denied=True)
+        assert (subject_hash(test, ADMIN), subject_hash(test, test.REGISTERED)) == records
+        test.log("P3.1 TTY, sudo, sudo-i, su and su-l deny with polkit and stopped daemon")
+    finally:
+        test.vm.run("systemctl", "start", "fic.service")
+    assert test.apply() == generation
+    test.user_session(test.REGISTERED, password, test.otp(caller, 4))
+    privilege_session(5)
+
+    # Release while the effective helper is incompatible, without consulting the factor.
+    try:
+        test.vm.run("systemctl", "stop", socket_unit)
+        test.vm.cli("disable")
+        assert not OVERRIDE.exists() and test.registered(ADMIN)
+    finally:
+        test.vm.run("systemctl", "start", socket_unit)
+    test.log("P2 restoration, unchanged generation and release in degraded state PASS")
+
+    test.profile("TOTP")
+    step = test.fresh(-1)
+    caller_totp = enroll(test, test.REGISTERED, step)
+    admin_totp = enroll(test, ADMIN, step)
+    test.apply()
+    step = test.fresh(step)
+
+    def verify_totp(console):
+        run_client(console, admin_password, test.otp(admin_totp, step))
+        console.sendline("done")
+
+    test.user_session(test.REGISTERED, password, test.otp(caller_totp, step), after_login=verify_totp)
+    test.vm.cli("disable")
+    test.log("Representative B17 HOTP and TOTP PASS")
+
+    # Control profile with no polkit provider: direct consumers still prove MFA without the daemon.
+    test.vm.run("dpkg", "--purge", "pkexec", "polkitd")
+    test.profile("HOTP")
+    control_user, control_admin = "fic-review-user", "fic-review-admin"
+    test.add_user(control_user, password)
+    test.vm.run("useradd", "-m", "-s", "/bin/sh", control_admin)
+    sp.run(["chpasswd"], input=f"{control_admin}:{admin_password}\n", text=True, check=True, timeout=20)
+    caller = enroll(test, control_user, 0)
+    admin = enroll(test, control_admin, 0)
+    routes = routes_for(control_user, control_admin, caller, admin)
+    generation = test.apply()
+    try:
+        test.vm.run("systemctl", "stop", "fic.service")
+        test.user_session(control_user, password, test.otp(caller, 1))
+        privilege_session(2)
+    finally:
+        test.vm.run("systemctl", "start", "fic.service")
+    assert test.apply() == generation
+    test.vm.cli("disable")
+    test.log("P3.1 direct Ubuntu TTY, sudo, sudo-i, su and su-l authenticate without daemon when polkit is absent")
+    return 0
+
+
 def main(test):
     vendor = baseline_hashes()
     su = ["runuser", "-u", test.REGISTERED, "--", "/usr/bin/su", ADMIN, "-c", "/usr/bin/id -u"]
@@ -168,6 +295,8 @@ def main(test):
         "  esac\n"
         "done\nexit 0\n"))
     test.vm.request("set_policy_value", module="GLOBAL", policy="lang", value="en")
+    if test.MODE == "B17-review":
+        return review(test,password,admin_password)
     if test.MODE == "B17-faults":
         return faults(test,password,admin_password)
 

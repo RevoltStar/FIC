@@ -909,8 +909,7 @@ std::string SystemLogin::graph(const Path& root, std::uint64_t id, const std::st
     if (platform().pam.experimentalSystemMfaLocal &&
         (*services != installedRoutes() || !localSystemHost())) return {};
 #ifdef FIC_MFA_V2_POLKIT_RUNTIME
-    if (std::count(services->begin(),services->end(),"polkit-1") &&
-        (!polkitStockDeployment() || !polkitRuntimeReady())) return {};
+    if (std::count(services->begin(),services->end(),"polkit-1") && !polkitDeploymentReady()) return {};
 #endif
     std::string graph;
 #ifdef FIC_MFA_V2_UNLOCK

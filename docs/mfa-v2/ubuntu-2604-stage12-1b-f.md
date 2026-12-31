@@ -11,7 +11,7 @@
 Production-проверка состоит из следующих частей.
 
 - Выделенный сокет `polkit-factor.sock` в централизованном runtime FIC, режим 0600. Daemon проверяет `SO_PEERCRED`, совпадение `SCM_CREDENTIALS` с отправителем пакета и привязывает PID через `SO_PEERPIDFD`. Проверяются inode штатного executable, cgroup экземпляра socket helper, загруженный PAM-модуль и эффективный unit systemd. Другой отправитель на унаследованном соединении отвергается. PAM worker перед отправкой проверяет PID, executable и cgroup настоящего `fic.service`.
-- Штатные helper, unit, socket и PAM baseline квалифицированы по контрольным суммам. При admission проверяются эффективные unit paths, отсутствие drop-ins и необходимость перечитать units. Активная Authority учитывает точный набор маршрутов, известные файлы и доступность доверенного endpoint.
+- Штатные helper, unit, socket и PAM baseline квалифицированы по контрольным суммам. Admission и активная Authority проверяют готовность сокетов FIC и systemd и штатную конфигурацию helper. Admission дополнительно проверяет, как systemd загружает контрольный экземпляр template. При аутентификации IPC проверяет фактический экземпляр helper.
 - Штатный PAM helper выполняет одну транзакцию. Проверенный граф пропускает к `pam_fic_factor` только после успешного `pam_unix`. Worker проверяет наличие первичного токена, берёт субъект из `PAM_USER` и повторно сверяет его перед завершением. Пароль остаётся в штатной PAM-транзакции. Daemon определяет локального пользователя и incarnation через существующее хранилище. UID инициатора polkit не выбирает регистрацию.
 - Начало создаёт серверный одноразовый билет на 45 секунд, привязанный к живому helper, snapshot регистрации и Authority. Pending-запросов не больше 16. Перед проверкой под существующей lease повторно проверяются scope, профиль, generation, граф и локальная учётная запись. `MfaOtp` повторно проверяет snapshot, revision и incarnation под штатным StoreLock. Успех возвращается после durable commit.
 - Сокет обрабатывает две фиксированные операции фактора. Административные команды, новые регистрации и файловый доступ через этот интерфейс отсутствуют. Отмена, отказ или исчезновение peer закрывают операцию. Если durable commit завершился, но ответ потерян, использованный код остаётся израсходованным.
@@ -61,6 +61,50 @@ Production-проверка состоит из следующих частей.
 runner=tests/integration/mfa-v2/system/ubuntu-2604/run.sh
 bash "$runner" "$image" "$staging" "$ubuntu_debs" B17 "$logs/ubuntu-B17.log"
 bash "$runner" "$image" "$staging" "$ubuntu_debs" B17-faults "$logs/ubuntu-B17-faults.log"
+bash "$runner" "$image" "$staging" "$ubuntu_debs" B17-review "$logs/ubuntu-B17-review.log"
 ```
 
 [Нативный B17](/var/tmp/fic-121bf/ubuntu-B17-final.log) · [Ошибки и смена generation](/var/tmp/fic-121bf/ubuntu-B17-faults.log) · [Доказательство происхождения helper](/var/tmp/fic-121bf/boundary.log) · [Скрипты контрольной точки](/var/tmp/fic-121bf/fixture/run.sh) · [Debian ACC-22](/var/tmp/fic-121bf/debian-ACC22.log) · [Ubuntu целевые тесты](/var/tmp/fic-121bf/ubuntu-targeted.log)
+
+## Follow-up к `e7157d39`
+
+**P2.** На базовой сборке после добавления drop-in к template helper и
+`daemon-reload` Authority продолжала сообщать `Applied`. Общее доказательство
+теперь сверяет штатные файлы, доверенный сокет FIC, загруженный socket unit
+systemd в состоянии `listening` и отсутствие переопределений в актуальных
+путях поиска units. Чтение Authority запрашивает состояние штатного system bus
+и читает каталог units. Контрольный экземпляр template загружается только
+при admission. Происхождение действующего экземпляра по-прежнему проверяется
+в конкретной IPC-транзакции.
+
+`B17-review` проверяет `RecoveryRequired` при добавленном drop-in до и после
+`daemon-reload` и при остановленном socket unit. В этих состояниях reapply
+отклоняется, generation, PAM-проекция и запись администратора сохраняются.
+После восстановления штатной конфигурации reapply возвращает `Applied`
+с прежней generation. DISABLE снимает PAM override и сохраняет регистрацию
+даже при остановленном socket unit. Реальный вызов `pkexec` через `pkttyagent`
+проходит с HOTP и TOTP.
+
+**P3.1.** В экспериментальной Ubuntu с установленным polkit остановка
+`fic.service` лишает общую System Authority требуемого доказательства.
+Проверенные TTY, `sudo`, `sudo-i`, `su` и `su-l` отклоняют
+аутентификацию до OTP. При работающем демоне все пять маршрутов проходят
+с MFA. После запуска демона те же маршруты восстанавливаются с прежней
+generation. Без polkit эти маршруты Ubuntu проверяют фактор напрямую
+и проходят при остановленном демоне. На Debian 13 проверка Ubuntu
+runtime отсутствует в графе. Для Debian в этом follow-up выполнены сборка
+и CTest. Сценарий остановки Debian daemon нативно не повторялся.
+
+**P3.2.** В существующую CI-матрицу добавлена целевая сборка Ubuntu 26.04
+с экспериментальным флагом. Она собирает daemon, CLI, PAM worker и polkit
+runtime и запускает целевые CTest. Локально с тем же списком тестов получено
+7 PASS и 2 SKIP для root-only проверок от непривилегированного пользователя.
+На Debian 13 целевые CTest прошли 8 из 8. Обычная сборка Ubuntu и её
+проверка staged payload с флагом OFF прошли, экспериментальный runtime и PAM
+worker отсутствуют в штатной публикации. Статические проверки PAM-упаковки
+также прошли. GitHub Actions для этого изменения ещё не запускался.
+
+[Исходный отказ P2](/var/tmp/fic-121b-review/baseline.log) ·
+[Нативный B17-review](/var/tmp/fic-121b-review/final.log) ·
+[Ubuntu CTest](/var/tmp/fic-121b-review/ubuntu-ctest.log) ·
+[Debian CTest](/var/tmp/fic-121b-review/debian.log)
