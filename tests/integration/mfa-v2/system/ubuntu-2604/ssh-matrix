@@ -154,8 +154,11 @@ def keep_session(user, known, key):
 
 def reboot_result(test, known):
     saved = json.loads(test.STATE.read_text())
-    assert saved["boot"] != test.BOOT.read_text() and active("ssh.socket")
-    assert test.apply() == saved["generation"]
+    assert saved["boot"] != test.BOOT.read_text()
+    wait_for(lambda: active("fic.service") and active("ssh.socket") and
+             test.vm.admin("status")["lifecycle"] == "Applied",
+             "SSH MFA did not reach Applied after normal boot", timeout=90)
+    assert test.status("Applied")["generation"] == saved["generation"]
     record = test.RECORDS / str(test.target(CONTROL)["uid"])
     assert hashlib.sha256(record.read_bytes()).hexdigest() == saved["record"]
     login(CONTROL, "password", known, password=saved["password"],
@@ -165,7 +168,7 @@ def reboot_result(test, known):
     assert not SSH_MFA.exists() and hashlib.sha256(SSH_CONFIG.read_bytes()).hexdigest() == saved["ssh"]
     assert test.registered(CONTROL)
     test.STATE.unlink()
-    test.log("C25 real SSH MFA after reboot; generation and registration preserved")
+    test.log("C25 automatic boot recovery and real SSH HOTP without reapply; generation and registration preserved")
     return 0
 
 
@@ -204,8 +207,44 @@ def verify_rate_limit(test, password, known, generation, enroll):
     test.log("C13 new HOTP refused after shared rate limit and daemon restart")
 
 
+def verify_ssh_tally(test, user, password, known, key, wrong_key, seed, limit):
+    def tally():
+        result = subprocess.check_output(["faillock", "--user", user], timeout=15)
+        return len(re.findall(rb"\sV\s*$", result, re.M))
+
+    def wrong_password(expected):
+        login(user, "password", known, password=password + "x", success=False)
+        assert tally() == expected, "wrong Unix password must increment tally once"
+
+    assert tally() == 0
+    wrong_password(1)
+    login(user, "publickey", known, key=wrong_key, success=False)
+    assert tally() == 1, "an unauthorized Ed25519 key changed the Unix tally"
+    valid_codes = {test.otp(seed, counter) for counter in range(12)}
+    wrong_code = next(f"{code:06d}" for code in range(13) if f"{code:06d}" not in valid_codes)
+    login(user, "password", known, password=password, code=wrong_code, success=False)
+    assert tally() == 1, "password route charged an OTP failure to the Unix tally"
+    login(user, "publickey", known, key=key, code=wrong_code, success=False)
+    assert tally() == 1, "Ed25519 route changed the Unix tally on OTP failure"
+    login(user, "password", known, password=password, code=test.otp(seed, 1))
+    assert tally() == 0, "successful password MFA did not clear the Unix tally"
+    wrong_password(1)
+    login(user, "publickey", known, key=key, code=test.otp(seed, 2))
+    assert tally() == 0, "successful Ed25519 MFA did not clear the Unix tally"
+
+    for attempt in range(1, limit + 1):
+        wrong_password(attempt)
+    login(user, "password", known, password=password, success=False)
+    login(user, "publickey", known, key=key, success=False)
+    assert tally() == limit, "blocked authentication changed the tally"
+    test.vm.run("faillock", "--user", user, "--reset")
+    login(user, "password", known, password=password, code=test.otp(seed, 3))
+    login(user, "publickey", known, key=key, code=test.otp(seed, 4))
+    assert tally() == 0
+
+
 def verify_pam_policies(test, passwords, known, key):
-    from privilege_matrix import HISTORY, LOCKOUT, QUALITY, disable_policy, enroll, passwd, policy
+    from privilege_matrix import FAILLOCK_CONFIG, HISTORY, LOCKOUT, QUALITY, disable_policy, enroll, passwd, policy
 
     test.profile("HOTP")
     seeds = {user: enroll(test, user, 0) for user in (CONTROL, KEY_USER)}
@@ -220,26 +259,34 @@ def verify_pam_policies(test, passwords, known, key):
     policy(test, "password_min_length", "14")
     policy(test, HISTORY)
     policy(test, "password_history_depth", "3")
+    wrong_key = key.with_name("unauthorized-key")
+    test.vm.run("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(wrong_key))
+    options = (("failed_authentication_attempts", "deny", 4),
+               ("failed_authentication_counting_period", "fail_interval", 120),
+               ("failed_authentication_unlock_time", "unlock_time", 180))
     for step, strategy in enumerate(("preauth_required", "preauth_requisite"), 1):
         await_session_cleanup(test, CONTROL, KEY_USER)
         policy(test, LOCKOUT, strategy)
         generation = test.apply()
-        if step == 1:
-            policy(test, "failed_authentication_attempts", "4")
+        for name, setting, value in options:
+            policy(test, name, str(value))
+            assert re.search(rf"(?m)^\s*{setting}\s*=\s*{value}\s*$", FAILLOCK_CONFIG.read_text())
             assert test.status("Applied")["generation"] == generation
-            test.log("C17 faillock option reapply kept the SSH activation generation")
+        test.log(f"C17 {strategy}: deny=4, fail_interval=120, unlock_time=180 with unchanged generation")
+        if step == 1:
             changed = "W8!t" + secrets.token_urlsafe(27)
             passwd(CONTROL, passwords[CONTROL], "a1B!", weak=True)
             passwd(CONTROL, passwords[CONTROL], changed)
             passwd(CONTROL, changed, passwords[CONTROL], reuse=True)
             passwords[CONTROL] = changed
-        login(CONTROL, "password", known, password=passwords[CONTROL], code=test.otp(seeds[CONTROL], step))
-        login(KEY_USER, "publickey", known, key=key, code=test.otp(seeds[KEY_USER], step))
-        test.log(f"C14/C15/C18 {strategy} with Quality and History; both SSH primary methods succeed")
+        user = CONTROL if step == 1 else KEY_USER
+        verify_ssh_tally(test, user, passwords[user], known, key, wrong_key, seeds[user], 4)
+        assert test.status("Applied")["generation"] == generation
+        test.log(f"C14/C15/C17 {strategy}: both routes pass tally, lockout and reset checks at deny=4")
         await_session_cleanup(test, CONTROL, KEY_USER)
         test.vm.cli("disable", timeout=250)
-        if step == 1:
-            disable_policy(test, "failed_authentication_attempts")
+        for name, _, _ in reversed(options):
+            disable_policy(test, name)
         disable_policy(test, LOCKOUT)
     return 0
 
@@ -270,6 +317,70 @@ def recovery_checkpoint(test, password, baseline):
                    "password": password, "ssh": hashlib.sha256(baseline).hexdigest(),
                    "record": hashlib.sha256(record.read_bytes()).hexdigest()}, stream)
     return 42
+
+
+def partial_publication(test, passwords, known, key, baseline):
+    from privilege_matrix import enroll
+
+    test.profile("HOTP")
+    routes = ((CONTROL, "password", {"password": passwords[CONTROL]}),
+              (KEY_USER, "publickey", {"key": key}))
+    seeds = {user: enroll(test, user, 0) for user, _, _ in routes}
+    records = {user: test.RECORDS / str(test.target(user)["uid"]) for user in seeds}
+    before = {user: path.read_bytes() for user, path in records.items()}
+    system_login = test.PAM / "login"
+    original_login = system_login.read_bytes()
+    auth_slot = test.PAM / "fic-mfa-ssh-auth"
+
+    def owner(policy, status):
+        journal = json.loads(test.vm.JOURNAL.read_text())
+        owners = [record for record in journal["records"]
+                  if record["policy"]["policy"] == policy and record["status"] == status]
+        assert len(owners) == 1, (policy, status)
+        assert not owners[0]["error"], policy
+        return owners[0]
+
+    # Refuse the System PAM rename after the verified SSH publication.
+    # This leaves an Applied SSH owner and a Prepared System owner.
+    test.vm.run("chattr", "+i", str(system_login))
+    try:
+        test.vm.cli("enable", expected=1, timeout=250)
+        state = test.status("Partial")
+        generation = state["generation"]
+        system = owner("mfa_v2_system_login", "prepared")
+        ssh = owner("ssh_mfa_required", "applied")
+        assert generation and system["id"] == ssh["undo"]["experimental_generation"] == generation
+        assert ssh["undo"]["phase"] == "applied" and ssh["undo"]["runtime_facts"]["readiness"] == "true"
+        for path, receipt in ((SSH_MFA, ssh["undo"]["service"]["receipt"]),
+                              (auth_slot, ssh["undo"]["auth_slot"]["receipt"]),
+                              (SSH_CONFIG, ssh["undo"]["ssh_publication"])):
+            assert receipt["durable"] and path.stat().st_ino == receipt["inode"]
+            assert hashlib.sha256(path.read_bytes()).hexdigest() == receipt["sha256"]
+        assert system_login.read_bytes() == original_login and SSH_CONFIG.read_bytes() != baseline
+        for user, method, options in routes:
+            login(user, method, known, success=False, **options)
+        assert {user: path.read_bytes() for user, path in records.items()} == before
+        test.log("C27 late publication fault: Partial, durable SSH owner, prepared System owner; both routes fail closed")
+    finally:
+        test.vm.run("chattr", "-i", str(system_login))
+
+    assert test.apply() == generation
+    assert owner("ssh_mfa_required", "applied")["id"] == ssh["id"]
+    assert owner("mfa_v2_system_login", "applied")["id"] == system["id"]
+    assert {user: path.read_bytes() for user, path in records.items()} == before
+    for user, method, options in routes:
+        login(user, method, known, code=test.otp(seeds[user], 1), **options)
+    await_session_cleanup(test, *seeds)
+    verified = {user: path.read_bytes() for user, path in records.items()}
+    test.vm.cli("disable", timeout=250)
+    test.status("Released")
+    assert not SSH_MFA.exists() and not auth_slot.exists()
+    assert SSH_CONFIG.read_bytes() == baseline and system_login.read_bytes() == original_login
+    assert {user: path.read_bytes() for user, path in records.items()} == verified
+    for user, method, options in routes:
+        login(user, method, known, **options)
+    test.log("C27 late publication recovery: same owners and generation, both HOTP logins, clean DISABLE and stock access")
+    return 0
 
 
 def verify_fido_constraint(test, fixture, passwords, known, key):
@@ -306,8 +417,8 @@ def verify_fido_constraint(test, fixture, passwords, known, key):
     return 0
 
 
-def wait_for(predicate, message):
-    deadline = time.monotonic() + 30
+def wait_for(predicate, message, timeout=30):
+    deadline = time.monotonic() + timeout
     while not predicate():
         assert time.monotonic() < deadline, message
         time.sleep(0.2)
@@ -386,6 +497,9 @@ def main(test):
     if test.MODE == "C-recovery":
         await_session_cleanup(test, CONTROL, KEY_USER)
         return recovery_checkpoint(test, passwords[CONTROL], baseline)
+    if test.MODE == "C-partial":
+        await_session_cleanup(test, CONTROL, KEY_USER)
+        return partial_publication(test, passwords, known, key, baseline)
     if test.MODE == "C-fido":
         await_session_cleanup(test, CONTROL, KEY_USER)
         return verify_fido_constraint(test, fixture, passwords, known, key)

@@ -1,10 +1,10 @@
 #!/bin/bash
 set -euo pipefail
-[[ $# == 5 ]] || { echo "usage: $0 UBUNTU_IMAGE STAGING_ROOT UBUNTU_DEPENDENCY_DEBS U1|U2|B|B-options|B-password|B-privilege|B17|B17-faults|B17-review|C|C-pam|C-recovery|C-fido|C-nss GUEST_LOG" >&2; exit 2; }
+[[ $# == 5 ]] || { echo "usage: $0 UBUNTU_IMAGE STAGING_ROOT UBUNTU_DEPENDENCY_DEBS U1|U2|B|B-options|B-password|B-privilege|B17|B17-faults|B17-review|C|C-pam|C-recovery|C-partial|C-fido|C-nss GUEST_LOG" >&2; exit 2; }
 image=$(realpath "$1")
 staging=$(realpath "$2")
 deps=$(realpath "$3")
-case "$4" in U1|U2|B|B-options|B-password|B-privilege|B17|B17-faults|B17-review|C|C-pam|C-recovery|C-fido|C-nss) mode=$4 ;; *) exit 2 ;; esac
+case "$4" in U1|U2|B|B-options|B-password|B-privilege|B17|B17-faults|B17-review|C|C-pam|C-recovery|C-partial|C-fido|C-nss) mode=$4 ;; *) exit 2 ;; esac
 output=$(realpath -m "$5")
 here=$(dirname "$(realpath "$0")")
 root=$(git -C "$here" rev-parse --show-toplevel)

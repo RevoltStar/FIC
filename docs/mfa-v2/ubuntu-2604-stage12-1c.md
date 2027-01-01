@@ -55,8 +55,10 @@ staging экспериментальной сборки, каталог штат
 именами `<package>.deb`, режим и путь к журналу. Базовый образ и
 подготовка staging описаны в [12.1B](ubuntu-2604-stage12-1b.md).
 `C` проверяет OTP, SSH, PAM enrollment с независимым разбором QR и lifecycle.
-`C-pam` проверяет совместные PAM-политики. `C-recovery` выделяет сценарии
-административной остановки, отказа публикации и reboot.
+`C-pam` проверяет совместные PAM-политики и фактический tally.
+`C-recovery` выделяет сценарии административной остановки, раннего отказа
+публикации и reboot. `C-partial` проверяет восстановление после публикации
+SSH-ресурсов при отказе публикации System PAM.
 `C-nss` проверяет штатный NSS и отказ при drift. `C-fido` принимает `FIC_UBUNTU_TEST_VIRTUAL_FIDO` и
 `FIC_UBUNTU_TEST_USBIP`, собранный эмулятор из закреплённой ревизии и
 штатный Ubuntu `usbip`, соответствующий ядру гостя.
@@ -79,10 +81,10 @@ staging экспериментальной сборки, каталог штат
 | C11 | Жизненный цикл Grant | PASS. Нативно отмена сохраняет остаток Grant, успешная регистрация закрывает Grant. Границы TTL проверены в `mfa_flow_tests` |
 | C12 | Replay между маршрутами | PASS. HOTP, использованный в SSH, отклонён в TTY. Следующий код принят |
 | C13 | Rate limit | PASS. Неиспользованный HOTP отклонён после накопления отказов и restart daemon |
-| C14 | PreauthRequired | PASS. Пароль и Ed25519 с HOTP, Quality и History |
-| C15 | PreauthRequisite | PASS. Пароль и Ed25519 с HOTP, Quality и History |
+| C14 | PreauthRequired | PASS. Пароль и Ed25519 с HOTP, Quality и History. Проверены tally, блокировка и сброс после MFA |
+| C15 | PreauthRequisite | PASS. Пароль и Ed25519 с HOTP, Quality и History. Проверены те же переходы tally и блокировка |
 | C16 | Отказ совместной активации SSH MFA и Authsucc | PASS (ожидаемый отказ). На Ubuntu получен `MfaAuthsucc`, SSH MFA PAM-проекция не создана, действующая PAM-конфигурация сохранена. Это соответствует контракту Debian 13, принятому в 11.5D.4 |
-| C17 | Изменение faillock | PASS. Изменение `deny` подтверждено с прежней generation |
+| C17 | Изменение faillock | PASS. Изменение `deny`, `fail_interval` и `unlock_time` сохраняет `Applied` и generation |
 | C18 | Quality и History | PASS. Оба SSH-маршрута работают после смены пароля. Слабый пароль и повтор пароля отклоняются |
 | C19 | PTY и non-PTY accounting | PASS. В Ubuntu совпадает учёт штатных и MFA-сеансов в wtmpdb с учётом имени PAM service |
 | C20 | ENABLE | PASS. Проверенная публикация запускает SSH через штатный socket |
@@ -90,9 +92,9 @@ staging экспериментальной сборки, каталог штат
 | C22 | Обычная SSH-политика | PASS. Apply и RELEASE `ssh_max_auth_tries` сохраняют общую Authority |
 | C23 | Restart SSH | PASS. Штатный socket остаётся активным. Verified reapply утверждает новую invocation, OTP снова работает |
 | C24 | Restart `fic.service` | PASS. Общая Authority и записи MFA сохранены |
-| C25 | Reboot | PASS. SSH с HOTP, прежняя generation и запись регистрации |
+| C25 | Автоматическое восстановление после reboot | PASS. Штатный запуск `fic.service` и `ssh.socket`, `Applied`, прежняя generation и запись регистрации. Реальный SSH с HOTP без ручного ENABLE или reapply |
 | C26 | Неподтверждённая конфигурация | PASS. Нештатный socket drop-in и `passwd: files sss` дают `RecoveryRequired`. После восстановления reapply возвращает `Applied`. Локальные `files` и `files systemd` прошли SSH с HOTP |
-| C27 | Отказ публикации | PASS. Immutable PAM directory блокирует публикацию. Штатный reapply после снятия ограничения проходит |
+| C27 | Отказ публикации | PASS. После раннего отказа и после публикации SSH-ресурсов проверен штатный reapply. При позднем отказе сохранены владельцы и generation, оба маршрута восстановлены, DISABLE снял проекцию и сохранил регистрации |
 | C28 | DISABLE | PASS. SSH-вход без OTP восстановлен, регистрации и исходный SSH config сохранены |
 | C29 | Повторный ENABLE | PASS. Новая generation после DISABLE |
 | C30 | Существующий SSH-сеанс | PASS. Стоковый сеанс пережил verified публикацию MFA |
@@ -136,6 +138,44 @@ payload, статическая PAM упаковка и `git diff --check`. По
 Для 12.1D потребуется отдельное доказательство mixed NSS и границы
 идентичности между парольной и интерактивной фазами Ubuntu OpenSSH 10.2,
 после чего следует проверять LDAP/SSSD и outage в собственном стенде.
+
+## Follow-up к `9989f4c2`
+
+Для целевых прогонов переиспользован Ubuntu Minimal Cloud от 2026-12-15
+и экспериментальный payload 12.1C. SHA256 образа и четырёх затронутых
+бинарных файлов совпали с предыдущими доказательствами.
+
+- **P2 / C25.** `C-recovery` после нового boot ID ждёт только штатного
+  старта `fic.service`, готовности `ssh.socket` и состояния `Applied`.
+  До реального SSH-входа вызовов ENABLE или reapply нет. Сохранились
+  generation и байты регистрации. Обычный reapply остаётся отдельной
+  проверкой C21 в режиме `C`.
+- **P3.1 / C27.** В режиме `C-partial` флаг immutable на штатном
+  `/etc/pam.d/login` блокировал System PAM rename после публикации SSH.
+  Authority осталась `Partial`. Journal сохранил проверенное владение
+  SSH в `applied` с durable receipts на конфигурацию и два PAM-файла
+  и System owner в `prepared`. Свежие password и Ed25519 входы были
+  отклонены. После снятия флага штатный reapply сохранил обоих владельцев
+  и generation. Оба HOTP-маршрута прошли, а DISABLE восстановил штатные
+  входы и сохранил записи MFA. Проверенное промежуточное состояние
+  `Partial` отличается от ранее задокументированного `RecoveryRequired`
+  при незавершённой публикации самого SSH-владельца.
+- **P3.2 / C14–C15, C17.** Для каждой из двух стратегий `C-pam` читает
+  валидные записи `faillock --user` после каждой попытки. Ошибочный
+  Unix-пароль начисляет одну запись. Неразрешённый Ed25519-ключ и неверный
+  HOTP после каждого первичного фактора сохраняют ранее начисленный tally.
+  Полный успешный вход сбрасывает tally на обоих маршрутах. При `deny=4`
+  оба маршрута отклоняются до OTP и сохраняют tally. После штатного
+  `faillock --reset` оба входа восстанавливаются. Штатные writers
+  применяют `deny=4`, `fail_interval=120` и `unlock_time=180` при
+  неизменной generation. Длительности таймеров отдельно не измерялись.
+  Семантика совпадает с [контрактом SSH на Debian 13](ssh-mfa-stage9.md).
+
+Production-код в follow-up сохраняется в ревизии `9989f4c2`. Прошли
+целевые CTest для activation state, зависимости SSH MFA и verified
+activation, а также синтаксические проверки runner и `git diff --check`.
+Журналы находятся в `/var/tmp/fic-121c-followup/`: `C-recovery.log`,
+`C-partial.log`, `C-pam-final.log` и `ctest.log`.
 
 ## Оставшиеся ограничения
 

@@ -284,7 +284,7 @@ def main():
 
 
 if __name__ == "__main__":
-    if MODE in ("C", "C-pam", "C-recovery", "C-fido", "C-nss"):
+    if MODE in ("C", "C-pam", "C-recovery", "C-partial", "C-fido", "C-nss"):
         import ssh_matrix
         raise SystemExit(ssh_matrix.main(sys.modules[__name__]))
     if MODE in ("B17", "B17-faults", "B17-review"):
