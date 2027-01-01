@@ -63,6 +63,8 @@ int main() {
     {
         auto mfaInput = debianInput;
         mfaInput.debian13 = true;
+        auto ubuntuMfaInput = debianInput;
+        ubuntuMfaInput.sshMfa = true;
         Fixture mfa;
         const std::string chains = "password,keyboard-interactive:pam\tpublickey,keyboard-interactive:pam";
         const std::string fields = "UsePAM yes\nPasswordAuthentication yes\nPubkeyAuthentication yes\n"
@@ -76,6 +78,7 @@ int main() {
         mfa.bytes[mainFile] = fields + "AuthenticationMethods " + chains + "\n" + base +
                              "KbdInteractiveAuthentication no\nMatch User guest\nX11Forwarding no\n";
         check(mfaInput, true); ++checks;
+        check(ubuntuMfaInput, true); ++checks;
         deny([&]{check(mfaInput, false);});
         deny([&]{check(debianInput, true);});
         {
@@ -89,6 +92,8 @@ int main() {
                                s::SshActivationIntent::SelectedPolicies, true);
             ++checks;
             deny([&]{d::validateClosure(reference, bytes, {{"ssh_root_login", "no"}}, debianInput,
+                                          s::SshActivationIntent::SelectedPolicies, true);});
+            deny([&]{d::validateClosure(reference, bytes, {{"ssh_root_login", "no"}}, ubuntuMfaInput,
                                           s::SshActivationIntent::SelectedPolicies, true);});
         }
         for (const auto* wrong : {"any", "password", "publickey", "keyboard-interactive:pam",

@@ -114,7 +114,7 @@ if(FIC_MFA_V2_BACKEND)
     if(FIC_EXPERIMENTAL_UBUNTU_SYSTEM_MFA)
         target_compile_definitions(fic-platform PRIVATE FIC_EXPERIMENTAL_UBUNTU_SYSTEM_MFA)
         target_sources(${fic_code_target} PRIVATE ${mfa_v2}/PolkitRuntime.cpp)
-        target_compile_definitions(${fic_code_target} PUBLIC FIC_MFA_V2_POLKIT_RUNTIME)
+        target_compile_definitions(${fic_code_target} PUBLIC FIC_MFA_V2_POLKIT_RUNTIME FIC_MFA_V2_SSH)
         target_link_libraries(${fic_code_target} PUBLIC pam)
     else()
         target_compile_definitions(${fic_code_target} PUBLIC

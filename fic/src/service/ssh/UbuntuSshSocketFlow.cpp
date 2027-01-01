@@ -166,6 +166,14 @@ std::map<std::string,std::string> UbuntuSshSocketFlow::combined(const d::Service
     for(const auto& [key,text]:current.unit)proof.emplace("socket:"+key,text);
     proof["socket:kernel"]=J(current.listeners).dump();proof["socket:generator"]=current.generator;return proof;
 }
+std::string UbuntuSshSocketFlow::runtimeIdentity(const d::ServiceState& state) const {
+    const auto current=observe(deadline_);
+    if (!(current==(promotedKnown_ ? promoted_ : original_)))
+        fail("socket/generator identity changed during receipt proof",ActivationStatus::InterferenceDetected);
+    inherited(state,current.listeners);
+    return fic::core::ContentDigest::sha256Hex(
+        J::array({stableSocket(current.unit),current.listeners,current.generator}).dump());
+}
 void UbuntuSshSocketFlow::command(const std::vector<std::string>& args) const {
     const auto profile=fic::platform::makeBuildPlatformProfile();fic::platform::PlatformExecutableResolver resolver(profile.executables);
     std::filesystem::path ctl;std::string error;if(!resolver.resolve(fic::platform::ExecutableId::Systemctl,ctl,error))fail("systemctl unavailable");

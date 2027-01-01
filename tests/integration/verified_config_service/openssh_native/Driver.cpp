@@ -220,7 +220,7 @@ int main(int argc, char** argv) {
             if (input.value("project_pam", false)) {
                 check(action == "mfa-plan", "PAM projection is a read-only test");
                 candidate.emplace();
-                if (!fic::identity::pam::buildDebian13SshMfaCandidate(
+                if (!fic::identity::pam::buildSshMfaCandidate(
                         profile, fixture.sssd, fixture.faillock, *candidate, error)) {
                     std::cout << J{{"success", false}, {"diagnostic", error}}.dump() << '\n';
                     return 0;

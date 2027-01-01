@@ -11,6 +11,7 @@ struct InputProfile {
     std::string unit, mainFile, base, fragments, environment, optionVariable;
     bool alt=false;
     bool debian13=false;
+    bool sshMfa=false;
 };
 InputProfile inputProfile();
 using InputBytes = std::map<std::string, std::string>;

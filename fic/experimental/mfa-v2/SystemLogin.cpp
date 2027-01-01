@@ -6,6 +6,10 @@
 #ifdef FIC_MFA_V2_BACKEND
 #include "incident/PamIncidentAccessGateVerifier.h"
 #endif
+#ifdef FIC_MFA_V2_SSH
+#include "modules/net/ssh/SshMfaPolicy.h"
+#include "service/ssh/SshVerifiedActivationAdapter.h"
+#endif
 #ifdef FIC_MFA_V2_VNC
 #include "ManagedVnc.h"
 #endif
@@ -58,15 +62,21 @@ Path serviceFile(const std::string& service) {
     return login.parent_path() / service;
 }
 
-bool localSystemHost() {
-    for (const auto* path : {"/usr/sbin/sshd", "/usr/bin/sshd", "/usr/sbin/lightdm",
+bool localSystemHost(bool sshSupported) {
+    const auto absent = [](const char* path) {
+        std::error_code error;
+        const auto status = std::filesystem::symlink_status(path, error);
+        return status.type() == std::filesystem::file_type::not_found &&
+               (!error || error == std::errc::no_such_file_or_directory);
+    };
+    // When enabled, SSH has its own package, ownership and live proof in Authority.
+    if (!sshSupported &&
+        (!absent("/usr/sbin/sshd") || !absent("/usr/bin/sshd"))) return false;
+    for (const auto* path : {"/usr/sbin/lightdm",
              "/usr/bin/sddm", "/usr/sbin/gdm3", "/usr/sbin/gdm",
              "/usr/sbin/xrdp", "/usr/sbin/xrdp-sesman", "/usr/bin/Xtigervnc",
              "/etc/systemd/system/display-manager.service"}) {
-        std::error_code error;
-        const auto status = std::filesystem::symlink_status(path, error);
-        if (status.type() != std::filesystem::file_type::not_found ||
-            (error && error != std::errc::no_such_file_or_directory)) return false;
+        if (!absent(path)) return false;
     }
     return true;
 }
@@ -775,7 +785,7 @@ bool SystemLogin::polkitInstalled() {
     return std::filesystem::exists(polkitHelper);
 }
 
-bool SystemLogin::proveLockoutScope(const rollback::MutationJournal& journal,
+bool SystemLogin::proveLockoutScope(rollback::MutationJournal& journal,
                                     const std::vector<std::string>& services, std::string& error) {
     const auto owners = journal.activeRecords(policy);
     const auto root = backendStateDirectory();
@@ -784,6 +794,27 @@ bool SystemLogin::proveLockoutScope(const rollback::MutationJournal& journal,
         return false;
     }
     for (const auto& service : services) {
+#ifdef FIC_MFA_V2_SSH
+        if (service == "sshd" && platform().pam.experimentalSystemMfaLocal) {
+            const auto ssh = fic::ssh::experimentalSshMfaReference(journal,owners.front().id,error);
+            if (!ssh || !ssh->reference.requirement.faillock) {
+                if (error.empty()) error = "unproven SSH MFA lockout owner";
+                return false;
+            }
+            try {
+                using namespace fic::service::ssh;
+                // This postcondition runs after the option write. Prove the
+                // owned SSH PAM closure with the new bytes, then Authority
+                // refreshes the runtime receipt before reporting success.
+                SshVerifiedActivationAdapter::captureReference({},ssh->owner.targetSshSha256,
+                    SshActivationIntent::ConfigurationRelease,&ssh->reference);
+            } catch (const std::exception& failure) {
+                error = failure.what();
+                return false;
+            }
+            continue;
+        }
+#endif
         if (!covers(root,owners.front().id,service)) {
             error = "PAM service outside System MFA v2 lockout graph: " + service;
             return false;
@@ -813,8 +844,8 @@ bool preflightRoutes(const std::vector<std::string>& services, const char*& reas
         return reject("inventory", "polkit-1", {reason, "unproven polkit deployment or MFA runtime endpoint"});
 #endif
     if (platform().pam.experimentalSystemMfaLocal &&
-        (services != installedRoutes() || !localSystemHost()))
-        return reject("inventory", "login", {reason, "experimental System MFA requires a local console host"});
+        (services != installedRoutes() || !localSystemHost(platform().ssh.sshMfaRequiredSupported)))
+        return reject("inventory", "login", {reason, "experimental System MFA found an unsupported login route"});
 #ifdef FIC_MFA_V2_BACKEND
     const auto modules = platform().pam.moduleDirectories;
     if (modules.size() != 1)
@@ -907,7 +938,7 @@ std::string SystemLogin::graph(const Path& root, std::uint64_t id, const std::st
     const auto services = scope(root,id);
     if (!services) return {};
     if (platform().pam.experimentalSystemMfaLocal &&
-        (*services != installedRoutes() || !localSystemHost())) return {};
+        (*services != installedRoutes() || !localSystemHost(platform().ssh.sshMfaRequiredSupported))) return {};
 #ifdef FIC_MFA_V2_POLKIT_RUNTIME
     if (std::count(services->begin(),services->end(),"polkit-1") && !polkitDeploymentReady()) return {};
 #endif

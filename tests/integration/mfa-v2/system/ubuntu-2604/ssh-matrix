@@ -1,0 +1,487 @@
+"""Use real OpenSSH clients against the disposable Ubuntu guest's ssh.socket."""
+import hashlib
+import itertools
+import json
+import os
+from pathlib import Path
+import pwd
+import re
+import secrets
+import sqlite3
+import subprocess
+import time
+
+import pexpect
+from ssh_enrollment import common_client, enroll as enroll_over_ssh
+
+SSH_CONFIG = Path("/etc/ssh/sshd_config")
+SSH_MFA = Path("/etc/pam.d/fic-sshd-mfa")
+CONTROL = "fic-121c-control"
+KEY_USER = "fic-121c-key"
+UNREGISTERED = "fic-121c-absent"
+ENROLL_PASSWORD = "fic-121c-enroll-password"
+ENROLL_KEY = "fic-121c-enroll-key"
+CLIENT_ADDRESSES = (f"127.0.0.{number}" for number in itertools.count(2))
+
+
+def active(unit):
+    return subprocess.run(["systemctl", "is-active", "--quiet", unit],
+                          timeout=20).returncode == 0
+
+
+def await_session_cleanup(test, *users):
+    directories = [Path("/run/user") / str(test.target(user)["uid"]) for user in users]
+    deadline = time.monotonic() + 30
+    while any(path.exists() for path in directories):
+        assert time.monotonic() < deadline, "guest logind did not finish removing test sessions"
+        time.sleep(0.1)
+
+
+def provision_key(user, key):
+    assert key.with_suffix(".pub").is_file()
+    account = pwd.getpwnam(user)
+    directory = Path(account.pw_dir) / ".ssh"
+    directory.mkdir(mode=0o700)
+    target = directory / "authorized_keys"
+    target.write_bytes(key.with_suffix(".pub").read_bytes())
+    target.chmod(0o600)
+    for path in (directory, target):
+        os.chown(path, account.pw_uid, account.pw_gid)
+
+
+def login(user, method, known, *, key=None, password=None, code=None, success=True, pty=False,
+          missing_factor=False):
+    uid = pwd.getpwnam(user).pw_uid
+    phase = "primary"
+    factor = session = False
+    # Keep ordinary PerSourcePenalties enabled. Each probe models a different
+    # client and hits the same subject-level replay and rate controls.
+    options = ("-tt" if pty else "-T", "-b", next(CLIENT_ADDRESSES))
+    with common_client(user, method, known, key, terminal=options) as child:
+        try:
+            while True:
+                choice = child.expect([r"(?i)password:", r"(?i)verification code:",
+                                       rf"(?m)^FICMIXED {user} {uid}\r?$", pexpect.EOF])
+                if choice == 0:
+                    assert not factor and password is not None, "unexpected password prompt"
+                    child.sendline(password)
+                    password = None
+                elif choice == 1:
+                    assert not factor, "repeated factor prompt"
+                    phase = "factor"
+                    factor = True
+                    child.sendline((code() if callable(code) else code) if code is not None else "")
+                elif choice == 2:
+                    phase = "session"
+                    session = True
+                else:
+                    break
+            child.close()
+            assert child.signalstatus is None and child.exitstatus == (0 if success else 255), (
+                user, method, phase, child.exitstatus, factor, session)
+            assert session == success and factor == (code is not None or missing_factor)
+        except pexpect.ExceptionPexpect:
+            raise RuntimeError(f"{user} {method}: SSH transaction stopped at {phase}") from None
+
+
+def accounting(user):
+    path = Path("/var/log/wtmp.db")
+    if not path.exists():
+        return []
+    with sqlite3.connect(f"file:{path}?mode=ro", uri=True) as db:
+        return db.execute("SELECT ID, TTY, Service, Logout FROM wtmp WHERE User = ? ORDER BY ID",
+                          (user,)).fetchall()
+
+
+def accounted_login(user, method, known, **options):
+    before = len(accounting(user))
+    login(user, method, known, **options)
+    deadline = time.monotonic() + 5
+    while True:
+        rows = accounting(user)
+        added = rows[before:]
+        if added and all(logout is not None for _, _, _, logout in added):
+            return [(tty, (service or "").strip()) for _, tty, service, _ in added]
+        if time.monotonic() >= deadline:
+            assert not added, "unclosed wtmpdb record"
+            return []
+        time.sleep(0.1)
+
+
+def enroll_users(test, passwords, known, key):
+    for user, method in ((ENROLL_PASSWORD, "password"), (ENROLL_KEY, "publickey")):
+        identity = test.target(user)
+        grant = test.vm.admin("token-issue", ttl=300, uses=1, **identity)
+        if method == "password":
+            with common_client(user, method, known) as client:
+                try:
+                    client.expect(r"(?i)password:")
+                    client.sendline(passwords[user])
+                    client.expect(r"Ready for SSH enrollment \(yes/no\):")
+                    client.sendline("no")
+                    client.expect("Permission denied")
+                    client.expect(pexpect.EOF)
+                    client.close()
+                    assert client.exitstatus == 255
+                except pexpect.ExceptionPexpect:
+                    raise RuntimeError("SSH password enrollment cancellation did not complete") from None
+            assert not test.registered(user)
+            assert test.vm.admin("token-status", **identity)["remaining"] == 1
+        enroll_over_ssh(user, method, passwords[user], grant["token"], known, "HOTP", key=key)
+        assert test.registered(user)
+        test.vm.admin("token-status", expected=False, **identity)
+    test.log("C09/C10/C11 same-connection enrollment with QR, cancellation and sealed Grant")
+
+
+def apply_net_policy(test, name, value):
+    option = {"module": "NET", "policy": name}
+    test.vm.request("set_policy_value", value=value, **option)
+    test.vm.request("enable_policy", **option)
+    test.vm.request("apply_policy", **option)
+    return option
+
+
+def keep_session(user, known, key):
+    client = common_client(user, "publickey", known, key,
+                           command="printf 'FIC_STILL_HERE\n'; read -r reply && printf '%s\n' \"$reply\"")
+    try:
+        client.expect_exact("FIC_STILL_HERE")
+        return client
+    except pexpect.ExceptionPexpect:
+        client.close(force=True)
+        raise RuntimeError("could not open held stock SSH session") from None
+
+
+def reboot_result(test, known):
+    saved = json.loads(test.STATE.read_text())
+    assert saved["boot"] != test.BOOT.read_text() and active("ssh.socket")
+    assert test.apply() == saved["generation"]
+    record = test.RECORDS / str(test.target(CONTROL)["uid"])
+    assert hashlib.sha256(record.read_bytes()).hexdigest() == saved["record"]
+    login(CONTROL, "password", known, password=saved["password"],
+          code=test.otp(bytes.fromhex(saved["seed"]), 1))
+    test.vm.cli("disable", timeout=250)
+    test.status("Released")
+    assert not SSH_MFA.exists() and hashlib.sha256(SSH_CONFIG.read_bytes()).hexdigest() == saved["ssh"]
+    assert test.registered(CONTROL)
+    test.STATE.unlink()
+    test.log("C25 real SSH MFA after reboot; generation and registration preserved")
+    return 0
+
+
+def verify_polkit(test, password, seed, enroll):
+    from polkit_matrix import ADMIN, run_client
+    admin_password = "Z8!q" + secrets.token_urlsafe(27)
+    subprocess.run(["chpasswd"], input=f"{ADMIN}:{admin_password}\n", text=True, check=True, timeout=20)
+    admin_seed = enroll(test, ADMIN, 0)
+    marker = Path(pwd.getpwnam(CONTROL).pw_dir) / ".profile"
+    old = marker.read_text()
+    marker.write_text(old.replace("read -r done\nexit\n",
+        'if read -r action && [ "$action" = external ]; then\n'
+        '  /usr/bin/python3 -B /var/lib/fic-121a/polkit-agent-client external\n'
+        'fi\nread -r done\nexit\n'))
+
+    def authorize(console):
+        run_client(console, admin_password, test.otp(admin_seed, 1))
+        console.sendline("done")
+
+    try:
+        test.user_session(CONTROL, password, test.otp(seed, 4), after_login=authorize)
+    finally:
+        marker.write_text(old)
+    test.log("C33 real pkexec with HOTP while System and SSH MFA are Applied")
+
+
+def verify_rate_limit(test, password, known, generation, enroll):
+    seed = enroll(test, UNREGISTERED, 0)
+    for _ in range(10):
+        login(UNREGISTERED, "password", known, password=password, code="invalid", success=False)
+    record = test.RECORDS / str(test.target(UNREGISTERED)["uid"])
+    before = record.read_bytes()
+    test.vm.restart()
+    assert test.status("Applied")["generation"] == generation and record.read_bytes() == before
+    login(UNREGISTERED, "password", known, password=password, code=test.otp(seed, 1), success=False)
+    test.log("C13 new HOTP refused after shared rate limit and daemon restart")
+
+
+def verify_pam_policies(test, passwords, known, key):
+    from privilege_matrix import HISTORY, LOCKOUT, QUALITY, disable_policy, enroll, passwd, policy
+
+    test.profile("HOTP")
+    seeds = {user: enroll(test, user, 0) for user in (CONTROL, KEY_USER)}
+    policy(test, LOCKOUT, "authsucc")
+    stock = test.pam_bytes()
+    test.vm.cli("enable", expected=1, timeout=250)
+    assert not SSH_MFA.exists() and test.pam_bytes() == stock
+    test.vm.cli("disable", timeout=250)
+    test.log("C16 existing joint SSH/authsucc refusal preserves stock PAM profile")
+
+    policy(test, QUALITY)
+    policy(test, "password_min_length", "14")
+    policy(test, HISTORY)
+    policy(test, "password_history_depth", "3")
+    for step, strategy in enumerate(("preauth_required", "preauth_requisite"), 1):
+        await_session_cleanup(test, CONTROL, KEY_USER)
+        policy(test, LOCKOUT, strategy)
+        generation = test.apply()
+        if step == 1:
+            policy(test, "failed_authentication_attempts", "4")
+            assert test.status("Applied")["generation"] == generation
+            test.log("C17 faillock option reapply kept the SSH activation generation")
+            changed = "W8!t" + secrets.token_urlsafe(27)
+            passwd(CONTROL, passwords[CONTROL], "a1B!", weak=True)
+            passwd(CONTROL, passwords[CONTROL], changed)
+            passwd(CONTROL, changed, passwords[CONTROL], reuse=True)
+            passwords[CONTROL] = changed
+        login(CONTROL, "password", known, password=passwords[CONTROL], code=test.otp(seeds[CONTROL], step))
+        login(KEY_USER, "publickey", known, key=key, code=test.otp(seeds[KEY_USER], step))
+        test.log(f"C14/C15/C18 {strategy} with Quality and History; both SSH primary methods succeed")
+        await_session_cleanup(test, CONTROL, KEY_USER)
+        test.vm.cli("disable", timeout=250)
+        if step == 1:
+            disable_policy(test, "failed_authentication_attempts")
+        disable_policy(test, LOCKOUT)
+    return 0
+
+
+def recovery_checkpoint(test, password, baseline):
+    from privilege_matrix import enroll
+    test.profile("HOTP")
+    seed = enroll(test, CONTROL, 0)
+    test.vm.run("systemctl", "stop", "ssh.service", "ssh.socket")
+    test.vm.cli("enable", expected=1, timeout=250)
+    assert not active("ssh.service") and not active("ssh.socket") and not SSH_MFA.exists()
+    test.vm.cli("disable", timeout=250)
+    test.log("C31 both administratively stopped units remain stopped")
+    test.vm.run("systemctl", "start", "ssh.socket")
+    # Refuse the PAM publication before the first managed file can be
+    # installed. A later fault can legitimately retain prepared ownership.
+    test.vm.run("chattr", "+i", str(test.PAM))
+    try:
+        test.vm.cli("enable", expected=1, timeout=250)
+        assert test.vm.admin("status")["lifecycle"] != "Applied" and SSH_CONFIG.read_bytes() == baseline
+    finally:
+        test.vm.run("chattr", "-i", str(test.PAM))
+    generation = test.apply()
+    test.log("C27 verified retry after immutable-directory publication refusal")
+    record = test.RECORDS / str(test.target(CONTROL)["uid"])
+    with os.fdopen(os.open(test.STATE, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "w") as stream:
+        json.dump({"boot": test.BOOT.read_text(), "generation": generation, "seed": seed.hex(),
+                   "password": password, "ssh": hashlib.sha256(baseline).hexdigest(),
+                   "record": hashlib.sha256(record.read_bytes()).hexdigest()}, stream)
+    return 42
+
+
+def verify_fido_constraint(test, fixture, passwords, known, key):
+    for module in ("vhci_hcd", "hid_generic", "usbhid"):
+        test.vm.run("modprobe", module)
+    assert not list(Path("/dev").glob("hidraw*"))
+    device = subprocess.Popen([test.WORK / "virtual-fido", fixture / "vault", "y"],
+                              stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        time.sleep(2)
+        assert device.poll() is None
+        test.vm.run(str(test.WORK / "usbip"), "--tcp-port", "3240", "attach", "-r", "127.0.0.1", "-b", "2-2")
+        wait_for(lambda: bool(list(Path("/dev").glob("hidraw*"))), "virtual FIDO HID unavailable")
+        profile = {"provider": "FIDO"}
+        preview = test.vm.admin("profile", profile=profile, preview=True)
+        test.vm.admin("profile", profile=profile, confirmation=preview["confirmation"])
+        for user in (CONTROL, KEY_USER):
+            ticket = test.vm.admin("create", **test.target(user))["ticket"]
+            wait_for(lambda: test.vm.admin("poll", ticket=ticket)["state"] == "Pending", "FIDO begin")
+            test.vm.admin("confirm", ticket=ticket)
+            wait_for(lambda: test.vm.admin("poll", ticket=ticket)["state"] == "Confirmed", "FIDO confirmation")
+        test.apply()
+        test.user_session(CONTROL, passwords[CONTROL])
+        login(CONTROL, "password", known, password=passwords[CONTROL], success=False)
+        login(KEY_USER, "publickey", known, key=key, success=False)
+        await_session_cleanup(test, CONTROL)
+        test.vm.cli("disable", timeout=250)
+        login(KEY_USER, "publickey", known, key=key)
+        assert test.registered(CONTROL) and test.registered(KEY_USER)
+        test.log("C34 virtual CTAP2 works on TTY; both local SSH routes refused until DISABLE")
+    finally:
+        device.terminate()
+        device.wait(timeout=10)
+    return 0
+
+
+def wait_for(predicate, message):
+    deadline = time.monotonic() + 30
+    while not predicate():
+        assert time.monotonic() < deadline, message
+        time.sleep(0.2)
+
+
+def verify_nss(test, password, known):
+    from privilege_matrix import enroll
+    test.profile("HOTP")
+    seed = enroll(test, CONTROL, 0)
+    nss = Path("/etc/nsswitch.conf")
+    for step, expected in enumerate(("files", "files systemd"), 1):
+        baseline = nss.read_text()
+        for account_db in ("passwd", "shadow"):
+            assert re.search(rf"(?m)^{account_db}:\s+([^\n]+)", baseline)[1].split() == expected.split()
+        generation = test.apply()
+        login(CONTROL, "password", known, password=password, code=test.otp(seed, step))
+        await_session_cleanup(test, CONTROL)
+        if step == 1:
+            drift, count = re.subn(r"(?m)^passwd:[^\n]*", "passwd: files sss", baseline)
+            assert count == 1
+            try:
+                nss.write_text(drift)
+                assert test.status("RecoveryRequired")["generation"] == generation
+                test.vm.cli("enable", expected=1, timeout=250)
+                login(CONTROL, "password", known, password=password, success=False)
+            finally:
+                nss.write_text(baseline)
+            assert test.apply() == generation
+        test.vm.cli("disable", timeout=250)
+        test.log(f"C26 NSS {expected}: SSH with HOTP PASS")
+        if step == 1:
+            test.vm.run("dpkg", "-i", str(test.WORK / "debs/libnss-systemd.deb"))
+    return 0
+
+
+def main(test):
+    fixture = test.WORK / "ssh-test"
+    known = fixture / "known_hosts"
+    if test.STATE.exists():
+        return reboot_result(test, known)
+    fixture.mkdir(mode=0o700)
+    key = fixture / "key"
+    test.vm.run("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(key))
+    server_key = Path("/etc/ssh/ssh_host_ed25519_key.pub").read_text().split()
+    known.write_text(f"127.0.0.1 {server_key[0]} {server_key[1]}\n")
+    passwords = {user: "C9!u" + secrets.token_urlsafe(27) for user in
+                 (CONTROL, KEY_USER, UNREGISTERED, ENROLL_PASSWORD, ENROLL_KEY)}
+    for user, password in passwords.items():
+        test.add_user(user, password)
+        provision_key(user, key)
+    test.vm.request("set_policy_value", module="GLOBAL", policy="lang", value="en")
+
+    # The cloud image defaults to key-only via this administrative fragment.
+    # Enable the stock password route using its documented option for this VM.
+    for name in ("50-cloud-init.conf", "60-cloudimg-settings.conf"):
+        cloud = Path("/etc/ssh/sshd_config.d") / name
+        if cloud.exists():
+            lines = cloud.read_text().splitlines(keepends=True)
+            for index, line in enumerate(lines):
+                if line.split() == ["PasswordAuthentication", "no"]:
+                    lines[index] = "PasswordAuthentication yes\n"
+            cloud.write_text("".join(lines))
+    effective = subprocess.check_output(["/usr/sbin/sshd", "-T"], timeout=20).splitlines()
+    assert b"passwordauthentication yes" in effective, "stock OpenSSH password route disabled"
+    baseline = SSH_CONFIG.read_bytes()
+    test.vm.run("systemctl", "start", "ssh.socket")
+    test.vm.run("systemctl", "stop", "ssh.service")
+    assert active("ssh.socket") and not active("ssh.service") and not SSH_MFA.exists()
+    non_pty = accounted_login(KEY_USER, "publickey", known, key=key)
+    assert active("ssh.service")
+    with_pty = accounted_login(CONTROL, "password", known, password=passwords[CONTROL], pty=True)
+    assert with_pty, "stock PTY session was not recorded by wtmpdb"
+    test.log("C01/C02 stock password and Ed25519 sessions; connection started ssh.service")
+    if test.MODE == "C-pam":
+        return verify_pam_policies(test, passwords, known, key)
+    if test.MODE == "C-recovery":
+        await_session_cleanup(test, CONTROL, KEY_USER)
+        return recovery_checkpoint(test, passwords[CONTROL], baseline)
+    if test.MODE == "C-fido":
+        await_session_cleanup(test, CONTROL, KEY_USER)
+        return verify_fido_constraint(test, fixture, passwords, known, key)
+    if test.MODE == "C-nss":
+        await_session_cleanup(test, CONTROL, KEY_USER)
+        return verify_nss(test, passwords[CONTROL], known)
+
+    def run_provider(provider):
+        test.profile(provider)
+        from privilege_matrix import enroll
+        step = test.fresh(-1) if provider == "TOTP" else 0
+        seeds = {user: enroll(test, user, step) for user in (CONTROL, KEY_USER)}
+        with keep_session(KEY_USER, known, key) as held:
+            test.vm.run("systemctl", "stop", "ssh.service")
+            before = test.vm.admin("status")
+            assert before["lifecycle"] == "Released"
+            assert not active("ssh.service") and active("ssh.socket")
+            test.vm.cli("enable", timeout=250)
+            held.sendline("FIC_POST_ENABLE")
+            try:
+                held.expect_exact("FIC_POST_ENABLE")
+                held.expect(pexpect.EOF)
+            except pexpect.ExceptionPexpect:
+                raise RuntimeError("stock SSH session interrupted during verified activation") from None
+            held.close()
+            assert held.exitstatus == 0
+        test.log("C30 stock SSH session kept across verified MFA publication")
+        state = test.status("Applied")
+        generation = state["generation"]
+        assert generation and SSH_MFA.is_file() and active("ssh.service") and active("ssh.socket")
+        test.log(f"C20 {provider} verified ENABLE started ssh.service through the stock socket")
+        next_step = test.fresh(step) if provider == "TOTP" else 1
+        for user, method in ((CONTROL, "password"), (KEY_USER, "publickey")):
+            code = test.otp(seeds[user], next_step)
+            route = {"password": passwords[user]} if method == "password" else {"key": key}
+            if provider == "HOTP":
+                actual = accounted_login(user, method, known, pty=user == CONTROL, code=code, **route)
+                stock = with_pty if user == CONTROL else non_pty
+                assert actual == [(tty, "fic-sshd-mfa" if service == "sshd" else service)
+                                  for tty, service in stock], (stock, actual)
+            else:
+                login(user, method, known, code=code, **route)
+            login(user, method, known, code=code, success=False, **route)
+        login(UNREGISTERED, "password", known, password=passwords[UNREGISTERED], success=False)
+        login(CONTROL, "password", known, password=passwords[CONTROL] + "x", success=False)
+        login(KEY_USER, "publickey", known, key=key, missing_factor=True, success=False)
+        test.log(f"C03-C08 {provider} password and Ed25519 sessions, replay and missing registration")
+        if provider == "HOTP":
+            test.log("C19 stock and MFA wtmpdb PTY/non-PTY bookkeeping equal apart from PAM service name")
+            test.user_session(CONTROL, passwords[CONTROL], test.otp(seeds[CONTROL], 1), denied=True)
+            test.user_session(CONTROL, passwords[CONTROL], test.otp(seeds[CONTROL], 2))
+            test.log("C12 HOTP spent in SSH denied on real TTY; next HOTP succeeds")
+            enroll_users(test, passwords, known, key)
+            await_session_cleanup(test, CONTROL, KEY_USER, ENROLL_PASSWORD, ENROLL_KEY)
+            sock_conf = Path("/etc/systemd/system/ssh.socket.d")
+            sock_conf.mkdir(exist_ok=True)
+            override = sock_conf / "90-fic-test.conf"
+            try:
+                override.write_text("[Socket]\nAccept=yes\n")
+                test.vm.run("systemctl", "daemon-reload")
+                assert test.status("RecoveryRequired")["generation"] == generation
+                test.vm.cli("enable", expected=1, timeout=250)
+            finally:
+                override.unlink()
+                test.vm.run("systemctl", "daemon-reload")
+            assert test.apply() == generation
+            test.log("C26 unqualified effective ssh.socket refused; verified state restored")
+            test.vm.run("systemctl", "restart", "ssh.service")
+            assert active("ssh.socket") and test.status("RecoveryRequired")["generation"] == generation
+            assert test.apply() == generation
+            login(CONTROL, "password", known, password=passwords[CONTROL], code=test.otp(seeds[CONTROL], 3))
+            test.log("C23 restarted SSH required reapply; socket active and OTP login recovered")
+            option = apply_net_policy(test, "ssh_max_auth_tries", "4")
+            assert test.status("Applied")["generation"] == generation and active("ssh.socket")
+            test.vm.request("disable_policy", **option)
+            assert test.status("Applied")["generation"] == generation and active("ssh.socket")
+            test.log("C22 ordinary SSH policy applied and released with the same MFA generation")
+            verify_polkit(test, passwords[CONTROL], seeds[CONTROL], enroll)
+            verify_rate_limit(test, passwords[UNREGISTERED], known, generation, enroll)
+        await_session_cleanup(test, CONTROL, KEY_USER)
+        receipts = {user: hashlib.sha256((test.RECORDS / str(test.target(user)["uid"])).read_bytes()).digest()
+                    for user in seeds}
+        assert test.apply() == generation
+        test.vm.restart()
+        assert test.status("Applied")["generation"] == generation
+        test.vm.cli("disable", timeout=250)
+        assert test.status("Released")["lifecycle"] == "Released"
+        assert not SSH_MFA.exists() and SSH_CONFIG.read_bytes() == baseline
+        assert receipts == {user: hashlib.sha256((test.RECORDS / str(test.target(user)["uid"])).read_bytes()).digest()
+                            for user in seeds}
+        login(CONTROL, "password", known, password=passwords[CONTROL])
+        assert active("ssh.socket")
+        test.log(f"C21/C24/C28 {provider} reapply, daemon restart and DISABLE")
+        return generation
+
+    assert run_provider("HOTP") != run_provider("TOTP")
+    test.log("C29 newer generation confirmed after DISABLE and repeated ENABLE")
+    await_session_cleanup(test, CONTROL, KEY_USER)
+    return recovery_checkpoint(test, passwords[CONTROL], baseline)

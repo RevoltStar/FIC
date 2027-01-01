@@ -26,6 +26,7 @@ public:
     static std::vector<std::string> effectiveEndpoints(SshRuntime&,bool releasedPortSet=false);
     static std::string parseEndpoint(const std::string&);
     std::map<std::string,std::string> combined(const fic::service::detail::ServiceState&) const;
+    std::string runtimeIdentity(const fic::service::detail::ServiceState&) const;
     const fic::service::detail::LaunchContract& socketContract() const {return original_.unit;}
     void activate(SshRuntime&,fic::service::detail::SystemdActivation&,
                   const fic::service::detail::ServiceState& originalService);

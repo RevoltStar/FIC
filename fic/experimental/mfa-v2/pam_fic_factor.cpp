@@ -19,6 +19,9 @@
 #include <security/pam_ext.h>
 #include <security/pam_modules.h>
 #include <fcntl.h>
+#ifdef FIC_EXPERIMENTAL_UBUNTU_SYSTEM_MFA
+#include <sys/eventfd.h>
+#endif
 #include <termios.h>
 #include <sys/stat.h>
 #include <syslog.h>
@@ -44,8 +47,6 @@ using fic::identity::pam::mfa_v2::admin::Authority;
 using fic::identity::pam::mfa_v2::admin::State;
 
 #ifdef FIC_MFA_V2_SSH
-constexpr char sshPasswordBindingKey[] = "fic.ssh.v2.password-binding";
-
 struct SshPasswordBinding {
     Subject subject;
     std::uint64_t generation;
@@ -61,6 +62,44 @@ struct SshPasswordBinding {
     }
 };
 
+#ifdef FIC_EXPERIMENTAL_UBUNTU_SYSTEM_MFA
+// OpenSSH 10.2 starts a fresh PAM handle for keyboard-interactive and then
+// forks its PAM worker from the same per-connection monitor. The eventfd is
+// inherited by that worker and consumed once even across duplicate forks.
+// The binding and descriptor are never exported through the PAM environment.
+struct SshMonitorBinding {
+    SshPasswordBinding binding;
+    pid_t monitor;
+    int take;
+    ~SshMonitorBinding() { if (take >= 0) ::close(take); }
+};
+
+std::unique_ptr<SshMonitorBinding> monitorBinding;
+
+bool clearSshPasswordBinding(pam_handle_t*) {
+    monitorBinding.reset();
+    return true;
+}
+
+bool armSshPasswordBinding(pam_handle_t*, SshPasswordBinding binding) {
+    auto candidate = std::unique_ptr<SshMonitorBinding>(new SshMonitorBinding{
+        std::move(binding), ::getpid(), ::eventfd(1, EFD_CLOEXEC | EFD_NONBLOCK)});
+    if (candidate->take < 0) return false;
+    monitorBinding = std::move(candidate);
+    return true;
+}
+
+bool consumeSshPasswordBinding(pam_handle_t*, const Subject& subject, const State& state,
+                               const SshScopeEvidence& identity) {
+    auto candidate = std::move(monitorBinding);
+    if (!candidate || candidate->monitor <= 1 || candidate->monitor != ::getppid()) return false;
+    eventfd_t unused{};
+    return ::eventfd_read(candidate->take, &unused) == 0 && unused == 1 &&
+           candidate->binding.matches(subject,state,identity);
+}
+#else
+constexpr char sshPasswordBindingKey[] = "fic.ssh.v2.password-binding";
+
 void releaseSshPasswordBinding(pam_handle_t*, void* data, int) {
     delete static_cast<SshPasswordBinding*>(data);
 }
@@ -72,6 +111,23 @@ bool clearSshPasswordBinding(pam_handle_t* handle) {
         (result == PAM_SUCCESS && (!data ||
             pam_set_data(handle,sshPasswordBindingKey,nullptr,nullptr) == PAM_SUCCESS));
 }
+
+bool armSshPasswordBinding(pam_handle_t* handle, SshPasswordBinding binding) {
+    auto data = std::make_unique<SshPasswordBinding>(std::move(binding));
+    if (pam_set_data(handle,sshPasswordBindingKey,data.get(),releaseSshPasswordBinding) != PAM_SUCCESS)
+        return false;
+    data.release();
+    return true;
+}
+
+bool consumeSshPasswordBinding(pam_handle_t* handle, const Subject& subject, const State& state,
+                               const SshScopeEvidence& identity) {
+    const void* data = nullptr;
+    if (pam_get_data(handle,sshPasswordBindingKey,&data) != PAM_SUCCESS || !data) return false;
+    const bool matches = static_cast<const SshPasswordBinding*>(data)->matches(subject,state,identity);
+    return clearSshPasswordBinding(handle) && matches;
+}
+#endif
 #endif
 
 const char* item(pam_handle_t* handle, int key) {
@@ -370,16 +426,11 @@ int authenticateSsh(pam_handle_t* handle, const char*& phase, bool domain) {
     };
 
     // OpenSSH proves the primary method, not the provider selected by PAM.
-    // The Debian worker inherits the original password context. Consume its
-    // binding, and compare the provider scope and its source witness as well
-    // as the target and the protected FIC publication.
+    // Consume the binding from the password stage, including the provider
+    // scope, source witness, target and protected FIC publication.
     if (proof.method == FIC_SSH_PRIMARY_PASSWORD) {
         phase = "password-binding";
-        const void* data = nullptr;
-        if (pam_get_data(handle,sshPasswordBindingKey,&data) != PAM_SUCCESS || !data)
-            return PAM_AUTH_ERR;
-        const bool matches = static_cast<const SshPasswordBinding*>(data)->matches(subject,initial,identity);
-        if (!clearSshPasswordBinding(handle) || !matches) return PAM_AUTH_ERR;
+        if (!consumeSshPasswordBinding(handle,subject,initial,identity)) return PAM_AUTH_ERR;
     }
     if (domain) {
         // This is continuation, not an extra domain authentication request.
@@ -438,11 +489,9 @@ int checkSshPrimaryRoute(pam_handle_t* handle, const char*& phase, bool mixed) {
         (domain ? !mixed : (identity.scope != SshIdentityScope::Local || capabilities(state.profile).localDevice)))
         return PAM_AUTH_ERR;
 
-    auto binding = std::make_unique<SshPasswordBinding>(SshPasswordBinding{
-        *subject,state.generation,state.fingerprint,state.appliedGraph,state.appliedSshGraph,std::move(identity)});
-    if (pam_set_data(handle,sshPasswordBindingKey,binding.get(),releaseSshPasswordBinding) != PAM_SUCCESS)
+    if (!armSshPasswordBinding(handle,{*subject,state.generation,state.fingerprint,state.appliedGraph,
+                                      state.appliedSshGraph,std::move(identity)}))
         return PAM_AUTH_ERR;
-    binding.release();
     return domain ? PAM_IGNORE : PAM_SUCCESS;
 }
 

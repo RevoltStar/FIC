@@ -13,7 +13,7 @@ public:
     static constexpr const char* stateDirectory = experimentalSystemMfaStateDirectory;
     static std::filesystem::path backendStateDirectory();
     static bool polkitInstalled();
-    static bool proveLockoutScope(const rollback::MutationJournal&,
+    static bool proveLockoutScope(rollback::MutationJournal&,
                                   const std::vector<std::string>&, std::string&);
 
     static bool preflight(const char*& reason);

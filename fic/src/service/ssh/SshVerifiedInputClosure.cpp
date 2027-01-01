@@ -35,7 +35,7 @@ bool mfaRegistrationPath(const std::string& name) {
 }
 InputProfile inputProfile() {
     const auto profile=fic::platform::makeBuildPlatformProfile();const auto& ssh=profile.ssh;
-    return {ssh.serviceUnits.at(0),ssh.configPath.string(),ssh.includeBasePath.string(),ssh.verifiedIncludeDirectory.string(),ssh.optionFile.string(),ssh.optionVariable,profile.id=="alt-p11",profile.id=="debian-13"};
+    return {ssh.serviceUnits.at(0),ssh.configPath.string(),ssh.includeBasePath.string(),ssh.verifiedIncludeDirectory.string(),ssh.optionFile.string(),ssh.optionVariable,profile.id=="alt-p11",profile.id=="debian-13",ssh.sshMfaRequiredSupported};
 }
 void validatePolicies(const std::map<std::string, std::string>& policies,SshActivationIntent intent) {
     if(intent!=SshActivationIntent::SelectedPolicies&&intent!=SshActivationIntent::ConfigurationRelease)unsupported("unknown SSH activation intent");
@@ -89,7 +89,7 @@ void validateEmptyOptions(const std::string& bytes, const std::string& variable)
 }
 static Closure classifyClosure(const ActivationRequest& r, const InputBytes& bytes, const std::map<std::string, std::string>& policies, bool requireKeys, const InputProfile& profile,SshActivationIntent intent,bool requireMfa) {
     validatePolicies(policies,intent);
-    if (requireMfa && !profile.debian13) unsupported("verified SSH MFA requires Debian 13");
+    if (requireMfa && !profile.sshMfa && !profile.debian13) unsupported("verified SSH MFA unavailable on this platform");
     fic::service::detail::validateRequest(r);
     if (r.unit != profile.unit) unsupported("canonical platform SSH unit required");
     std::set<std::string> directories;

@@ -58,7 +58,7 @@ struct PamSshMfaCandidate {
 
 // Read the trusted Debian sshd PAM service and render the two dedicated
 // files for first publication. Existing targets are a conflict.
-bool buildDebian13SshMfaCandidate(const fic::platform::PlatformProfile& platform,
+bool buildSshMfaCandidate(const fic::platform::PlatformProfile& platform,
     bool sssd, std::optional<fic::platform::PamFaillockStrategy> faillock,
     PamSshMfaCandidate& candidate, std::string& error,
     SshPamFactor sshFactor = SshPamFactor::GoogleTotp);
@@ -89,7 +89,7 @@ bool verifyDebian13Mfa(const fic::platform::PlatformProfile& platform,
 
 // Pinned input paths must be covered by the caller-authorized activation
 // snapshot. This function checks necessary coverage and effective PAM graphs.
-bool verifyDebian13SshMfaInputs(const fic::platform::PlatformProfile& platform, bool sssd,
+bool verifySshMfaInputs(const fic::platform::PlatformProfile& platform, bool sssd,
                                std::optional<fic::platform::PamFaillockStrategy> faillock,
                                const std::map<std::string, std::string>& inputs,
                                std::string& error,

@@ -37,6 +37,15 @@ inline bool proveSshPresence(const fic::platform::PlatformProfile& platform, rol
         }
         else if (errno != ENOENT) throw std::runtime_error("SSH installation inspection failed");
     }
+    if (platform.ssh.applyContract == fic::platform::SshApplyContract::UbuntuSocketVerified) {
+        for (const char* path : {"/usr/lib/systemd/system/ssh.socket",
+                                 "/etc/systemd/system/ssh.socket",
+                                 "/usr/lib/systemd/system-generators/sshd-socket-generator"}) {
+            struct stat st {};
+            if (::lstat(path, &st) == 0) artifacts = true;
+            else if (errno != ENOENT) throw std::runtime_error("SSH socket installation inspection failed");
+        }
+    }
     return sshRequired(inventory.standardOutput, artifacts, !journal.activeRecords({"NET", "SshEdit", rollback::sshMfaPolicy}).empty(), configuration);
 }
 

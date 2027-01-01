@@ -44,7 +44,7 @@ bool experimentalIncidentCompatible() {
 
 bool eligibleSshEnrollment(const Subject& subject) {
     const auto platform = fic::platform::makeBuildPlatformProfile();
-    if (platform.id != "debian-13" || platform.pam.configDirectories.empty() ||
+    if (!platform.ssh.sshMfaRequiredSupported || platform.pam.configDirectories.empty() ||
         !subject.uid || !noNologin() || !experimentalIncidentCompatible()) return false;
     const std::filesystem::path directory = platform.pam.configDirectories.front();
     const auto service = directory / mfaSshService;
@@ -111,7 +111,7 @@ bool eligibleSshEnrollment(const Subject& subject) {
          !matches(rules[firstAfterUnix+1],common,"[default=bad success=ok user_unknown=ignore]","pam_sss.so")))
         return false;
 
-    // This uses the existing checked Debian local shadow reader and rejects
+    // This uses the existing checked local shadow reader and rejects
     // locks and expiry; it does not ask for or verify the Unix password.
     return eligibleLoginAccount(subject) &&
         ::AtomicFileWriter::targetStateMatches(service,serviceBytes.targetState,&detail) &&

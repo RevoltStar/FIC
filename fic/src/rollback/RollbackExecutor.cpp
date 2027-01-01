@@ -1695,7 +1695,7 @@ RollbackExecutorDeps productionRollbackDeps(
     deps.sshRegistry = registry;
     if (platform.ssh.sshMfaRequiredSupported)
         deps.sshMfaPamDirectories = platform.pam.configDirectories;
-    deps.sshOptions = [sshConfig, platformId=platform.id, &executables]() {
+    deps.sshOptions = [sshConfig, &executables]() {
         SshRollbackOptions options;
         options.verifiedRelease=sshConfig.applyContract!=fic::platform::SshApplyContract::Legacy;
         options.offlineRelease=sshConfig.applyContract==fic::platform::SshApplyContract::AltVerified?SshOfflineReleaseProfile::AltService:
@@ -1705,7 +1705,7 @@ RollbackExecutorDeps productionRollbackDeps(
         options.includeDirectory = sshConfig.verifiedIncludeDirectory;
         options.serviceUnits = sshConfig.serviceUnits;
         options.executables = &executables;
-        if (platformId == "debian-13") {
+        if (sshConfig.sshMfaRequiredSupported) {
             options.requiredMfa = [generation=std::optional<AtomicTargetState>{}, identity=std::optional<AtomicTargetState>{}]() mutable {
                 std::string error;
                 const auto path = (fic::core::FicRuntimePaths::get().configDir / "NET.conf").string();

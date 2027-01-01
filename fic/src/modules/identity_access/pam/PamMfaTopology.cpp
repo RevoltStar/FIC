@@ -518,6 +518,12 @@ bool verifyDebian13Mfa(const fic::platform::PlatformProfile& platform,
            proveMfaAuthenticationPaths(stack, pam, primary, factor, sssCount != 0, error);
 }
 
+static bool supportedSshPam(const fic::platform::PlatformProfile& platform, bool mixed,
+                            SshPamFactor factor) {
+    return platform.id == "debian-13" ||
+           (platform.ssh.sshMfaRequiredSupported && !mixed && factor == SshPamFactor::ExperimentalV2);
+}
+
 static bool verifyDedicatedMfa(const fic::platform::PlatformProfile& platform,
                       const std::string& service, PamMfaProofTarget target,
                       PamMfaForm form, bool hasSssdPasswordRoute, std::string& error,
@@ -530,9 +536,10 @@ static bool verifyDedicatedMfa(const fic::platform::PlatformProfile& platform,
         return verifyDebian13Mfa(platform, service, target, error);
     const auto& pam = platform.pam;
     const bool ssh = form == PamMfaForm::SshStagedAuthentication;
-    if (platform.id != "debian-13" || pam.configDirectories.empty() ||
+    if ((ssh ? !supportedSshPam(platform, hasSssdPasswordRoute, sshFactor) : platform.id != "debian-13") ||
+        pam.configDirectories.empty() ||
         service != (ssh ? mfaSshService : "xrdp-sesman"))
-        return reject(error, "unsupported dedicated Debian 13 MFA PAM service");
+        return reject(error, "unsupported dedicated MFA PAM service");
     PamMfaTopology topology;
     if (!buildDebian13MfaTopology(form, hasSssdPasswordRoute, topology, error, sshFaillock.has_value(), sshFactor)) return false;
     const auto directory = pam.configDirectories.front();
@@ -605,12 +612,12 @@ bool proveDebian13MfaPrerequisites(const fic::platform::PlatformProfile& platfor
     return provePasswordIdentities(hasSssdPasswordRoute, error, true) && proveTotpStore(error);
 }
 
-bool buildDebian13SshMfaCandidate(const fic::platform::PlatformProfile& platform,
+bool buildSshMfaCandidate(const fic::platform::PlatformProfile& platform,
     bool sssd, std::optional<fic::platform::PamFaillockStrategy> faillock,
     PamSshMfaCandidate& candidate, std::string& error, SshPamFactor sshFactor) {
     candidate = {};
     const auto& pam = platform.pam;
-    if (platform.id != "debian-13" || pam.configDirectories.empty())
+    if (!supportedSshPam(platform, sssd, sshFactor) || pam.configDirectories.empty())
         return reject(error, "unsupported SSH MFA PAM platform");
     PamConfiguration configuration(pam);
     std::vector<std::string> existing;
@@ -640,7 +647,7 @@ bool buildDebian13SshMfaCandidate(const fic::platform::PlatformProfile& platform
     return true;
 }
 
-bool verifyDebian13SshMfaInputs(const fic::platform::PlatformProfile& platform, bool sssd,
+bool verifySshMfaInputs(const fic::platform::PlatformProfile& platform, bool sssd,
                                std::optional<fic::platform::PamFaillockStrategy> faillock,
                                const std::map<std::string, std::string>& inputs, std::string& error,
                                const PamSshMfaCandidate* candidate, SshPamFactor sshFactor) {
@@ -649,7 +656,7 @@ bool verifyDebian13SshMfaInputs(const fic::platform::PlatformProfile& platform, 
         return inputs.count(path.string()) != 0 ||
             reject(error, "SSH MFA activation lacks authorized PAM input: " + path.string());
     };
-    if (platform.id != "debian-13" || pam.configDirectories.empty())
+    if (!supportedSshPam(platform, sssd, sshFactor) || pam.configDirectories.empty())
         return reject(error, "unsupported SSH MFA activation platform");
     if (!covered("/etc/nsswitch.conf") || !covered("/etc/passwd") ||
         (faillock && !covered("/etc/security/faillock.conf"))) return false;

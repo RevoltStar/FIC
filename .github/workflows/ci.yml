@@ -90,11 +90,12 @@ jobs:
         if: matrix.experimental_mfa == 'ON'
         run: |
           umask 022
-          cmake --build build-ci --parallel 2 --target fic fic-cli fic-pam-factor \
+          cmake --build build-ci --parallel 2 --target fic fic-cli fic-pam-factor fic-pam-ssh-v2 \
             ipc_protocol_validation_tests ipc_transport_tests pam_control_flow_analyzer_tests \
-            pam_mfa_activation_state_tests mfa_admin_tests mfa_otp_tests
+            pam_mfa_activation_state_tests mfa_admin_tests mfa_otp_tests ssh_verified_activation_tests \
+            ssh_mfa_dependency_tests
           ctest --test-dir build-ci --no-tests=error --output-on-failure \
-            -R '^(ipc_(protocol_validation|transport|transport_packet_sender)|pam_(control_flow_analyzer|mfa_activation_state)|mfa_(admin|otp|system_login_topology_storage|system_managed_topology_storage))_tests$'
+            -R '^(ipc_(protocol_validation|transport|transport_packet_sender)|pam_(control_flow_analyzer|mfa_activation_state)|mfa_(admin|otp|system_login_topology_storage|system_managed_topology_storage)|ssh_(verified_activation|mfa_dependency))_tests$'
 
   build-and-test-container:
     name: build-and-test (${{ matrix.platform }})

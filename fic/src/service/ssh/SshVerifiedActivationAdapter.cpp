@@ -270,15 +270,15 @@ Capture capture(const ActivationRequest& request, bool published = false, bool p
 }
 std::set<std::filesystem::path> pamModuleRoots(const fic::platform::PlatformProfile& platform) {
     std::set<std::filesystem::path> roots;
-    if (platform.id != "debian-13") return roots;
+    if (!platform.ssh.sshMfaRequiredSupported) return roots;
     for (const auto& candidate : platform.pam.moduleDirectories) {
         std::error_code error;
         auto resolved = std::filesystem::canonical(candidate, error);
         if (error == std::errc::no_such_file_or_directory) continue;
-        if (error) unsupported("unable to resolve Debian 13 PAM module directory");
+        if (error) unsupported("unable to resolve SSH MFA PAM module directory");
         roots.insert(std::move(resolved));
     }
-    if (roots.empty()) unsupported("Debian 13 PAM module directory unavailable");
+    if (roots.empty()) unsupported("SSH MFA PAM module directory unavailable");
     return roots;
 }
 void validateCaptured(const SshVerifiedActivationRequest& request, const Capture& observed,
@@ -326,7 +326,7 @@ void validateCaptured(const SshVerifiedActivationRequest& request, const Capture
             !coversDirectory("/etc/sssd"))
             unsupported("SSH MFA requires a closed SSSD drop-in directory");
         std::string error;
-        if (!fic::identity::pam::verifyDebian13SshMfaInputs(fic::platform::makeBuildPlatformProfile(),
+        if (!fic::identity::pam::verifySshMfaInputs(fic::platform::makeBuildPlatformProfile(),
                 request.mfa->sssd, request.mfa->faillock, observed.bytes, error, candidate, request.mfa->factor))
             throw d::Failure(ActivationStatus::UnsupportedConfiguration, error);
     }
@@ -582,6 +582,7 @@ SshVerifiedActivationResult perform(const SshVerifiedActivationRequest& supplied
                     if (listeners.empty()) unsupported("experimental SSH MFA listener set is empty");
                     result.runtimeEvidence["mfa_listeners"] =
                         fic::core::ContentDigest::sha256Hex(Json(listeners).dump());
+                    if (socket) result.runtimeEvidence["mfa_socket"] = socket->runtimeIdentity(receiptState);
                 }
             }
             if(receiptEligible) runtimeReceipt={receiptKey,combined(receiptState),provenPolicies};
@@ -736,7 +737,7 @@ SshVerifiedActivationRequest SshVerifiedActivationAdapter::captureReference(
 SshVerifiedActivationRequest SshVerifiedActivationAdapter::captureFirstMfaReference(
     const std::map<std::string, std::string>& policies, const std::string& expectedMainSha,
     const SshMfaReference& mfa) {
-    if (!detail::inputProfile().debian13) unsupported("first SSH MFA activation requires Debian 13");
+    if (!detail::inputProfile().sshMfa) unsupported("first SSH MFA activation unavailable on this platform");
     return captureSshReference(policies, expectedMainSha, SshActivationIntent::ConfigurationRelease, &mfa, true);
 }
 
@@ -745,8 +746,10 @@ SshMfaReference SshVerifiedActivationAdapter::captureMfaPamSources(
     using Path = std::filesystem::path;
     using Kind = ControlledPathKind;
     const auto platform = fic::platform::makeBuildPlatformProfile();
-    if (platform.id != "debian-13" || platform.pam.configDirectories.empty())
-        unsupported("Debian 13 PAM source capture required");
+    if (!platform.ssh.sshMfaRequiredSupported || platform.pam.configDirectories.empty() ||
+        (platform.id != "debian-13" &&
+         (requirement.sssd || requirement.factor != fic::identity::pam::SshPamFactor::ExperimentalV2)))
+        unsupported("unsupported SSH MFA PAM source capture");
     SshMfaReference result{requirement, {}};
     std::uint64_t budget = ActivationRequest{}.maxSnapshotBytes;
     const auto add = [&](const Path& path, Kind kind, bool pamModuleMappings = false) {
@@ -925,8 +928,8 @@ SshReleaseAdmission SshVerifiedActivationAdapter::releaseAdmission(const SshVeri
 }
 SshReleaseAdmission SshVerifiedActivationAdapter::admitMfaPlan(SshVerifiedActivationRequest& request, bool preserveSessions) {
     const std::lock_guard<std::mutex> lock(receiptMutex);
-    if (!detail::inputProfile().debian13 || request.intent != SshActivationIntent::ConfigurationRelease)
-        unsupported("MFA plan admission requires an explicit Debian 13 transition");
+    if (!detail::inputProfile().sshMfa || request.intent != SshActivationIntent::ConfigurationRelease)
+        unsupported("MFA plan admission requires an explicit supported transition");
     const auto captured = capture(request.reference);
     validateCaptured(request, captured);
     const auto metadata = metadataIdentities(captured);
@@ -958,8 +961,8 @@ static SshConfigurationValidationResult validateProjectedPlan(
         const auto input=detail::inputProfile();
         auto planned=request;
         if (proposed) {
-            if (!input.debian13 || expected.offline || (!planned.mfa && !*proposed))
-                unsupported("MFA transition requires authorized Debian 13 inputs and an active service");
+            if (!input.sshMfa || expected.offline || (!planned.mfa && !*proposed))
+                unsupported("MFA transition requires authorized inputs and active SSH runtime");
             planned.mfa = *proposed;
         } else if (planned.mfa && expected.offline) {
             unsupported("required SSH MFA has no verified runtime");
@@ -990,7 +993,7 @@ static SshConfigurationValidationResult validateProjectedPlan(
                 const auto platform = fic::platform::makeBuildPlatformProfile();
                 PamSshMfaCandidate canonical;
                 std::string error;
-                if (!buildDebian13SshMfaCandidate(platform, planned.mfa->sssd, planned.mfa->faillock,
+                if (!buildSshMfaCandidate(platform, planned.mfa->sssd, planned.mfa->faillock,
                                                  canonical, error, planned.mfa->factor))
                     throw d::Failure(ActivationStatus::UnsupportedConfiguration, error);
                 if (canonical.service != pamCandidate->service || canonical.authSlot != pamCandidate->authSlot)
@@ -1183,13 +1186,20 @@ std::string SshVerifiedActivationAdapter::recheckExperimentalMfaReceipt(
         const auto last = service.current();
         service.confirm(last);
         validateLaunch(last.properties);
+        std::string socketIdentity;
+        if (ubuntuSocket()) {
+            socketIdentity = detail::UbuntuSshSocketFlow(deadline).runtimeIdentity(last);
+            if (socketIdentity.empty() || socketIdentity != receipt.at("mfa_socket"))
+                unsupported("experimental SSH MFA socket or generator changed; verified reapply required");
+        }
         if (first.properties != last.properties || std::chrono::steady_clock::now() >= deadline)
             unsupported("experimental SSH MFA runtime changed during proof");
         error.clear();
         // Combine the exact byte/metadata closure with its activation and
         // live listener identities; a stale PAM handle cannot cross reapply.
-        return fic::core::ContentDigest::sha256Hex(Json::array(
-            {identity, pid, last.at("InvocationID"), receipt.at("mfa_listeners")}).dump());
+        auto evidence = Json::array({identity, pid, last.at("InvocationID"), receipt.at("mfa_listeners")});
+        if (ubuntuSocket()) evidence.push_back(socketIdentity);
+        return fic::core::ContentDigest::sha256Hex(evidence.dump());
     } catch (const std::exception& failure) {
         error = failure.what();
         return {};

@@ -199,6 +199,8 @@ PlatformProfile makeBuildPlatformProfile() {
     profile.pam.passwordTopologyRuntimeMutable = true;
 #ifdef FIC_EXPERIMENTAL_UBUNTU_SYSTEM_MFA
     profile.pam.experimentalSystemMfaLocal = true;
+    profile.ssh.sshMfaRequiredSupported = true;
+    profile.pam.incidentAccessGate.controlledServices.push_back("fic-sshd-mfa");
 #endif
     profile.executables.entries.push_back({ExecutableId::PackageQuery, profile.packageManager.queryCandidates, false});
     // Optional managed software/tools: trust-sync verifies installed programs,

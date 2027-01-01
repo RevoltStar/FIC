@@ -184,7 +184,7 @@ std::optional<fic::service::ssh::SshMfaReference> requiredMfaForOperation(
     const AtomicTargetState& generation,
     std::optional<AtomicTargetState>* identityGeneration) {
     const auto platform = fic::platform::makeBuildPlatformProfile();
-    if (platform.id != "debian-13") return {};
+    if (!platform.ssh.sshMfaRequiredSupported) return {};
     require(journal.usable(), "SSH MFA policy requires healthy journal");
     const auto active = journal.activeRecords(policy);
     std::string error;
@@ -263,7 +263,8 @@ static bool applySshMfaImpl(MutationJournal& ownership, const MfaConfiguration& 
     MutationJournal* journal = nullptr;
     try {
         const auto platform = fic::platform::makeBuildPlatformProfile();
-        require(platform.id == "debian-13", "SSH MFA is unsupported on this platform");
+        require(platform.ssh.sshMfaRequiredSupported && (experimental || platform.id == "debian-13"),
+                "SSH MFA is unsupported on this platform");
         std::string error, path;
         AtomicTargetState generation;
         path = desired.netPath;
@@ -359,7 +360,7 @@ static bool applySshMfaImpl(MutationJournal& ownership, const MfaConfiguration& 
         const auto admission = Adapter::admitMfaPlan(baseline, experimental != nullptr);
         stage("pam-candidate");
         PamSshMfaCandidate candidate;
-        require(buildDebian13SshMfaCandidate(platform, requirement.sssd, requirement.faillock, candidate, error, requirement.factor), error);
+        require(buildSshMfaCandidate(platform, requirement.sssd, requirement.faillock, candidate, error, requirement.factor), error);
         stage("plan-validation");
         const auto preflight = Adapter::validateMfaPlan(baseline, admission, planned, requirement, &candidate);
         require(preflight.success(), preflight.diagnostic);
@@ -552,7 +553,8 @@ static SshRollbackResult releaseSshMfaImpl(MutationJournal& journal, const SshMf
     try {
         const auto platform = fic::platform::makeBuildPlatformProfile();
         const auto main = platform.ssh.configPath.string();
-        require(platform.id == "debian-13" && journal.usable(), "SSH MFA release unsupported or journal unavailable");
+        require(platform.ssh.sshMfaRequiredSupported && (experimental || platform.id == "debian-13") &&
+                journal.usable(), "SSH MFA release unsupported or journal unavailable");
         const auto active = journal.activeRecords(policy);
         SshConfigFileHandler sshConfig(main);
         std::string error;

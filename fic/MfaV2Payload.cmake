@@ -10,21 +10,21 @@ add_library(fic-pam-factor MODULE
 target_link_libraries(fic-pam-factor PRIVATE fic-mfa-policy-runtime mfa_provisioning)
 set_target_properties(fic-pam-factor PROPERTIES OUTPUT_NAME pam_fic_factor)
 
-set(fic_mfa_pam_modules fic-pam-factor)
-if(NOT FIC_EXPERIMENTAL_UBUNTU_SYSTEM_MFA)
+set(fic_mfa_pam_modules fic-pam-factor fic-pam-ssh-v2)
 add_library(fic-pam-ssh-v2 MODULE "${unlock_src}/pam_fic_ssh_stage.c")
 target_compile_definitions(fic-pam-ssh-v2 PRIVATE FIC_SSH_STAGE_USES_MFA_V2)
 target_include_directories(fic-pam-ssh-v2 PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
 set_target_properties(fic-pam-ssh-v2 PROPERTIES OUTPUT_NAME pam_fic_ssh_stage_v2
     C_VISIBILITY_PRESET hidden)
 
+if(NOT FIC_EXPERIMENTAL_UBUNTU_SYSTEM_MFA)
 add_library(fic-pam-unlock-v2 MODULE "${unlock_src}/pam_fic_unlock_totp.cpp" ${unlock_transport})
 target_compile_definitions(fic-pam-unlock-v2 PRIVATE
     FIC_UNLOCK_USES_MFA_V2 FIC_MFA_V2_BACKEND FIC_MFA_V2_VNC)
 target_include_directories(fic-pam-unlock-v2 PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_link_libraries(fic-pam-unlock-v2 PRIVATE fic-core)
 set_target_properties(fic-pam-unlock-v2 PROPERTIES OUTPUT_NAME pam_fic_unlock_v2)
-list(APPEND fic_mfa_pam_modules fic-pam-ssh-v2 fic-pam-unlock-v2)
+list(APPEND fic_mfa_pam_modules fic-pam-unlock-v2)
 endif()
 
 foreach(module IN LISTS fic_mfa_pam_modules)
@@ -35,7 +35,8 @@ foreach(module IN LISTS fic_mfa_pam_modules)
 endforeach()
 
 if(FIC_EXPERIMENTAL_UBUNTU_SYSTEM_MFA)
-    install(TARGETS fic-pam-factor
+    target_compile_definitions(fic-pam-factor PRIVATE FIC_EXPERIMENTAL_UBUNTU_SYSTEM_MFA)
+    install(TARGETS fic-pam-factor fic-pam-ssh-v2
         LIBRARY DESTINATION "${FIC_ACCESS_PAM_MODULE_DIR}" COMPONENT fic)
 else()
 install(TARGETS fic-pam-factor fic-pam-ssh-v2 fic-pam-unlock-v2

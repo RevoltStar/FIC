@@ -1,10 +1,10 @@
 #!/bin/bash
 set -euo pipefail
-[[ $# == 5 ]] || { echo "usage: $0 UBUNTU_IMAGE STAGING_ROOT UBUNTU_DEPENDENCY_DEBS U1|U2|B|B-options|B-password|B-privilege|B17|B17-faults|B17-review GUEST_LOG" >&2; exit 2; }
+[[ $# == 5 ]] || { echo "usage: $0 UBUNTU_IMAGE STAGING_ROOT UBUNTU_DEPENDENCY_DEBS U1|U2|B|B-options|B-password|B-privilege|B17|B17-faults|B17-review|C|C-pam|C-recovery|C-fido|C-nss GUEST_LOG" >&2; exit 2; }
 image=$(realpath "$1")
 staging=$(realpath "$2")
 deps=$(realpath "$3")
-case "$4" in U1|U2|B|B-options|B-password|B-privilege|B17|B17-faults|B17-review) mode=$4 ;; *) exit 2 ;; esac
+case "$4" in U1|U2|B|B-options|B-password|B-privilege|B17|B17-faults|B17-review|C|C-pam|C-recovery|C-fido|C-nss) mode=$4 ;; *) exit 2 ;; esac
 output=$(realpath -m "$5")
 here=$(dirname "$(realpath "$0")")
 root=$(git -C "$here" rev-parse --show-toplevel)
@@ -23,6 +23,13 @@ cp "$here/native-login" "$seed/"
 cp "$here/privilege-matrix" "$seed/privilege_matrix.py"
 cp "$here/polkit-matrix" "$seed/polkit_matrix.py"
 cp "$here/polkit-agent-client" "$seed/"
+cp "$here/ssh-matrix" "$seed/ssh_matrix.py"
+cp "$here/../ssh-mixed/enrollment.py" "$seed/ssh_enrollment.py"
+cp "$here/../ssh-mixed/stock_fixture.py" "$seed/stock_fixture.py"
+if [[ $mode == C-fido ]]; then
+    install -m 0755 "${FIC_UBUNTU_TEST_VIRTUAL_FIDO:?}" "$seed/virtual-fido"
+    install -m 0755 "${FIC_UBUNTU_TEST_USBIP:?}" "$seed/usbip"
+fi
 cp "$here/../../backend/guest.py" "$seed/backend_fixture.py"
 cp -r "$root/packaging/deb/pam-configs" "$root/packaging/deb/pam-slots" "$seed/"
 : > "$seed/debs.tar"
@@ -62,6 +69,7 @@ trap 'rc=$?; echo FIC_121A_RC="$rc"; if ((rc)); then
     journalctl -b -u fic.service -u fic-device.service --no-pager -n 40 || :
     journalctl -b -t login -t login.pam --no-pager -n 40 || :
     journalctl -b -t polkit-agent-helper-1 -t sudo -t su -t pkexec --no-pager -n 40 || :
+    journalctl -b -u ssh.service -u ssh.socket --no-pager -n 35 || :
     journalctl -b -u "polkit-agent-helper@*.service" --no-pager -n 25 || :
 fi; systemctl --no-block poweroff' EXIT
 [[ $(systemd-detect-virt --vm) =~ ^(kvm|qemu)$ ]]
@@ -72,30 +80,46 @@ test "$(cat /mnt/host-boot)" != "$(cat /proc/sys/kernel/random/boot_id)"
 export DEBIAN_FRONTEND=noninteractive LC_ALL=C.UTF-8
 work=/var/lib/fic-121a
 mkdir -p "$work"
+mode=$(cat /mnt/mode)
 if [[ ! -f "$work/installed" ]]; then
-    apt-get -y purge openssh-server
+    if [[ $mode != C* ]]; then
+        apt-get -y purge openssh-server
+    fi
     mkdir "$work/debs"
     tar -xf /mnt/debs.tar -C "$work/debs"
     packages=(liboath0t64 libfido2-1 libqrencode4 libjansson4 libnftables1 libnftnl11 libmnl0 libxtables12 nftables
               python3-pexpect python3-ptyprocess dmidecode
               libqt6core6t64 libdouble-conversion3 libicu78 libpcre2-16-0 libb2-1 libgomp1 shared-mime-info libxml2-16)
-    mode=$(cat /mnt/mode)
     if [[ $mode != U1 ]]; then
-        packages+=(libpam-cap libnss-systemd libpam-systemd systemd libsystemd0 libsystemd-shared)
+        packages+=(libpam-cap libpam-systemd systemd libsystemd0 libsystemd-shared)
+        if [[ $mode != C-nss ]]; then
+            packages+=(libnss-systemd)
+        fi
     fi
-    if [[ $mode == B || $mode == B-password || $mode == B17 || $mode == B17-faults || $mode == B17-review ]]; then
+    if [[ $mode == B || $mode == B-password || $mode == B17 || $mode == B17-faults || $mode == B17-review || $mode == C* ]]; then
         packages+=(libmagic-mgc libmagic1t64 file libpam-pwquality libpwquality1 libpwquality-common libcrack2 cracklib-runtime)
     fi
-    if [[ $mode == B ]]; then
+    if [[ $mode == B || $mode == C* ]]; then
         packages+=(libwtmpdb0 libpam-wtmpdb)
     fi
-    if [[ $mode == B17 || $mode == B17-faults || $mode == B17-review ]]; then
+    if [[ $mode == C* ]]; then
+        packages+=(wtmpdb)
+    fi
+    if [[ $mode == C ]]; then
+        packages+=(libzbar0t64 libjpeg8 libjpeg-turbo8 libv4l-0t64 libv4lconvert0t64
+                   libx11-6 libx11-data libxcb1 libxau6 libxdmcp6 libbsd0)
+    fi
+    if [[ $mode == B17 || $mode == B17-faults || $mode == B17-review || ($mode == C* && $mode != C-fido) ]]; then
         packages+=(sgml-base xml-core libduktape207 libpolkit-agent-1-0 libpolkit-gobject-1-0 polkitd pkexec)
     fi
     args=()
     for package in "${packages[@]}"; do args+=("$work/debs/$package.deb"); done
     dpkg -i "${args[@]}"
     dpkg-query -W -f='${Package} ${Version}\n' libpam0g libpam-modules sudo-rs sudo "${packages[@]}"
+    if [[ $mode == C* ]]; then
+        dpkg-query -W openssh-server openssh-client systemd
+        systemctl cat ssh.socket ssh.service
+    fi
     getent group fic >/dev/null || groupadd --system fic
     tar --keep-directory-symlink --no-overwrite-dir -xzf /mnt/payload.tar.gz -C /
     install -m 0644 /mnt/pam-configs/{fic-faillock-hook-*,fic-incident-access,fic-pwquality,fic-pwhistory,fic-password-quality-hook,fic-password-history*-hook} /usr/share/pam-configs/
@@ -104,7 +128,10 @@ if [[ ! -f "$work/installed" ]]; then
     touch "$work/installed"
 fi
 systemctl stop serial-getty@ttyS1.service serial-getty@ttyS2.service
-install -m 0644 /mnt/{native-login,backend_fixture.py,privilege_matrix.py,polkit_matrix.py,polkit-agent-client,mode} "$work/"
+install -m 0644 /mnt/{native-login,backend_fixture.py,privilege_matrix.py,polkit_matrix.py,polkit-agent-client,ssh_matrix.py,ssh_enrollment.py,stock_fixture.py,mode} "$work/"
+if [[ $mode == C-fido ]]; then
+    install -m 0755 /mnt/{virtual-fido,usbip} "$work/"
+fi
 set +e
 /usr/bin/python3 -B "$work/native-login"
 rc=$?
@@ -124,7 +151,11 @@ GUEST
 genisoimage -quiet -output "$lab/seed.iso" -volid CIDATA -joliet -rock "$seed"
 cp /usr/share/OVMF/OVMF_VARS_4M.fd "$lab/vars.fd"
 qemu-img create -q -f qcow2 -F qcow2 -b "$image" "$lab/snapshot.qcow2"
-timeout --kill-after=5 780 qemu-system-x86_64 -machine q35,accel=kvm -cpu host \
+qemu_cpu=(-machine q35,accel=kvm -cpu host)
+if [[ ! -w /dev/kvm ]]; then
+    qemu_cpu=(-machine q35,accel=tcg -cpu max)
+fi
+timeout --kill-after=5 780 qemu-system-x86_64 "${qemu_cpu[@]}" \
     -smp 2 -m 2200 -display none -monitor none -serial stdio \
     -netdev user,id=lab,restrict=on -device virtio-net-pci,netdev=lab \
     -chardev "socket,id=one,path=$lab/tty.sock,server=on,wait=off" \
