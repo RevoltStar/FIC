@@ -60,15 +60,23 @@ def start_ldap(conf):
     return server
 
 
-def setup_domain(ldap, provision_ssh_key=True, preserve_quality=False, combined_ssh=False):
+def setup_domain(ldap, provision_ssh_key=True, preserve_quality=False, combined_ssh=False,
+                 public_ca=None, runtime=None):
     (ldap/"db").mkdir(parents=True,mode=0o700)
     ldap.chmod(0o700)
     password=secrets.token_hex(24)
     sp.run(certificate_command(ldap),check=True,stdout=sp.DEVNULL,stderr=sp.DEVNULL)
+    ca = ldap / "cert.pem"
+    if public_ca is not None:
+        # A non-root SSSD needs the public certificate, while slapd's key
+        # and database stay inside the root-only fixture directory.
+        public_ca.write_bytes(ca.read_bytes())
+        public_ca.chmod(0o644)
+        ca = public_ca
     conf=ldap/"slapd.conf"
     admin_password=secrets.token_hex(20)
     conf.write_text(configuration(ldap,Path("/etc/ldap/schema"),
-                    next(Path("/usr/lib/ldap").glob("back_mdb.so")),admin_password))
+                    next(Path("/usr/lib/ldap").glob("back_mdb.so")),admin_password,runtime))
     conf.chmod(0o600)
     bind_file=ldap/"admin-password"
     bind_file.touch(mode=0o600,exist_ok=False)
@@ -98,7 +106,7 @@ ldap_uri = ldap://127.0.0.1:1389
 ldap_search_base = dc=example,dc=test
 ldap_id_use_start_tls = true
 ldap_tls_reqcert = demand
-ldap_tls_cacert = {ldap}/cert.pem
+ldap_tls_cacert = {ca}
 ldap_network_timeout = 2
 ldap_opt_timeout = 2
 """)

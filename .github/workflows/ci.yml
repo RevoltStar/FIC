@@ -93,9 +93,9 @@ jobs:
           cmake --build build-ci --parallel 2 --target fic fic-cli fic-pam-factor fic-pam-ssh-v2 \
             ipc_protocol_validation_tests ipc_transport_tests pam_control_flow_analyzer_tests \
             pam_mfa_activation_state_tests mfa_admin_tests mfa_otp_tests ssh_verified_activation_tests \
-            ssh_mfa_dependency_tests
+            ssh_mfa_dependency_tests sssd_input_closure_tests sssd_transaction_tests mutation_journal_tests
           ctest --test-dir build-ci --no-tests=error --output-on-failure \
-            -R '^(ipc_(protocol_validation|transport|transport_packet_sender)|pam_(control_flow_analyzer|mfa_activation_state)|mfa_(admin|otp|system_login_topology_storage|system_managed_topology_storage)|ssh_(verified_activation|mfa_dependency))_tests$'
+            -R '^(ipc_(protocol_validation|transport|transport_packet_sender)|pam_(control_flow_analyzer|mfa_activation_state)|mfa_(admin|otp|system_login_topology_storage|system_managed_topology_storage)|ssh_(verified_activation|mfa_dependency)|sssd_(input_closure|transaction)|mutation_journal)_tests$'
 
   build-and-test-container:
     name: build-and-test (${{ matrix.platform }})

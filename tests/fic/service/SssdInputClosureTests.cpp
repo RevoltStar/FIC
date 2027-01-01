@@ -34,6 +34,13 @@ int main(int argc,char**argv){try {
         changed=c;put(changed,"Environment","as",J::array({"DEBUG_LOGGER=-c /etc/other"}));refused([&]{s::validateLaunchProfile(changed,profile);});
         changed=c;put(changed,"RootDirectory","s","/srv/root");refused([&]{s::validateLaunchProfile(changed,profile);});
         changed=c;changed["launch.ManagerEnvironment"]=J::array({"LD_PRELOAD=/untrusted"}).dump();refused([&]{s::validateLaunchProfile(changed,profile);});
+        changed=c;
+        const std::string ubuntuPath="PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/snap/bin";
+        changed["launch.ManagerEnvironment"]=J::array({ubuntuPath}).dump();
+        if(platform=="ubuntu-26.04")s::validateLaunchProfile(changed,profile);
+        else refused([&]{s::validateLaunchProfile(changed,profile);});
+        changed["launch.ManagerEnvironment"]=J::array({ubuntuPath+":/tmp"}).dump();
+        refused([&]{s::validateLaunchProfile(changed,profile);});
         changed=c;put(changed,"PrivateMounts","b",true);refused([&]{s::validateLaunchProfile(changed,profile);});
         if(!profile.pidFile.empty()) {
             std::vector<fic::service::ControlledPath> env{{profile.environment,fic::service::ControlledPathKind::File,std::string(64,'0'),{}}};

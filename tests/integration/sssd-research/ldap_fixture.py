@@ -2,12 +2,13 @@
 from pathlib import Path
 
 
-def configuration(fixture, schema, module, admin_password):
+def configuration(fixture, schema, module, admin_password, runtime=None):
     includes = "".join(f"include {schema/name}.schema\n" for name in ("core", "cosine", "inetorgperson", "nis"))
     if module:
         includes += f"moduleload {module}\n"
-    return includes + f"""pidfile {fixture}/slapd.pid
-argsfile {fixture}/slapd.args
+    runtime = runtime or fixture
+    return includes + f"""pidfile {runtime}/slapd.pid
+argsfile {runtime}/slapd.args
 TLSCertificateFile {fixture}/cert.pem
 TLSCertificateKeyFile {fixture}/key.pem
 TLSCACertificateFile {fixture}/cert.pem

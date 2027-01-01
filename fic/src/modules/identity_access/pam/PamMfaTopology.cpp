@@ -90,14 +90,11 @@ bool proveTotpStore(std::string& error) {
     return !ec || reject(error, "Google TOTP directory inventory is unproven");
 }
 
-bool proveSssdPasswordConfiguration(std::string& error) {
+bool proveSssdPasswordConfiguration(std::string& error, bool ubuntu) {
     using namespace fic::identity::sssd;
-    auto options = SssdConfigurationOptions::production();
-    // Debian 13's sssd.service adds group read permission at startup.
-    // Both owner and group still have to be root.
-    options.mainFile.exactMode = std::nullopt;
-    options.mainFile.forbiddenMode = 07137;
-    SssdConfiguration configuration(std::move(options));
+    auto options = SssdConfigurationOptions::forMfaPasswordRoute(ubuntu);
+    if (!options) return reject(error, "SSSD service group cannot be proven");
+    SssdConfiguration configuration(std::move(*options));
     SssdConfiguration::EffectiveValues values;
     if (!configuration.readEffectiveValues(values,error)) return false;
     const auto read = [&](const std::string& section,const char* key) -> std::optional<std::string> {
@@ -262,9 +259,10 @@ bool checkRule(const PamRule& rule, const fs::path& primary, const fs::path& ser
             rule.module == "pam_rootok.so");
 }
 
-bool provePasswordIdentities(bool sssd, std::string& error, bool requireFiles = false) {
+bool provePasswordIdentities(bool sssd, std::string& error, bool requireFiles = false,
+                             bool ubuntu = false) {
     if (!proveIdentitySources(sssd, requireFiles, error) ||
-        (sssd && !proveSssdPasswordConfiguration(error))) return false;
+        (sssd && !proveSssdPasswordConfiguration(error, ubuntu))) return false;
     const auto passwd = readTrusted("/etc/passwd", 0, 1024 * 1024, error);
     if (passwd.status != SecureStateReadStatus::Proven)
         return reject(error, "local account namespace cannot be proven");
@@ -518,10 +516,11 @@ bool verifyDebian13Mfa(const fic::platform::PlatformProfile& platform,
            proveMfaAuthenticationPaths(stack, pam, primary, factor, sssCount != 0, error);
 }
 
-static bool supportedSshPam(const fic::platform::PlatformProfile& platform, bool mixed,
+static bool supportedSshPam(const fic::platform::PlatformProfile& platform,
                             SshPamFactor factor) {
     return platform.id == "debian-13" ||
-           (platform.ssh.sshMfaRequiredSupported && !mixed && factor == SshPamFactor::ExperimentalV2);
+           (platform.ssh.sshMfaRequiredSupported && platform.pam.experimentalSystemMfaLocal &&
+            factor == SshPamFactor::ExperimentalV2);
 }
 
 static bool verifyDedicatedMfa(const fic::platform::PlatformProfile& platform,
@@ -536,7 +535,7 @@ static bool verifyDedicatedMfa(const fic::platform::PlatformProfile& platform,
         return verifyDebian13Mfa(platform, service, target, error);
     const auto& pam = platform.pam;
     const bool ssh = form == PamMfaForm::SshStagedAuthentication;
-    if ((ssh ? !supportedSshPam(platform, hasSssdPasswordRoute, sshFactor) : platform.id != "debian-13") ||
+    if ((ssh ? !supportedSshPam(platform, sshFactor) : platform.id != "debian-13") ||
         pam.configDirectories.empty() ||
         service != (ssh ? mfaSshService : "xrdp-sesman"))
         return reject(error, "unsupported dedicated MFA PAM service");
@@ -587,7 +586,8 @@ static bool verifyDedicatedMfa(const fic::platform::PlatformProfile& platform,
         children.clear();
         for (auto& rule : rules) children.push_back({std::move(rule), {}});
     }
-    return provePasswordIdentities(hasSssdPasswordRoute, error) &&
+    return provePasswordIdentities(hasSssdPasswordRoute, error, false,
+                                   platform.pam.experimentalSystemMfaLocal) &&
            (sshFactor != SshPamFactor::GoogleTotp || proveTotpStore(error)) &&
            proveMfaAuthenticationPaths(stack, pam, slot, slot, hasSssdPasswordRoute, error, form,
                                        sshFaillock.has_value(), sshFactor);
@@ -617,7 +617,7 @@ bool buildSshMfaCandidate(const fic::platform::PlatformProfile& platform,
     PamSshMfaCandidate& candidate, std::string& error, SshPamFactor sshFactor) {
     candidate = {};
     const auto& pam = platform.pam;
-    if (!supportedSshPam(platform, sssd, sshFactor) || pam.configDirectories.empty())
+    if (!supportedSshPam(platform, sshFactor) || pam.configDirectories.empty())
         return reject(error, "unsupported SSH MFA PAM platform");
     PamConfiguration configuration(pam);
     std::vector<std::string> existing;
@@ -656,7 +656,7 @@ bool verifySshMfaInputs(const fic::platform::PlatformProfile& platform, bool sss
         return inputs.count(path.string()) != 0 ||
             reject(error, "SSH MFA activation lacks authorized PAM input: " + path.string());
     };
-    if (!supportedSshPam(platform, sssd, sshFactor) || pam.configDirectories.empty())
+    if (!supportedSshPam(platform, sshFactor) || pam.configDirectories.empty())
         return reject(error, "unsupported SSH MFA activation platform");
     if (!covered("/etc/nsswitch.conf") || !covered("/etc/passwd") ||
         (faillock && !covered("/etc/security/faillock.conf"))) return false;

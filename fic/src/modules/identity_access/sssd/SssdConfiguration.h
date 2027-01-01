@@ -56,6 +56,7 @@ struct SssdConfigurationOptions {
     std::filesystem::path managedSnippetFile;
 
     static SssdConfigurationOptions production();
+    static std::optional<SssdConfigurationOptions> forMfaPasswordRoute(bool ubuntu);
 };
 
 // Fail-closed guard for active rollback provenance with an absent source.

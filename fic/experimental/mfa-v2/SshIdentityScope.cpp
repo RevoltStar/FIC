@@ -1,6 +1,7 @@
 #include "modules/identity_access/pam/MfaIdentitySources.h"
 #include "SshIdentityScope.h"
 #include "modules/identity_access/sssd/SssdConfiguration.h"
+#include "platform/PlatformProfile.h"
 #include <fic/core/integrity/ContentDigest.h>
 #include <fic/core/fs/RootControlledDirectory.h>
 #include <fic/core/fs/SecureStateFile.h>
@@ -24,6 +25,7 @@
 #include <openssl/crypto.h>
 #include <sstream>
 #include <sys/stat.h>
+#include <sys/xattr.h>
 #include <unistd.h>
 
 namespace fic::identity::pam::mfa_v2 {
@@ -53,10 +55,10 @@ struct Range {
 };
 std::optional<Range> configuredRange(bool admission) {
     using namespace fic::identity::sssd;
-    auto options = SssdConfigurationOptions::production();
-    options.mainFile.exactMode = std::nullopt;
-    options.mainFile.forbiddenMode = 07137;
-    SssdConfiguration config(std::move(options));
+    static const bool ubuntu = fic::platform::makeBuildPlatformProfile().pam.experimentalSystemMfaLocal;
+    auto options = SssdConfigurationOptions::forMfaPasswordRoute(ubuntu);
+    if (!options) return {};
+    SssdConfiguration config(std::move(*options));
     std::string error;
     SssdConfiguration::EffectiveValues values;
     if (!config.readEffectiveValues(values,error)) return {};
@@ -136,6 +138,18 @@ struct Fd {
     Fd(const Fd&) = delete;
 };
 
+bool trustedSssdDirectory(int fd, uid_t uid, gid_t gid) {
+    struct stat status{};
+    if (fd < 0 || fstat(fd, &status) || !S_ISDIR(status.st_mode) ||
+        (status.st_uid != 0 && status.st_uid != uid) || (status.st_mode & 0002) ||
+        ((status.st_mode & 0020) && status.st_gid != gid)) return false;
+    for (const char* attribute : {"system.posix_acl_access", "system.posix_acl_default"}) {
+        if (fgetxattr(fd, attribute, nullptr, 0) >= 0 ||
+            (errno != ENODATA && errno != EOPNOTSUPP)) return false;
+    }
+    return true;
+}
+
 std::optional<std::string> readDb(int fd,bool memory = false) {
     struct stat info{};
     if (fstat(fd,&info) || !S_ISREG(info.st_mode) || info.st_size <= 0 ||
@@ -171,13 +185,32 @@ std::optional<std::string> proveRuntime(const Range& range) {
     struct statfs procfs{};
     if (statfs("/proc",&procfs) || procfs.f_type != PROC_SUPER_MAGIC) return {};
     std::string error;
-    const Fd pipes(fic::core::openRootControlledDirectory("/var/lib/sss/pipes",error));
-    const Fd database(fic::core::openRootControlledDirectory("/var/lib/sss/db",error));
+    uid_t serviceUid = 0;
+    gid_t serviceGid = 0;
+    const bool ubuntu = fic::platform::makeBuildPlatformProfile().pam.experimentalSystemMfaLocal;
+    if (ubuntu) {
+        passwd entry{}, *found = nullptr;
+        std::array<char,16384> bytes{};
+        if (getpwnam_r("sssd", &entry, bytes.data(), bytes.size(), &found) || !found ||
+            !entry.pw_uid || !entry.pw_gid || std::string_view(entry.pw_name) != "sssd") return {};
+        serviceUid = entry.pw_uid;
+        serviceGid = entry.pw_gid;
+    }
+    constexpr int dirFlags = O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC;
+    const Fd parent(ubuntu ? fic::core::openRootControlledDirectory("/var/lib",error) : -1);
+    const Fd native(ubuntu && parent.n >= 0 ? openat(parent.n,"sss",dirFlags) : -1);
+    if (ubuntu && !trustedSssdDirectory(native.n,serviceUid,serviceGid)) return {};
+    const Fd pipes(ubuntu ? openat(native.n,"pipes",dirFlags) :
+        fic::core::openRootControlledDirectory("/var/lib/sss/pipes",error));
+    const Fd database(ubuntu ? openat(native.n,"db",dirFlags) :
+        fic::core::openRootControlledDirectory("/var/lib/sss/db",error));
+    if (ubuntu && (!trustedSssdDirectory(pipes.n,serviceUid,serviceGid) ||
+                   !trustedSssdDirectory(database.n,serviceUid,serviceGid))) return {};
     const Fd workers(fic::core::openRootControlledDirectory("/usr/libexec/sssd",error));
     struct stat listener{};
     if (pipes.n < 0 || database.n < 0 || workers.n < 0 ||
         fstatat(pipes.n,"nss",&listener,AT_SYMLINK_NOFOLLOW) ||
-        !S_ISSOCK(listener.st_mode) || listener.st_uid || listener.st_gid) return {};
+        !S_ISSOCK(listener.st_mode) || listener.st_uid != serviceUid || listener.st_gid != serviceGid) return {};
     const Fd connection(socket(AF_UNIX,SOCK_STREAM|SOCK_CLOEXEC|SOCK_NONBLOCK,0));
     sockaddr_un address{};
     address.sun_family = AF_UNIX;
@@ -187,7 +220,7 @@ std::optional<std::string> proveRuntime(const Range& range) {
     ucred peer{};
     socklen_t size = sizeof(peer);
     if (getsockopt(connection.n,SOL_SOCKET,SO_PEERCRED,&peer,&size) ||
-        size != sizeof(peer) || peer.pid <= 1 || peer.uid || peer.gid) return {};
+        size != sizeof(peer) || peer.pid <= 1 || peer.uid != serviceUid || peer.gid != serviceGid) return {};
     const auto proc = "/proc/" + std::to_string(peer.pid);
     const Fd pidfd(static_cast<int>(syscall(SYS_pidfd_open,peer.pid,0)));
     if (pidfd.n < 0) return {};
@@ -196,7 +229,7 @@ std::optional<std::string> proveRuntime(const Range& range) {
     if (!start || fstatat(workers.n,"sssd_nss",&exe,AT_SYMLINK_NOFOLLOW) ||
         !S_ISREG(exe.st_mode) || exe.st_uid || exe.st_gid || (exe.st_mode & 0022)) return {};
     const Fd file(openat(database.n,"config.ldb",O_RDONLY|O_NOFOLLOW|O_NOCTTY|O_CLOEXEC|O_NONBLOCK));
-    if (file.n < 0 || fstat(file.n,&db) || db.st_uid || db.st_gid) return {};
+    if (file.n < 0 || fstat(file.n,&db) || db.st_uid != serviceUid || db.st_gid != serviceGid) return {};
     const auto pinned = [&] {
         struct stat current{}, running{}, bound{};
         if (syscall(SYS_pidfd_send_signal,pidfd.n,0,nullptr,0) || processStart(proc) != start ||

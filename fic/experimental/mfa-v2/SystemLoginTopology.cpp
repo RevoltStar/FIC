@@ -181,7 +181,6 @@ std::optional<LoginBaseline> baseline(PamEffectiveStack shared, const Path& dire
             return managed.slots.at(directory/name);
         };
         for (const bool mixed : {false,true}) {
-            if (ubuntuLocal && mixed) break;
             const auto unixRule = mixed ? "auth [success=3 default=ignore] pam_unix.so nullok try_first_pass\n"
                                         : "auth [success=2 default=ignore] pam_unix.so nullok try_first_pass\n";
             Rules expected{
@@ -196,7 +195,7 @@ std::optional<LoginBaseline> baseline(PamEffectiveStack shared, const Path& dire
             if (ubuntuLocal) {
                 expected.insert(expected.end() - 1,{"common-auth",capability});
                 if (match(shared,directory,expected))
-                    return LoginBaseline{managed.strategy,false,false,true};
+                    return LoginBaseline{managed.strategy,mixed,false,true};
             }
         }
         return {};
@@ -207,12 +206,16 @@ std::optional<LoginBaseline> baseline(PamEffectiveStack shared, const Path& dire
     if (ubuntuLocal) {
         if (match(shared,directory,{{"common-auth", std::string(unixStock) + authEnd + capability}}))
             return LoginBaseline{std::nullopt,false,false,true};
+    }
+    const std::string mixedStock = "auth [success=2 default=ignore] pam_unix.so nullok\n"
+        "auth [success=1 default=ignore] pam_sss.so use_first_pass\n" + std::string(authEnd);
+    if (match(shared, directory, {{"common-auth", mixedStock}}))
+        return LoginBaseline{std::nullopt, true, guard};
+    if (ubuntuLocal) {
+        if (match(shared,directory,{{"common-auth", mixedStock + capability}}))
+            return LoginBaseline{std::nullopt,true,false,true};
         return {};
     }
-    if (match(shared, directory, {{"common-auth",
-              "auth [success=2 default=ignore] pam_unix.so nullok\n"
-              "auth [success=1 default=ignore] pam_sss.so use_first_pass\n" + std::string(authEnd)}}))
-        return LoginBaseline{std::nullopt, true, guard};
     for (const auto strategy : {Strategy::PreauthRequired, Strategy::PreauthRequisite, Strategy::Authsucc}) {
         const auto prefix = strategy == Strategy::PreauthRequired
             ? "auth required pam_faillock.so preauth local_users_only\n"
@@ -261,14 +264,15 @@ std::string factorRules(const LoginBaseline& input, bool combinedInput = false) 
     }
     if (input.guard) local += emptyPasswordGuardRules;
     local += "auth [success=ok default=die] pam_fic_factor.so\n";
-    if (input.capability) local += "auth optional pam_cap.so\n";
+    if (input.capability && !input.sssd) local += "auth optional pam_cap.so\n";
     if (input.strategy == Strategy::Authsucc) local += authsucc;
     if (!input.sssd) return "auth [success=ignore default=die] pam_localuser.so\n" + local;
     const auto skip = std::count(local.begin(), local.end(), '\n') + 1;
     return "auth [success=ignore perm_denied=" + std::to_string(skip) +
            " default=die] pam_localuser.so\n" + local +
            "auth [success=1 default=die] pam_permit.so\n"
-           "auth [success=ok default=die] pam_sss.so forward_pass\n";
+           "auth [success=ok default=die] pam_sss.so forward_pass\n" +
+           (input.capability ? "auth optional pam_cap.so\n" : "");
 }
 
 bool matchAccount(const PamEffectiveStack& account, const Path& directory,
@@ -716,9 +720,12 @@ std::optional<SystemLoginTopology> verifySystemLoginTopology(
         if (!checked) return fail("unsupported shared auth baseline");
         stock = *checked;
     }
-    const auto identitySources = mfaIdentitySources(*nss, error, true);
+    const auto identitySources = mfaIdentitySources(*nss, error, !ubuntu);
     if (!identitySources) return {};
-    if (ubuntu && identitySources->mixed) return fail("unsupported mixed NSS route for System login");
+    std::error_code sshError;
+    if (ubuntu && identitySources->mixed && (!platform.ssh.sshMfaRequiredSupported ||
+            !std::filesystem::exists("/usr/sbin/sshd", sshError)))
+        return fail("mixed System login requires SSH MFA support");
     if (identitySources->mixed != stock.sssd) return fail("unsupported NSS passwd route for MFA");
     if (!match(auth, directory, {
             {"login", "auth optional pam_faildelay.so delay=3000000\n"

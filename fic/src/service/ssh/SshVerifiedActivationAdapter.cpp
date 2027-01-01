@@ -747,8 +747,8 @@ SshMfaReference SshVerifiedActivationAdapter::captureMfaPamSources(
     using Kind = ControlledPathKind;
     const auto platform = fic::platform::makeBuildPlatformProfile();
     if (!platform.ssh.sshMfaRequiredSupported || platform.pam.configDirectories.empty() ||
-        (platform.id != "debian-13" &&
-         (requirement.sssd || requirement.factor != fic::identity::pam::SshPamFactor::ExperimentalV2)))
+        (platform.id != "debian-13" && (!platform.pam.experimentalSystemMfaLocal ||
+         requirement.factor != fic::identity::pam::SshPamFactor::ExperimentalV2)))
         unsupported("unsupported SSH MFA PAM source capture");
     SshMfaReference result{requirement, {}};
     std::uint64_t budget = ActivationRequest{}.maxSnapshotBytes;

@@ -1811,7 +1811,19 @@ void testSystemLoginTopology(bool managedOnly = false) {
         require(!verifyUbuntu(candidate(*projected)), "unqualified numeric PAM jump admitted");
         writeFile(pam/"common-auth",baseline + cap);
         writeFile(nss,"passwd: files sss\nshadow: files\n");
-        require(!verifyUbuntu(candidate(*projected)), "mixed NSS admitted on experimental Ubuntu");
+        require(!verifyUbuntu(candidate(*projected)), "local-only PAM graph admitted with mixed NSS");
+        writeFile(pam/"common-auth",
+            "auth [success=2 default=ignore] pam_unix.so nullok\n"
+            "auth [success=1 default=ignore] pam_sss.so use_first_pass\n"
+            "auth requisite pam_deny.so\nauth required pam_permit.so\n" + cap);
+        const auto mixedUbuntu = fic::identity::pam::mfa_v2::projectSystemLoginAuth(ubuntu);
+        require(mixedUbuntu && *mixedUbuntu ==
+            "auth [success=ignore perm_denied=3 default=die] pam_localuser.so\n"
+            "auth [success=ok default=die] pam_unix.so\n"
+            "auth [success=ok default=die] pam_fic_factor.so\n"
+            "auth [success=1 default=die] pam_permit.so\n"
+            "auth [success=ok default=die] pam_sss.so forward_pass\n" + cap,
+            "Ubuntu mixed auth projection must preserve pam_cap for both identity routes");
         writeFile(nss,"passwd: files\nshadow: files\n");
         writeFile(pam/"common-auth",auth);
     }

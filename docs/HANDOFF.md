@@ -4,6 +4,31 @@
 вынесены в отдельный документ. Ссылка на него добавлена в `AGENTS.md`.
 [Правила работы и экономии токенов](agent-workflow.md)
 
+## MFA v2 — Ubuntu 26.04, этап 12.1D
+
+**12.1D — DONE, 36/36 PASS в экспериментальном профиле и целевой регрессии Debian 13.**
+
+* База `452db8d5`, [CI №489 прошёл](https://github.com/RevoltStar/FIC/actions/runs/53101867273).
+  Экспериментальная сборка переносит узкий mixed-профиль Debian 13 на Ubuntu
+  с `passwd: files sss`, `shadow: files`, одним POSIX LDAP-доменом и штатным
+  `ssh.socket`. Admission привязывает защищённую ConfigDB к NSS responder
+  с учётом штатного непривилегированного пользователя `sssd`.
+* Прошли локальные TTY и SSH с HOTP/TOTP, доменный пароль и Ed25519,
+  SSH self-enrollment, `sudo`, `su`, polkit, оба preauth-режима, Quality и
+  History. Нативно проверены недоступность LDAP/SSSD, identity cache,
+  сохранение generation при повторном применении, restart/reboot и DISABLE.
+* Виртуальный CTAP2 прошёл TTY. При глобальном FIDO локальные SSH-маршруты
+  отказали, доменные прошли. С установленным polkit FIDO ожидаемо отказан
+  на admission. Флаг сборки OFF по умолчанию.
+* Проверены совместимый SSSD writer на ранее квалифицированной версии I3
+  с приватными publication mounts, отказ включению password cache и
+  release/re-enable при изменении границ UID.
+* Debian 13 `OPERATIONS` подтвердил mixed SSH и lifecycle в нативном
+  стенде этапа 9. Собраны семь штатных Debian DEB, прошли проверки payload
+  и целевые CTest Ubuntu и Debian.
+* [Матрица, версии, регрессии и воспроизведение](mfa-v2/ubuntu-2604-stage12-1d.md).
+  Журналы находятся в `/var/tmp/fic-121d/`.
+
 ## MFA v2 — Ubuntu 26.04, этап 12.1C
 
 **12.1C — DONE, 36/36 PASS в экспериментальном профиле.**

@@ -284,6 +284,9 @@ def main():
 
 
 if __name__ == "__main__":
+    if MODE.startswith("D-"):
+        import mixed_matrix
+        raise SystemExit(mixed_matrix.main(sys.modules[__name__]))
     if MODE in ("C", "C-pam", "C-recovery", "C-partial", "C-fido", "C-nss"):
         import ssh_matrix
         raise SystemExit(ssh_matrix.main(sys.modules[__name__]))

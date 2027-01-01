@@ -16,6 +16,7 @@
 
 #include <dirent.h>
 #include <fcntl.h>
+#include <grp.h>
 #include <linux/fs.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
@@ -431,6 +432,22 @@ SssdConfigurationOptions SssdConfigurationOptions::production() {
     options.snippetDirectory.forbiddenMode = 0022;
     options.snippetDirectories = {"/etc/sssd/conf.d"};
     options.managedSnippetFile = "/etc/sssd/conf.d/zzzz-fic.conf";
+    return options;
+}
+
+std::optional<SssdConfigurationOptions> SssdConfigurationOptions::forMfaPasswordRoute(bool ubuntu) {
+    auto options = production();
+    // Both vendor units add group read permission. Ubuntu assigns the
+    // configuration to the service group, keeping the root owner.
+    options.mainFile.exactMode = std::nullopt;
+    options.mainFile.forbiddenMode = 07137;
+    if (ubuntu) {
+        struct group entry{}, *found = nullptr;
+        char buffer[16384];
+        if (getgrnam_r("sssd", &entry, buffer, sizeof buffer, &found) || !found || !entry.gr_gid)
+            return {};
+        options.mainFile.expectedGroup = entry.gr_gid;
+    }
     return options;
 }
 

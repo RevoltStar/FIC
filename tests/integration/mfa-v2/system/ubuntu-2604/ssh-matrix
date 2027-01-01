@@ -51,7 +51,7 @@ def provision_key(user, key):
 
 def login(user, method, known, *, key=None, password=None, code=None, success=True, pty=False,
           missing_factor=False):
-    uid = pwd.getpwnam(user).pw_uid
+    uid = pwd.getpwnam(user).pw_uid if success else None
     phase = "primary"
     factor = session = False
     # Keep ordinary PerSourcePenalties enabled. Each probe models a different
@@ -61,7 +61,7 @@ def login(user, method, known, *, key=None, password=None, code=None, success=Tr
         try:
             while True:
                 choice = child.expect([r"(?i)password:", r"(?i)verification code:",
-                                       rf"(?m)^FICMIXED {user} {uid}\r?$", pexpect.EOF])
+                                       rf"(?m)^FICMIXED {re.escape(user)} (\d+)\r?$", pexpect.EOF])
                 if choice == 0:
                     assert not factor and password is not None, "unexpected password prompt"
                     child.sendline(password)
@@ -73,6 +73,7 @@ def login(user, method, known, *, key=None, password=None, code=None, success=Tr
                     child.sendline((code() if callable(code) else code) if code is not None else "")
                 elif choice == 2:
                     phase = "session"
+                    assert success and int(child.match[1]) == uid
                     session = True
                 else:
                     break
@@ -383,7 +384,7 @@ def partial_publication(test, passwords, known, key, baseline):
     return 0
 
 
-def verify_fido_constraint(test, fixture, passwords, known, key):
+def verify_fido_constraint(test, fixture, passwords, known, key, *, domain=None):
     for module in ("vhci_hcd", "hid_generic", "usbhid"):
         test.vm.run("modprobe", module)
     assert not list(Path("/dev").glob("hidraw*"))
@@ -394,6 +395,7 @@ def verify_fido_constraint(test, fixture, passwords, known, key):
         assert device.poll() is None
         test.vm.run(str(test.WORK / "usbip"), "--tcp-port", "3240", "attach", "-r", "127.0.0.1", "-b", "2-2")
         wait_for(lambda: bool(list(Path("/dev").glob("hidraw*"))), "virtual FIDO HID unavailable")
+        test.vm.run("udevadm", "settle", "--timeout=15")
         profile = {"provider": "FIDO"}
         preview = test.vm.admin("profile", profile=profile, preview=True)
         test.vm.admin("profile", profile=profile, confirmation=preview["confirmation"])
@@ -406,6 +408,12 @@ def verify_fido_constraint(test, fixture, passwords, known, key):
         test.user_session(CONTROL, passwords[CONTROL])
         login(CONTROL, "password", known, password=passwords[CONTROL], success=False)
         login(KEY_USER, "publickey", known, key=key, success=False)
+        if domain:
+            user, password = domain
+            login(user, "password", known, password=password)
+            login(user, "publickey", known, key=key)
+            test.log("D33 mixed FIDO leaves domain password and Ed25519 delegated to SSSD")
+            await_session_cleanup(test, user)
         await_session_cleanup(test, CONTROL)
         test.vm.cli("disable", timeout=250)
         login(KEY_USER, "publickey", known, key=key)

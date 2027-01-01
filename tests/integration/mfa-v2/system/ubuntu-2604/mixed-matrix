@@ -1,0 +1,440 @@
+"""Exercise the shared loopback directory with Ubuntu's stock SSSD and SSH."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import pwd
+import re
+import secrets
+import socket
+import struct
+import subprocess
+
+import mixed_fixture
+from privilege_matrix import (FAILLOCK_CONFIG, HISTORY, LOCKOUT, QUALITY, disable_policy,
+                              enroll, passwd, policy, privilege)
+from ssh_matrix import (CONTROL, ENROLL_KEY, ENROLL_PASSWORD, KEY_USER, SSH_MFA, active,
+                        await_session_cleanup, enroll_users, login, provision_key,
+                        verify_fido_constraint, verify_polkit, verify_ssh_tally, wait_for)
+
+
+def record_hash(test, user):
+    return hashlib.sha256((test.RECORDS / str(test.target(user)["uid"])).read_bytes()).hexdigest()
+
+
+def authenticate(test, local, domain, local_password, domain_password, known, key):
+    original_config = Path("/etc/ssh/sshd_config").read_bytes()
+    original_pam = test.pam_bytes()
+    for provider in ("HOTP", "TOTP"):
+        test.profile(provider)
+        step = 0 if provider == "HOTP" else test.fresh(-1)
+        seed = enroll(test, local, step)
+        generation = test.apply()
+        test.log(f"D02 {provider} mixed activation Applied")
+
+        def next_code():
+            nonlocal step
+            step = step + 1 if provider == "HOTP" else test.fresh(step)
+            return test.otp(seed, step)
+
+        login(local, "password", known, password=local_password, code=next_code)
+        login(local, "publickey", known, key=key, code=next_code)
+        login(domain, "password", known, password=domain_password)
+        login(domain, "publickey", known, key=key)
+        test.user_session(local, local_password, next_code())
+        test.user_session(domain, domain_password)
+        test.log(f"D03–D09/D15 {provider} local and domain SSH and TTY PASS")
+        await_session_cleanup(test, local, domain)
+        assert test.apply() == generation
+        test.vm.cli("disable", timeout=150)
+        test.status("Released")
+        assert test.registered(local) and test.pam_bytes() == original_pam
+        assert Path("/etc/ssh/sshd_config").read_bytes() == original_config
+        login(local, "password", known, password=local_password)
+        login(domain, "publickey", known, key=key)
+        test.log(f"D29/D31 {provider} reapply and DISABLE PASS")
+        test.vm.cli("revoke", local)
+
+
+def outages(test, local, domain, local_password, domain_password, known, key, directory):
+    test.profile("HOTP")
+    seed = enroll(test, local, 0)
+    generation = test.apply()
+    # Capture the stock lookup before taking the test directory offline.
+    assert pwd.getpwnam(domain).pw_uid == 160001
+    directory.terminate()
+    directory.wait(timeout=10)
+    assert not mixed_fixture.ldap_listening() and active("sssd.service")
+    login(domain, "password", known, password=domain_password, success=False)
+    assert pwd.getpwnam(domain).pw_uid == 160001
+    login(domain, "publickey", known, key=key)
+    login(local, "password", known, password=local_password, code=test.otp(seed, 1))
+    test.log("D17–D18 LDAP offline: domain password denied and warm Ed25519 works")
+
+    await_session_cleanup(test, local, domain)
+    test.vm.run("systemctl", "stop", "sssd.service")
+    assert not active("sssd.service")
+    login(local, "password", known, password=local_password, code=test.otp(seed, 2))
+    login(local, "publickey", known, key=key, code=test.otp(seed, 3))
+    test.user_session(local, local_password, test.otp(seed, 4))
+    login(domain, "publickey", known, key=key, success=False)
+    assert test.status("Applied")["generation"] == generation
+    test.log("D20 local password, Ed25519 and TTY work with SSSD stopped")
+
+    mixed_fixture.start_sssd()
+    assert test.status("Applied")["generation"] == generation
+    login(local, "publickey", known, key=key, code=test.otp(seed, 5))
+    test.log("D21 unchanged SSSD restart retains Applied and generation")
+    await_session_cleanup(test, local)
+    test.vm.run("systemctl", "stop", "sssd.service")
+    for name in ("db/cache_lab.ldb", "db/timestamps_lab.ldb", "mc/passwd", "mc/group", "mc/initgroups"):
+        (Path("/var/lib/sss") / name).unlink(missing_ok=True)
+    mixed_fixture.start_sssd()
+    login(domain, "publickey", known, key=key, success=False)
+    login(local, "publickey", known, key=key, code=test.otp(seed, 6))
+    test.log("D19 empty identity cache denies the previously known domain identity")
+    await_session_cleanup(test, local)
+    test.vm.cli("disable", timeout=150)
+    test.status("Released")
+    assert test.registered(local)
+    login(local, "password", known, password=local_password)
+    test.log("D32 DISABLE while LDAP offline preserves registration and restores SSH")
+
+
+def enrollment_and_admission(test, local, domain, local_password, domain_password, known, key):
+    test.profile("HOTP")
+    enroll(test, local, 0)
+    nss = Path("/etc/nsswitch.conf")
+    stock_nss = nss.read_text()
+    for field in ("passwd: files systemd sss", "passwd: files sss systemd", "shadow: files sss"):
+        database = field.split(":")[0]
+        try:
+            nss.write_text(re.sub(rf"(?m)^{database}:[^\n]*", field, stock_nss))
+            test.vm.cli("enable", expected=1, timeout=150)
+            assert not SSH_MFA.exists() and test.status("Released")["generation"] == 0
+        finally:
+            nss.write_text(stock_nss)
+    collision = "fic-121d-uid-overlap"
+    test.vm.run("useradd", "--no-create-home", "--uid", "169998", collision)
+    try:
+        test.vm.cli("enable", expected=1, timeout=150)
+        assert not SSH_MFA.exists() and test.status("Released")["generation"] == 0
+    finally:
+        test.vm.run("userdel", collision)
+    test.log("D11 overlapping local UID rejected before publication")
+    test.log("D23 incompatible NSS inputs refused before publication")
+    passwords = {user: "K8!s" + secrets.token_urlsafe(27) for user in (ENROLL_PASSWORD, ENROLL_KEY)}
+    for user, password in passwords.items():
+        test.add_user(user, password)
+        provision_key(user, key)
+    generation = test.apply()
+    test.vm.admin("token-issue", expected=False, ttl=300, uses=1, **test.target(domain))
+    test.vm.admin("create", expected=False, **test.target(domain))
+    before = record_hash(test, local)
+    login(domain, "password", known, password=domain_password)
+    login(domain, "publickey", known, key=key)
+    assert record_hash(test, local) == before and not test.registered(domain)
+    test.log("D09/D10 domain routes do not need a local registration and reject enrollment")
+    enroll_users(test, passwords, known, key)
+    assert test.status("Applied")["generation"] == generation
+    await_session_cleanup(test, domain, *passwords)
+    test.vm.cli("disable", timeout=150)
+    test.status("Released")
+    test.log("D13/D14 mixed self-enrollment and same-connection SSH sessions PASS")
+
+
+def pam_policies(test, local, domain, local_password, domain_password, known, key):
+    test.profile("HOTP")
+    wrong_key = key.with_name("unauthorized-key")
+    test.vm.run("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(wrong_key))
+    # Ubuntu installs an unscoped foreign Quality hook with libpam-sss.
+    # Exercise fail-closed admission, then select the FIC-owned profile as
+    # the fixture administrator through the supported pam-auth-update tool.
+    stock = test.pam_bytes()
+    policy(test, QUALITY, expected=False)
+    assert test.pam_bytes() == stock
+    disable_policy(test, QUALITY)
+    test.vm.run("pam-auth-update", "--package", "--disable", "pwquality")
+    policy(test, QUALITY)
+    policy(test, "password_min_length", "14")
+    policy(test, HISTORY)
+    policy(test, "password_history_depth", "3")
+    options = (("failed_authentication_attempts", "deny", 4),
+               ("failed_authentication_counting_period", "fail_interval", 120),
+               ("failed_authentication_unlock_time", "unlock_time", 180))
+    for strategy in ("preauth_required", "preauth_requisite"):
+        seed = enroll(test, local, 0)
+        policy(test, LOCKOUT, strategy)
+        generation = test.apply()
+        for rule, setting, value in options:
+            policy(test, rule, str(value))
+            assert re.search(rf"(?m)^\s*{setting}\s*=\s*{value}\s*$", FAILLOCK_CONFIG.read_text())
+            assert test.status("Applied")["generation"] == generation
+        if strategy == "preauth_required":
+            changed = "W8!t" + secrets.token_urlsafe(27)
+            passwd(local, local_password, "a1B!", weak=True)
+            passwd(local, local_password, changed)
+            passwd(local, changed, local_password, reuse=True)
+            local_password = changed
+        verify_ssh_tally(test, local, local_password, known, key, wrong_key, seed, 4)
+        login(domain, "password", known, password=domain_password + "!", success=False)
+        tally = subprocess.check_output(["faillock", "--user", domain], text=True, timeout=10)
+        assert not any(line.split()[-1:] == ["V"] for line in tally.splitlines())
+        login(domain, "password", known, password=domain_password)
+        login(domain, "publickey", known, key=key)
+        assert test.status("Applied")["generation"] == generation
+        await_session_cleanup(test, local, domain)
+        test.vm.cli("disable", timeout=150)
+        test.vm.cli("revoke", local)
+        for rule, _, _ in reversed(options):
+            disable_policy(test, rule)
+        disable_policy(test, LOCKOUT)
+        test.log(f"D24–D27 {strategy} local password policies and domain isolation PASS")
+    test.status("Released")
+
+
+def privileged(test, local, local_password):
+    test.profile("HOTP")
+    seed = enroll(test, local, 0)
+    peer = "fic-121d-privileged-target"
+    peer_password = "P5&z" + secrets.token_urlsafe(27)
+    test.add_user(peer, peer_password)
+    marker = Path(pwd.getpwnam(peer).pw_dir) / ".profile"
+    marker.write_text('if [ "$(tty)" = /dev/ttyS1 ]; then\n' + marker.read_text() + "fi\n")
+    peer_seed = enroll(test, peer, 0)
+    sudoers = Path("/etc/sudoers.d/91-fic-fixture")
+    sudoers.write_text(f"{local} ALL=(root) ALL\n")
+    sudoers.chmod(0o440)
+    generation = test.apply()
+    caller = ["runuser", "-u", local, "--"]
+    for step, options in enumerate(([], ["-i"]), 1):
+        privilege("sudo" + ("-i" if options else ""),
+                  caller + ["/usr/bin/sudo", "-k", *options, "/usr/bin/id", "-u"],
+                  local_password, test.otp(seed, step))
+    for step, options in enumerate(([], ["-"]), 1):
+        privilege("su" + ("-l" if options else ""),
+                  caller + ["/usr/bin/su", *options, peer, "-c", "/usr/bin/id -u"],
+                  peer_password, test.otp(peer_seed, step), test.target(peer)["uid"])
+    verify_polkit(test, local_password, seed, enroll)
+    assert test.status("Applied")["generation"] == generation
+    await_session_cleanup(test, local)
+    test.vm.cli("disable", timeout=150)
+    test.log("D16 real sudo, sudo-i, su, su-l and polkit in mixed profile PASS")
+
+
+def sssd_writers(test, local, domain, local_password, domain_password, known, key):
+    environment = subprocess.check_output(["systemctl", "show-environment"], text=True, timeout=15)
+    print(next(line for line in environment.splitlines() if line.startswith("PATH=")), flush=True)
+    base = Path("/etc/sssd/sssd.conf")
+    configured = base.read_text()
+    # Native SSSD requires a finite offline limit for any finite account
+    # cache lifetime, even while password caching is disabled.
+    assert configured.count("[pam]\n") == 1
+    base.write_text(configured.replace("[pam]\n", "[pam]\noffline_credentials_expiration = 30\n"))
+    test.vm.run("systemctl", "restart", "sssd.service")
+    test.profile("HOTP")
+    seed = enroll(test, local, 0)
+    generation = test.apply()
+    source = Path("/etc/sssd/conf.d/zzzz-fic.conf")
+    original = base.read_bytes()
+    journal = test.vm.JOURNAL.read_bytes()
+    policy(test, "sssd_cache_credentials", expected=False)
+    assert not source.exists() and base.read_bytes() == original and test.vm.JOURNAL.read_bytes() == journal
+    assert test.status("Applied")["generation"] == generation
+    test.log("D23 incompatible password cache writer refused without touching durable ownership")
+    disable_policy(test, "sssd_cache_credentials")
+
+    name = "sssd_account_cache_expiration"
+    policy(test, name, "45")
+    assert "account_cache_expiration = 45" in source.read_text()
+    assert test.status("RecoveryRequired")["generation"] == generation
+    assert test.apply() == generation
+    login(local, "publickey", known, key=key, code=test.otp(seed, 1))
+    login(domain, "password", known, password=domain_password)
+    await_session_cleanup(test, local, domain)
+    disable_policy(test, name)
+    assert not source.exists() and base.read_bytes() == original
+    assert test.status("RecoveryRequired")["generation"] == generation
+    assert test.apply() == generation
+    login(local, "password", known, password=local_password, code=test.otp(seed, 2))
+    await_session_cleanup(test, local)
+    test.vm.cli("disable", timeout=150)
+    assert test.registered(local)
+    test.status("Released")
+    test.log("D22 compatible SSSD writer apply/release and MFA reapply with same generation PASS")
+
+
+def changed_range(test, local, domain, local_password, domain_password, known, key):
+    test.profile("HOTP")
+    seed = enroll(test, local, 0)
+    first = test.apply()
+    path = Path("/etc/sssd/sssd.conf")
+    content = path.read_text()
+    assert content.count("max_id = 169999") == 1
+    path.write_text(content.replace("max_id = 169999", "max_id = 169998"))
+    test.vm.run("systemctl", "restart", "sssd.service")
+    assert test.status("RecoveryRequired")["generation"] == first
+    test.vm.cli("enable", expected=1, timeout=150)
+    login(local, "password", known, password=local_password, success=False)
+    record = record_hash(test, local)
+    test.vm.cli("disable", timeout=150)
+    test.status("Released")
+    assert record_hash(test, local) == record
+    assert test.apply() != first
+    login(local, "password", known, password=local_password, code=test.otp(seed, 1))
+    login(domain, "password", known, password=domain_password)
+    await_session_cleanup(test, local, domain)
+    test.vm.cli("disable", timeout=150)
+    test.status("Released")
+    test.log("D23 changed mixed UID range requires release and a new generation")
+
+
+def after_reboot(test):
+    checkpoint = json.loads(test.STATE.read_text())
+    assert test.BOOT.read_text() != checkpoint["boot"]
+    wait_for(lambda: active("fic-lab-ldap.service") and active("sssd.service") and
+             active("fic.service") and active("ssh.socket") and
+             test.vm.admin("status")["lifecycle"] == "Applied", "automatic mixed boot recovery", timeout=90)
+    local = checkpoint["local"]
+    assert test.status("Applied")["generation"] == checkpoint["generation"]
+    assert record_hash(test, local) == checkpoint["record"]
+    known, key = (test.WORK / "ssh-mixed" / name for name in ("known_hosts", "key"))
+    login(local, "publickey", known, key=key, code=test.otp(bytes.fromhex(checkpoint["seed"]), 2))
+    login("research@lab", "password", known, password=checkpoint["domain_password"])
+    await_session_cleanup(test, local, "research@lab")
+    test.vm.cli("disable", timeout=150)
+    test.status("Released")
+    test.STATE.unlink()
+    test.log("D30 automatic reboot recovery, local HOTP and domain SSH PASS")
+    return 0
+
+
+def start_directory_at_boot(test):
+    # On a real installation the directory is already available when the
+    # client boots. Order the VM's loopback substitute the same way.
+    unit = Path("/etc/systemd/system/fic-lab-ldap.service")
+    unit.write_text("""[Unit]
+Before=sssd.service
+[Service]
+Type=exec
+RuntimeDirectory=slapd
+LimitNOFILE=1024
+ExecStart=/usr/sbin/slapd -d 0 -f /var/lib/ldap/fic-lab/slapd.conf -h ldap://127.0.0.1:1389
+ExecStartPost=/usr/bin/timeout 20 /bin/sh -c 'until /usr/bin/ldapsearch -o nettimeout=1 -x -H ldap://127.0.0.1:1389 -b "" -s base dn >/dev/null 2>&1; do sleep .2; done'
+[Install]
+WantedBy=sssd.service
+""")
+    test.vm.run("systemctl", "enable", unit.name)
+
+
+def main(test):
+    if test.MODE == "D-reboot" and test.STATE.exists():
+        return after_reboot(test)
+    test.status("Released")
+    vm = test.vm
+    print(subprocess.check_output(["dpkg-query", "-W", "sssd-common", "sssd-ldap",
+                                  "libldb2", "ldb-tools", "openssh-server", "libpam0g",
+                                  "systemd"], text=True, timeout=15), flush=True)
+    os.environ["FIC_SSH_MIXED_PAM_SYSTEMD"] = "1"
+    ca = Path("/usr/local/share/ca-certificates/fic-lab-directory.crt")
+    ca.parent.mkdir(parents=True, exist_ok=True)
+    vm.run("systemctl", "disable", "--now", "slapd.service")
+    runtime = Path("/run/slapd")
+    runtime.mkdir(exist_ok=True)
+    domain, domain_password, directory, _ = mixed_fixture.setup_domain(
+        Path("/var/lib/ldap/fic-lab"), provision_ssh_key=False, preserve_quality=True,
+        combined_ssh=True, public_ca=ca, runtime=runtime)
+    try:
+        configdb = Path("/var/lib/sss/db/config.ldb")
+        responder = Path("/var/lib/sss/pipes/nss")
+        with socket.socket(socket.AF_UNIX) as connection:
+            connection.settimeout(5)
+            connection.connect(str(responder))
+            pid, uid, gid = struct.unpack("3i", connection.getsockopt(socket.SOL_SOCKET,
+                                         socket.SO_PEERCRED, struct.calcsize("3i")))
+            assert os.path.samefile(f"/proc/{pid}/exe", "/usr/libexec/sssd/sssd_nss")
+            assert any(os.path.realpath(fd) == str(configdb)
+                       for fd in Path(f"/proc/{pid}/fd").iterdir())
+            print(f"SSSD NSS peer uid={uid} gid={gid}", flush=True)
+        for path in (responder, responder.parent, configdb, configdb.parent,
+                     Path("/etc/sssd/sssd.conf")):
+            info = path.stat()
+            print(f"SSSD {path} owner={info.st_uid}:{info.st_gid} mode={info.st_mode & 0o7777:o}",
+                  flush=True)
+        fixture = test.WORK / "ssh-mixed"
+        fixture.mkdir(mode=0o700)
+        key = fixture / "key"
+        vm.run("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(key))
+        server = Path("/etc/ssh/ssh_host_ed25519_key.pub").read_text().split()
+        known = fixture / "known_hosts"
+        known.write_text(f"127.0.0.1 {server[0]} {server[1]}\n")
+        local = CONTROL
+        local_password = "D9!u" + secrets.token_urlsafe(27)
+        test.add_user(local, local_password)
+        account = pwd.getpwnam(domain)
+        profile = Path(account.pw_dir) / ".profile"
+        profile.write_bytes((Path(pwd.getpwnam(local).pw_dir) / ".profile").read_bytes())
+        os.chown(profile, account.pw_uid, account.pw_gid)
+        for user in local, domain:
+            provision_key(user, key)
+        for name in ("50-cloud-init.conf", "60-cloudimg-settings.conf"):
+            cloud = Path("/etc/ssh/sshd_config.d") / name
+            if cloud.exists():
+                lines = cloud.read_text().splitlines(keepends=True)
+                cloud.write_text("".join("PasswordAuthentication yes\n"
+                                         if line.split() == ["PasswordAuthentication", "no"] else line
+                                         for line in lines))
+        vm.run("systemctl", "start", "ssh.socket")
+        vm.run("systemctl", "stop", "ssh.service")
+        assert active("ssh.socket") and not active("ssh.service")
+        for user, password in ((local, local_password), (domain, domain_password)):
+            login(user, "password", known, password=password)
+            login(user, "publickey", known, key=key)
+        assert active("ssh.service")
+        test.log("D01 local/domain password and Ed25519 before MFA via stock ssh.socket PASS")
+        if test.MODE != "D-baseline":
+            await_session_cleanup(test, local, domain)
+        if test.MODE == "D-otp":
+            authenticate(test, local, domain, local_password, domain_password, known, key)
+        if test.MODE == "D-outages":
+            outages(test, local, domain, local_password, domain_password, known, key, directory)
+        if test.MODE == "D-enrollment":
+            enrollment_and_admission(test, local, domain, local_password, domain_password, known, key)
+        if test.MODE == "D-pam":
+            pam_policies(test, local, domain, local_password, domain_password, known, key)
+        if test.MODE == "D-privilege":
+            privileged(test, local, local_password)
+        if test.MODE == "D-writers":
+            sssd_writers(test, local, domain, local_password, domain_password, known, key)
+        if test.MODE == "D-boundary":
+            changed_range(test, local, domain, local_password, domain_password, known, key)
+        if test.MODE == "D-fido":
+            test.add_user(KEY_USER, local_password)
+            provision_key(KEY_USER, key)
+            verify_fido_constraint(test, fixture, {local: local_password}, known, key,
+                                   domain=(domain, domain_password))
+            packages = ("sgml-base", "xml-core", "libduktape207", "libpolkit-agent-1-0",
+                        "libpolkit-gobject-1-0", "polkitd", "pkexec")
+            test.vm.run("dpkg", "-i", *(str(test.WORK / "debs" / f"{name}.deb") for name in packages))
+            test.vm.cli("enable", expected=1, timeout=150)
+            test.status("Released")
+            assert not SSH_MFA.exists() and test.registered(local)
+            test.log("D33 existing FIDO admission denial with installed polkit PASS")
+        if test.MODE == "D-reboot":
+            test.profile("HOTP")
+            seed = enroll(test, local, 0)
+            generation = test.apply()
+            test.vm.restart()
+            assert test.status("Applied")["generation"] == generation
+            login(local, "password", known, password=local_password, code=test.otp(seed, 1))
+            start_directory_at_boot(test)
+            with os.fdopen(os.open(test.STATE, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "w") as stream:
+                json.dump({"boot": test.BOOT.read_text(), "generation": generation, "local": local,
+                           "record": record_hash(test, local), "seed": seed.hex(),
+                           "domain_password": domain_password}, stream)
+            test.log("D30 fic.service restart preserved generation and actual HOTP SSH")
+            return 42
+        return 0
+    finally:
+        directory.terminate()
+        directory.wait(timeout=10)

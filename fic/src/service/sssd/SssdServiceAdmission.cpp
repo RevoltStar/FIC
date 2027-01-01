@@ -199,7 +199,9 @@ void validateLaunchProfile(const d::LaunchContract& c,const LaunchProfile& p) {
         const auto key=text.substr(0,eq);
         const auto val=text.substr(eq+1);
         const bool locale=(key=="LANG"||key=="LC_ALL")&&(val=="C"||val=="C.UTF-8"||val=="POSIX");
-        const bool path=key=="PATH"&&(val=="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin"||val=="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin");
+        const bool path=key=="PATH"&&(val=="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin"||
+            val=="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"||
+            (p.platform=="ubuntu-26.04"&&val=="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/snap/bin"));
         if(!locale&&!path)unsupported("unsupported manager launch variable/value: "+key);
     }
     equal(c,"ProtectHome","s","no");equal(c,"ProtectSystem","s","no");

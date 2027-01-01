@@ -1,10 +1,10 @@
 #!/bin/bash
 set -euo pipefail
-[[ $# == 5 ]] || { echo "usage: $0 UBUNTU_IMAGE STAGING_ROOT UBUNTU_DEPENDENCY_DEBS U1|U2|B|B-options|B-password|B-privilege|B17|B17-faults|B17-review|C|C-pam|C-recovery|C-partial|C-fido|C-nss GUEST_LOG" >&2; exit 2; }
+[[ $# == 5 ]] || { echo "usage: $0 UBUNTU_IMAGE STAGING_ROOT UBUNTU_DEPENDENCY_DEBS U1|U2|B|B-options|B-password|B-privilege|B17|B17-faults|B17-review|C|C-pam|C-recovery|C-partial|C-fido|C-nss|D-baseline|D-otp|D-outages|D-enrollment|D-pam|D-privilege|D-reboot|D-fido|D-writers|D-boundary GUEST_LOG" >&2; exit 2; }
 image=$(realpath "$1")
 staging=$(realpath "$2")
 deps=$(realpath "$3")
-case "$4" in U1|U2|B|B-options|B-password|B-privilege|B17|B17-faults|B17-review|C|C-pam|C-recovery|C-partial|C-fido|C-nss) mode=$4 ;; *) exit 2 ;; esac
+case "$4" in U1|U2|B|B-options|B-password|B-privilege|B17|B17-faults|B17-review|C|C-pam|C-recovery|C-partial|C-fido|C-nss|D-baseline|D-otp|D-outages|D-enrollment|D-pam|D-privilege|D-reboot|D-fido|D-writers|D-boundary) mode=$4 ;; *) exit 2 ;; esac
 output=$(realpath -m "$5")
 here=$(dirname "$(realpath "$0")")
 root=$(git -C "$here" rev-parse --show-toplevel)
@@ -26,7 +26,13 @@ cp "$here/polkit-agent-client" "$seed/"
 cp "$here/ssh-matrix" "$seed/ssh_matrix.py"
 cp "$here/../ssh-mixed/enrollment.py" "$seed/ssh_enrollment.py"
 cp "$here/../ssh-mixed/stock_fixture.py" "$seed/stock_fixture.py"
-if [[ $mode == C-fido ]]; then
+if [[ $mode == D-* ]]; then
+    cp "$here/mixed-matrix" "$seed/mixed_matrix.py"
+    cp "$here/../ssh-mixed/runner.py" "$seed/mixed_fixture.py"
+    cp "$here/../ssh-mixed/enrollment.py" "$seed/enrollment.py"
+    cp "$here/../../../sssd-research/ldap_fixture.py" "$seed/ldap_fixture.py"
+fi
+if [[ $mode == C-fido || $mode == D-fido ]]; then
     install -m 0755 "${FIC_UBUNTU_TEST_VIRTUAL_FIDO:?}" "$seed/virtual-fido"
     install -m 0755 "${FIC_UBUNTU_TEST_USBIP:?}" "$seed/usbip"
 fi
@@ -82,7 +88,14 @@ work=/var/lib/fic-121a
 mkdir -p "$work"
 mode=$(cat /mnt/mode)
 if [[ ! -f "$work/installed" ]]; then
-    if [[ $mode != C* ]]; then
+    if [[ $mode == D-writers ]]; then
+        # Match the existing Debian I3–I5 fixture. SSSD verified writes
+        # require non-shared publication parents in systemd's namespace.
+        mount --bind /etc /etc
+        mount --make-private /etc
+        mount --make-private /run
+    fi
+    if [[ $mode != C* && $mode != D-* ]]; then
         apt-get -y purge openssh-server
     fi
     mkdir "$work/debs"
@@ -96,7 +109,7 @@ if [[ ! -f "$work/installed" ]]; then
             packages+=(libnss-systemd)
         fi
     fi
-    if [[ $mode == B || $mode == B-password || $mode == B17 || $mode == B17-faults || $mode == B17-review || $mode == C* ]]; then
+    if [[ $mode == B || $mode == B-password || $mode == B17 || $mode == B17-faults || $mode == B17-review || $mode == C* || $mode == D-* ]]; then
         packages+=(libmagic-mgc libmagic1t64 file libpam-pwquality libpwquality1 libpwquality-common libcrack2 cracklib-runtime)
     fi
     if [[ $mode == B || $mode == C* ]]; then
@@ -105,16 +118,31 @@ if [[ ! -f "$work/installed" ]]; then
     if [[ $mode == C* ]]; then
         packages+=(wtmpdb)
     fi
-    if [[ $mode == C ]]; then
+    if [[ $mode == C || $mode == D-enrollment ]]; then
         packages+=(libzbar0t64 libjpeg8 libjpeg-turbo8 libv4l-0t64 libv4lconvert0t64
                    libx11-6 libx11-data libxcb1 libxau6 libxdmcp6 libbsd0)
     fi
-    if [[ $mode == B17 || $mode == B17-faults || $mode == B17-review || ($mode == C* && $mode != C-fido) ]]; then
+    if [[ $mode == B17 || $mode == B17-faults || $mode == B17-review || $mode == D-privilege || ($mode == C* && $mode != C-fido) ]]; then
         packages+=(sgml-base xml-core libduktape207 libpolkit-agent-1-0 libpolkit-gobject-1-0 polkitd pkexec)
     fi
     args=()
     for package in "${packages[@]}"; do args+=("$work/debs/$package.deb"); done
     dpkg -i "${args[@]}"
+    if [[ $mode == D-* ]]; then
+        packages=(libbasicobjects0t64 libcollection4t64 libdhash1t64 libpath-utils1t64
+                  libref-array1t64 libini-config5t64 libnfsidmap1 libnss-sss libpam-sss
+                  libsss-certmap0 libsss-idmap0 libsss-nss-idmap0 python3-sss
+                  sssd-common sssd-krb5-common sssd-ldap libldb2 ldb-tools
+                  slapd ldap-utils libldap2 libtalloc2 libtevent0t64 libtdb1 liblmdb0
+                  libcares2 libltdl7 libodbc2 libwrap0 libpopt0 libnl-3-200 libnl-route-3-200
+                  libargon2-1 libgdbm-compat4t64 libgdbm6t64 libperl5.40 perl-base perl-modules-5.40 psmisc)
+        if [[ $mode == D-writers ]]; then
+            packages+=(sssd-tools python3-systemd)
+        fi
+        args=()
+        for package in "${packages[@]}"; do args+=("$work/debs/$package.deb"); done
+        dpkg -i "${args[@]}"
+    fi
     dpkg-query -W -f='${Package} ${Version}\n' libpam0g libpam-modules sudo-rs sudo "${packages[@]}"
     if [[ $mode == C* ]]; then
         dpkg-query -W openssh-server openssh-client systemd
@@ -129,7 +157,10 @@ if [[ ! -f "$work/installed" ]]; then
 fi
 systemctl stop serial-getty@ttyS1.service serial-getty@ttyS2.service
 install -m 0644 /mnt/{native-login,backend_fixture.py,privilege_matrix.py,polkit_matrix.py,polkit-agent-client,ssh_matrix.py,ssh_enrollment.py,stock_fixture.py,mode} "$work/"
-if [[ $mode == C-fido ]]; then
+if [[ $mode == D-* ]]; then
+    install -m 0644 /mnt/{mixed_matrix,mixed_fixture,enrollment,ldap_fixture}.py "$work/"
+fi
+if [[ $mode == C-fido || $mode == D-fido ]]; then
     install -m 0755 /mnt/{virtual-fido,usbip} "$work/"
 fi
 set +e
